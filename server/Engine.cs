@@ -26,6 +26,10 @@ public class EngineLink : BackgroundService
     public bool Connected => _writer != null;
     public string? Version { get; private set; }
     public JsonNode? Status { get; private set; }
+    public JsonNode? AudioIn { get; private set; }
+    public JsonNode? AudioOut { get; private set; }
+    public bool RdpHelper { get; private set; }
+    public string? GStreamer { get; private set; }
     public DateTime? ConnectedAt { get; private set; }
     public event Action? StatusChanged;
     public event Action? HelloReceived;
@@ -33,7 +37,7 @@ public class EngineLink : BackgroundService
     public EngineLink(Store store, ILogger<EngineLink> log)
     {
         _store = store; _log = log;
-        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "all") SendScene(); };
+        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "settings" or "all") SendScene(); };
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -83,6 +87,8 @@ public class EngineLink : BackgroundService
         {
             case "hello":
                 Version = (string?)msg["version"];
+                RdpHelper = (bool?)msg["rdp"] ?? false;
+                GStreamer = (string?)msg["gstreamer"];
                 HelloReceived?.Invoke();
                 break;
             case "status":
@@ -102,6 +108,8 @@ public class EngineLink : BackgroundService
                 StatusChanged?.Invoke();
                 break;
             case "devices":
+                AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone();
+                StatusChanged?.Invoke();
                 // Capture devices the engine can see. New ones become HDMI sources automatically.
                 if (msg["list"] is JsonArray devs)
                     foreach (var d in devs)
@@ -152,7 +160,8 @@ public class EngineLink : BackgroundService
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? s.Name : null, border = w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
                     src = new
                     {
-                        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom
+                        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom,
+                        s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice
                     }
                 });
             }
@@ -162,6 +171,7 @@ public class EngineLink : BackgroundService
             layout = lay?.Name,
             mode = _store.Settings.EngineMode,
             wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, wall.Bg, wall.Bezel },
+            audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             windows = wins
         };
     }

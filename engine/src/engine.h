@@ -34,7 +34,7 @@
 #include "../third_party/json.hpp"
 using json = nlohmann::json;
 
-#define WALL_ENGINE_VERSION "0.1.0"
+#define WALL_ENGINE_VERSION "0.2.0"
 
 // ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
 template <class T> class Com {
@@ -60,10 +60,15 @@ void logLine(const std::string& s);
 // ---------- scene sent by the server ----------
 struct SourceDef {
     std::string id, type, name, uri, backup, transport = "TCP";
+    std::string user, secret;       // VNC / RDP sign-in (sent only over the local engine link)
+    std::string audioDevice;        // HDMI inputs: Windows audio capture endpoint id, if mapped
+    std::string audioOut;           // where this source's sound plays (render endpoint id, empty = default)
     bool lowLatency = true;
-    int reconnectSec = 5;
+    int reconnectSec = 5, reload = 0, zoom = 100, width = 1920, height = 1080;
     bool operator==(const SourceDef& o) const {
-        return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport && lowLatency == o.lowLatency;
+        return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport &&
+               lowLatency == o.lowLatency && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut &&
+               reload == o.reload && zoom == o.zoom && width == o.width && height == o.height;
     }
 };
 struct WinDef {
@@ -77,6 +82,9 @@ struct Scene {
     std::string layout, name = "Main wall", bg = "#000000", mode = "auto";
     int cols = 2, rows = 2, dw = 1920, dh = 1080;
     std::vector<WinDef> windows;
+    int masterVolume = 80;          // 0..100
+    bool masterMute = false;
+    std::string audioOut;           // render endpoint id; empty = Windows default
     double width() const { return double(cols) * dw; }
     double height() const { return double(rows) * dh; }
 };
@@ -97,11 +105,36 @@ public:
     virtual bool latest(Frame& out, uint64_t haveSeq) = 0;
     virtual std::string state() const = 0;   // playing, connecting, nosignal, error, unsupported
     virtual std::string detail() const = 0;  // format or error text
+    // Audio of this source: on/off and level 0..1 (already multiplied by the master level).
+    virtual void setAudio(bool on, double level) { (void)on; (void)level; }
+    virtual bool hasAudio() const { return false; }
 };
 
+// Shared helper for sources that produce frames on their own thread.
+class FrameStore {
+public:
+    void put(const uint8_t* bgra, int w, int h, int stride);
+    bool get(Frame& out, uint64_t haveSeq);
+    void set(const std::string& state, const std::string& detail);
+    std::string state() const { std::lock_guard<std::mutex> g(mu_); return state_; }
+    std::string detail() const { std::lock_guard<std::mutex> g(mu_); return detail_; }
+private:
+    mutable std::mutex mu_;
+    Frame f_;
+    std::string state_ = "connecting", detail_;
+};
+
+std::unique_ptr<LiveSource> makeSource(const SourceDef& d);
+std::unique_ptr<LiveSource> makeVncSource(const SourceDef& d);
+std::unique_ptr<LiveSource> makeWebSource(const SourceDef& d);
+std::unique_ptr<LiveSource> makeRdpSource(const SourceDef& d);
+std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture);  // (id, name)
+std::string webStatus();
 bool gstAvailable();
 std::string gstStatus();
-std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d, const std::string& mediaHint);
+std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d);
+std::unique_ptr<LiveSource> makeUnsupported(const std::string& why);
+bool decodeJpeg(const uint8_t* data, size_t n, std::vector<uint8_t>& bgra, int& w, int& h);  // WIC, any thread with COM
 std::vector<std::string> listCaptureDevices();
 
 // ---------- link to the control server ----------
@@ -137,6 +170,7 @@ public:
     std::vector<uint8_t> snapshot(const Scene& sc, int width);
     std::string adapterName() const { return adapter_; }
     void dropSourcesNotIn(const Scene& sc);
+    void applyAudio(const Scene& sc);
     json sourceStates() const;
 private:
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };

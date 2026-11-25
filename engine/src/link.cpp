@@ -80,6 +80,9 @@ Scene parseScene(const json& j) {
         s.cols = std::max(1, int(num(w, "cols", 2))); s.rows = std::max(1, int(num(w, "rows", 2)));
         s.dw = std::max(320, int(num(w, "dw", 1920))); s.dh = std::max(180, int(num(w, "dh", 1080)));
     }
+    if (auto a = j.find("audio"); a != j.end() && a->is_object()) {
+        s.masterVolume = int(num(*a, "volume", 80)); s.masterMute = a->value("mute", false); s.audioOut = str(*a, "out");
+    }
     if (auto it = j.find("windows"); it != j.end() && it->is_array()) {
         for (const json& w : *it) {
             WinDef d;
@@ -94,6 +97,10 @@ Scene parseScene(const json& j) {
                 auto t = str(*sj, "transport"); if (!t.empty()) d.src.transport = t;
                 d.src.lowLatency = sj->value("lowLatency", true);
                 d.src.reconnectSec = std::max(1, int(num(*sj, "reconnectSec", 5)));
+                d.src.user = str(*sj, "user"); d.src.secret = str(*sj, "secret"); d.src.audioDevice = str(*sj, "audioDevice");
+                d.src.reload = std::max(0, int(num(*sj, "reload", 0))); d.src.zoom = std::max(25, int(num(*sj, "zoom", 100)));
+                d.src.width = std::max(320, int(num(*sj, "width", 1920))); d.src.height = std::max(180, int(num(*sj, "height", 1080)));
+                d.src.audioOut = s.audioOut;
             }
             if (d.w > 0 && d.h > 0) s.windows.push_back(std::move(d));
         }

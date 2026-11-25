@@ -4,6 +4,10 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <chrono>
+#include <cmath>
+#include <mmdeviceapi.h>
+#include <initguid.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 namespace {
 
@@ -40,6 +44,7 @@ struct Api {
     void (*buffer_unmap)(GstBuffer*, GstMapInfo*) = nullptr;
     void (*error_free)(GError*) = nullptr;
     void (*gfree)(void*) = nullptr;
+    void (*object_set)(void*, const char*, ...) = nullptr;
 };
 
 Api& api() {
@@ -64,8 +69,8 @@ Api& api() {
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS);
         AddDllDirectory(bin.c_str());
         auto load = [&](const wchar_t* n) { return LoadLibraryExW((bin + L"\\" + n).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS); };
-        HMODULE core = load(L"gstreamer-1.0-0.dll"), app = load(L"gstapp-1.0-0.dll"), glib = load(L"glib-2.0-0.dll");
-        if (!core || !app || !glib) { a.why = "GStreamer runtime not found in " + narrow(bin); return; }
+        HMODULE core = load(L"gstreamer-1.0-0.dll"), app = load(L"gstapp-1.0-0.dll"), glib = load(L"glib-2.0-0.dll"), gobj = load(L"gobject-2.0-0.dll");
+        if (!core || !app || !glib || !gobj) { a.why = "GStreamer runtime not found in " + narrow(bin); return; }
         bool all = true;
         auto get = [&](HMODULE m, const char* n) { FARPROC p = GetProcAddress(m, n); if (!p) { all = false; a.why = std::string("missing ") + n; } return p; };
 #define BIND(field, mod, name) a.field = reinterpret_cast<decltype(a.field)>(get(mod, name))
@@ -74,7 +79,7 @@ Api& api() {
         BIND(bus_pop, core, "gst_bus_timed_pop_filtered"); BIND(mini_unref, core, "gst_mini_object_unref"); BIND(parse_error, core, "gst_message_parse_error");
         BIND(seek_simple, core, "gst_element_seek_simple"); BIND(try_pull, app, "gst_app_sink_try_pull_sample"); BIND(sample_buffer, core, "gst_sample_get_buffer");
         BIND(sample_caps, core, "gst_sample_get_caps"); BIND(caps_structure, core, "gst_caps_get_structure"); BIND(structure_int, core, "gst_structure_get_int");
-        BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free");
+        BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free"); BIND(object_set, gobj, "g_object_set");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -104,22 +109,44 @@ public:
     }
     std::string state() const override { std::lock_guard<std::mutex> g(mu_); return state_; }
     std::string detail() const override { std::lock_guard<std::mutex> g(mu_); return detail_; }
+    void setAudio(bool on, double level) override { audioOn_ = on; audioLevel_ = level; }
+    bool hasAudio() const override { return withAudio(); }
 
 private:
     void set(const std::string& s, const std::string& d) { std::lock_guard<std::mutex> g(mu_); state_ = s; detail_ = d; }
 
+    // RTSP cameras stay video-only: their audio is rarely wanted and an unused stream can stall rtspsrc.
+    bool withAudio() const {
+        if (def_.type == "hdmi") return !def_.audioDevice.empty();
+        if (def_.type == "media") return true;
+        return def_.type == "stream" && !startsWith(def_.uri, "rtsp://") && !startsWith(def_.uri, "rtsps://");
+    }
+
+    std::string audioTail() const {
+        // async=false: a file without sound must not hold up the picture while the sink waits for data.
+        std::string sink = "wasapi2sink async=false low-latency=true";
+        if (!def_.audioOut.empty()) sink += " device=" + quote(def_.audioOut);
+        return " ! audioconvert ! audioresample ! volume name=vol mute=true ! " + sink;
+    }
+
     std::string pipeline(const std::string& uri) const {
-        const std::string tail = " ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
-        if (def_.type == "hdmi")
-            return "mfvideosrc device-name=" + quote(uri) + " ! queue max-size-buffers=2 leaky=downstream" + tail + " sync=false";
+        // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
+        // connect the audio pad to the picture branch (and audioconvert only accepts audio).
+        const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
+        if (def_.type == "hdmi") {
+            std::string p = "mfvideosrc device-name=" + quote(uri) + " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
+            if (withAudio()) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
+            return p;
+        }
         if (def_.type == "media")
-            return "filesrc location=" + quote(uri) + " ! decodebin" + tail + " sync=true";
+            return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
             std::string proto = def_.transport == "UDP" ? "udp" : "tcp";
             return "rtspsrc location=" + quote(uri) + " latency=" + (def_.lowLatency ? "80" : "500") + " protocols=" + proto +
-                   " drop-on-latency=true ! decodebin" + tail + " sync=false";
+                   " drop-on-latency=true ! decodebin" + vtail + " sync=false";
         }
-        return "uridecodebin uri=" + quote(uri) + tail + (startsWith(uri, "http") ? " sync=true" : " sync=false");
+        bool http = startsWith(uri, "http");
+        return "uridecodebin uri=" + quote(uri) + " name=d d." + vtail + (http ? " sync=true" : " sync=false") + " d." + audioTail();
     }
 
     void run() {
@@ -148,6 +175,8 @@ private:
         if (err) { std::string m = err->message ? err->message : "parse error"; a.error_free(err); if (pipe) a.object_unref(pipe); return m; }
         if (!pipe) return "could not build pipeline";
         GstElement* sink = a.bin_get_by_name(pipe, "sink");
+        GstElement* vol = a.bin_get_by_name(pipe, "vol");
+        int appliedOn = -1; double appliedLevel = -1;
         GstBus* bus = a.get_bus(pipe);
         a.set_state(pipe, GST_STATE_PLAYING);
         std::string why;
@@ -174,6 +203,13 @@ private:
                 a.mini_unref(smp);
                 lastFrame = std::chrono::steady_clock::now();
             }
+            if (vol) {
+                int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
+                if (on != appliedOn || std::fabs(lv - appliedLevel) > 0.005) {
+                    a.object_set(vol, "mute", int(!on), "volume", lv, nullptr);
+                    appliedOn = on; appliedLevel = lv;
+                }
+            }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) {
                 GError* e = nullptr; char* dbg = nullptr;
                 a.parse_error(m, &e, &dbg);
@@ -194,6 +230,7 @@ private:
         a.set_state(pipe, GST_STATE_NULL);
         if (bus) a.object_unref(bus);
         if (sink) a.object_unref(sink);
+        if (vol) a.object_unref(vol);
         a.object_unref(pipe);
         return why.empty() ? "stopped" : why;
     }
@@ -201,6 +238,8 @@ private:
     SourceDef def_;
     std::thread th_;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> audioOn_{false};
+    std::atomic<double> audioLevel_{0.8};
     mutable std::mutex mu_;
     Frame frame_;
     std::string state_ = "connecting", detail_;
@@ -221,10 +260,14 @@ private:
 bool gstAvailable() { return api().ok; }
 std::string gstStatus() { return api().why; }
 
-std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d, const std::string&) {
-    if (d.type == "web" || d.type == "vnc" || d.type == "rdp")
-        return std::make_unique<UnsupportedSource>("Web, VNC and RDP sources arrive in engine 0.2");
-    return std::make_unique<GstSource>(d);
+std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) { return std::make_unique<GstSource>(d); }
+std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std::make_unique<UnsupportedSource>(why); }
+
+std::unique_ptr<LiveSource> makeSource(const SourceDef& d) {
+    if (d.type == "web") return makeWebSource(d);
+    if (d.type == "vnc") return makeVncSource(d);
+    if (d.type == "rdp") return makeRdpSource(d);
+    return makeGstSource(d);
 }
 
 // Capture inputs as Windows sees them (Magewell cards appear here, as does a webcam on an office PC).
@@ -248,5 +291,30 @@ std::vector<std::string> listCaptureDevices() {
     }
     if (attr) attr->Release();
     MFShutdown();
+    return out;
+}
+
+// Windows audio endpoints: capture (HDMI audio from the Magewell cards, line-in, mic) or render (outputs).
+std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture) {
+    std::vector<std::pair<std::string, std::string>> out;
+    IMMDeviceEnumerator* en = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en)))) return out;
+    IMMDeviceCollection* col = nullptr;
+    if (SUCCEEDED(en->EnumAudioEndpoints(capture ? eCapture : eRender, DEVICE_STATE_ACTIVE, &col))) {
+        UINT n = 0; col->GetCount(&n);
+        for (UINT i = 0; i < n; ++i) {
+            IMMDevice* dev = nullptr;
+            if (FAILED(col->Item(i, &dev))) continue;
+            LPWSTR id = nullptr; IPropertyStore* ps = nullptr; PROPVARIANT pv; PropVariantInit(&pv);
+            if (SUCCEEDED(dev->GetId(&id)) && SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &ps)) && SUCCEEDED(ps->GetValue(PKEY_Device_FriendlyName, &pv)) && pv.vt == VT_LPWSTR)
+                out.emplace_back(narrow(id), narrow(pv.pwszVal));
+            PropVariantClear(&pv);
+            if (ps) ps->Release();
+            if (id) CoTaskMemFree(id);
+            dev->Release();
+        }
+        col->Release();
+    }
+    en->Release();
     return out;
 }

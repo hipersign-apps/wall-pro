@@ -24,6 +24,28 @@ jobs:
           cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64
           cmake --build build/engine --config Release
 
+      - name: Cache vcpkg packages (FreeRDP for the RDP helper)
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-freerdp-x64-windows-static-v1
+
+      - name: Build the RDP helper (FreeRDP, optional)
+        id: rdp
+        continue-on-error: true
+        timeout-minutes: 80
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "freerdp[core]:x64-windows-static"
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg could not build FreeRDP" }
+          cmake -S engine/rdp-helper -B build/rdp -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+          cmake --build build/rdp --config Release
+          if ($LASTEXITCODE -ne 0) { throw "WallRdp build failed" }
+
       - name: Publish the control server (self-contained, no .NET install needed)
         run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
 
@@ -32,8 +54,18 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/engine, dist/console | Out-Null
           Copy-Item build/engine/Release/WallEngine.exe dist/engine/
+          if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
           Copy-Item console/* dist/console/ -Recurse
           Copy-Item THIRD-PARTY-NOTICES.md dist/
+
+      - name: Get the WebView2 loader and runtime installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force deps | Out-Null
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40 -OutFile wv2.zip
+          Expand-Archive wv2.zip -DestinationPath wv2 -Force
+          Copy-Item wv2/build/native/x64/WebView2Loader.dll dist/engine/
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile deps/MicrosoftEdgeWebview2Setup.exe
 
       - name: Download the GStreamer video runtime to bundle
         shell: pwsh
@@ -53,17 +85,8 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $env:WALLPRO_DATA = "$env:RUNNER_TEMP\wpdata"
-          Start-Process dist/server/WallPro.Server.exe -WorkingDirectory dist/server
-          Start-Sleep -Seconds 25
-          $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-          Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/login -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}' -WebSession $s | Out-Null
-          $st = Invoke-RestMethod http://127.0.0.1:8080/api/state -WebSession $s
-          $st.engine | ConvertTo-Json -Depth 6
-          Invoke-WebRequest "http://127.0.0.1:8080/api/engine/snapshot?w=960" -WebSession $s -OutFile wall-snapshot.jpg
-          Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue
-          Stop-Process -Name WallPro.Server, WallEngine -Force -ErrorAction SilentlyContinue
-          if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }
+          if (Test-Path deps/gstreamer-runtime.msi) { Start-Process msiexec -ArgumentList '/i', 'deps\gstreamer-runtime.msi', '/qn', 'ADDLOCAL=ALL' -Wait }
+          ./tools/smoke-test.ps1
 
       - name: Build the installer (Inno Setup)
         shell: pwsh

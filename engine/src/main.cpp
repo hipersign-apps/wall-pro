@@ -169,16 +169,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
         double now = nowSeconds();
         if (needHello.exchange(false)) {
-            link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()}});
+            link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()}, {"rdp", GetFileAttributesW(L"WallRdp.exe") != INVALID_FILE_ATTRIBUTES}});
             lastDevices = 0; devices.clear(); devices.push_back("\x01");  // force a fresh device list
         }
         if (link.connected() && now - lastDevices > 30) {
             lastDevices = now;
             auto d = listCaptureDevices();
+            auto ain = listAudioDevices(true), aout = listAudioDevices(false);
+            for (auto& x : ain) d.push_back("in:" + x.first);
+            for (auto& x : aout) d.push_back("out:" + x.first);
             if (d != devices) {
                 devices = d;
-                json list = json::array(); for (auto& n : d) list.push_back({{"name", n}});
-                link.send({{"type", "devices"}, {"list", list}});
+                json list = json::array(), ji = json::array(), jo = json::array();
+                for (auto& n : listCaptureDevices()) list.push_back({{"name", n}});
+                for (auto& x : ain) ji.push_back({{"id", x.first}, {"name", x.second}});
+                for (auto& x : aout) jo.push_back({{"id", x.first}, {"name", x.second}});
+                link.send({{"type", "devices"}, {"list", list}, {"audioIn", ji}, {"audioOut", jo}});
             }
         }
         if (g_resize) { g_resize = false; g_r.resize(); }
@@ -193,7 +199,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             lastStatus = now;
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
-                       {"video", gstAvailable()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()}});
+                       {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()}});
         }
     }
     logLine("Wall Engine stopping");

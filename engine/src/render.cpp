@@ -92,9 +92,19 @@ void Renderer::resize() {
     createTarget();
 }
 
+void Renderer::applyAudio(const Scene& sc) {
+    // A source plays sound when at least one of its windows has audio on and the master is not muted.
+    std::map<std::string, bool> want;
+    for (const WinDef& w : sc.windows) if (w.audio) want[w.src.id] = true;
+    const double level = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
+    for (auto& [id, sl] : slots_)
+        if (sl.live) sl.live->setAudio(!sc.masterMute && want.count(id) > 0, level);
+}
+
 bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     (void)fps;
     ++tick_;
+    if (tick_ % 15 == 0) applyAudio(sc);
     if (!target_) return true;
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -141,7 +151,7 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     sl.live.reset();  // stops the old decoder first
     sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0;
     sl.def = d;
-    sl.live = makeGstSource(d, "");
+    sl.live = makeSource(d);
     return sl;
 }
 
@@ -327,7 +337,7 @@ json Renderer::sourceStates() const {
     for (auto& [id, sl] : slots_) {
         if (!sl.live) continue;
         std::string st = sl.live->state();
-        a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}});
+        a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}});
     }
     return a;
 }

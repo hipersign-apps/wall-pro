@@ -5,6 +5,9 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | Component | Use | Licence |
 | --- | --- | --- |
 | [GStreamer](https://gstreamer.freedesktop.org) runtime | Video and stream decoding. Installed separately by the official runtime installer and loaded as separate DLLs; not modified. | LGPL 2.1 or later |
+| [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) SDK and loader | Web page sources. The runtime is Microsoft's own and installed by its official installer. | BSD 3-clause (SDK) |
+| [FreeRDP](https://www.freerdp.com) 3 | RDP helper (WallRdp.exe), statically linked | Apache 2.0 |
+| [OpenSSL](https://www.openssl.org) 3 | Encryption in the RDP helper | Apache 2.0 |
 | [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 | JSON in the wall engine | MIT |
 | [.NET](https://dot.net) 8 runtime and ASP.NET Core | Control server | MIT |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) / SQLite | Configuration database | MIT / public domain |

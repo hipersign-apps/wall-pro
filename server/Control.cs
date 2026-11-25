@@ -26,6 +26,9 @@ public class Commands
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
+        "  AUDIO VOLUME <0-100>             master volume\n" +
+        "  AUDIO MUTE | AUDIO UNMUTE        master mute\n" +
+        "  AUDIO SOURCE <source id> | NONE  play the sound of that source's windows only\n" +
         "Short forms: status, layouts, recall <name>, sources, add <id> [n], clear, restart.";
 
     static List<string> Tokens(string line) =>
@@ -42,6 +45,7 @@ public class Commands
         else if (w0 == "WINDOW" && t.Count > 1 && t[1].ToUpperInvariant() == "ADD") { w0 = "ADD"; t.RemoveAt(0); }
         else if (w0 == "WALL" && t.Count > 1 && t[1].ToUpperInvariant() == "CLEAR") { w0 = "CLEAR"; t.RemoveAt(0); }
         else if (w0 == "ENGINE" && t.Count > 1 && t[1].ToUpperInvariant() == "RESTART") { w0 = "RESTART"; t.RemoveAt(0); }
+        else if (w0 == "AUDIO" && t.Count > 1) { w0 = "AUDIO_" + t[1].ToUpperInvariant(); t.RemoveAt(0); }
         var args = t.Skip(1).ToList();
 
         switch (w0)
@@ -104,6 +108,35 @@ public class Commands
                 if (who.Level < 2) return "ERR NotAllowed";
                 _sup.Restart(who);
                 return "OK engine restart requested";
+            case "AUDIO_VOLUME":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                if (args.Count == 0 || !int.TryParse(args[0], out var v) || v < 0 || v > 100) return "ERR use: AUDIO VOLUME <0-100>";
+                var s = _store.Settings; s.MasterVolume = v; _store.SaveSettings(s);
+                _store.Log(who, "Audio", $"Master volume {v}");
+                return $"OK volume {v}";
+            }
+            case "AUDIO_MUTE":
+            case "AUDIO_UNMUTE":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var s = _store.Settings; s.MasterMute = w0 == "AUDIO_MUTE"; _store.SaveSettings(s);
+                _store.Log(who, "Audio", s.MasterMute ? "Muted the wall" : "Unmuted the wall");
+                return s.MasterMute ? "OK muted" : "OK unmuted";
+            }
+            case "AUDIO_SOURCE":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                var id = args.FirstOrDefault() ?? "";
+                bool none = id.Equals("NONE", StringComparison.OrdinalIgnoreCase);
+                if (!none && lay.Wins.All(w => !w.Src.Equals(id, StringComparison.OrdinalIgnoreCase))) return $"ERR that source is not on the wall";
+                foreach (var w in lay.Wins) w.Aud = !none && w.Src.Equals(id, StringComparison.OrdinalIgnoreCase);
+                _store.SaveLayout(lay);
+                var name = none ? "nothing" : _store.Sources.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
+                _store.Log(who, "Audio", $"Wall sound from {name}");
+                return $"OK sound from {name}";
+            }
             default:
                 return $"ERR CommandNotFound \"{t[0]}\". Type HELP.";
         }

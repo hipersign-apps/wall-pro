@@ -1,8 +1,8 @@
 # Hipersign Wall Pro
 
 Video wall controller software for Hipersign V-Server controllers (HS-VSU UHD and HS-VSF FHD), replacing the
-white-labelled 4thewall Designer. Version 0.1 is the first working core: control server, web console and wall
-engine, built into one Windows installer by GitHub Actions.
+white-labelled 4thewall Designer. Control server, web console and wall engine, built into one Windows installer
+by GitHub Actions. Current version: 0.2 (adds web pages, VNC, RDP and audio).
 
 ## How it fits together
 
@@ -11,7 +11,8 @@ engine, built into one Windows installer by GitHub Actions.
 | Control server | `server/` (.NET 8) | REST API, web console host, users and roles, sources, layouts, schedules, event log, Telnet and RS232 control, starts and watches the engine. Data in one SQLite file. |
 | Wall engine | `engine/` (C++17, Direct3D 11 / Direct2D) | Draws the layout across all monitors, plays sources, reports status, sends live preview images. Restarted automatically if it ever stops. |
 | Web console | `console/` (HTML/JS) | The operator and admin interface, served by the control server on port 8080. |
-| Installer | `installer/` (Inno Setup) | Installs everything, the GStreamer video runtime, firewall rules and start at logon. |
+| RDP helper | `engine/rdp-helper/` (C, FreeRDP 3) | One process per RDP session, sharing the screen with the engine through shared memory. |
+| Installer | `installer/` (Inno Setup) | Installs everything, the GStreamer and WebView2 runtimes, firewall rules and start at logon. |
 
 The server owns all configuration; the engine only draws what it is sent over `127.0.0.1:5251`
 (see [docs/ENGINE-PROTOCOL.md](docs/ENGINE-PROTOCOL.md)).
@@ -29,22 +30,31 @@ The server owns all configuration; the engine only draws what it is sent over `1
 
 Arrange the monitors in Windows display settings in the same grid as the wall (for example 2×2).
 
-## What works in 0.1
+## What works
 
 - Sources: HDMI capture inputs (Magewell, detected automatically), RTSP/RTMP/HLS/UDP/SRT streams with a
   backup address and automatic reconnect, video files and images (upload in the console), test patterns.
+- **0.2:** web pages (Microsoft Edge WebView2, rendered at a chosen resolution, zoom, timed reload, no
+  scrollbars), VNC (view only, own RFB client: Raw, CopyRect, Hextile; None or VNC-password sign-in),
+  RDP (view only, FreeRDP helper process, user and domain sign-in).
+- **0.2 audio:** sound from video files, HLS/HTTP/UDP streams, web pages and HDMI inputs (each input mapped once
+  to its Windows audio input), master volume and mute, choice of output device, several windows mixed.
+  RTSP cameras play without sound.
 - Wall: any grid up to 8×8 displays, windows with move, resize, snap, crop, layers, captions and borders.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
-- Control: HTTP API with an API key, Telnet on port 23 and RS232, all with the same commands (`HELP`).
+  VNC and RDP passwords are encrypted with Windows DPAPI.
+- Control: HTTP API with an API key, Telnet on port 23 and RS232, all with the same commands (`HELP`),
+  including `AUDIO VOLUME`, `AUDIO MUTE` and `AUDIO SOURCE`.
 - Event log of every change, CSV download, configuration backup and restore.
 - Engine supervision: if the engine stops, it restarts within about a second and restores the layout.
 
-## Not in 0.1 yet
+## Not yet
 
-Web pages, VNC and RDP sources (0.2); audio routing and mixing; operator PC agent; wall streaming and
-soft KVM; multi-controller central manager; Magewell SDK low-latency capture (0.1 uses Windows Media
-Foundation); bezel compensation; HTTPS.
+Operator PC agent; wall streaming and soft KVM; multi-controller central manager; Magewell SDK low-latency
+capture (Windows Media Foundation for now); bezel compensation; HTTPS; audio level meters; smooth video
+inside web pages (web pages update as they repaint, which suits dashboards). Backups restored on another PC
+need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 
 ## Building
 

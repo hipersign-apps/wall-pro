@@ -53,6 +53,11 @@ public class Source
     public int Zoom { get; set; } = 100;
     public string? User { get; set; }
     public string? Secret { get; set; }
+    /// <summary>Web, VNC and RDP: the resolution the remote screen or page is rendered at.</summary>
+    public int Width { get; set; } = 1920;
+    public int Height { get; set; } = 1080;
+    /// <summary>HDMI inputs: the Windows audio capture endpoint carrying this input's sound.</summary>
+    public string? AudioDevice { get; set; }
     /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
     public string State { get; set; } = "idle";
     public string Fmt { get; set; } = "";
@@ -127,6 +132,10 @@ public class Settings
     /// <summary>auto: span all monitors when there are enough, otherwise a preview window. span | window.</summary>
     public string EngineMode { get; set; } = "auto";
     public string OnWall { get; set; } = "";
+    public int MasterVolume { get; set; } = 80;
+    public bool MasterMute { get; set; }
+    /// <summary>Windows audio output endpoint id; empty = the Windows default output.</summary>
+    public string AudioOut { get; set; } = "";
 }
 
 public class LogEntry

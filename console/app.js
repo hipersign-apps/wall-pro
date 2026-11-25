@@ -15,10 +15,11 @@ const ICON = {
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
   logs: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-  api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>'
+  api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -94,7 +95,7 @@ function connectWs() {
   let t = null;
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); return; }
+    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio' && !document.activeElement?.closest('#view')) renderAudio($('#view')); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
   };
   ws.onclose = () => { ws = null; if (!$('#app').hidden) setTimeout(connectWs, 2000); };
@@ -124,7 +125,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -157,9 +158,9 @@ const onWallNow = () => U.active === D.onWall && !(U.pending && !U.live);
 function setStyle(el, w) { const W = WW(), H = HH(); el.style.left = w.x / W * 100 + '%'; el.style.top = w.y / H * 100 + '%'; el.style.width = w.w / W * 100 + '%'; el.style.height = w.h / H * 100 + '%'; }
 function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
-  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
+  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
 }
-const stateLabel = s => s.type === 'pattern' ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available yet', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
+const stateLabel = s => s.type === 'pattern' ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
 const stateClass = s => s.type === 'pattern' || s.state === 'playing' || (s.state === 'idle' && (s.type === 'media' || s.type === 'image')) ? '' : s.state === 'idle' ? 'off' : 'warn';
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
@@ -277,6 +278,7 @@ function renderProps() {
   <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
+  <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
   <button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
@@ -286,6 +288,7 @@ function renderProps() {
   $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
   $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
   [0, 1, 2, 3].forEach(i => $('#pC' + i).onchange = e => upd(() => w.crop[i] = Math.max(0, Math.min(40, +e.target.value || 0)), `Cropped ${winName(w)}`));
+  $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
 }
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
 function step() { const d = D.wall; return U.snap === 'off' ? null : U.snap === 'display' ? [d.dw, d.dh] : U.snap === 'half' ? [d.dw / 2, d.dh / 2] : [d.dw / 4, d.dh / 4]; }
@@ -419,7 +422,7 @@ function renderSources(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video or image</label><input type="file" id="upl" accept="video/*,image/*" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
-  <p class="muted" style="font-size:13px">Web, VNC and RDP sources can be set up now; the engine shows them from version 0.2.</p>`;
+  <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC.</p>`;
   $('#sq').oninput = e => { const q = e.target.value.toLowerCase(); $('#stb').innerHTML = D.sources.filter(s => !q || (s.name + ' ' + s.addr).toLowerCase().includes(q)).map(row).join(''); };
   const up = $('#upl');
   if (up) up.onchange = async () => {
@@ -430,18 +433,27 @@ function renderSources(v) {
     up.value = '';
   };
 }
+const RES = [['1280x720', '1280×720'], ['1920x1080', '1920×1080'], ['2560x1440', '2560×1440'], ['3840x2160', '3840×2160']];
+const resSel = s => `<label class="f"><span>Resolution</span><select id="fRes">${RES.map(([k, l]) => `<option value="${k}"${k === (s.width || 1920) + 'x' + (s.height || 1080) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
 function srcFields(t, s = {}) {
   const v = k => esc(s[k] ?? '');
-  if (t === 'hdmi' || t === 'pattern' || t === 'media' || t === 'image') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
+  if (t === 'hdmi') {
+    const ins = D.engine.audioIn || [];
+    return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it and choose where its sound comes from.</p>
+    <label class="f"><span>Sound from</span><select id="fAd"><option value="">No sound</option>${ins.map(d => `<option value="${esc(d.id)}"${d.id === s.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>${ins.length ? '' : '<span class="muted" style="font-size:12.5px">No audio inputs reported by the engine yet.</span>'}`;
+  }
+  if (t === 'pattern' || t === 'media' || t === 'image') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
   if (t === 'stream') return `<label class="f"><span>Stream address</span><input type="text" id="fA" value="${v('addr')}" placeholder="rtsp://user:pass@10.20.1.40:554/main"></label><label class="f"><span>Backup address, used if the main stream fails</span><input type="text" id="fB" value="${v('backup')}" placeholder="rtsp://10.20.1.40:554/sub"></label><div class="g2"><label class="f"><span>Transport</span><select id="fTr"><option${s.transport === 'UDP' ? '' : ' selected'}>TCP</option><option${s.transport === 'UDP' ? ' selected' : ''}>UDP</option></select></label><label class="f"><span>Reconnect after, seconds</span><input type="number" id="fTo" value="${s.reconnectSec ?? 5}" min="1"></label></div><label class="ck"><input type="checkbox" id="fLl"${s.lowLatency === false ? '' : ' checked'}>Low latency (less buffering)</label>`;
-  if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2"><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label><label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label></div>`;
-  return `<label class="f"><span>Host and port</span><input type="text" id="fA" value="${v('addr')}" placeholder="${t === 'vnc' ? '10.20.5.15:5900' : '10.20.5.41:3389'}"></label><div class="g2"><label class="f"><span>User</span><input type="text" id="fU" value="${v('user')}" autocomplete="off"></label><label class="f"><span>Password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label></div>`;
+  if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2">${resSel(s)}<label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label></div><span class="muted" style="font-size:12.5px">The page is drawn at this resolution, then scaled into its window on the wall.</span>`;
+  if (t === 'vnc') return `<label class="f"><span>Host, with :port or :display if not 5900</span><input type="text" id="fA" value="${v('addr')}" placeholder="10.20.5.15:5900"></label><label class="f"><span>VNC password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label><span class="muted" style="font-size:12.5px">View only. The wall shows the remote screen at its own resolution.</span>`;
+  return `<label class="f"><span>Host, with :port if not 3389</span><input type="text" id="fA" value="${v('addr')}" placeholder="10.20.5.41"></label><div class="g2"><label class="f"><span>User (DOMAIN\\user for domain accounts)</span><input type="text" id="fU" value="${v('user')}" autocomplete="off"></label><label class="f"><span>Password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label></div>${resSel(s)}<span class="muted" style="font-size:12.5px">View only. Signing in starts a session on that PC as this user.</span>`;
 }
 function srcModal(s) {
   const edit = !!s, t0 = s ? s.type : 'stream';
   modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
-    const body = { name: $('#fN').value, type: t, addr: $('#fA')?.value ?? s?.addr ?? '', backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null };
+    const body = { name: $('#fN').value, type: t, addr: $('#fA')?.value ?? s?.addr ?? '', backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
+      width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
   }, edit ? 'Save' : 'Add source');
@@ -497,6 +509,38 @@ function renderEngineBits() {
   const e = $('#engineCard'); if (e) e.innerHTML = engineCard();
 }
 
+// ---------- audio ----------
+function renderAudio(v) {
+  const s = D.settings, ow = lay(D.onWall), outs = D.engine.audioOut || [], st = D.engine.status || {};
+  const srcAudio = id => (st.sources || []).find(x => x.id === id);
+  const rows = (ow?.wins || []).slice().sort((a, b) => a.z - b.z).map(w => {
+    const so = src(w.src), live = srcAudio(w.src);
+    const can0 = so && !['pattern', 'image', 'vnc', 'rdp'].includes(so.type) && !(so.type === 'stream' && /^rtsps?:/i.test(so.addr)) && !(so.type === 'hdmi' && !so.audioDevice);
+    const why = !so ? '' : so.type === 'hdmi' && !so.audioDevice ? 'Choose its sound input below' : ['vnc', 'rdp'].includes(so.type) ? 'Remote screens carry no sound' : so.type === 'stream' && /^rtsps?:/i.test(so.addr) ? 'RTSP cameras play without sound' : ['pattern', 'image'].includes(so.type) ? 'No sound' : '';
+    return `<tr><td><span class="tile" style="background:${so ? TCOL[so.type] : '#555'}">${so ? TSHORT[so.type] : ''}</span></td><td><b>${esc(winName(w))}</b></td><td>${can0 ? `<label class="sw"><input type="checkbox" data-aud="${esc(w.id)}"${w.aud ? ' checked' : ''}${can(1) ? '' : ' disabled'} aria-label="Sound from ${esc(winName(w))}">${w.aud ? 'Playing' : 'Off'}</label>` : `<span class="muted">${why}</span>`}</td><td class="muted">${live && w.aud ? (live.state === 'playing' ? 'Live' : esc(live.state)) : ''}</td></tr>`;
+  }).join('');
+  const hd = D.sources.filter(x => x.type === 'hdmi'), ins = D.engine.audioIn || [];
+  v.innerHTML = `<div class="pghead"><div><h1>Audio</h1><p>${s.masterMute ? 'The wall is muted' : `Wall volume ${s.masterVolume}%`} · output ${esc((outs.find(o => o.id === s.audioOut) || {}).name || 'Windows default')}</p></div></div>
+  <div class="two"><div class="panel card"><h3>Wall output</h3>
+    <label class="f"><span>Volume <b id="volv">${s.masterVolume}%</b></span><input type="range" id="vol" min="0" max="100" value="${s.masterVolume}"${can(1) ? '' : ' disabled'} style="width:100%;accent-color:var(--acc)"></label>
+    <div class="row"><button class="btn${s.masterMute ? ' dan' : ''}" id="mute"${can(1) ? '' : ' disabled'}>${s.masterMute ? 'Unmute the wall' : 'Mute the wall'}</button></div>
+    <label class="f"><span>Plays through</span><select id="aout"${can(1) ? '' : ' disabled'}><option value="">Windows default output</option>${outs.map(o => `<option value="${esc(o.id)}"${o.id === s.audioOut ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+    ${D.engine.connected ? '' : '<div class="off-note">The wall engine is not connected, so audio devices are unknown.</div>'}</div>
+  <div class="panel card"><h3>Sound from windows on the wall</h3><p class="muted" style="margin:0">${esc(ow?.name || '')}: turn on the windows whose sound should play. Several at once are mixed.</p>
+    <div class="scroll"><table><tbody>${rows || '<tr><td class="muted">No windows on the wall.</td></tr>'}</tbody></table></div></div></div>
+  ${can(2) ? `<div class="sec"><h2>Sound for HDMI inputs</h2><p class="muted" style="margin:-4px 0 10px">Each Magewell input also appears in Windows as an audio input. Match them here once.</p>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Input</th><th>Video device</th><th>Sound from</th></tr></thead><tbody>${hd.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="addr">${esc(x.addr)}</td><td><select data-ad="${esc(x.id)}" aria-label="Sound for ${esc(x.name)}"><option value="">No sound</option>${ins.map(d => `<option value="${esc(d.id)}"${d.id === x.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No HDMI inputs detected.</td></tr>'}</tbody></table></div></div>` : ''}`;
+  const vol = $('#vol'); let t;
+  if (vol) { vol.oninput = () => { $('#volv').textContent = vol.value + '%'; clearTimeout(t); t = setTimeout(() => api('PUT', '/api/audio', { volume: +vol.value }).catch(fail), 150); }; }
+  const m = $('#mute'); if (m) m.onclick = () => api('PUT', '/api/audio', { mute: !s.masterMute }).catch(fail);
+  const ao = $('#aout'); if (ao) ao.onchange = () => api('PUT', '/api/audio', { out: ao.value }).catch(fail);
+  $$('[data-aud]').forEach(i => i.onchange = () => {
+    const l = lay(D.onWall), w = l.wins.find(x => x.id === i.dataset.aud); w.aud = i.checked;
+    api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(`Sound ${i.checked ? 'on' : 'off'} for ${winName(w)}`) }).catch(fail);
+  });
+  $$('[data-ad]').forEach(sel => sel.onchange = () => { const x = src(sel.dataset.ad); api('PUT', '/api/sources/' + x.id, { ...x, audioDevice: sel.value, secret: null }).then(() => toast('Saved')).catch(fail); });
+}
+
 // ---------- users ----------
 function renderUsers(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change</p></div><div class="row"><button class="btn" data-act="pw">Change my password</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
@@ -514,7 +558,7 @@ let LOGS = [];
 async function renderLogs(v) {
   if (!$('#lb')) {
     v.innerHTML = `<div class="pghead"><div><h1>Event log</h1><p>Every change by people, schedules, control systems and the system itself</p></div><button class="btn" data-act="csv">Download CSV</button></div>
-    <div class="row" style="margin-bottom:10px"><input type="search" id="lq" placeholder="Search events or users" style="max-width:280px" value="${esc(U.logQ)}" aria-label="Search log"><select id="lc" style="width:auto" aria-label="Category">${['All', 'Layout', 'Window', 'Source', 'Schedule', 'User', 'Display', 'Engine', 'System'].map(c => `<option${c === U.logCat ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="row" style="margin-bottom:10px"><input type="search" id="lq" placeholder="Search events or users" style="max-width:280px" value="${esc(U.logQ)}" aria-label="Search log"><select id="lc" style="width:auto" aria-label="Category">${['All', 'Layout', 'Window', 'Source', 'Schedule', 'User', 'Display', 'Audio', 'Engine', 'System'].map(c => `<option${c === U.logCat ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>User</th><th>Category</th><th>Event</th><th>Result</th></tr></thead><tbody id="lb"></tbody></table></div>`;
     let t; $('#lq').oninput = e => { U.logQ = e.target.value; clearTimeout(t); t = setTimeout(() => renderLogs(v), 250); };
     $('#lc').onchange = e => { U.logCat = e.target.value; renderLogs(v); };
@@ -527,7 +571,7 @@ async function renderLogs(v) {
 function engineCard() {
   const e = D.engine, st = e.status || {};
   return `<h3>Wall engine <span class="pill ${e.connected ? '' : 'bad'}">${e.connected ? 'Running' : 'Not connected'}</span></h3>
-  <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
+  <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Web pages</dt><dd>${esc(st.web || '–')}</dd><dt>RDP</dt><dd>${e.connected ? (e.rdpHelper ? 'RDP helper installed' : 'RDP helper not installed') : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
   ${can(2) ? `<div class="row"><button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button></div>` : ''}`;
 }
 function renderSystem(v) {
@@ -568,7 +612,9 @@ function renderApi(v) {
     ['Recall a layout', `curl -X POST http://${location.host}/api/recall -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"layout\\":\\"${lay(D.onWall)?.name || 'Operations'}\\"}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || 'Operations'}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || ''}"`],
     ['Run any command', `curl -X POST http://${location.host}/api/command -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"cmd\\":\\"STATUS?\\"}"`, 'STATUS?', 'STATUS?'],
     ['Add a source to display 2', '', `WINDOW ADD ${D.sources[0]?.id || 'id'} DISPLAY 2`, `WINDOW ADD ${D.sources[0]?.id || 'id'} DISPLAY 2`],
-    ['List layouts', '', 'LAYOUT LIST', 'LAYOUT LIST']];
+    ['List layouts', '', 'LAYOUT LIST', 'LAYOUT LIST'],
+    ['Set the wall volume', `curl -X PUT http://${location.host}/api/audio -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"volume\\":60}"`, 'AUDIO VOLUME 60', 'AUDIO VOLUME 60'],
+    ['Mute the wall', '', 'AUDIO MUTE', 'AUDIO MUTE']];
   v.innerHTML = `<div class="pghead"><div><h1>API and control</h1><p>The same commands work here, over Telnet ${tp ? `(${esc(host)} port ${tp})` : '(off)'}, over RS232 ${D.settings.serialPort ? '(' + esc(D.settings.serialPort) + ')' : '(off)'} and over HTTP with the API key.</p></div></div>
   <div class="two"><div><div class="term" id="term" aria-live="polite"></div><form class="cmd" id="cmdf"><input type="text" id="cmdi" placeholder="Type a command, e.g. STATUS?" aria-label="Command" autocomplete="off"><button class="btn pri">Run</button></form></div>
   <div class="ref">${REF.map(([t, rest, tel, run]) => `<div class="it"><b>${t}</b>${rest ? `<code>${esc(rest)}</code>` : ''}<code>${esc(tel)}</code><div class="row"><button class="btn sm" data-act="apirun" data-txt="${esc(run)}">Run here</button>${rest ? `<button class="btn sm" data-act="copy" data-txt="${esc(rest)}">Copy HTTP</button>` : ''}<button class="btn sm" data-act="copy" data-txt="${esc(tel)}">Copy command</button></div></div>`).join('')}</div></div>`;

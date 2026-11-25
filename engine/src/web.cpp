@@ -1,0 +1,309 @@
+// Web page sources through Microsoft Edge WebView2 (part of Windows 10/11).
+// Each page runs in its own WebView2 inside a hidden off-screen window on one shared "web" thread.
+// Frames come from the DevTools screencast (a JPEG each time the page repaints); if a page sends none,
+// a still picture is taken once a second instead. The page renders at the source resolution and is
+// then scaled into its wall window like any other source.
+#include "engine.h"
+#include <objidl.h>
+#include "../third_party/webview2/WebView2.h"
+#include <chrono>
+
+// ---------- JPEG decode (shared with the RDP and web sources) ----------
+bool decodeJpeg(const uint8_t* data, size_t n, std::vector<uint8_t>& bgra, int& w, int& h) {
+    static thread_local Com<IWICImagingFactory> wic;
+    if (!wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), reinterpret_cast<void**>(wic.put())))) return false;
+    Com<IWICStream> st; Com<IWICBitmapDecoder> dec; Com<IWICBitmapFrameDecode> fr; Com<IWICFormatConverter> conv;
+    if (FAILED(wic->CreateStream(st.put())) || FAILED(st->InitializeFromMemory(const_cast<BYTE*>(data), DWORD(n))) ||
+        FAILED(wic->CreateDecoderFromStream(st.get(), nullptr, WICDecodeMetadataCacheOnDemand, dec.put())) ||
+        FAILED(dec->GetFrame(0, fr.put())) || FAILED(wic->CreateFormatConverter(conv.put())) ||
+        FAILED(conv->Initialize(fr.get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) return false;
+    UINT uw = 0, uh = 0; conv->GetSize(&uw, &uh);
+    if (!uw || !uh) return false;
+    bgra.resize(size_t(uw) * uh * 4);
+    if (FAILED(conv->CopyPixels(nullptr, uw * 4, UINT(bgra.size()), bgra.data()))) return false;
+    w = int(uw); h = int(uh);
+    return true;
+}
+
+namespace {
+
+std::vector<uint8_t> unbase64(const std::string& s) {
+    static int8_t T[256]; static bool init = false;
+    if (!init) { memset(T, -1, sizeof T); const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for (int i = 0; i < 64; ++i) T[uint8_t(a[i])] = int8_t(i); init = true; }
+    std::vector<uint8_t> out; out.reserve(s.size() * 3 / 4);
+    uint32_t acc = 0; int bits = 0;
+    for (unsigned char c : s) {
+        if (T[c] < 0) continue;
+        acc = acc << 6 | uint32_t(T[c]); bits += 6;
+        if (bits >= 8) { bits -= 8; out.push_back(uint8_t(acc >> bits)); }
+    }
+    return out;
+}
+
+// A COM callback object for one WebView2 handler interface, wrapping a std::function.
+template <class I, class Sig> class Cb;
+template <class I, class... A> class Cb<I, HRESULT(A...)> : public I {
+public:
+    Cb(const IID& iid, std::function<HRESULT(A...)> f) : iid_(iid), fn_(std::move(f)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (IsEqualIID(riid, iid_) || IsEqualIID(riid, IID_IUnknown)) { *ppv = static_cast<I*>(this); AddRef(); return S_OK; }
+        *ppv = nullptr; return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override { ULONG r = --ref_; if (!r) delete this; return r; }
+    HRESULT STDMETHODCALLTYPE Invoke(A... a) override { return fn_(a...); }
+private:
+    virtual ~Cb() = default;
+    const IID& iid_;
+    std::function<HRESULT(A...)> fn_;
+    std::atomic<ULONG> ref_{1};
+};
+template <class I, class Sig, class F> I* cb(const IID& iid, F f) { return new Cb<I, Sig>(iid, std::function<Sig>(std::move(f))); }
+
+using CreateEnvFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
+
+// Shared between the render thread (reads frames, sets mute) and the web thread (owns WebView2).
+struct WebState {
+    SourceDef def;
+    FrameStore fs;
+    std::atomic<bool> gone{false}, mute{true};
+    // web thread only
+    HWND hwnd = nullptr;
+    ICoreWebView2Controller* ctl = nullptr;
+    ICoreWebView2* wv = nullptr;
+    bool created = false, screencast = false, capturing = false, applied = false, appliedMute = true;
+    double navAt = 0, lastReload = 0, lastShot = 0;
+};
+
+class WebHost {
+public:
+    static WebHost& get() { static WebHost h; return h; }
+    void add(const std::shared_ptr<WebState>& s) {
+        std::lock_guard<std::mutex> g(mu_);
+        incoming_.push_back(s);
+        if (!th_.joinable()) th_ = std::thread([this] { run(); });
+    }
+    std::string status() { std::lock_guard<std::mutex> g(mu_); return status_; }
+
+private:
+    void setStatus(const std::string& s) { std::lock_guard<std::mutex> g(mu_); status_ = s; }
+
+    void run() {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"HipersignWallWeb";
+        RegisterClassExW(&wc);
+        // Keep pages painting although their windows are off screen.
+        SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            L"--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "
+            L"--disable-background-timer-throttling --autoplay-policy=no-user-gesture-required");
+        startEnvironment();
+        while (true) {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+            tick();
+        }
+    }
+
+    void startEnvironment() {
+        wchar_t path[MAX_PATH]; GetModuleFileNameW(nullptr, path, MAX_PATH);
+        std::wstring dir(path); dir = dir.substr(0, dir.find_last_of(L'\\'));
+        HMODULE loader = LoadLibraryW((dir + L"\\WebView2Loader.dll").c_str());
+        if (!loader) loader = LoadLibraryW(L"WebView2Loader.dll");
+        auto create = loader ? reinterpret_cast<CreateEnvFn>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions")) : nullptr;
+        if (!create) { failed_ = true; setStatus("WebView2Loader.dll is missing next to WallEngine.exe"); return; }
+        wchar_t pd[MAX_PATH]; GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+        std::wstring data = std::wstring(pd) + L"\\Hipersign\\WallPro\\webview";
+        HRESULT hr = create(nullptr, data.c_str(), nullptr,
+            cb<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT(HRESULT, ICoreWebView2Environment*)>(
+                IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, [this](HRESULT r, ICoreWebView2Environment* env) -> HRESULT {
+                    if (FAILED(r) || !env) { failed_ = true; setStatus("WebView2 could not start (0x" + hex(r) + ")"); return S_OK; }
+                    env->AddRef(); env_ = env; setStatus("WebView2 ready");
+                    return S_OK;
+                }));
+        if (FAILED(hr)) {
+            failed_ = true;
+            setStatus(hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? "The Microsoft Edge WebView2 runtime is not installed" : "WebView2 could not start (0x" + hex(hr) + ")");
+        }
+    }
+
+    static std::string hex(HRESULT h) { char b[16]; snprintf(b, sizeof b, "%08lx", static_cast<unsigned long>(h)); return b; }
+    static double now() { return nowSeconds(); }
+
+    void tick() {
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            for (auto& s : incoming_) all_.push_back(s);
+            incoming_.clear();
+        }
+        for (auto it = all_.begin(); it != all_.end();) {
+            auto& s = *it;
+            if (s->gone) { destroy(*s); it = all_.erase(it); continue; }
+            if (failed_) { s->fs.set("unsupported", status()); ++it; continue; }
+            if (env_ && !s->created) create(s);
+            if (s->wv) service(s);
+            ++it;
+        }
+    }
+
+    void create(const std::shared_ptr<WebState>& s) {
+        s->created = true;
+        int w = std::max(320, s->def.width), h = std::max(180, s->def.height);
+        int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 200;
+        s->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"HipersignWallWeb", L"", WS_POPUP, x, 0, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ShowWindow(s->hwnd, SW_SHOWNOACTIVATE);
+        s->fs.set("connecting", "Starting the browser");
+        std::shared_ptr<WebState> keep = s;
+        env_->CreateCoreWebView2Controller(s->hwnd,
+            cb<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT(HRESULT, ICoreWebView2Controller*)>(
+                IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, [this, keep, w, h](HRESULT r, ICoreWebView2Controller* ctl) -> HRESULT {
+                    if (FAILED(r) || !ctl) { keep->fs.set("error", "Browser failed to start (0x" + hex(r) + ")"); return S_OK; }
+                    ctl->AddRef(); keep->ctl = ctl;
+                    if (keep->gone) return S_OK;
+                    setup(keep, w, h);
+                    return S_OK;
+                }));
+    }
+
+    void setup(const std::shared_ptr<WebState>& self, int w, int h) {
+        WebState& s = *self;
+        ICoreWebView2Controller3* c3 = nullptr;
+        if (SUCCEEDED(s.ctl->QueryInterface(IID_ICoreWebView2Controller3, reinterpret_cast<void**>(&c3))) && c3) {
+            c3->put_ShouldDetectMonitorScaleChanges(FALSE);
+            c3->put_RasterizationScale(1.0);  // the page renders at exactly the source resolution
+            c3->Release();
+        }
+        RECT b{0, 0, w, h};
+        s.ctl->put_Bounds(b);
+        s.ctl->put_IsVisible(TRUE);
+        s.ctl->put_ZoomFactor(std::max(0.25, std::min(4.0, s.def.zoom / 100.0)));
+        if (FAILED(s.ctl->get_CoreWebView2(&s.wv)) || !s.wv) { s.fs.set("error", "Browser unavailable"); return; }
+        ICoreWebView2Settings* st = nullptr;
+        if (SUCCEEDED(s.wv->get_Settings(&st)) && st) {
+            st->put_AreDefaultContextMenusEnabled(FALSE); st->put_IsStatusBarEnabled(FALSE);
+            st->put_IsZoomControlEnabled(FALSE); st->put_AreDefaultScriptDialogsEnabled(FALSE);
+            st->Release();
+        }
+        // No scrollbars on the wall.
+        s.wv->AddScriptToExecuteOnDocumentCreated(
+            L"(function(){var f=function(){var s=document.createElement('style');s.textContent='::-webkit-scrollbar{display:none!important}html,body{scrollbar-width:none!important}';(document.head||document.documentElement).appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',f);else f();})();",
+            nullptr);
+        std::shared_ptr<WebState> sp = self;  // handlers keep the state alive until WebView2 lets go of them
+        EventRegistrationToken tok{};
+        s.wv->add_NavigationCompleted(
+            cb<ICoreWebView2NavigationCompletedEventHandler, HRESULT(ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*)>(
+                IID_ICoreWebView2NavigationCompletedEventHandler, [sp](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
+                    BOOL ok = FALSE; a->get_IsSuccess(&ok);
+                    if (!ok) {
+                        COREWEBVIEW2_WEB_ERROR_STATUS e = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN; a->get_WebErrorStatus(&e);
+                        sp->fs.set("error", "Page did not load (error " + std::to_string(int(e)) + ")");
+                    }
+                    return S_OK;
+                }), &tok);
+        ICoreWebView2DevToolsProtocolEventReceiver* rcv = nullptr;
+        if (SUCCEEDED(s.wv->GetDevToolsProtocolEventReceiver(L"Page.screencastFrame", &rcv)) && rcv) {
+            ICoreWebView2* wv = s.wv;
+            rcv->add_DevToolsProtocolEventReceived(
+                cb<ICoreWebView2DevToolsProtocolEventReceivedEventHandler, HRESULT(ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs*)>(
+                    IID_ICoreWebView2DevToolsProtocolEventReceivedEventHandler, [sp, wv](ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* a) -> HRESULT {
+                        LPWSTR js = nullptr;
+                        if (FAILED(a->get_ParameterObjectAsJson(&js)) || !js) return S_OK;
+                        std::string s8 = narrow(js); CoTaskMemFree(js);
+                        try {
+                            json j = json::parse(s8);
+                            std::string ack = "{\"sessionId\":" + std::to_string(j.value("sessionId", 0)) + "}";
+                            wv->CallDevToolsProtocolMethod(L"Page.screencastFrameAck", widen(ack).c_str(), nullptr);
+                            auto bytes = unbase64(j.value("data", std::string()));
+                            std::vector<uint8_t> px; int w = 0, h = 0;
+                            if (decodeJpeg(bytes.data(), bytes.size(), px, w, h)) {
+                                sp->fs.put(px.data(), w, h, w * 4);
+                                sp->fs.set("playing", std::to_string(w) + "\xC3\x97" + std::to_string(h));
+                                sp->screencast = true;
+                            }
+                        } catch (...) {}
+                        return S_OK;
+                    }), &tok);
+            rcv->Release();
+        }
+        s.wv->Navigate(widen(s.def.uri).c_str());
+        s.navAt = s.lastReload = now();
+        std::string params = "{\"format\":\"jpeg\",\"quality\":85,\"maxWidth\":" + std::to_string(w) + ",\"maxHeight\":" + std::to_string(h) + ",\"everyNthFrame\":1}";
+        s.wv->CallDevToolsProtocolMethod(L"Page.enable", L"{}", nullptr);
+        s.wv->CallDevToolsProtocolMethod(L"Page.startScreencast", widen(params).c_str(), nullptr);
+        s.fs.set("connecting", "Loading " + s.def.uri);
+    }
+
+    void service(const std::shared_ptr<WebState>& self) {
+        WebState& s = *self;
+        double t = now();
+        bool mute = s.mute;
+        if (!s.applied || mute != s.appliedMute) {
+            ICoreWebView2_8* w8 = nullptr;
+            if (SUCCEEDED(s.wv->QueryInterface(IID_ICoreWebView2_8, reinterpret_cast<void**>(&w8))) && w8) { w8->put_IsMuted(mute ? TRUE : FALSE); w8->Release(); }
+            s.applied = true; s.appliedMute = mute;
+        }
+        if (s.def.reload > 0 && t - s.lastReload >= s.def.reload) { s.wv->Reload(); s.lastReload = t; }
+        // A page that never repaints sends no screencast frames: take a still picture once a second.
+        if (!s.screencast && !s.capturing && t - s.navAt > 3 && t - s.lastShot > 1) {
+            s.lastShot = t;
+            IStream* stm = nullptr;
+            if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stm)) || !stm) return;
+            s.capturing = true;
+            std::shared_ptr<WebState> sp = self;
+            HRESULT hr = s.wv->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, stm,
+                cb<ICoreWebView2CapturePreviewCompletedHandler, HRESULT(HRESULT)>(IID_ICoreWebView2CapturePreviewCompletedHandler, [sp, stm](HRESULT r) -> HRESULT {
+                    sp->capturing = false;
+                    if (SUCCEEDED(r)) {
+                        HGLOBAL hg = nullptr; GetHGlobalFromStream(stm, &hg);
+                        STATSTG st{}; stm->Stat(&st, STATFLAG_NONAME);
+                        if (hg && st.cbSize.QuadPart > 0) {
+                            auto* p = static_cast<const uint8_t*>(GlobalLock(hg));
+                            std::vector<uint8_t> px; int w = 0, h = 0;
+                            if (p && decodeJpeg(p, size_t(st.cbSize.QuadPart), px, w, h)) {
+                                sp->fs.put(px.data(), w, h, w * 4);
+                                if (sp->fs.state() != "error") sp->fs.set("playing", std::to_string(w) + "\xC3\x97" + std::to_string(h));
+                            }
+                            GlobalUnlock(hg);
+                        }
+                    }
+                    stm->Release();
+                    return S_OK;
+                }));
+            if (FAILED(hr)) { s.capturing = false; stm->Release(); }
+        }
+    }
+
+    void destroy(WebState& s) {
+        if (s.wv) { s.wv->Release(); s.wv = nullptr; }
+        if (s.ctl) { s.ctl->Close(); s.ctl->Release(); s.ctl = nullptr; }
+        if (s.hwnd) { DestroyWindow(s.hwnd); s.hwnd = nullptr; }
+    }
+
+    std::mutex mu_;
+    std::thread th_;
+    std::vector<std::shared_ptr<WebState>> incoming_, all_;
+    std::string status_ = "WebView2 not started";
+    ICoreWebView2Environment* env_ = nullptr;
+    std::atomic<bool> failed_{false};
+};
+
+class WebSource : public LiveSource {
+public:
+    explicit WebSource(const SourceDef& d) : st_(std::make_shared<WebState>()) {
+        st_->def = d; st_->fs.set("connecting", "Starting the browser");
+        WebHost::get().add(st_);
+    }
+    ~WebSource() override { st_->gone = true; }
+    bool latest(Frame& out, uint64_t have) override { return st_->fs.get(out, have); }
+    std::string state() const override { return st_->fs.state(); }
+    std::string detail() const override { return st_->fs.detail(); }
+    void setAudio(bool on, double) override { st_->mute = !on; }  // WebView2 can mute, not set a level
+    bool hasAudio() const override { return true; }
+private:
+    std::shared_ptr<WebState> st_;
+};
+
+}  // namespace
+
+std::unique_ptr<LiveSource> makeWebSource(const SourceDef& d) { return std::make_unique<WebSource>(d); }
+std::string webStatus() { return WebHost::get().status(); }

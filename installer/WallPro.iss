@@ -7,7 +7,7 @@
 
 #define AppName "Hipersign Wall Pro"
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -47,6 +47,7 @@ Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef WithGStreamer
 Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{tmp}"; Flags: deleteafterinstall
 #endif
+Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\Wall Pro console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
@@ -62,6 +63,7 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 #ifdef WithGStreamer
 Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
 #endif
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime for web page sources..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
@@ -70,6 +72,7 @@ Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallEngine.exe"; Flags: runhidden; RunOnceId: "KillEngine"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallRdp.exe"; Flags: runhidden; RunOnceId: "KillRdp"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden; RunOnceId: "FwConsole"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
 
@@ -80,6 +83,14 @@ begin
         and (not FileExists('C:\gstreamer\1.0\msvc_x86_64\bin\gstreamer-1.0-0.dll'));
 end;
 
+function NeedWebView2: Boolean;
+var V: String;
+begin
+  Result := FileExists(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'));
+  if Result and RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V)
+     and (V <> '') and (V <> '0.0.0.0') then Result := False;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var R: Integer;
 begin
@@ -88,5 +99,6 @@ begin
     // Stop a running copy so its files can be replaced during an upgrade.
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallPro.Server.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallEngine.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallRdp.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
   end;
 end;

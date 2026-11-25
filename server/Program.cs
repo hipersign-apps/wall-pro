@@ -74,12 +74,13 @@ static string Clean(string? s, int max = 200) => (s ?? "").Trim() is var t && t.
 object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
-    s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt
+    s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice
 };
 
 object EngineView() => new
 {
     connected = link.Connected, version = link.Version, supervised = sup.Enabled, restarts = sup.Restarts,
+    rdpHelper = link.RdpHelper, gstreamer = link.GStreamer, audioIn = link.AudioIn, audioOut = link.AudioOut,
     since = link.ConnectedAt?.ToString("o"), status = link.Status
 };
 
@@ -96,7 +97,8 @@ object StateFor(Actor a) => new
     {
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
         telnetPassword = a.Level >= 3 ? store.Settings.TelnetPassword : null, store.Settings.SerialPort, store.Settings.SerialBaud,
-        apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode
+        apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
+        store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut
     },
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir }
@@ -218,13 +220,18 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     if (s.Type == SourceTypes.Web && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, "^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         return Bad("Web addresses start with http:// or https://");
     s.ReconnectSec = Math.Clamp(s.ReconnectSec, 1, 300); s.Zoom = Math.Clamp(s.Zoom, 25, 400); s.Reload = Math.Clamp(s.Reload, 0, 86400);
+    s.Width = Math.Clamp(s.Width == 0 ? 1920 : s.Width, 640, 3840); s.Height = Math.Clamp(s.Height == 0 ? 1080 : s.Height, 480, 2160);
+    s.User = string.IsNullOrWhiteSpace(s.User) ? null : Clean(s.User, 120);
+    s.AudioDevice = string.IsNullOrWhiteSpace(s.AudioDevice) ? null : Clean(s.AudioDevice, 300);
+    if (s.Type is SourceTypes.Vnc or SourceTypes.Rdp && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^[A-Za-z0-9.\-_\[\]:]+$"))
+        return Bad("Enter a host name or IP address, optionally with :port");
     if (old != null)
     {
         if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern) { s.Type = old.Type; s.Addr = old.Addr; }
-        if (string.IsNullOrEmpty(s.Secret)) s.Secret = old.Secret;
+        s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
     }
-    else { s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; }
+    else { s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); }
     store.SaveSource(s);
     store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");
     return Results.Ok(SourceView(s));
@@ -337,6 +344,16 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
     link.SendScene();
     return Results.Ok(new { ok = true, restartNeeded = b.TryGetProperty("telnetPort", out _) || b.TryGetProperty("serialPort", out _) });
+});
+app.MapPut("/api/audio", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Settings; var what = new List<string>();
+    if (b.TryGetProperty("volume", out var v)) { s.MasterVolume = Math.Clamp(v.GetInt32(), 0, 100); what.Add($"volume {s.MasterVolume}"); }
+    if (b.TryGetProperty("mute", out var m)) { s.MasterMute = m.GetBoolean(); what.Add(s.MasterMute ? "muted" : "unmuted"); }
+    if (b.TryGetProperty("out", out var o)) { s.AudioOut = Clean(o.GetString(), 300); what.Add("output changed"); }
+    store.SaveSettings(s); store.Log(a, "Audio", "Wall audio: " + string.Join(", ", what));
+    return Results.Ok(new { ok = true });
 });
 app.MapPost("/api/engine/restart", (HttpContext c) =>
 {
