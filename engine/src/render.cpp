@@ -21,7 +21,7 @@ double nowSeconds() {
 
 D2D1_COLOR_F hexColor(const std::string& hex, float alpha) {
     unsigned r = 0, g = 0, b = 0;
-    if (hex.size() == 7 && hex[0] == '#' && sscanf(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b) == 3)
+    if (hex.size() == 7 && hex[0] == '#' && sscanf_s(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b) == 3)
         return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, alpha);
     return D2D1::ColorF(0, 0, 0, alpha);
 }
@@ -246,13 +246,13 @@ void Renderer::drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT
     dc->DrawText(t.c_str(), UINT32(t.size()), f.get(), r, brush_.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
-void Renderer::drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& small, bool spinner) {
+void Renderer::drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& sub, bool spinner) {
     brush_->SetColor(kSlate); dc->FillRectangle(r, brush_.get());
     const float w = r.right - r.left, h = r.bottom - r.top, cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     const float fs = std::max(16.f, std::min(w, h * 1.78f) * 0.045f);
     drawText(dc, big, D2D1::RectF(r.left, cy - fs * 0.9f, r.right, cy + fs * 0.6f), fs, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    if (!small.empty())
-        drawText(dc, small, D2D1::RectF(r.left + w * 0.05f, cy + fs * 0.7f, r.right - w * 0.05f, cy + fs * 3.2f), fs * 0.5f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    if (!sub.empty())
+        drawText(dc, sub, D2D1::RectF(r.left + w * 0.05f, cy + fs * 0.7f, r.right - w * 0.05f, cy + fs * 3.2f), fs * 0.5f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     if (spinner) {
         double t = nowSeconds() - t0_;
         float rad = fs * 0.7f, y = cy - fs * 2.2f;
