@@ -1,0 +1,95 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    permissions:
+      contents: write   # to attach the installer to a release when a v* tag is pushed
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build the wall engine (MSVC, static runtime)
+        run: |
+          cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64
+          cmake --build build/engine --config Release
+
+      - name: Publish the control server (self-contained, no .NET install needed)
+        run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
+
+      - name: Stage files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/engine, dist/console | Out-Null
+          Copy-Item build/engine/Release/WallEngine.exe dist/engine/
+          Copy-Item console/* dist/console/ -Recurse
+          Copy-Item THIRD-PARTY-NOTICES.md dist/
+
+      - name: Download the GStreamer video runtime to bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force deps | Out-Null
+          $ok = $false
+          foreach ($v in '1.26.10', '1.26.8', '1.26.4') {
+            try {
+              Invoke-WebRequest "https://gstreamer.freedesktop.org/data/pkg/windows/$v/msvc/gstreamer-1.0-msvc-x86_64-$v.msi" -OutFile deps/gstreamer-runtime.msi
+              "GSTREAMER_VERSION=$v" >> $env:GITHUB_ENV; $ok = $true; break
+            } catch { Write-Host "GStreamer $v not found" }
+          }
+          if (-not $ok) { Write-Host "::warning::GStreamer runtime could not be downloaded; the installer will not include it." }
+
+      - name: Smoke test on the build machine
+        id: smoke
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:WALLPRO_DATA = "$env:RUNNER_TEMP\wpdata"
+          Start-Process dist/server/WallPro.Server.exe -WorkingDirectory dist/server
+          Start-Sleep -Seconds 25
+          $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+          Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/login -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}' -WebSession $s | Out-Null
+          $st = Invoke-RestMethod http://127.0.0.1:8080/api/state -WebSession $s
+          $st.engine | ConvertTo-Json -Depth 6
+          Invoke-WebRequest "http://127.0.0.1:8080/api/engine/snapshot?w=960" -WebSession $s -OutFile wall-snapshot.jpg
+          Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue
+          Stop-Process -Name WallPro.Server, WallEngine -Force -ErrorAction SilentlyContinue
+          if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $ver = "0.1.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
+          $defs = @("/DAppVersion=$ver")
+          if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @defs installer/WallPro.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignWallPro-Setup
+          path: installer/Output/*.exe
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: wall-snapshot.jpg
+          if-no-files-found: ignore
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Output/*.exe

@@ -1,0 +1,252 @@
+// Live video through GStreamer, loaded at run time so the engine starts even where GStreamer is missing.
+// GStreamer is LGPL and is used as separate DLLs from the official Windows runtime installer.
+#include "engine.h"
+#include <mfapi.h>
+#include <mfidl.h>
+#include <chrono>
+
+namespace {
+
+// ---- the few GStreamer/GLib types and functions we use, declared by hand ----
+typedef void GstElement; typedef void GstBus; typedef void GstMessage; typedef void GstSample;
+typedef void GstBuffer; typedef void GstCaps; typedef void GstStructure;
+struct GError { uint32_t domain; int code; char* message; };
+struct GstMapInfo { void* memory; int flags; uint8_t* data; size_t size; size_t maxsize; void* user_data[4]; void* reserved[4]; };
+enum { GST_STATE_NULL = 1, GST_STATE_PLAYING = 4 };
+enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1 };
+enum { GST_MAP_READ = 1 };
+enum { GST_FORMAT_TIME = 3 };
+enum { GST_SEEK_FLAG_FLUSH = 1 << 0, GST_SEEK_FLAG_KEY_UNIT = 1 << 2 };
+
+struct Api {
+    bool ok = false;
+    std::string why = "not loaded";
+    void (*init)(int*, char***) = nullptr;
+    GstElement* (*parse_launch)(const char*, GError**) = nullptr;
+    int (*set_state)(GstElement*, int) = nullptr;
+    GstElement* (*bin_get_by_name)(GstElement*, const char*) = nullptr;
+    void (*object_unref)(void*) = nullptr;
+    GstBus* (*get_bus)(GstElement*) = nullptr;
+    GstMessage* (*bus_pop)(GstBus*, uint64_t, int) = nullptr;
+    void (*mini_unref)(void*) = nullptr;
+    void (*parse_error)(GstMessage*, GError**, char**) = nullptr;
+    int (*seek_simple)(GstElement*, int, int, int64_t) = nullptr;
+    GstSample* (*try_pull)(GstElement*, uint64_t) = nullptr;
+    GstBuffer* (*sample_buffer)(GstSample*) = nullptr;
+    GstCaps* (*sample_caps)(GstSample*) = nullptr;
+    GstStructure* (*caps_structure)(GstCaps*, unsigned) = nullptr;
+    int (*structure_int)(GstStructure*, const char*, int*) = nullptr;
+    int (*buffer_map)(GstBuffer*, GstMapInfo*, int) = nullptr;
+    void (*buffer_unmap)(GstBuffer*, GstMapInfo*) = nullptr;
+    void (*error_free)(GError*) = nullptr;
+    void (*gfree)(void*) = nullptr;
+};
+
+Api& api() {
+    static Api a;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        // The official runtime installer sets this variable; fall back to the default install folder.
+        // Look where the runtime installer puts it: its environment variables first (they may not have reached
+        // this process yet right after installing), then the usual folders.
+        std::vector<std::wstring> roots;
+        wchar_t buf[MAX_PATH];
+        for (const wchar_t* var : {L"GSTREAMER_1_0_ROOT_MSVC_X86_64", L"GSTREAMER_ROOT_X86_64"})
+            if (GetEnvironmentVariableW(var, buf, MAX_PATH)) roots.push_back(buf);
+        roots.push_back(L"C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64");
+        roots.push_back(L"C:\\gstreamer\\1.0\\msvc_x86_64");
+        std::wstring bin;
+        for (auto r : roots) {
+            if (!r.empty() && r.back() == L'\\') r.pop_back();
+            if (GetFileAttributesW((r + L"\\bin\\gstreamer-1.0-0.dll").c_str()) != INVALID_FILE_ATTRIBUTES) { bin = r + L"\\bin"; break; }
+        }
+        if (bin.empty()) { a.why = "GStreamer runtime not installed"; return; }
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS);
+        AddDllDirectory(bin.c_str());
+        auto load = [&](const wchar_t* n) { return LoadLibraryExW((bin + L"\\" + n).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS); };
+        HMODULE core = load(L"gstreamer-1.0-0.dll"), app = load(L"gstapp-1.0-0.dll"), glib = load(L"glib-2.0-0.dll");
+        if (!core || !app || !glib) { a.why = "GStreamer runtime not found in " + narrow(bin); return; }
+        bool all = true;
+        auto get = [&](HMODULE m, const char* n) { FARPROC p = GetProcAddress(m, n); if (!p) { all = false; a.why = std::string("missing ") + n; } return p; };
+#define BIND(field, mod, name) a.field = reinterpret_cast<decltype(a.field)>(get(mod, name))
+        BIND(init, core, "gst_init"); BIND(parse_launch, core, "gst_parse_launch"); BIND(set_state, core, "gst_element_set_state");
+        BIND(bin_get_by_name, core, "gst_bin_get_by_name"); BIND(object_unref, core, "gst_object_unref"); BIND(get_bus, core, "gst_element_get_bus");
+        BIND(bus_pop, core, "gst_bus_timed_pop_filtered"); BIND(mini_unref, core, "gst_mini_object_unref"); BIND(parse_error, core, "gst_message_parse_error");
+        BIND(seek_simple, core, "gst_element_seek_simple"); BIND(try_pull, app, "gst_app_sink_try_pull_sample"); BIND(sample_buffer, core, "gst_sample_get_buffer");
+        BIND(sample_caps, core, "gst_sample_get_caps"); BIND(caps_structure, core, "gst_caps_get_structure"); BIND(structure_int, core, "gst_structure_get_int");
+        BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free");
+#undef BIND
+        if (!all) return;
+        a.init(nullptr, nullptr);
+        a.ok = true; a.why = "GStreamer loaded from " + narrow(bin);
+    });
+    return a;
+}
+
+std::string quote(const std::string& s) {  // value for a gst-launch description
+    std::string o = "\"";
+    for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += c; }
+    return o + "\"";
+}
+
+bool startsWith(const std::string& s, const char* p) { return _strnicmp(s.c_str(), p, strlen(p)) == 0; }
+
+class GstSource : public LiveSource {
+public:
+    explicit GstSource(SourceDef d) : def_(std::move(d)) { th_ = std::thread([this] { run(); }); }
+    ~GstSource() override { stop_ = true; if (th_.joinable()) th_.join(); }
+
+    bool latest(Frame& out, uint64_t haveSeq) override {
+        std::lock_guard<std::mutex> g(mu_);
+        if (frame_.seq == haveSeq || frame_.w == 0) return false;
+        out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq;
+        return true;
+    }
+    std::string state() const override { std::lock_guard<std::mutex> g(mu_); return state_; }
+    std::string detail() const override { std::lock_guard<std::mutex> g(mu_); return detail_; }
+
+private:
+    void set(const std::string& s, const std::string& d) { std::lock_guard<std::mutex> g(mu_); state_ = s; detail_ = d; }
+
+    std::string pipeline(const std::string& uri) const {
+        const std::string tail = " ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
+        if (def_.type == "hdmi")
+            return "mfvideosrc device-name=" + quote(uri) + " ! queue max-size-buffers=2 leaky=downstream" + tail + " sync=false";
+        if (def_.type == "media")
+            return "filesrc location=" + quote(uri) + " ! decodebin" + tail + " sync=true";
+        if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
+            std::string proto = def_.transport == "UDP" ? "udp" : "tcp";
+            return "rtspsrc location=" + quote(uri) + " latency=" + (def_.lowLatency ? "80" : "500") + " protocols=" + proto +
+                   " drop-on-latency=true ! decodebin" + tail + " sync=false";
+        }
+        return "uridecodebin uri=" + quote(uri) + tail + (startsWith(uri, "http") ? " sync=true" : " sync=false");
+    }
+
+    void run() {
+        Api& a = api();
+        if (!a.ok) { set("unsupported", "Install the GStreamer runtime to play video (" + a.why + ")"); return; }
+        int attempt = 0;
+        bool useBackup = false;
+        while (!stop_) {
+            std::string uri = useBackup && !def_.backup.empty() ? def_.backup : def_.uri;
+            set(attempt == 0 ? "connecting" : "reconnecting", useBackup ? "Trying backup address" : "Attempt " + std::to_string(attempt + 1));
+            std::string why = play(uri);
+            if (stop_) break;
+            ++attempt;
+            if (!def_.backup.empty()) useBackup = !useBackup;
+            set(def_.type == "hdmi" ? "nosignal" : "reconnecting", why);
+            logLine(def_.name + ": " + why);
+            for (int i = 0; i < def_.reconnectSec * 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+
+    // Plays until error or stop. Returns the reason it stopped.
+    std::string play(const std::string& uri) {
+        Api& a = api();
+        GError* err = nullptr;
+        GstElement* pipe = a.parse_launch(pipeline(uri).c_str(), &err);
+        if (err) { std::string m = err->message ? err->message : "parse error"; a.error_free(err); if (pipe) a.object_unref(pipe); return m; }
+        if (!pipe) return "could not build pipeline";
+        GstElement* sink = a.bin_get_by_name(pipe, "sink");
+        GstBus* bus = a.get_bus(pipe);
+        a.set_state(pipe, GST_STATE_PLAYING);
+        std::string why;
+        auto lastFrame = std::chrono::steady_clock::now();
+        bool live = def_.type != "media";
+        while (!stop_) {
+            if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
+                GstCaps* caps = a.sample_caps(smp);
+                GstStructure* st = caps ? a.caps_structure(caps, 0) : nullptr;
+                int w = 0, h = 0;
+                if (st) { a.structure_int(st, "width", &w); a.structure_int(st, "height", &h); }
+                GstBuffer* buf = a.sample_buffer(smp);
+                GstMapInfo mi{};
+                if (buf && w > 0 && h > 0 && a.buffer_map(buf, &mi, GST_MAP_READ)) {
+                    size_t need = size_t(w) * h * 4;
+                    if (mi.size >= need) {
+                        std::lock_guard<std::mutex> g(mu_);
+                        frame_.pixels.assign(mi.data, mi.data + need);
+                        frame_.w = w; frame_.h = h; ++frame_.seq;
+                        state_ = "playing"; detail_ = std::to_string(w) + "\xC3\x97" + std::to_string(h);
+                    }
+                    a.buffer_unmap(buf, &mi);
+                }
+                a.mini_unref(smp);
+                lastFrame = std::chrono::steady_clock::now();
+            }
+            if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) {
+                GError* e = nullptr; char* dbg = nullptr;
+                a.parse_error(m, &e, &dbg);
+                why = e && e->message ? e->message : "stream error";
+                if (e) a.error_free(e);
+                if (dbg) a.gfree(dbg);
+                a.mini_unref(m);
+                break;
+            }
+            if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_EOS)) {
+                a.mini_unref(m);
+                if (!live) { a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0); continue; }  // loop files
+                why = "stream ended"; break;
+            }
+            // A live source that stops sending frames for 10 s is treated as lost.
+            if (live && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }
+        }
+        a.set_state(pipe, GST_STATE_NULL);
+        if (bus) a.object_unref(bus);
+        if (sink) a.object_unref(sink);
+        a.object_unref(pipe);
+        return why.empty() ? "stopped" : why;
+    }
+
+    SourceDef def_;
+    std::thread th_;
+    std::atomic<bool> stop_{false};
+    mutable std::mutex mu_;
+    Frame frame_;
+    std::string state_ = "connecting", detail_;
+};
+
+class UnsupportedSource : public LiveSource {
+public:
+    explicit UnsupportedSource(std::string why) : why_(std::move(why)) {}
+    bool latest(Frame&, uint64_t) override { return false; }
+    std::string state() const override { return "unsupported"; }
+    std::string detail() const override { return why_; }
+private:
+    std::string why_;
+};
+
+}  // namespace
+
+bool gstAvailable() { return api().ok; }
+std::string gstStatus() { return api().why; }
+
+std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d, const std::string&) {
+    if (d.type == "web" || d.type == "vnc" || d.type == "rdp")
+        return std::make_unique<UnsupportedSource>("Web, VNC and RDP sources arrive in engine 0.2");
+    return std::make_unique<GstSource>(d);
+}
+
+// Capture inputs as Windows sees them (Magewell cards appear here, as does a webcam on an office PC).
+std::vector<std::string> listCaptureDevices() {
+    std::vector<std::string> out;
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return out;
+    IMFAttributes* attr = nullptr;
+    if (SUCCEEDED(MFCreateAttributes(&attr, 1)) &&
+        SUCCEEDED(attr->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID))) {
+        IMFActivate** devs = nullptr; UINT32 n = 0;
+        if (SUCCEEDED(MFEnumDeviceSources(attr, &devs, &n))) {
+            for (UINT32 i = 0; i < n; ++i) {
+                WCHAR* name = nullptr; UINT32 len = 0;
+                if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &len))) {
+                    out.push_back(narrow(name)); CoTaskMemFree(name);
+                }
+                devs[i]->Release();
+            }
+            CoTaskMemFree(devs);
+        }
+    }
+    if (attr) attr->Release();
+    MFShutdown();
+    return out;
+}

@@ -1,0 +1,374 @@
+// Drawing with Direct2D on a Direct3D 11 device: every window of the scene, test patterns,
+// captions, borders and "no signal" slates. One swap chain covers the whole wall (or the preview window).
+#include "engine.h"
+#include <cmath>
+#include <cstdio>
+
+#ifndef D2DERR_RECREATE_TARGET
+#define D2DERR_RECREATE_TARGET ((HRESULT)0x8899000CL)
+#endif
+
+namespace {
+const D2D1_COLOR_F kWhite{1, 1, 1, 1}, kMuted{0.62f, 0.66f, 0.74f, 1}, kSlate{0.05f, 0.06f, 0.09f, 1}, kAccent{0.24f, 0.43f, 1, 1};
+std::map<int, Com<IDWriteTextFormat>> g_fonts;
+}
+
+double nowSeconds() {
+    static LARGE_INTEGER f{}; if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    LARGE_INTEGER c; QueryPerformanceCounter(&c);
+    return double(c.QuadPart) / double(f.QuadPart);
+}
+
+D2D1_COLOR_F hexColor(const std::string& hex, float alpha) {
+    unsigned r = 0, g = 0, b = 0;
+    if (hex.size() == 7 && hex[0] == '#' && sscanf(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b) == 3)
+        return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, alpha);
+    return D2D1::ColorF(0, 0, 0, alpha);
+}
+
+std::string base64(const std::vector<uint8_t>& b) {
+    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o; o.reserve((b.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < b.size(); i += 3) {
+        uint32_t v = uint32_t(b[i]) << 16 | (i + 1 < b.size() ? uint32_t(b[i + 1]) << 8 : 0) | (i + 2 < b.size() ? b[i + 2] : 0);
+        o += t[v >> 18 & 63]; o += t[v >> 12 & 63];
+        o += i + 1 < b.size() ? t[v >> 6 & 63] : '='; o += i + 2 < b.size() ? t[v & 63] : '=';
+    }
+    return o;
+}
+
+bool Renderer::init(HWND hwnd) {
+    hwnd_ = hwnd;
+    t0_ = nowSeconds();
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, fl, 4, D3D11_SDK_VERSION, dev_.put(), nullptr, ctx_.put());
+    if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, dev_.put(), nullptr, ctx_.put());
+    if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, dev_.put(), nullptr, ctx_.put());
+    if (FAILED(hr)) { logLine("D3D11CreateDevice failed"); return false; }
+
+    Com<IDXGIDevice> dxdev; dev_.as(dxdev);
+    Com<IDXGIAdapter> adapter; dxdev->GetAdapter(adapter.put());
+    DXGI_ADAPTER_DESC ad{}; adapter->GetDesc(&ad); adapter_ = narrow(ad.Description);
+    Com<IDXGIFactory2> fac; adapter->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(fac.put()));
+    if (!fac) { logLine("DXGI 1.2 not available"); return false; }
+
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+    hr = fac->CreateSwapChainForHwnd(dev_.get(), hwnd, &sd, nullptr, nullptr, swap_.put());
+    if (FAILED(hr)) {  // Windows 8.1 and older drivers: sequential flip
+        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        hr = fac->CreateSwapChainForHwnd(dev_.get(), hwnd, &sd, nullptr, nullptr, swap_.put());
+    }
+    if (FAILED(hr)) { logLine("CreateSwapChainForHwnd failed"); return false; }
+    fac->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+
+    D2D1_FACTORY_OPTIONS fo{}; fo.debugLevel = D2D1_DEBUG_LEVEL_NONE;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, reinterpret_cast<void**>(d2f_.put())))) return false;
+    if (FAILED(d2f_->CreateDevice(dxdev.get(), d2dev_.put()))) return false;
+    if (FAILED(d2dev_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc_.put()))) return false;
+    dc_->SetDpi(96, 96);
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_.put()));
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), reinterpret_cast<void**>(wic_.put()));
+    dc_->CreateSolidColorBrush(kWhite, brush_.put());
+    return createTarget();
+}
+
+bool Renderer::createTarget() {
+    Com<IDXGISurface> surf;
+    if (FAILED(swap_->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(surf.put())))) return false;
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+    if (FAILED(dc_->CreateBitmapFromDxgiSurface(surf.get(), &bp, target_.put()))) return false;
+    dc_->SetTarget(target_.get());
+    return true;
+}
+
+void Renderer::resize() {
+    if (!swap_) return;
+    dc_->SetTarget(nullptr); target_.reset();
+    swap_->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
+    createTarget();
+}
+
+bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
+    (void)fps;
+    ++tick_;
+    if (!target_) return true;
+    dc_->BeginDraw();
+    dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
+    D2D1_SIZE_F sz = target_->GetSize();
+    drawScene(dc_.get(), sc, sz, false);
+    if (!linkUp) {  // small notice; the wall keeps showing the last layout
+        dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+        D2D1_RECT_F r = D2D1::RectF(sz.width - 330, sz.height - 44, sz.width - 12, sz.height - 12);
+        brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.7f)); dc_->FillRectangle(r, brush_.get());
+        drawText(dc_.get(), L"Reconnecting to control server…", r, 15, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
+    HRESULT hr = dc_->EndDraw();
+    if (hr == HRESULT(D2DERR_RECREATE_TARGET)) return false;
+    hr = swap_->Present(1, 0);
+    return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
+}
+
+void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t, bool forSnapshot) {
+    const float W = float(sc.width()), H = float(sc.height());
+    const float s = std::min(t.width / W, t.height / H);
+    const float ox = (t.width - W * s) / 2, oy = (t.height - H * s) / 2;
+    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy);
+    dc->SetTransform(m);
+    brush_->SetColor(hexColor(sc.bg)); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get());
+    for (const WinDef& w : sc.windows) {
+        D2D1_RECT_F r = D2D1::RectF(float(w.x), float(w.y), float(w.x + w.w), float(w.y + w.h));
+        dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+        drawWindow(dc, sc, w, r);
+        dc->PopAxisAlignedClip();
+    }
+    // In the preview window, faint lines show where the physical displays meet.
+    if (!forSnapshot && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - W) > 1)) {
+        brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
+        for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.dw), 0), D2D1::Point2F(float(c * sc.dw), H), brush_.get(), 2 / s);
+        for (int r = 1; r < sc.rows; ++r) dc->DrawLine(D2D1::Point2F(0, float(r * sc.dh)), D2D1::Point2F(W, float(r * sc.dh)), brush_.get(), 2 / s);
+    }
+}
+
+Renderer::Slot& Renderer::slot(const SourceDef& d) {
+    auto it = slots_.find(d.id);
+    if (it != slots_.end() && it->second.def == d) return it->second;
+    Slot& sl = slots_[d.id];
+    sl.live.reset();  // stops the old decoder first
+    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0;
+    sl.def = d;
+    sl.live = makeGstSource(d, "");
+    return sl;
+}
+
+void Renderer::dropSourcesNotIn(const Scene& sc) {
+    for (auto it = slots_.begin(); it != slots_.end();) {
+        bool used = false;
+        for (auto& w : sc.windows) if (w.src.id == it->first && (w.src == it->second.def)) used = true;
+        if (!used) it = slots_.erase(it); else ++it;
+    }
+}
+
+ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
+    Slot& sl = slot(d);
+    if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) {
+        if (!sl.bmp || sl.bw != sl.frame.w || sl.bh != sl.frame.h) {
+            sl.bmp.reset();
+            D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, sl.bmp.put());
+            sl.bw = sl.frame.w; sl.bh = sl.frame.h;
+        }
+        if (sl.bmp) sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4));
+        std::vector<uint8_t>().swap(sl.frame.pixels);  // keep only the sequence number
+    }
+    return sl.bmp.get();
+}
+
+static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* dc, const std::string& path, std::string& err) {
+    Com<ID2D1Bitmap1> out;
+    Com<IWICBitmapDecoder> dec; Com<IWICBitmapFrameDecode> fr; Com<IWICFormatConverter> conv;
+    if (!wic || FAILED(wic->CreateDecoderFromFilename(widen(path).c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, dec.put()))) { err = "Cannot open the image file"; return out; }
+    if (FAILED(dec->GetFrame(0, fr.put())) || FAILED(wic->CreateFormatConverter(conv.put())) ||
+        FAILED(conv->Initialize(fr.get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) { err = "Unsupported image format"; return out; }
+    if (FAILED(dc->CreateBitmapFromWicBitmap(conv.get(), nullptr, out.put()))) err = "Image too large for the GPU";
+    return out;
+}
+
+void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r) {
+    const std::string& t = w.src.type;
+    const float ww = r.right - r.left, wh = r.bottom - r.top;
+    if (t == "pattern") {
+        drawPattern(dc, sc, w, r);
+    } else if (t == "image") {
+        auto it = images_.find(w.src.uri);
+        if (it == images_.end()) { std::string err; images_[w.src.uri] = loadImage(wic_.get(), dc, w.src.uri, err); imageErr_[w.src.uri] = err; it = images_.find(w.src.uri); }
+        if (it->second) {
+            D2D1_SIZE_F is = it->second->GetSize();
+            D2D1_RECT_F src = D2D1::RectF(float(is.width * w.crop[0] / 100), float(is.height * w.crop[1] / 100),
+                                          float(is.width * (1 - w.crop[2] / 100)), float(is.height * (1 - w.crop[3] / 100)));
+            dc->DrawBitmap(it->second.get(), &r, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src, nullptr);
+        } else drawSlate(dc, r, L"Image unavailable", widen(imageErr_[w.src.uri]), false);
+    } else {
+        ID2D1Bitmap1* bmp = bitmapFor(dc, w.src);
+        Slot& sl = slots_[w.src.id];
+        std::string st = sl.live ? sl.live->state() : "error";
+        if (bmp) {
+            D2D1_SIZE_F bs = bmp->GetSize();
+            D2D1_RECT_F src = D2D1::RectF(float(bs.width * w.crop[0] / 100), float(bs.height * w.crop[1] / 100),
+                                          float(bs.width * (1 - w.crop[2] / 100)), float(bs.height * (1 - w.crop[3] / 100)));
+            dc->DrawBitmap(bmp, &r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, &src, nullptr);
+            if (st != "playing") {  // keep the last picture, dimmed, while reconnecting
+                brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.55f)); dc->FillRectangle(r, brush_.get());
+                drawText(dc, L"Reconnecting…", r, std::max(18.f, wh * 0.05f), kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        } else {
+            std::wstring big = st == "nosignal" ? L"No signal" : st == "unsupported" ? L"Not available yet" : st == "error" ? L"Source error" : L"Connecting…";
+            drawSlate(dc, r, big, widen(sl.live ? sl.live->detail() : std::string()), st == "connecting" || st == "reconnecting");
+        }
+    }
+    if (!w.border.empty()) {
+        float bw = std::max(4.f, std::min(ww, wh) * 0.006f);
+        brush_->SetColor(hexColor(w.border));
+        dc->DrawRectangle(D2D1::RectF(r.left + bw / 2, r.top + bw / 2, r.right - bw / 2, r.bottom - bw / 2), brush_.get(), bw);
+    }
+    if (!w.caption.empty()) {
+        float fs = std::max(18.f, std::min(30.f, wh * 0.035f));
+        std::wstring cap = widen(w.caption);
+        Com<IDWriteTextLayout> lay;
+        auto key = 100000 + int(fs);  // caption formats stay left-aligned, separate from drawText's
+        if (!g_fonts.count(key)) {
+            dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, float(int(fs)), L"en-us", g_fonts[key].put());
+            if (g_fonts[key]) { g_fonts[key]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); }
+        }
+        if (!g_fonts[key]) return;
+        dw_->CreateTextLayout(cap.c_str(), UINT32(cap.size()), g_fonts[key].get(), ww - fs, fs * 2, lay.put());
+        DWRITE_TEXT_METRICS tm{}; if (lay) lay->GetMetrics(&tm);
+        D2D1_RECT_F box = D2D1::RectF(r.left + fs * 0.4f, r.top + fs * 0.4f, r.left + fs * 0.4f + tm.width + fs * 0.8f, r.top + fs * 0.4f + tm.height + fs * 0.4f);
+        brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.66f)); dc->FillRoundedRectangle(D2D1::RoundedRect(box, fs * 0.25f, fs * 0.25f), brush_.get());
+        brush_->SetColor(kWhite);
+        if (lay) dc->DrawTextLayout(D2D1::Point2F(box.left + fs * 0.4f, box.top + fs * 0.2f), lay.get(), brush_.get());
+    }
+}
+
+void Renderer::drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT_F r, float size, D2D1_COLOR_F c, bool bold,
+                        DWRITE_TEXT_ALIGNMENT al, DWRITE_PARAGRAPH_ALIGNMENT pal) {
+    int key = int(size) * 2 + (bold ? 1 : 0);
+    auto& f = g_fonts[key];
+    if (!f) dw_->CreateTextFormat(L"Segoe UI", nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                  DWRITE_FONT_STRETCH_NORMAL, float(int(size)), L"en-us", f.put());
+    if (!f) return;
+    f->SetTextAlignment(al); f->SetParagraphAlignment(pal);
+    brush_->SetColor(c);
+    dc->DrawText(t.c_str(), UINT32(t.size()), f.get(), r, brush_.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void Renderer::drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& small, bool spinner) {
+    brush_->SetColor(kSlate); dc->FillRectangle(r, brush_.get());
+    const float w = r.right - r.left, h = r.bottom - r.top, cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    const float fs = std::max(16.f, std::min(w, h * 1.78f) * 0.045f);
+    drawText(dc, big, D2D1::RectF(r.left, cy - fs * 0.9f, r.right, cy + fs * 0.6f), fs, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (!small.empty())
+        drawText(dc, small, D2D1::RectF(r.left + w * 0.05f, cy + fs * 0.7f, r.right - w * 0.05f, cy + fs * 3.2f), fs * 0.5f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    if (spinner) {
+        double t = nowSeconds() - t0_;
+        float rad = fs * 0.7f, y = cy - fs * 2.2f;
+        for (int i = 0; i < 10; ++i) {
+            double a = i / 10.0 * 6.2832 + t * 4;
+            float alpha = float(0.15 + 0.85 * fmod(i / 10.0 + t * 0.64, 1.0));
+            brush_->SetColor(D2D1::ColorF(kAccent.r, kAccent.g, kAccent.b, alpha));
+            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * float(cos(a)), y + rad * float(sin(a))), fs * 0.09f, fs * 0.09f), brush_.get());
+        }
+    }
+}
+
+void Renderer::drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r) {
+    const std::string& p = w.src.uri;
+    const float ww = r.right - r.left, wh = r.bottom - r.top;
+    if (p == "bars") {
+        const D2D1_COLOR_F top[7] = {{.75f, .75f, .75f, 1}, {.75f, .75f, 0, 1}, {0, .75f, .75f, 1}, {0, .75f, 0, 1}, {.75f, 0, .75f, 1}, {.75f, 0, 0, 1}, {0, 0, .75f, 1}};
+        const D2D1_COLOR_F low[7] = {{0, 0, .75f, 1}, {0, 0, 0, 1}, {.75f, 0, .75f, 1}, {0, 0, 0, 1}, {0, .75f, .75f, 1}, {0, 0, 0, 1}, {.75f, .75f, .75f, 1}};
+        for (int i = 0; i < 7; ++i) {
+            float x0 = r.left + ww * i / 7, x1 = r.left + ww * (i + 1) / 7;
+            brush_->SetColor(top[i]); dc->FillRectangle(D2D1::RectF(x0, r.top, x1, r.top + wh * 0.67f), brush_.get());
+            brush_->SetColor(low[i]); dc->FillRectangle(D2D1::RectF(x0, r.top + wh * 0.67f, x1, r.top + wh * 0.75f), brush_.get());
+        }
+        for (int i = 0; i < 6; ++i) {  // grey ramp
+            float v = i / 5.f;
+            brush_->SetColor(D2D1::ColorF(v, v, v, 1));
+            dc->FillRectangle(D2D1::RectF(r.left + ww * i / 6, r.top + wh * 0.75f, r.left + ww * (i + 1) / 6, r.bottom), brush_.get());
+        }
+    } else if (p == "grid") {
+        brush_->SetColor(D2D1::ColorF(0, 0, 0, 1)); dc->FillRectangle(r, brush_.get());
+        brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.85f));
+        // Lines on a wall-wide 120 px grid so they must continue straight across display edges.
+        for (float x = std::ceil(r.left / 120) * 120; x < r.right; x += 120) dc->DrawLine(D2D1::Point2F(x, r.top), D2D1::Point2F(x, r.bottom), brush_.get(), 2);
+        for (float y = std::ceil(r.top / 120) * 120; y < r.bottom; y += 120) dc->DrawLine(D2D1::Point2F(r.left, y), D2D1::Point2F(r.right, y), brush_.get(), 2);
+        brush_->SetColor(D2D1::ColorF(1, 0.85f, 0.2f, 1));
+        dc->DrawLine(D2D1::Point2F(r.left, r.top), D2D1::Point2F(r.right, r.bottom), brush_.get(), 3);
+        dc->DrawLine(D2D1::Point2F(r.right, r.top), D2D1::Point2F(r.left, r.bottom), brush_.get(), 3);
+        float rad = std::min(ww, wh) * 0.4f;
+        dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2), rad, rad), brush_.get(), 4);
+        brush_->SetColor(kWhite); dc->DrawRectangle(r, brush_.get(), 6);
+    } else if (p == "motion") {
+        brush_->SetColor(D2D1::ColorF(0.06f, 0.07f, 0.1f, 1)); dc->FillRectangle(r, brush_.get());
+        double t = nowSeconds() - t0_;
+        float px = r.left + float(fmod(t / 4.0, 1.0)) * ww, py = r.top + float(fmod(t / 3.0, 1.0)) * wh;
+        brush_->SetColor(kWhite);
+        dc->FillRectangle(D2D1::RectF(px - ww * 0.01f, r.top, px + ww * 0.01f, r.bottom), brush_.get());
+        brush_->SetColor(kAccent);
+        dc->FillRectangle(D2D1::RectF(r.left, py - wh * 0.012f, r.right, py + wh * 0.012f), brush_.get());
+        wchar_t buf[64]; swprintf(buf, 64, L"Frame %llu", static_cast<unsigned long long>(tick_));
+        drawText(dc, buf, D2D1::RectF(r.left, r.top, r.right, r.bottom), wh * 0.08f, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        drawText(dc, L"A smooth bar means no dropped frames", D2D1::RectF(r.left, r.top + wh * 0.62f, r.right, r.bottom), wh * 0.03f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    } else {  // ident: big display numbers
+        for (int row = 0; row < sc.rows; ++row)
+            for (int col = 0; col < sc.cols; ++col) {
+                D2D1_RECT_F c = D2D1::RectF(float(col * sc.dw), float(row * sc.dh), float((col + 1) * sc.dw), float((row + 1) * sc.dh));
+                D2D1_RECT_F x = D2D1::RectF(std::max(c.left, r.left), std::max(c.top, r.top), std::min(c.right, r.right), std::min(c.bottom, r.bottom));
+                if (x.right <= x.left || x.bottom <= x.top) continue;
+                int n = row * sc.cols + col + 1;
+                brush_->SetColor((row + col) % 2 ? D2D1::ColorF(0.08f, 0.12f, 0.24f, 1) : D2D1::ColorF(0.05f, 0.07f, 0.14f, 1));
+                dc->FillRectangle(x, brush_.get());
+                brush_->SetColor(kAccent); dc->DrawRectangle(x, brush_.get(), 8);
+                float fs = std::min(x.right - x.left, x.bottom - x.top) * 0.5f;
+                drawText(dc, std::to_wstring(n), x, fs, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                wchar_t sub[96]; swprintf(sub, 96, L"Display %d · column %d, row %d", n, col + 1, row + 1);
+                drawText(dc, sub, D2D1::RectF(x.left, x.bottom - fs * 0.35f, x.right, x.bottom - fs * 0.08f), fs * 0.09f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+    }
+}
+
+json Renderer::sourceStates() const {
+    json a = json::array();
+    for (auto& [id, sl] : slots_) {
+        if (!sl.live) continue;
+        std::string st = sl.live->state();
+        a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}});
+    }
+    return a;
+}
+
+std::vector<uint8_t> Renderer::snapshot(const Scene& sc, int width) {
+    std::vector<uint8_t> jpeg;
+    if (!dc_ || !wic_) return jpeg;
+    UINT32 w = UINT32(std::max(160, std::min(width, 1920)));
+    UINT32 h = UINT32(std::max(90.0, w * sc.height() / sc.width()));
+    Com<ID2D1Bitmap1> off, cpu;
+    auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
+    D2D1_BITMAP_PROPERTIES1 p1 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);
+    D2D1_BITMAP_PROPERTIES1 p2 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, fmt);
+    if (FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p1, off.put())) || FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p2, cpu.put()))) return jpeg;
+    dc_->SetTarget(off.get());
+    dc_->BeginDraw();
+    dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
+    drawScene(dc_.get(), sc, D2D1::SizeF(float(w), float(h)), true);
+    dc_->EndDraw();
+    dc_->SetTarget(target_.get());
+    D2D1_POINT_2U origin = D2D1::Point2U(0, 0);
+    D2D1_RECT_U all = D2D1::RectU(0, 0, w, h);
+    if (FAILED(cpu->CopyFromBitmap(&origin, off.get(), &all))) return jpeg;
+    D2D1_MAPPED_RECT mr{};
+    if (FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) return jpeg;
+    Com<IWICBitmap> wb; Com<IWICFormatConverter> conv; Com<IStream> stm; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> fr;
+    bool ok = SUCCEEDED(wic_->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGR, mr.pitch, mr.pitch * h, mr.bits, wb.put()));
+    cpu->Unmap();
+    ok = ok && SUCCEEDED(wic_->CreateFormatConverter(conv.put())) &&
+         SUCCEEDED(conv->Initialize(wb.get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+         SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) &&
+         SUCCEEDED(wic_->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, enc.put())) &&
+         SUCCEEDED(enc->Initialize(stm.get(), WICBitmapEncoderNoCache)) &&
+         SUCCEEDED(enc->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h));
+    if (ok) { WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR; ok = SUCCEEDED(fr->SetPixelFormat(&pf)); }
+    ok = ok && SUCCEEDED(fr->WriteSource(conv.get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+    if (!ok) return jpeg;
+    STATSTG stat{}; stm->Stat(&stat, STATFLAG_NONAME);
+    LARGE_INTEGER zero{}; stm->Seek(zero, STREAM_SEEK_SET, nullptr);
+    jpeg.resize(size_t(stat.cbSize.QuadPart));
+    ULONG got = 0; stm->Read(jpeg.data(), ULONG(jpeg.size()), &got); jpeg.resize(got);
+    return jpeg;
+}

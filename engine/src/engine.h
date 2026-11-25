@@ -1,0 +1,170 @@
+// Hipersign Wall Engine - shared declarations.
+// The engine draws whatever scene the control server sends it, across all monitors (or a preview window),
+// and reports status back. It never stores configuration of its own.
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <d2d1_1.h>
+#include <d2d1_1helper.h>
+#include <dwrite.h>
+#include <wincodec.h>
+
+#include <atomic>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include <functional>
+
+#include "../third_party/json.hpp"
+using json = nlohmann::json;
+
+#define WALL_ENGINE_VERSION "0.1.0"
+
+// ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
+template <class T> class Com {
+public:
+    Com() = default;
+    Com(const Com& o) : p(o.p) { if (p) p->AddRef(); }
+    Com& operator=(const Com& o) { if (this != &o) { reset(); p = o.p; if (p) p->AddRef(); } return *this; }
+    ~Com() { reset(); }
+    T* operator->() const { return p; }
+    T* get() const { return p; }
+    T** put() { reset(); return &p; }
+    explicit operator bool() const { return p != nullptr; }
+    void reset() { if (p) { p->Release(); p = nullptr; } }
+    template <class U> HRESULT as(Com<U>& out) const { return p->QueryInterface(__uuidof(U), reinterpret_cast<void**>(out.put())); }
+private:
+    T* p = nullptr;
+};
+
+std::wstring widen(const std::string& s);
+std::string narrow(const std::wstring& s);
+void logLine(const std::string& s);
+
+// ---------- scene sent by the server ----------
+struct SourceDef {
+    std::string id, type, name, uri, backup, transport = "TCP";
+    bool lowLatency = true;
+    int reconnectSec = 5;
+    bool operator==(const SourceDef& o) const {
+        return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport && lowLatency == o.lowLatency;
+    }
+};
+struct WinDef {
+    std::string id, caption, border;
+    double x = 0, y = 0, w = 0, h = 0, crop[4] = {0, 0, 0, 0};
+    int z = 0;
+    bool audio = false;
+    SourceDef src;
+};
+struct Scene {
+    std::string layout, name = "Main wall", bg = "#000000", mode = "auto";
+    int cols = 2, rows = 2, dw = 1920, dh = 1080;
+    std::vector<WinDef> windows;
+    double width() const { return double(cols) * dw; }
+    double height() const { return double(rows) * dh; }
+};
+Scene parseScene(const json& j);
+
+// ---------- live sources ----------
+// A decoded frame, BGRA, top-down, stride = width * 4.
+struct Frame {
+    std::vector<uint8_t> pixels;
+    int w = 0, h = 0;
+    uint64_t seq = 0;
+};
+
+class LiveSource {
+public:
+    virtual ~LiveSource() = default;
+    // Copies the newest frame if it is newer than `haveSeq`. Returns false when nothing new.
+    virtual bool latest(Frame& out, uint64_t haveSeq) = 0;
+    virtual std::string state() const = 0;   // playing, connecting, nosignal, error, unsupported
+    virtual std::string detail() const = 0;  // format or error text
+};
+
+bool gstAvailable();
+std::string gstStatus();
+std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d, const std::string& mediaHint);
+std::vector<std::string> listCaptureDevices();
+
+// ---------- link to the control server ----------
+class Link {
+public:
+    Link(std::string host, int port);
+    ~Link();
+    void start();
+    void send(const json& j);
+    bool connected() const { return connected_; }
+    // Messages received since the last call, oldest first.
+    std::vector<json> drain();
+    std::function<void()> onConnect;
+private:
+    void run();
+    std::string host_; int port_;
+    std::atomic<bool> stop_{false}, connected_{false};
+    std::thread th_;
+    std::mutex mu_;
+    std::vector<json> inbox_;
+    SOCKET sock_ = INVALID_SOCKET;
+    std::mutex sendMu_;
+};
+
+// ---------- renderer ----------
+class Renderer {
+public:
+    bool init(HWND hwnd);
+    void resize();
+    // Draws the scene into the window and presents. Returns false if the device was lost.
+    bool frame(const Scene& sc, bool linkUp, double fps);
+    // JPEG of the current scene, `width` pixels wide.
+    std::vector<uint8_t> snapshot(const Scene& sc, int width);
+    std::string adapterName() const { return adapter_; }
+    void dropSourcesNotIn(const Scene& sc);
+    json sourceStates() const;
+private:
+    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };
+    void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
+    void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
+    void drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
+    void drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& small, bool spinner);
+    void drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT_F r, float size, D2D1_COLOR_F c, bool bold, DWRITE_TEXT_ALIGNMENT al, DWRITE_PARAGRAPH_ALIGNMENT pal);
+    ID2D1Bitmap1* bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d);
+    Slot& slot(const SourceDef& d);
+    bool createTarget();
+
+    HWND hwnd_ = nullptr;
+    Com<ID3D11Device> dev_;
+    Com<ID3D11DeviceContext> ctx_;
+    Com<IDXGISwapChain1> swap_;
+    Com<ID2D1Factory1> d2f_;
+    Com<ID2D1Device> d2dev_;
+    Com<ID2D1DeviceContext> dc_;
+    Com<ID2D1Bitmap1> target_;
+    Com<IDWriteFactory> dw_;
+    Com<IWICImagingFactory> wic_;
+    Com<ID2D1SolidColorBrush> brush_;
+    std::map<std::string, Slot> slots_;
+    std::map<std::string, Com<ID2D1Bitmap1>> images_;
+    std::map<std::string, std::string> imageErr_;
+    std::string adapter_;
+    uint64_t tick_ = 0;
+    double t0_ = 0;
+};
+
+D2D1_COLOR_F hexColor(const std::string& hex, float alpha = 1.0f);
+std::string base64(const std::vector<uint8_t>& b);
+double nowSeconds();

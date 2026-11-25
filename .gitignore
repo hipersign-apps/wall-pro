@@ -1,0 +1,10 @@
+bin/
+obj/
+build/
+dist/
+deps/
+installer/Output/
+server/data/
+.vs/
+*.user
+*.suo

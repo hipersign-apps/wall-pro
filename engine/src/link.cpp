@@ -1,0 +1,103 @@
+// Connection to the control server: one JSON message per line over 127.0.0.1:5251.
+// If the server goes away the engine keeps showing the last scene and reconnects every second.
+#include "engine.h"
+#include <chrono>
+
+Link::Link(std::string host, int port) : host_(std::move(host)), port_(port) {}
+
+Link::~Link() {
+    stop_ = true;
+    { std::lock_guard<std::mutex> g(sendMu_); if (sock_ != INVALID_SOCKET) { shutdown(sock_, SD_BOTH); closesocket(sock_); sock_ = INVALID_SOCKET; } }
+    if (th_.joinable()) th_.join();
+}
+
+void Link::start() { th_ = std::thread([this] { run(); }); }
+
+void Link::send(const json& j) {
+    std::string line = j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
+    std::lock_guard<std::mutex> g(sendMu_);
+    if (sock_ == INVALID_SOCKET) return;
+    const char* p = line.data(); int left = int(line.size());
+    while (left > 0) {
+        int n = ::send(sock_, p, left, 0);
+        if (n <= 0) { closesocket(sock_); sock_ = INVALID_SOCKET; connected_ = false; return; }
+        p += n; left -= n;
+    }
+}
+
+std::vector<json> Link::drain() {
+    std::lock_guard<std::mutex> g(mu_);
+    std::vector<json> out; out.swap(inbox_);
+    return out;
+}
+
+void Link::run() {
+    while (!stop_) {
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+        SOCKET s = INVALID_SOCKET;
+        if (getaddrinfo(host_.c_str(), std::to_string(port_).c_str(), &hints, &res) == 0 && res) {
+            s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+            if (s != INVALID_SOCKET && connect(s, res->ai_addr, int(res->ai_addrlen)) != 0) { closesocket(s); s = INVALID_SOCKET; }
+            freeaddrinfo(res);
+        }
+        if (s == INVALID_SOCKET) { std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
+        BOOL nd = TRUE; setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nd), sizeof nd);
+        { std::lock_guard<std::mutex> g(sendMu_); sock_ = s; }
+        connected_ = true;
+        if (onConnect) onConnect();
+        std::string buf;
+        char chunk[65536];
+        while (!stop_) {
+            int n = recv(s, chunk, sizeof chunk, 0);
+            if (n <= 0) break;
+            buf.append(chunk, size_t(n));
+            size_t pos;
+            while ((pos = buf.find('\n')) != std::string::npos) {
+                std::string line = buf.substr(0, pos); buf.erase(0, pos + 1);
+                if (line.empty()) continue;
+                try { auto j = json::parse(line); std::lock_guard<std::mutex> g(mu_); inbox_.push_back(std::move(j)); }
+                catch (...) { logLine("bad message from server"); }
+            }
+            if (buf.size() > (64u << 20)) buf.clear();
+        }
+        connected_ = false;
+        { std::lock_guard<std::mutex> g(sendMu_); if (sock_ != INVALID_SOCKET) { closesocket(sock_); sock_ = INVALID_SOCKET; } }
+        if (!stop_) std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+}
+
+static double num(const json& j, const char* k, double d = 0) { auto it = j.find(k); return it != j.end() && it->is_number() ? it->get<double>() : d; }
+static std::string str(const json& j, const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); }
+
+Scene parseScene(const json& j) {
+    Scene s;
+    s.layout = str(j, "layout");
+    if (auto m = str(j, "mode"); !m.empty()) s.mode = m;
+    if (auto it = j.find("wall"); it != j.end() && it->is_object()) {
+        const json& w = *it;
+        s.name = str(w, "name"); s.bg = str(w, "bg"); if (s.bg.empty()) s.bg = "#000000";
+        s.cols = std::max(1, int(num(w, "cols", 2))); s.rows = std::max(1, int(num(w, "rows", 2)));
+        s.dw = std::max(320, int(num(w, "dw", 1920))); s.dh = std::max(180, int(num(w, "dh", 1080)));
+    }
+    if (auto it = j.find("windows"); it != j.end() && it->is_array()) {
+        for (const json& w : *it) {
+            WinDef d;
+            d.id = str(w, "id"); d.caption = str(w, "caption"); d.border = str(w, "border");
+            d.x = num(w, "x"); d.y = num(w, "y"); d.w = num(w, "w"); d.h = num(w, "h"); d.z = int(num(w, "z"));
+            if (auto c = w.find("crop"); c != w.end() && c->is_array() && c->size() == 4)
+                for (int i = 0; i < 4; ++i) d.crop[i] = (*c)[i].is_number() ? (*c)[i].get<double>() : 0;
+            d.audio = w.value("audio", false);
+            if (auto sj = w.find("src"); sj != w.end() && sj->is_object()) {
+                d.src.id = str(*sj, "id"); d.src.type = str(*sj, "type"); d.src.name = str(*sj, "name");
+                d.src.uri = str(*sj, "uri"); d.src.backup = str(*sj, "backup");
+                auto t = str(*sj, "transport"); if (!t.empty()) d.src.transport = t;
+                d.src.lowLatency = sj->value("lowLatency", true);
+                d.src.reconnectSec = std::max(1, int(num(*sj, "reconnectSec", 5)));
+            }
+            if (d.w > 0 && d.h > 0) s.windows.push_back(std::move(d));
+        }
+        std::stable_sort(s.windows.begin(), s.windows.end(), [](const WinDef& a, const WinDef& b) { return a.z < b.z; });
+    }
+    return s;
+}

@@ -1,0 +1,262 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace WallPro;
+
+/// <summary>
+/// Link to the Wall Engine over a local TCP socket (127.0.0.1:5251), one JSON message per line.
+/// The server owns the truth (layouts, sources); the engine only draws what it is sent and reports back.
+/// See docs/ENGINE-PROTOCOL.md.
+/// </summary>
+public class EngineLink : BackgroundService
+{
+    public const int Port = 5251;
+    readonly Store _store;
+    readonly ILogger<EngineLink> _log;
+    readonly object _wlock = new();
+    StreamWriter? _writer;
+    TaskCompletionSource<byte[]?>? _snap;
+    DateTime _snapAt;
+    byte[]? _lastSnap;
+
+    public bool Connected => _writer != null;
+    public string? Version { get; private set; }
+    public JsonNode? Status { get; private set; }
+    public DateTime? ConnectedAt { get; private set; }
+    public event Action? StatusChanged;
+    public event Action? HelloReceived;
+
+    public EngineLink(Store store, ILogger<EngineLink> log)
+    {
+        _store = store; _log = log;
+        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "all") SendScene(); };
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, Port);
+        listener.Start();
+        _log.LogInformation("Waiting for the wall engine on 127.0.0.1:{Port}", Port);
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(ct); } catch (OperationCanceledException) { break; }
+            _ = Task.Run(() => Serve(client, ct), ct);
+        }
+        listener.Stop();
+    }
+
+    async Task Serve(TcpClient client, CancellationToken ct)
+    {
+        client.NoDelay = true;
+        using var _ = client;
+        var stream = client.GetStream();
+        var reader = new StreamReader(stream, new UTF8Encoding(false));
+        var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        lock (_wlock) { _writer = writer; }
+        ConnectedAt = DateTime.UtcNow;
+        SendScene();
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                if (line == null) break;
+                if (line.Length > 0) Handle(line);
+            }
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { }
+        lock (_wlock) { if (_writer == writer) _writer = null; }
+        Status = null; ConnectedAt = null;
+        StatusChanged?.Invoke();
+    }
+
+    void Handle(string line)
+    {
+        JsonNode? msg;
+        try { msg = JsonNode.Parse(line); } catch { return; }
+        switch ((string?)msg?["type"])
+        {
+            case "hello":
+                Version = (string?)msg["version"];
+                HelloReceived?.Invoke();
+                break;
+            case "status":
+                Status = msg;
+                if (msg["sources"] is JsonArray arr)
+                {
+                    var seen = new HashSet<string>();
+                    foreach (var s in arr)
+                    {
+                        var id = (string?)s?["id"] ?? ""; seen.Add(id);
+                        _store.SetSourceState(id, (string?)s?["state"] ?? "idle", (string?)s?["fmt"]);
+                    }
+                    // Sources the engine is no longer decoding go back to idle.
+                    foreach (var s in _store.Sources.Where(x => x.State != "idle" && !seen.Contains(x.Id)).ToList())
+                        _store.SetSourceState(s.Id, "idle", null);
+                }
+                StatusChanged?.Invoke();
+                break;
+            case "devices":
+                // Capture devices the engine can see. New ones become HDMI sources automatically.
+                if (msg["list"] is JsonArray devs)
+                    foreach (var d in devs)
+                    {
+                        var name = (string?)d?["name"]; if (string.IsNullOrWhiteSpace(name)) continue;
+                        if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && s.Addr == name)) continue;
+                        var n = _store.Sources.Count(s => s.Type == SourceTypes.Hdmi) + 1;
+                        _store.SaveSource(new Source { Id = Store.NewId("h"), Name = $"Input {n}", Type = SourceTypes.Hdmi, Addr = name, Fmt = "Detected" });
+                        _store.Log(Actor.System, "Source", $"Found capture input \"{name}\"");
+                    }
+                break;
+            case "snapshot":
+                try
+                {
+                    var b = Convert.FromBase64String((string?)msg["jpeg"] ?? "");
+                    _lastSnap = b; _snapAt = DateTime.UtcNow; _snap?.TrySetResult(b);
+                }
+                catch { _snap?.TrySetResult(null); }
+                break;
+            case "log":
+                _store.Log(Actor.System, "Engine", (string?)msg["text"] ?? "", (string?)msg["level"] == "warn" ? "Warning" : "OK");
+                break;
+        }
+    }
+
+    public bool Send(object msg)
+    {
+        var line = JsonSerializer.Serialize(msg, Json.Opts);
+        lock (_wlock)
+        {
+            if (_writer == null) return false;
+            try { _writer.WriteLine(line); return true; } catch { _writer = null; return false; }
+        }
+    }
+
+    /// <summary>Everything the engine needs to draw the layout that is on the wall.</summary>
+    public object BuildScene()
+    {
+        var wall = _store.Wall; var lay = _store.OnWallLayout;
+        var wins = new List<object>();
+        if (lay != null)
+            foreach (var w in lay.Wins.OrderBy(w => w.Z))
+            {
+                var s = _store.Sources.FirstOrDefault(x => x.Id == w.Src);
+                if (s == null) continue;
+                wins.Add(new
+                {
+                    w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? s.Name : null, border = w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
+                    src = new
+                    {
+                        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom
+                    }
+                });
+            }
+        return new
+        {
+            type = "scene",
+            layout = lay?.Name,
+            mode = _store.Settings.EngineMode,
+            wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, wall.Bg, wall.Bezel },
+            windows = wins
+        };
+    }
+
+    string UriFor(Source s) => s.Type switch
+    {
+        SourceTypes.Media or SourceTypes.Image => Path.Combine(_store.MediaDir, s.Addr),
+        _ => s.Addr
+    };
+
+    public void SendScene() => Send(BuildScene());
+
+    /// <summary>A small JPEG of what the wall shows right now. Cached for 700 ms so many consoles cost one frame.</summary>
+    public async Task<byte[]?> Snapshot(int width)
+    {
+        if (_lastSnap != null && DateTime.UtcNow - _snapAt < TimeSpan.FromMilliseconds(700)) return _lastSnap;
+        var tcs = _snap;
+        if (tcs == null || tcs.Task.IsCompleted)
+        {
+            tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _snap = tcs;
+            if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 1920) })) return null;
+        }
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(1500));
+        return done == tcs.Task ? tcs.Task.Result : _lastSnap;
+    }
+}
+
+/// <summary>
+/// Starts WallEngine.exe and restarts it if it ever exits, so a crash costs a second or two, not a dark wall.
+/// Runs only on Windows and only when the engine is installed next to the server.
+/// </summary>
+public class Supervisor : BackgroundService
+{
+    readonly Store _store;
+    readonly EngineLink _link;
+    readonly ILogger<Supervisor> _log;
+    Process? _proc;
+    Stopwatch? _restartClock;
+    public string EnginePath { get; }
+    public bool Enabled => OperatingSystem.IsWindows() && File.Exists(EnginePath);
+    public int Restarts { get; private set; }
+
+    public Supervisor(Store store, EngineLink link, ILogger<Supervisor> log, IConfiguration cfg)
+    {
+        _store = store; _link = link; _log = log;
+        EnginePath = cfg["EnginePath"] ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "engine", "WallEngine.exe"));
+        _link.HelloReceived += () =>
+        {
+            if (_restartClock == null) return;
+            var s = _restartClock.Elapsed.TotalSeconds; _restartClock = null;
+            _store.Log(Actor.System, "Engine", $"Wall engine back in {s:0.0} s; restored {_store.OnWallLayout?.Name}");
+        };
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        if (!Enabled) { _log.LogWarning("Engine not started: {Path} not found (or not Windows). Start it by hand to test.", EnginePath); return; }
+        var backoff = 1000;
+        while (!ct.IsCancellationRequested)
+        {
+            var started = DateTime.UtcNow;
+            try
+            {
+                _proc = Process.Start(new ProcessStartInfo(EnginePath, $"--server 127.0.0.1:{EngineLink.Port}")
+                { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(EnginePath)! });
+                if (_proc == null) throw new Exception("Process.Start returned null");
+                await _proc.WaitForExitAsync(ct);
+                if (ct.IsCancellationRequested) break;
+                var code = _proc.ExitCode;
+                if (_restartClock == null)
+                {
+                    _store.Log(Actor.System, "Engine", $"Wall engine stopped (exit code {code}); restarting", "Warning");
+                    _restartClock = Stopwatch.StartNew();
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception e)
+            {
+                _store.Log(Actor.System, "Engine", "Could not start the wall engine: " + e.Message, "Error");
+            }
+            // A crash loop backs off up to 30 s; a long healthy run resets the delay.
+            backoff = DateTime.UtcNow - started > TimeSpan.FromMinutes(2) ? 1000 : Math.Min(backoff * 2, 30000);
+            Restarts++;
+            await Task.Delay(_restartClock != null && backoff <= 2000 ? 300 : backoff, ct).ContinueWith(_ => { });
+        }
+        try { _link.Send(new { type = "quit" }); _proc?.WaitForExit(1500); if (_proc is { HasExited: false }) _proc.Kill(); } catch { }
+    }
+
+    /// <summary>Asks the engine to quit; the loop above starts it again and logs how long that took.</summary>
+    public void Restart(Actor who)
+    {
+        _store.Log(who, "Engine", "Restart of the wall engine requested");
+        _restartClock = Stopwatch.StartNew();
+        if (!_link.Send(new { type = "quit" }) && _proc is { HasExited: false }) { try { _proc.Kill(); } catch { } }
+        _ = Task.Delay(3000).ContinueWith(_ => { try { if (_proc is { HasExited: false } && !_link.Connected) _proc.Kill(); } catch { } });
+    }
+}

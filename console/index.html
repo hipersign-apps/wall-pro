@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hipersign Wall Pro</title>
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="extra.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form class="panel loginbox" id="loginForm" autocomplete="on">
+    <div class="brand"><svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg0)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg> Hipersign Wall Pro</div>
+    <p class="muted" id="loginHost" style="margin:0"></p>
+    <label class="f"><span>User name</span><input type="text" id="lu" autocomplete="username" required></label>
+    <label class="f"><span>Password</span><input type="password" id="lp" autocomplete="current-password" required></label>
+    <p class="err" id="lerr" role="alert"></p>
+    <button class="btn pri">Sign in</button>
+  </form>
+</div>
+<div class="app" id="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg>
+      Hipersign Wall Pro <small id="ver"></small>
+    </div>
+    <span class="ctl muted" id="machine"></span>
+    <div class="stats" id="stats"></div>
+    <div class="who"><span id="whoName" class="muted"></span><button class="btn sm" data-act="logout">Sign out</button></div>
+  </header>
+  <nav class="side" id="nav" aria-label="Main"></nav>
+  <main id="view"></main>
+</div>
+<div id="modalRoot"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+; Hipersign Wall Pro installer (Inno Setup 6). Built by .github/workflows/build.yml.
+; Layout after install:
+;   {app}\server\WallPro.Server.exe   control server + web console host, starts at logon
+;   {app}\engine\WallEngine.exe       wall renderer, started and watched by the server
+;   {app}\console\                    web console files
+;   C:\ProgramData\Hipersign\WallPro  database, media, logs (kept on uninstall)
+
+#define AppName "Hipersign Wall Pro"
+#ifndef AppVersion
+  #define AppVersion "0.1.0"
+#endif
+
+[Setup]
+AppId={{8C6E2B4A-5F0D-4C2E-9B7A-3D1E6F2A9C11}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=Hipersign
+AppPublisherURL=https://www.hipersign.com
+DefaultDirName={autopf}\Hipersign\Wall Pro
+DefaultGroupName=Hipersign Wall Pro
+DisableProgramGroupPage=yes
+OutputBaseFilename=HipersignWallPro-Setup-{#AppVersion}
+SetupIconFile=..\engine\src\wallpro.ico
+UninstallDisplayIcon={app}\engine\WallEngine.exe
+Compression=lzma2/max
+SolidCompression=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+WizardStyle=modern
+MinVersion=10.0.17763
+CloseApplications=force
+
+[Tasks]
+Name: desktopicon; Description: "Put a shortcut to the web console on the desktop"
+
+[Dirs]
+; The server runs as the signed-in user, so it needs write access to its data folder.
+Name: "{commonappdata}\Hipersign\WallPro"; Permissions: users-modify
+
+[Files]
+Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
+Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef WithGStreamer
+Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{tmp}"; Flags: deleteafterinstall
+#endif
+
+[Icons]
+Name: "{group}\Wall Pro console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
+Name: "{group}\Start Wall Pro"; Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"
+Name: "{group}\Uninstall Wall Pro"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Wall Pro console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"; Tasks: desktopicon
+
+[Registry]
+; Start the control server at every logon. Video walls usually auto-login a dedicated Windows user.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "HipersignWallPro"; ValueData: """{app}\server\WallPro.Server.exe"""; Flags: uninsdeletevalue
+
+[Run]
+#ifdef WithGStreamer
+Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
+#endif
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
+Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
+Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallEngine.exe"; Flags: runhidden; RunOnceId: "KillEngine"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden; RunOnceId: "FwConsole"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
+
+[Code]
+function NeedGStreamer: Boolean;
+begin
+  Result := (not FileExists(ExpandConstant('{commonpf64}\gstreamer\1.0\msvc_x86_64\bin\gstreamer-1.0-0.dll')))
+        and (not FileExists('C:\gstreamer\1.0\msvc_x86_64\bin\gstreamer-1.0-0.dll'));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var R: Integer;
+begin
+  if CurStep = ssInstall then
+  begin
+    // Stop a running copy so its files can be replaced during an upgrade.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallPro.Server.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallEngine.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+  end;
+end;

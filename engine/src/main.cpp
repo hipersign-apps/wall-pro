@@ -1,0 +1,204 @@
+// Hipersign Wall Engine: entry point, window handling and the main loop.
+//   WallEngine.exe [--server 127.0.0.1:5251] [--mode auto|span|window]
+#include "engine.h"
+#include <shellapi.h>
+#include <shlobj.h>
+#include <timeapi.h>
+#include <cstdio>
+#include <fstream>
+
+namespace {
+Renderer g_r;
+HWND g_hwnd = nullptr;
+bool g_resize = false, g_quit = false;
+std::string g_mode;     // what the window currently is: span or window
+std::string g_forced;   // --mode from the command line
+std::ofstream g_log;
+std::mutex g_logMu;
+
+LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_SIZE: g_resize = true; return 0;
+    case WM_SETCURSOR: if (g_mode == "span" && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
+    case WM_CLOSE: g_quit = true; return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_ERASEBKGND: return 1;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+// span: one borderless window over every monitor (the real wall). window: a normal preview window.
+void applyMode(const Scene& sc) {
+    std::string want = !g_forced.empty() ? g_forced : sc.mode;
+    if (want != "span" && want != "window") {
+        int monitors = GetSystemMetrics(SM_CMONITORS), cells = sc.cols * sc.rows;
+        want = (monitors > 1 && monitors >= cells) ? "span" : "window";
+    }
+    if (want == g_mode) return;
+    g_mode = want;
+    if (want == "span") {
+        int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        int w = std::min(1280, int(wa.right - wa.left) - 80), h = w * 9 / 16 + 40;
+        SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowPos(g_hwnd, HWND_NOTOPMOST, wa.left + 40, wa.top + 40, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+    g_resize = true;
+    logLine("Display mode: " + want);
+}
+
+std::string dataDir() {
+    wchar_t* p = nullptr; std::wstring d;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &p))) { d = p; CoTaskMemFree(p); }
+    d += L"\\Hipersign\\WallPro";
+    SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
+    return narrow(d);
+}
+
+json outputs() {
+    json a = json::array();
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM p) -> BOOL {
+        MONITORINFOEXW mi{}; mi.cbSize = sizeof mi; GetMonitorInfoW(m, &mi);
+        reinterpret_cast<json*>(p)->push_back({{"name", narrow(mi.szDevice)}, {"x", mi.rcMonitor.left}, {"y", mi.rcMonitor.top},
+            {"w", mi.rcMonitor.right - mi.rcMonitor.left}, {"h", mi.rcMonitor.bottom - mi.rcMonitor.top}, {"primary", (mi.dwFlags & MONITORINFOF_PRIMARY) != 0}});
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&a));
+    return a;
+}
+
+void dpiAware() {
+    using Fn = BOOL(WINAPI*)(HANDLE);
+    if (auto f = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext")))
+        if (f(reinterpret_cast<HANDLE>(-4))) return;  // per-monitor v2
+    SetProcessDPIAware();
+}
+}  // namespace
+
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+    std::wstring w(size_t(n), L'\0'); MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), &w[0], n);
+    return w;
+}
+std::string narrow(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(size_t(n), '\0'); WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), &s[0], n, nullptr, nullptr);
+    return s;
+}
+void logLine(const std::string& s) {
+    std::lock_guard<std::mutex> g(g_logMu);
+    SYSTEMTIME t; GetLocalTime(&t);
+    char ts[32]; snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    if (g_log.is_open()) { g_log << ts << s << "\n"; g_log.flush(); }
+    OutputDebugStringA((s + "\n").c_str());
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
+    std::string host = "127.0.0.1"; int port = 5251;
+    int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; i < argc; ++i) {
+        std::string a = narrow(argv[i]);
+        if (a == "--version") { MessageBoxW(nullptr, L"Hipersign Wall Engine " WALL_ENGINE_VERSION, L"Wall Engine", MB_OK); return 0; }
+        if (a == "--server" && i + 1 < argc) { std::string v = narrow(argv[++i]); auto c = v.rfind(':'); host = v.substr(0, c); if (c != std::string::npos) port = atoi(v.c_str() + c + 1); }
+        if (a == "--mode" && i + 1 < argc) g_forced = narrow(argv[++i]);
+    }
+    LocalFree(argv);
+
+    // One engine per machine.
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Global\\HipersignWallEngine");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 2;
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    dpiAware();
+    WSADATA wsa; WSAStartup(MAKEWORD(2, 2), &wsa);
+    g_log.open(dataDir() + "\\engine.log", std::ios::app);
+    logLine("Wall Engine " WALL_ENGINE_VERSION " starting");
+    timeBeginPeriod(1);
+
+    WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"HipersignWallEngine";
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    RegisterClassExW(&wc);
+    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"Hipersign Wall Engine", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 760, nullptr, nullptr, inst, nullptr);
+    if (!g_hwnd || !g_r.init(g_hwnd)) { logLine("Could not start the renderer"); MessageBoxW(nullptr, L"The wall engine could not start Direct3D 11.", L"Hipersign Wall Engine", MB_ICONERROR); return 1; }
+    logLine("GPU: " + g_r.adapterName() + "; " + gstStatus());
+
+    // Until the server sends a layout, show the display numbers so installers can check wiring.
+    Scene scene;
+    { WinDef w; w.id = "boot"; w.w = scene.width(); w.h = scene.height(); w.src.id = "boot"; w.src.type = "pattern"; w.src.uri = "ident";
+      w.caption = "Waiting for the control server"; scene.windows.push_back(w); }
+    applyMode(scene);
+    ShowWindow(g_hwnd, SW_SHOW);
+
+    std::atomic<bool> needHello{false};
+    Link link(host, port);
+    link.onConnect = [&] { needHello = true; };
+    link.start();
+
+    double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
+    int frames = 0;
+    std::vector<std::string> devices;
+    MSG msg;
+    while (!g_quit) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) g_quit = true;
+            TranslateMessage(&msg); DispatchMessageW(&msg);
+        }
+        if (g_quit) break;
+
+        for (json& m : link.drain()) {
+            std::string type = m.value("type", "");
+            if (type == "scene") {
+                scene = parseScene(m);
+                g_r.dropSourcesNotIn(scene);
+                applyMode(scene);
+                logLine("Layout: " + scene.layout + " (" + std::to_string(scene.windows.size()) + " windows)");
+            } else if (type == "snapshot") {
+                auto jpg = g_r.snapshot(scene, m.value("width", 960));
+                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}});
+            } else if (type == "quit") {
+                logLine("Quit requested by the control server");
+                g_quit = true;
+            }
+        }
+
+        double now = nowSeconds();
+        if (needHello.exchange(false)) {
+            link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()}});
+            lastDevices = 0; devices.clear(); devices.push_back("\x01");  // force a fresh device list
+        }
+        if (link.connected() && now - lastDevices > 30) {
+            lastDevices = now;
+            auto d = listCaptureDevices();
+            if (d != devices) {
+                devices = d;
+                json list = json::array(); for (auto& n : d) list.push_back({{"name", n}});
+                link.send({{"type", "devices"}, {"list", list}});
+            }
+        }
+        if (g_resize) { g_resize = false; g_r.resize(); }
+        if (IsIconic(g_hwnd)) { Sleep(50); continue; }
+        if (!g_r.frame(scene, link.connected(), fps)) {
+            logLine("Graphics device lost; restarting so the supervisor brings us back");
+            break;
+        }
+        ++frames;
+        if (now - fpsT >= 1.0) { fps = frames / (now - fpsT); frames = 0; fpsT = now; }
+        if (link.connected() && now - lastStatus >= 1.0) {
+            lastStatus = now;
+            char f[16]; snprintf(f, sizeof f, "%.1f", fps);
+            link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
+                       {"video", gstAvailable()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()}});
+        }
+    }
+    logLine("Wall Engine stopping");
+    timeEndPeriod(1);
+    DestroyWindow(g_hwnd);
+    ReleaseMutex(single);
+    return 0;
+}

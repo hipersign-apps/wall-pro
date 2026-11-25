@@ -1,0 +1,417 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using WallPro;
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
+var cfg = builder.Configuration;
+
+string dataDir = Environment.GetEnvironmentVariable("WALLPRO_DATA") ?? cfg["DataDir"] ??
+    (OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Hipersign", "WallPro")
+        : Path.Combine(AppContext.BaseDirectory, "data"));
+string consoleDir = cfg["ConsolePath"] ?? new[]
+{
+    Path.Combine(AppContext.BaseDirectory, "..", "console"),
+    Path.Combine(AppContext.BaseDirectory, "console"),
+    Path.Combine(Directory.GetCurrentDirectory(), "..", "console"),
+}.Select(Path.GetFullPath).FirstOrDefault(d => File.Exists(Path.Combine(d, "index.html"))) ?? Path.Combine(AppContext.BaseDirectory, "console");
+
+builder.WebHost.UseUrls(cfg["Urls"] ?? "http://0.0.0.0:8080");
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024);
+builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
+
+var store = new Store(dataDir);
+builder.Services.AddSingleton(store);
+builder.Services.AddSingleton<Auth>();
+builder.Services.AddSingleton<EngineLink>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineLink>());
+builder.Services.AddSingleton<Supervisor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
+builder.Services.AddSingleton<Commands>();
+builder.Services.AddHostedService<TelnetServer>();
+builder.Services.AddHostedService<SerialControl>();
+builder.Services.AddHostedService<Scheduler>();
+builder.Services.AddSingleton<Hub>();
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+});
+
+var app = builder.Build();
+var auth = app.Services.GetRequiredService<Auth>();
+var link = app.Services.GetRequiredService<EngineLink>();
+var sup = app.Services.GetRequiredService<Supervisor>();
+var cmds = app.Services.GetRequiredService<Commands>();
+var hub = app.Services.GetRequiredService<Hub>();
+hub.Wire(store, link);
+store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
+
+app.UseWebSockets();
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    await next();
+});
+if (Directory.Exists(consoleDir))
+{
+    var fp = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(consoleDir);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = fp, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+}
+
+// ---------- helpers ----------
+Actor? Who(HttpContext c) => auth.Resolve(c);
+IResult Deny(Actor? a) => a == null ? Results.Json(new { error = "Sign in first." }, statusCode: 401) : Results.Json(new { error = "Your role cannot do that." }, statusCode: 403);
+IResult Bad(string msg) => Results.Json(new { error = msg }, statusCode: 400);
+string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "?";
+static string Clean(string? s, int max = 200) => (s ?? "").Trim() is var t && t.Length > max ? t[..max] : (s ?? "").Trim();
+
+object SourceView(Source s) => new
+{
+    s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
+    s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt
+};
+
+object EngineView() => new
+{
+    connected = link.Connected, version = link.Version, supervised = sup.Enabled, restarts = sup.Restarts,
+    since = link.ConnectedAt?.ToString("o"), status = link.Status
+};
+
+object StateFor(Actor a) => new
+{
+    me = new { a.Id, a.Name, a.Role, level = a.Level, mustChange = store.Users.FirstOrDefault(u => u.Id == a.Id)?.MustChange ?? false },
+    wall = store.Wall,
+    onWall = store.Settings.OnWall,
+    sources = store.Sources.Select(SourceView),
+    layouts = store.Layouts,
+    schedules = store.Schedules,
+    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last }) : null,
+    settings = new
+    {
+        store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
+        telnetPassword = a.Level >= 3 ? store.Settings.TelnetPassword : null, store.Settings.SerialPort, store.Settings.SerialBaud,
+        apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode
+    },
+    engine = EngineView(),
+    server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir }
+};
+
+static void Norm(Win w, Wall wall)
+{
+    w.W = Math.Clamp(w.W, 32, wall.Width); w.H = Math.Clamp(w.H, 18, wall.Height);
+    w.X = Math.Clamp(w.X, 0, wall.Width - w.W); w.Y = Math.Clamp(w.Y, 0, wall.Height - w.H);
+    if (w.Crop is not { Length: 4 }) w.Crop = new double[4];
+    for (int i = 0; i < 4; i++) w.Crop[i] = Math.Clamp(w.Crop[i], 0, 40);
+    if (string.IsNullOrEmpty(w.Id)) w.Id = Store.NewId("w");
+    if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) w.Bcol = "#e5484d";
+}
+
+// ---------- sign-in ----------
+app.MapPost("/api/login", (HttpContext c, JsonElement b) =>
+{
+    var u = b.TryGetProperty("username", out var x) ? x.GetString() ?? "" : "";
+    var p = b.TryGetProperty("password", out var y) ? y.GetString() ?? "" : "";
+    var (token, user, err) = auth.Login(u, p, Ip(c));
+    if (token == null) return Results.Json(new { error = err }, statusCode: 401);
+    c.Response.Cookies.Append(Auth.Cookie, token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+    return Results.Ok(new { ok = true, token, name = user!.Name, role = user.Role, mustChange = user.MustChange });
+});
+app.MapPost("/api/logout", (HttpContext c) =>
+{
+    var t = c.Request.Cookies[Auth.Cookie]; if (t != null) auth.Logout(t);
+    c.Response.Cookies.Delete(Auth.Cookie); return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/me/password", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a == null) return Deny(a);
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null) return Bad("This account cannot change a password here.");
+    var cur = b.GetProperty("current").GetString() ?? ""; var nw = b.GetProperty("next").GetString() ?? "";
+    if (!Auth.Verify(cur, u.Hash)) return Bad("The current password is wrong.");
+    if (nw.Length < 8) return Bad("Use at least 8 characters.");
+    u.Hash = Auth.Hash(nw); u.MustChange = false; store.SaveUser(u);
+    store.Log(a, "User", "Changed own password");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- read ----------
+app.MapGet("/api/state", (HttpContext c) => Who(c) is { } a ? Results.Ok(StateFor(a)) : Deny(null));
+app.MapGet("/api/status", (HttpContext c) =>
+{
+    if (Who(c) == null) return Deny(null);
+    var lay = store.OnWallLayout;
+    return Results.Ok(new { engine = link.Connected ? "running" : "stopped", fps = link.Status?["fps"], wall = store.Wall.Name, layout = lay?.Name, layoutId = lay?.Id, windows = lay?.Wins.Count ?? 0 });
+});
+app.MapGet("/api/logs", (HttpContext c, string? q, string? cat, int? limit) =>
+    Who(c) == null ? Deny(null) : Results.Ok(store.Logs(q, cat, limit ?? 300)));
+app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w) =>
+{
+    if (Who(c) == null) return Deny(null);
+    var b = await link.Snapshot(w ?? 960);
+    return b == null ? Results.NoContent() : Results.File(b, "image/jpeg");
+});
+
+// ---------- operate ----------
+app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
+    var name = b.TryGetProperty("layout", out var n) ? n.GetString() : null;
+    var lay = store.Layouts.FirstOrDefault(l => l.Id == id) ?? store.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+    if (lay == null) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
+    store.SetOnWall(lay.Id); store.Log(a, "Layout", $"Recalled {lay.Name}");
+    return Results.Ok(new { ok = true, layout = lay.Name });
+});
+app.MapPost("/api/command", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a == null) return Deny(a);
+    var line = b.TryGetProperty("cmd", out var x) ? x.GetString() ?? "" : "";
+    return Results.Ok(new { reply = cmds.Run(line, a) });
+});
+
+// ---------- layouts ----------
+app.MapPost("/api/layouts", (HttpContext c, Layout l) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    l.Id = Store.NewId("L"); l.Name = Clean(l.Name, 80); if (l.Name.Length == 0) return Bad("Give the layout a name.");
+    l.Desc = Clean(l.Desc, 200);
+    foreach (var w in l.Wins) { w.Id = Store.NewId("w"); Norm(w, store.Wall); }
+    store.SaveLayout(l); store.Log(a, "Layout", $"Created layout {l.Name}");
+    return Results.Ok(l);
+});
+app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var old = store.Layouts.FirstOrDefault(x => x.Id == id); if (old == null) return Results.NotFound();
+    var next = new Layout { Id = id, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new() };
+    if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); }
+    foreach (var w in next.Wins) Norm(w, store.Wall);
+    next.Wins.RemoveAll(w => store.Sources.All(s => s.Id != w.Src));
+    store.SaveLayout(next);
+    var msg = Uri.UnescapeDataString(c.Request.Headers["X-Change"].ToString());
+    store.Log(a, "Window", string.IsNullOrWhiteSpace(msg) ? $"Saved {next.Name}" : Clean(msg, 200) + $" ({next.Name})");
+    return Results.Ok(next);
+});
+app.MapDelete("/api/layouts/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
+    if (store.Settings.OnWall == id) return Bad("Recall another layout before deleting the one on the wall.");
+    store.DeleteLayout(id); store.Log(a, "Layout", $"Deleted {l.Name}");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- sources ----------
+IResult SaveSourceFrom(Actor a, Source s, Source? old)
+{
+    s.Name = Clean(s.Name, 80); if (s.Name.Length == 0) return Bad("Give the source a name.");
+    if (!SourceTypes.All.Contains(s.Type)) return Bad("Unknown source type.");
+    s.Addr = Clean(s.Addr, 1000); s.Backup = string.IsNullOrWhiteSpace(s.Backup) ? null : Clean(s.Backup, 1000);
+    if (s.Type is SourceTypes.Stream or SourceTypes.Web or SourceTypes.Vnc or SourceTypes.Rdp && s.Addr.Length == 0) return Bad("Enter the address.");
+    if (s.Type == SourceTypes.Stream && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, "^(rtsps?|rtmps?|https?|udp|rtp|srt)://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        return Bad("Stream addresses start with rtsp://, rtmp://, http(s)://, udp://, rtp:// or srt://");
+    if (s.Type == SourceTypes.Web && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, "^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        return Bad("Web addresses start with http:// or https://");
+    s.ReconnectSec = Math.Clamp(s.ReconnectSec, 1, 300); s.Zoom = Math.Clamp(s.Zoom, 25, 400); s.Reload = Math.Clamp(s.Reload, 0, 86400);
+    if (old != null)
+    {
+        if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern) { s.Type = old.Type; s.Addr = old.Addr; }
+        if (string.IsNullOrEmpty(s.Secret)) s.Secret = old.Secret;
+        s.State = old.State; s.Fmt = old.Fmt;
+    }
+    else { s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; }
+    store.SaveSource(s);
+    store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");
+    return Results.Ok(SourceView(s));
+}
+app.MapPost("/api/sources", (HttpContext c, Source s) => Who(c) is { Level: >= 2 } a ? SaveSourceFrom(a, s, null) : Deny(Who(c)));
+app.MapPut("/api/sources/{id}", (HttpContext c, string id, Source s) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var old = store.Sources.FirstOrDefault(x => x.Id == id); if (old == null) return Results.NotFound();
+    s.Id = id; return SaveSourceFrom(a, s, old);
+});
+app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
+    if (s.Type is SourceTypes.Media or SourceTypes.Image) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
+    store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/media", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (!c.Request.HasFormContentType) return Bad("Send the file as a form upload.");
+    var form = await c.Request.ReadFormAsync();
+    var f = form.Files.FirstOrDefault(); if (f == null || f.Length == 0) return Bad("Choose a file.");
+    var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
+    var video = new[] { ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mpg", ".mpeg" };
+    var image = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff" };
+    var type = video.Contains(ext) ? SourceTypes.Media : image.Contains(ext) ? SourceTypes.Image : null;
+    if (type == null) return Bad("Use a video (MP4, MOV, MKV…) or an image (PNG, JPG, BMP).");
+    var stored = Store.NewId("m") + ext;
+    await using (var fs = File.Create(Path.Combine(store.MediaDir, stored))) await f.CopyToAsync(fs);
+    var name = Clean(form["name"].ToString(), 80); if (name.Length == 0) name = Path.GetFileName(f.FileName);
+    var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
+    store.SaveSource(s); store.Log(a, "Source", $"Uploaded {s.Name}");
+    return Results.Ok(SourceView(s));
+});
+
+// ---------- wall, schedules, users, settings ----------
+app.MapPut("/api/wall", (HttpContext c, Wall w) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    w.Cols = Math.Clamp(w.Cols, 1, 8); w.Rows = Math.Clamp(w.Rows, 1, 8);
+    if (!(w.Dw is 1920 or 3840 or 1280 or 2560) || !(w.Dh is 1080 or 2160 or 720 or 1440)) return Bad("Unsupported display resolution.");
+    w.Name = Clean(w.Name, 60); if (w.Name.Length == 0) w.Name = "Main wall";
+    w.Bezel = Math.Clamp(w.Bezel, 0, 400);
+    if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
+    var old = store.Wall; double kx = (double)w.Width / old.Width, ky = (double)w.Height / old.Height;
+    foreach (var l in store.Layouts.ToList())
+    {
+        foreach (var win in l.Wins) { win.X *= kx; win.Y *= ky; win.W *= kx; win.H *= ky; Norm(win, w); }
+        store.SaveLayout(l);
+    }
+    store.SaveWall(w); store.Log(a, "Display", $"Wall set to {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}");
+    return Results.Ok(w);
+});
+app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (store.Layouts.All(l => l.Id != s.Lay)) return Bad("Pick a layout.");
+    if (!System.Text.RegularExpressions.Regex.IsMatch(s.Time ?? "", "^([01]\\d|2[0-3]):[0-5]\\d$")) return Bad("Time must be HH:MM.");
+    s.Id = string.IsNullOrEmpty(s.Id) || store.Schedules.All(x => x.Id != s.Id) ? Store.NewId("sc") : s.Id;
+    s.Days = Clean(s.Days, 40); s.LastRun = store.Schedules.FirstOrDefault(x => x.Id == s.Id)?.LastRun;
+    store.SaveSchedule(s); store.Log(a, "Schedule", $"Saved {s.Days} {s.Time} → {store.Layouts.First(l => l.Id == s.Lay).Name}{(s.On ? "" : " (off)")}");
+    return Results.Ok(s);
+});
+app.MapDelete("/api/schedules/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    store.DeleteSchedule(id); store.Log(a, "Schedule", "Deleted a schedule");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
+    var u = id == null ? new User { Id = Store.NewId("u") } : store.Users.FirstOrDefault(x => x.Id == id);
+    if (u == null) return Results.NotFound();
+    u.Name = Clean(b.GetProperty("name").GetString(), 80);
+    u.Username = Clean(b.GetProperty("username").GetString(), 40);
+    u.Role = b.GetProperty("role").GetString() ?? Roles.Operator;
+    u.Group = Clean(b.TryGetProperty("group", out var g) ? g.GetString() : "All access", 60);
+    if (u.Name.Length == 0 || u.Username.Length == 0) return Bad("Enter a name and a sign-in name.");
+    if (!Roles.All.Contains(u.Role)) return Bad("Unknown role.");
+    if (store.Users.Any(x => x.Id != u.Id && x.Username.Equals(u.Username, StringComparison.OrdinalIgnoreCase))) return Bad("That sign-in name is taken.");
+    if (b.TryGetProperty("on", out var on)) u.On = on.GetBoolean();
+    var pw = b.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
+    if (pw.Length > 0) { if (pw.Length < 8) return Bad("Passwords need at least 8 characters."); u.Hash = Auth.Hash(pw); u.MustChange = id != null ? u.MustChange : true; }
+    else if (id == null) return Bad("Set a first password (8+ characters).");
+    if (u.Id == a.Id && (u.Role != Roles.Admin || !u.On)) return Bad("You cannot remove your own administrator access.");
+    if (!u.On) auth.EndSessionsFor(u.Id);
+    store.SaveUser(u); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} user {u.Name} ({u.Role})");
+    return Results.Ok(new { ok = true, id = u.Id });
+});
+app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("autoStart", out var x1)) s.AutoStart = x1.GetBoolean();
+    if (b.TryGetProperty("kiosk", out var x2)) s.Kiosk = x2.GetBoolean();
+    if (b.TryGetProperty("ntp", out var x3)) s.Ntp = Clean(x3.GetString(), 100);
+    if (b.TryGetProperty("lang", out var x4)) s.Lang = Clean(x4.GetString(), 30);
+    if (b.TryGetProperty("telnetPort", out var x5)) s.TelnetPort = Math.Clamp(x5.GetInt32(), 0, 65535);
+    if (b.TryGetProperty("telnetPassword", out var x6)) s.TelnetPassword = string.IsNullOrWhiteSpace(x6.GetString()) ? null : x6.GetString();
+    if (b.TryGetProperty("serialPort", out var x7)) s.SerialPort = string.IsNullOrWhiteSpace(x7.GetString()) ? null : Clean(x7.GetString(), 20);
+    if (b.TryGetProperty("serialBaud", out var x8)) s.SerialBaud = x8.GetInt32();
+    if (b.TryGetProperty("engineMode", out var x9) && x9.GetString() is "auto" or "span" or "window") s.EngineMode = x9.GetString()!;
+    if (b.TryGetProperty("newApiKey", out var x10) && x10.GetBoolean()) s.ApiKey = Store.NewKey();
+    store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
+    link.SendScene();
+    return Results.Ok(new { ok = true, restartNeeded = b.TryGetProperty("telnetPort", out _) || b.TryGetProperty("serialPort", out _) });
+});
+app.MapPost("/api/engine/restart", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (!sup.Enabled) return Bad("The engine is not supervised on this machine (development mode).");
+    sup.Restart(a); return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/backup", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    store.Log(a, "System", "Downloaded a configuration backup");
+    var json = JsonSerializer.SerializeToUtf8Bytes(store.Export(), new JsonSerializerOptions(Json.Opts) { WriteIndented = true });
+    return Results.File(json, "application/json", $"wallpro-backup-{DateTime.Now:yyyyMMdd-HHmm}.json");
+});
+app.MapPost("/api/restore", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!b.TryGetProperty("layouts", out _) || !b.TryGetProperty("sources", out _)) return Bad("That is not a Wall Pro backup.");
+    store.Import(b); store.Log(a, "System", "Restored configuration from a backup");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- live updates ----------
+app.Map("/ws", async (HttpContext c) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    if (Who(c) == null) { c.Response.StatusCode = 401; return; }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await hub.Serve(ws, c.RequestAborted);
+});
+app.MapFallback((HttpContext c) => c.Request.Path.StartsWithSegments("/api") ? Results.NotFound() :
+    File.Exists(Path.Combine(consoleDir, "index.html")) ? Results.File(Path.Combine(consoleDir, "index.html"), "text/html") : Results.Text("Hipersign Wall Pro server is running. Console files not found."));
+
+app.Run();
+
+/// <summary>Pushes "something changed" and engine status to every open console over WebSocket.</summary>
+public class Hub
+{
+    readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> _clients = new();
+    DateTime _lastEngine;
+
+    public void Wire(Store store, EngineLink link)
+    {
+        store.Changed += what => Broadcast(new { type = "changed", what });
+        link.StatusChanged += () =>
+        {
+            if (DateTime.UtcNow - _lastEngine < TimeSpan.FromMilliseconds(900)) return;
+            _lastEngine = DateTime.UtcNow;
+            Broadcast(new { type = "engine", connected = link.Connected, status = link.Status });
+        };
+    }
+
+    public void Broadcast(object msg)
+    {
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg, Json.Opts));
+        foreach (var ws in _clients.Keys)
+        {
+            if (ws.State != WebSocketState.Open) { _clients.TryRemove(ws, out _); continue; }
+            var gate = _clients[ws];
+            _ = Task.Run(async () =>
+            {
+                await gate.WaitAsync();
+                try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
+                catch { _clients.TryRemove(ws, out _); }
+                finally { gate.Release(); }
+            });
+        }
+    }
+
+    public async Task Serve(WebSocket ws, CancellationToken ct)
+    {
+        _clients[ws] = new SemaphoreSlim(1, 1);
+        var buf = new byte[1024];
+        try { while (ws.State == WebSocketState.Open && !(await ws.ReceiveAsync(buf, ct)).CloseStatus.HasValue) { } }
+        catch { }
+        _clients.TryRemove(ws, out _);
+    }
+}

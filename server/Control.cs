@@ -1,0 +1,235 @@
+using System.IO.Ports;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace WallPro;
+
+/// <summary>
+/// One command language for the web console's API page, Telnet and RS232, so an integrator's
+/// Crestron or AMX program works over any of them. Case does not matter. Replies start with OK or ERR.
+/// </summary>
+public class Commands
+{
+    readonly Store _store;
+    readonly EngineLink _link;
+    readonly Supervisor _sup;
+    public Commands(Store store, EngineLink link, Supervisor sup) { _store = store; _link = link; _sup = sup; }
+
+    public const string Help =
+        "Commands (case does not matter):\n" +
+        "  STATUS?                          engine, wall and layout state\n" +
+        "  LAYOUT LIST                      numbered layouts\n" +
+        "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
+        "  SOURCE LIST                      sources with their ids\n" +
+        "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
+        "  WALL CLEAR                       remove every window\n" +
+        "  ENGINE RESTART                   restart the wall engine\n" +
+        "Short forms: status, layouts, recall <name>, sources, add <id> [n], clear, restart.";
+
+    static List<string> Tokens(string line) =>
+        Regex.Matches(line, "\"([^\"]*)\"|(\\S+)").Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToList();
+
+    public string Run(string line, Actor who)
+    {
+        var t = Tokens(line.Trim());
+        if (t.Count == 0) return "";
+        var w0 = t[0].ToUpperInvariant().TrimEnd('?');
+        // Normalise the long Telnet forms to the short ones.
+        if (w0 == "LAYOUT" && t.Count > 1) { w0 = t[1].ToUpperInvariant() == "LIST" ? "LAYOUTS" : t[1].ToUpperInvariant() == "RECALL" ? "RECALL" : w0; t.RemoveAt(0); }
+        else if (w0 == "SOURCE" && t.Count > 1 && t[1].ToUpperInvariant() == "LIST") { w0 = "SOURCES"; t.RemoveAt(0); }
+        else if (w0 == "WINDOW" && t.Count > 1 && t[1].ToUpperInvariant() == "ADD") { w0 = "ADD"; t.RemoveAt(0); }
+        else if (w0 == "WALL" && t.Count > 1 && t[1].ToUpperInvariant() == "CLEAR") { w0 = "CLEAR"; t.RemoveAt(0); }
+        else if (w0 == "ENGINE" && t.Count > 1 && t[1].ToUpperInvariant() == "RESTART") { w0 = "RESTART"; t.RemoveAt(0); }
+        var args = t.Skip(1).ToList();
+
+        switch (w0)
+        {
+            case "HELP": return Help;
+            case "STATUS":
+            {
+                var lay = _store.OnWallLayout;
+                var fps = _link.Status?["fps"]?.ToString() ?? "0";
+                return $"OK engine={(_link.Connected ? "running" : "stopped")} fps={fps} wall=\"{_store.Wall.Name}\" layout=\"{lay?.Name}\" windows={lay?.Wins.Count ?? 0}";
+            }
+            case "LAYOUTS":
+                return string.Join("\n", _store.Layouts.Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(l.Id == _store.Settings.OnWall ? "  <- on wall" : "")}"));
+            case "SOURCES":
+                return string.Join("\n", _store.Sources.Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
+            case "RECALL":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var q = string.Join(' ', args);
+                var lay = int.TryParse(q, out var n) && n >= 1 && n <= _store.Layouts.Count ? _store.Layouts[n - 1]
+                    : _store.Layouts.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
+                      ?? _store.Layouts.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));
+                if (lay == null || q.Length == 0) return $"ERR LayoutNotFound \"{q}\"";
+                _store.SetOnWall(lay.Id);
+                _store.Log(who, "Layout", $"Recalled {lay.Name}");
+                return $"OK recalled \"{lay.Name}\"";
+            }
+            case "ADD":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                if (args.Count == 0) return "ERR usage: WINDOW ADD <source id> [DISPLAY <n>]";
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
+                        ?? _store.Sources.FirstOrDefault(x => x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (s == null) return $"ERR SourceNotFound \"{args[0]}\"";
+                var disp = 1;
+                var dn = args.Skip(1).Where(a => !a.Equals("DISPLAY", StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+                if (dn != null && !int.TryParse(dn, out disp)) return "ERR display must be a number";
+                var wall = _store.Wall; var cells = wall.Cols * wall.Rows;
+                if (disp < 1 || disp > cells) return $"ERR display must be 1 to {cells}";
+                var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                var i = disp - 1;
+                lay.Wins.Add(new Win
+                {
+                    Id = Store.NewId("w"), Src = s.Id, X = i % wall.Cols * wall.Dw, Y = i / wall.Cols * wall.Dh, W = wall.Dw, H = wall.Dh,
+                    Z = lay.Wins.Count == 0 ? 1 : lay.Wins.Max(w => w.Z) + 1
+                });
+                _store.SaveLayout(lay);
+                _store.Log(who, "Window", $"Added {s.Name} to display {disp}");
+                return $"OK {s.Name} on display {disp}";
+            }
+            case "CLEAR":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                lay.Wins.Clear(); _store.SaveLayout(lay);
+                _store.Log(who, "Window", "Cleared all windows");
+                return "OK wall cleared";
+            }
+            case "RESTART":
+                if (who.Level < 2) return "ERR NotAllowed";
+                _sup.Restart(who);
+                return "OK engine restart requested";
+            default:
+                return $"ERR CommandNotFound \"{t[0]}\". Type HELP.";
+        }
+    }
+}
+
+/// <summary>Plain-text control over TCP (Telnet). If a password is set, the first line must be LOGIN &lt;password&gt;.</summary>
+public class TelnetServer : BackgroundService
+{
+    readonly Store _store; readonly Commands _cmd; readonly ILogger<TelnetServer> _log;
+    public TelnetServer(Store store, Commands cmd, ILogger<TelnetServer> log) { _store = store; _cmd = cmd; _log = log; }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var port = _store.Settings.TelnetPort;
+        if (port <= 0) return;
+        TcpListener l;
+        try { l = new TcpListener(IPAddress.Any, port); l.Start(); }
+        catch (Exception e) { _store.Log(Actor.System, "System", $"Telnet port {port} unavailable: {e.Message}", "Warning"); return; }
+        _log.LogInformation("Telnet control on port {Port}", port);
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient c;
+            try { c = await l.AcceptTcpClientAsync(ct); } catch (OperationCanceledException) { break; }
+            _ = Task.Run(() => Serve(c, ct), ct);
+        }
+        l.Stop();
+    }
+
+    async Task Serve(TcpClient c, CancellationToken ct)
+    {
+        using var _ = c;
+        var ip = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "?";
+        var s = c.GetStream();
+        var r = new StreamReader(s, Encoding.ASCII); var w = new StreamWriter(s, Encoding.ASCII) { AutoFlush = true, NewLine = "\r\n" };
+        var pass = _store.Settings.TelnetPassword;
+        var ok = string.IsNullOrEmpty(pass);
+        await w.WriteLineAsync("Hipersign Wall Pro ready" + (ok ? ". Type HELP." : ". Send LOGIN <password>."));
+        var who = new Actor("telnet", "Telnet " + ip, Roles.Api);
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await r.ReadLineAsync(ct);
+                if (line == null) break;
+                line = new string(line.Where(ch => ch >= 32 && ch < 127).ToArray()).Trim();
+                if (line.Length == 0) continue;
+                if (!ok)
+                {
+                    if (line.StartsWith("LOGIN ", StringComparison.OrdinalIgnoreCase) && line[6..] == pass) { ok = true; await w.WriteLineAsync("OK"); }
+                    else { await w.WriteLineAsync("ERR LoginRequired"); }
+                    continue;
+                }
+                if (line.Equals("QUIT", StringComparison.OrdinalIgnoreCase)) break;
+                foreach (var l in _cmd.Run(line, who).Split('\n')) await w.WriteLineAsync(l);
+            }
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException) { }
+    }
+}
+
+/// <summary>RS232 control with the same commands. Off unless a COM port is set in System settings.</summary>
+public class SerialControl : BackgroundService
+{
+    readonly Store _store; readonly Commands _cmd;
+    public SerialControl(Store store, Commands cmd) { _store = store; _cmd = cmd; }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var name = _store.Settings.SerialPort;
+        if (string.IsNullOrWhiteSpace(name) || !OperatingSystem.IsWindows()) return;
+        try
+        {
+            using var port = new SerialPort(name, _store.Settings.SerialBaud, Parity.None, 8, StopBits.One) { NewLine = "\r", ReadTimeout = 500 };
+            port.Open();
+            _store.Log(Actor.System, "System", $"RS232 control listening on {name} at {_store.Settings.SerialBaud} baud");
+            var who = new Actor("serial", "RS232 " + name, Roles.Api);
+            var buf = new StringBuilder();
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var ch = (char)port.ReadChar();
+                    if (ch is '\r' or '\n')
+                    {
+                        var line = buf.ToString().Trim(); buf.Clear();
+                        if (line.Length > 0) port.Write(_cmd.Run(line, who).Replace("\n", "\r\n") + "\r\n");
+                    }
+                    else if (buf.Length < 512) buf.Append(ch);
+                }
+                catch (TimeoutException) { await Task.Yield(); }
+            }
+        }
+        catch (Exception e) { _store.Log(Actor.System, "System", $"RS232 {name} unavailable: {e.Message}", "Warning"); }
+    }
+}
+
+/// <summary>Runs layout schedules on the controller clock, checked every 15 seconds.</summary>
+public class Scheduler : BackgroundService
+{
+    readonly Store _store;
+    public Scheduler(Store store) => _store = store;
+    static readonly string[] Wd = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+
+    public static bool DayMatches(string days, DayOfWeek d) => days switch
+    {
+        "Daily" => true,
+        "Mon–Fri" or "Mon-Fri" => d is >= DayOfWeek.Monday and <= DayOfWeek.Friday,
+        "Sat–Sun" or "Sat-Sun" => d is DayOfWeek.Saturday or DayOfWeek.Sunday,
+        _ => days.Split(',', StringSplitOptions.TrimEntries).Contains(Wd[(int)d])
+    };
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var now = DateTime.Now; var hm = now.ToString("HH:mm"); var stamp = now.ToString("yyyy-MM-dd HH:mm");
+            foreach (var s in _store.Schedules.Where(s => s.On && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.DayOfWeek)).ToList())
+            {
+                var lay = _store.Layouts.FirstOrDefault(l => l.Id == s.Lay);
+                s.LastRun = stamp; _store.SaveSchedule(s);
+                if (lay == null) continue;
+                _store.SetOnWall(lay.Id);
+                _store.Log(Actor.System, "Schedule", $"Ran \"{lay.Name}\" {s.Days} {s.Time}");
+            }
+            await Task.Delay(15000, ct).ContinueWith(_ => { });
+        }
+    }
+}

@@ -1,0 +1,147 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace WallPro;
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Opts = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        WriteIndented = false,
+    };
+}
+
+/// <summary>The video wall: a grid of identical displays.</summary>
+public class Wall
+{
+    public string Name { get; set; } = "Main wall";
+    public int Cols { get; set; } = 2;
+    public int Rows { get; set; } = 2;
+    public int Dw { get; set; } = 1920;
+    public int Dh { get; set; } = 1080;
+    public string Bg { get; set; } = "#000000";
+    public int Bezel { get; set; }
+    [JsonIgnore] public int Width => Cols * Dw;
+    [JsonIgnore] public int Height => Rows * Dh;
+}
+
+public static class SourceTypes
+{
+    public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
+        Vnc = "vnc", Rdp = "rdp", Pattern = "pattern";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern };
+    public static string Label(string t) => t switch
+    {
+        Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
+        Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern", _ => t
+    };
+}
+
+public class Source
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = SourceTypes.Stream;
+    /// <summary>Stream URL, web URL, host:port, capture device name, pattern name or media file name.</summary>
+    public string Addr { get; set; } = "";
+    public string? Backup { get; set; }
+    public string Transport { get; set; } = "TCP";
+    public bool LowLatency { get; set; } = true;
+    public int ReconnectSec { get; set; } = 5;
+    public int Reload { get; set; }
+    public int Zoom { get; set; } = 100;
+    public string? User { get; set; }
+    public string? Secret { get; set; }
+    /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
+    public string State { get; set; } = "idle";
+    public string Fmt { get; set; } = "";
+}
+
+public class Win
+{
+    public string Id { get; set; } = "";
+    public string Src { get; set; } = "";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; }
+    public double H { get; set; }
+    public int Z { get; set; }
+    public bool Cap { get; set; } = true;
+    public bool Border { get; set; }
+    public string Bcol { get; set; } = "#e5484d";
+    public double[] Crop { get; set; } = new double[4];
+    public bool Aud { get; set; }
+}
+
+public class Layout
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public List<Win> Wins { get; set; } = new();
+}
+
+public class Schedule
+{
+    public string Id { get; set; } = "";
+    public string Lay { get; set; } = "";
+    public string Days { get; set; } = "Daily";
+    public string Time { get; set; } = "08:00";
+    public bool On { get; set; } = true;
+    public string? LastRun { get; set; }
+}
+
+public static class Roles
+{
+    public const string Admin = "Administrator", Editor = "Editor", Operator = "Operator", Api = "API client";
+    public static readonly string[] All = { Admin, Editor, Operator, Api };
+    /// <summary>0 view, 1 operate, 2 edit, 3 admin.</summary>
+    public static int Level(string role) => role switch { Admin => 3, Editor => 2, Operator => 1, Api => 1, _ => 0 };
+}
+
+public class User
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Role { get; set; } = Roles.Operator;
+    public string Group { get; set; } = "All access";
+    public string Hash { get; set; } = "";
+    public bool On { get; set; } = true;
+    public string? Last { get; set; }
+    public bool MustChange { get; set; }
+}
+
+public class Settings
+{
+    public bool AutoStart { get; set; } = true;
+    public bool Kiosk { get; set; } = true;
+    public string Ntp { get; set; } = "pool.ntp.org";
+    public string Lang { get; set; } = "English";
+    public int TelnetPort { get; set; } = 23;
+    public string? TelnetPassword { get; set; }
+    public string? SerialPort { get; set; }
+    public int SerialBaud { get; set; } = 9600;
+    public string ApiKey { get; set; } = "";
+    /// <summary>auto: span all monitors when there are enough, otherwise a preview window. span | window.</summary>
+    public string EngineMode { get; set; } = "auto";
+    public string OnWall { get; set; } = "";
+}
+
+public class LogEntry
+{
+    public long Id { get; set; }
+    public string T { get; set; } = "";
+    public string User { get; set; } = "";
+    public string Cat { get; set; } = "";
+    public string Ev { get; set; } = "";
+    public string Res { get; set; } = "OK";
+}
+
+/// <summary>Who is making a request.</summary>
+public record Actor(string Id, string Name, string Role)
+{
+    public int Level => Roles.Level(Role);
+    public static readonly Actor System = new("system", "System", Roles.Admin);
+}

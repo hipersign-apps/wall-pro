@@ -1,0 +1,583 @@
+// Hipersign Wall Pro web console. Talks to the control server's REST API and listens on /ws for changes.
+'use strict';
+{
+const $ = (q, el = document) => el.querySelector(q);
+const $$ = (q, el = document) => [...el.querySelectorAll(q)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b' };
+const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST' };
+const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test' };
+const ICON = {
+  wall: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M12 4v14M3 11h18"/>',
+  sources: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>',
+  layouts: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
+  displays: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
+  logs: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+
+let D = null;                 // state from the server
+const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
+try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [] }); } catch (e) { }
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, filter: U.filter })); } catch (e) { } };
+let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
+
+// ---------- server calls ----------
+async function api(method, url, body, headers = {}) {
+  const isForm = body instanceof FormData;
+  const r = await fetch(url, { method, credentials: 'same-origin', headers: isForm ? headers : { 'Content-Type': 'application/json', ...headers }, body: isForm ? body : body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Please sign in again.'); }
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : null;
+  if (!r.ok) throw new Error((data && data.error) || `Request failed (${r.status})`);
+  return data;
+}
+const can = lvl => D && D.me.level >= lvl;
+const src = id => D.sources.find(s => s.id === id);
+const lay = id => D.layouts.find(l => l.id === id);
+const cur = () => lay(U.active) || lay(D.onWall) || D.layouts[0];
+const WW = () => D.wall.cols * D.wall.dw, HH = () => D.wall.rows * D.wall.dh;
+function toast(msg, kind) { const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
+const fail = e => toast(e.message || String(e), 'err');
+const fmtTime = iso => { const d = new Date(iso), n = new Date(); return (d.toDateString() === n.toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(); };
+
+// ---------- sign-in ----------
+function showLogin() {
+  $('#app').hidden = true; $('#login').hidden = false; $('#loginHost').textContent = location.host;
+  if (ws) { try { ws.close(); } catch (e) { } ws = null; }
+  setTimeout(() => $('#lu').focus(), 50);
+}
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); $('#lerr').textContent = '';
+  try {
+    const r = await api('POST', '/api/login', { username: $('#lu').value.trim(), password: $('#lp').value });
+    $('#lp').value = '';
+    await start();
+    if (r.mustChange) changePassword(true);
+  } catch (err) { $('#lerr').textContent = err.message; }
+};
+function changePassword(first) {
+  modal(first ? 'Choose a new password' : 'Change password', `${first ? '<p style="margin:0" class="muted">You are using the default password. Set your own before going on.</p>' : ''}
+    <label class="f"><span>Current password</span><input type="password" id="pc" autocomplete="current-password"></label>
+    <label class="f"><span>New password, 8 or more characters</span><input type="password" id="pn" autocomplete="new-password"></label>`,
+    async () => { await api('POST', '/api/me/password', { current: $('#pc').value, next: $('#pn').value }); toast('Password changed'); await reload(); });
+}
+
+// ---------- boot and live updates ----------
+async function start() {
+  D = await api('GET', '/api/state');
+  $('#login').hidden = true; $('#app').hidden = false;
+  if (!U.active || !lay(U.active)) U.active = D.onWall;
+  if (U.live) U.active = D.onWall;
+  connectWs();
+  go(location.hash.slice(1) || 'wall');
+}
+async function reload(what) {
+  const keep = !U.live && U.pending ? JSON.stringify(cur().wins) : null;
+  const keepId = U.active;
+  D = await api('GET', '/api/state');
+  if (keep && lay(keepId)) lay(keepId).wins = JSON.parse(keep);
+  if (!lay(U.active)) U.active = D.onWall;
+  if (U.live) U.active = D.onWall;
+  renderTop();
+  if (drag) return;
+  if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else refreshWall(); }
+  else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
+}
+function connectWs() {
+  if (ws) return;
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  let t = null;
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); return; }
+    if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
+  };
+  ws.onclose = () => { ws = null; if (!$('#app').hidden) setTimeout(connectWs, 2000); };
+}
+
+// ---------- shell ----------
+function renderTop() {
+  $('#ver').textContent = 'v' + D.server.version; $('#machine').textContent = D.server.machine;
+  $('#whoName').textContent = `${D.me.name} · ${D.me.role}`;
+  const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
+  $('#stats').innerHTML = e.connected
+    ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
+    : `<span class="stat bad"><i></i>Engine offline</span>`;
+}
+function renderNav() {
+  $('#nav').innerHTML = NAV.filter(n => can(n[2])).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
+    `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`;
+}
+function go(p) {
+  const item = NAV.find(n => n[0] === p);
+  if (!item || !can(item[2])) p = 'wall';
+  U.page = p; U.sel = null;
+  if (location.hash.slice(1) !== p) location.hash = p;
+  renderTop(); renderNav(); render();
+}
+function render() {
+  if (stageRO) { stageRO.disconnect(); stageRO = null; }
+  clearInterval(snapTimer); snapTimer = null;
+  const v = $('#view');
+  ({ wall: renderWall, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
+}
+function modal(title, body, ok, label = 'Save') {
+  const r = $('#modalRoot');
+  r.innerHTML = `<div class="mask"><form class="modal" id="mform" novalidate><h2>${esc(title)}</h2>${body}<p class="err" id="merr"></p><div class="acts"><button type="button" class="btn" id="mcancel">Cancel</button>${ok ? `<button class="btn pri" id="mok">${esc(label)}</button>` : ''}</div></form></div>`;
+  const close = () => r.innerHTML = '';
+  $('#mcancel').onclick = close;
+  $('#mform').onsubmit = async e => {
+    e.preventDefault(); if (!ok) return close();
+    $('#mok').disabled = true; $('#merr').textContent = '';
+    try { if (await ok() !== false) close(); } catch (err) { $('#merr').textContent = err.message; }
+    if ($('#mok')) $('#mok').disabled = false;
+  };
+  const f = $('#mform input,#mform select'); f && f.focus();
+}
+
+// ---------- wall control ----------
+const winName = w => src(w.src)?.name || 'Missing source';
+function pushHist() { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); if (hist.length > 60) hist.shift(); }
+let saveT = null, saveMsg = '';
+function commit(msg) {
+  if (U.live) {
+    U.active = D.onWall; saveMsg = msg;
+    clearTimeout(saveT);
+    const l = cur();
+    saveT = setTimeout(() => api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(saveMsg) }).catch(fail), 120);
+  } else U.pending++;
+  renderStrip(); renderTools();
+}
+const onWallNow = () => U.active === D.onWall && !(U.pending && !U.live);
+function setStyle(el, w) { const W = WW(), H = HH(); el.style.left = w.x / W * 100 + '%'; el.style.top = w.y / H * 100 + '%'; el.style.width = w.w / W * 100 + '%'; el.style.height = w.h / H * 100 + '%'; }
+function winHTML(w) {
+  const s = src(w.src), ghost = onWallNow() && D.engine.connected;
+  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
+}
+const stateLabel = s => s.type === 'pattern' ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available yet', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
+const stateClass = s => s.type === 'pattern' || s.state === 'playing' || (s.state === 'idle' && (s.type === 'media' || s.type === 'image')) ? '' : s.state === 'idle' ? 'off' : 'warn';
+function srcItem(s) {
+  const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
+  const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
+  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="si"><b>${esc(s.name)}</b><span>${esc(sub)}</span></div>${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
+}
+function renderWall(v) {
+  v.innerHTML = `<div class="wallpage">
+  <section class="panel srcpanel" aria-label="Sources"><div class="pv" id="pv"></div>
+    <div class="srchead"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources"><div class="chips" id="chips"></div></div>
+    <div class="srclist" id="srclist"></div></section>
+  <section class="center"><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
+    <div class="stage" id="stage"><div class="wall" id="vw"></div></div><div class="strip" id="strip"></div></section>
+  <section class="panel props" id="props" aria-label="Properties"></section></div>`;
+  renderPv(); renderChips(); renderSrcList(); refreshWall();
+  $('#srcq').oninput = renderSrcList;
+  stageRO = new ResizeObserver(fitWall); stageRO.observe($('#stage')); fitWall();
+  const wl = $('#vw');
+  wl.addEventListener('pointerdown', onDown); wl.addEventListener('dblclick', onDbl);
+  wl.addEventListener('dragover', e => { e.preventDefault(); wl.classList.add('drop'); });
+  wl.addEventListener('dragleave', () => wl.classList.remove('drop'));
+  wl.addEventListener('drop', e => {
+    e.preventDefault(); wl.classList.remove('drop');
+    const id = e.dataTransfer.getData('text/plain'); if (!src(id)) return;
+    const r = wl.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * WW(), py = (e.clientY - r.top) / r.height * HH();
+    addWin(id, Math.min(D.wall.cols - 1, Math.floor(px / D.wall.dw)), Math.min(D.wall.rows - 1, Math.floor(py / D.wall.dh)));
+  });
+  const sl = $('#srclist');
+  sl.addEventListener('dragstart', e => { const it = e.target.closest('[data-pick]'); if (it) { e.dataTransfer.setData('text/plain', it.dataset.pick); e.dataTransfer.effectAllowed = 'copy'; } });
+  sl.addEventListener('click', e => { if (e.target.closest('button')) return; const it = e.target.closest('[data-pick]'); if (it) { U.pv = it.dataset.pick; renderPv(); $$('.src').forEach(x => x.classList.toggle('on', x.dataset.pick === U.pv)); } });
+  sl.addEventListener('keydown', e => { const it = e.target.closest('[data-pick]'); if (it && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); addWin(it.dataset.pick); } });
+  snapTimer = setInterval(refreshSnap, 1000); refreshSnap();
+}
+function refreshWall() { renderTabs(); renderTools(); renderStage(); renderStrip(); renderProps(); }
+function fitWall() {
+  const st = $('#stage'), wl = $('#vw'); if (!st || !wl) return;
+  const ar = WW() / HH(), b = st.getBoundingClientRect(), narrow = matchMedia('(max-width:760px)').matches, pad = narrow ? 20 : 28;
+  let w = Math.min(b.width - pad, narrow ? Infinity : (b.height - pad) * ar); w = Math.max(120, w);
+  wl.style.width = w + 'px'; wl.style.height = w / ar + 'px';
+}
+function refreshSnap() {
+  const wl = $('#vw'); if (!wl || drag || document.hidden) return;
+  let img = $('img.snap', wl);
+  if (!onWallNow() || !D.engine.connected) { if (img) img.remove(); return; }
+  const w = Math.min(1280, Math.round(wl.clientWidth * (devicePixelRatio || 1)));
+  const next = new Image(); next.className = 'snap'; next.alt = '';
+  next.onload = () => { const old = $('img.snap', wl); if (old) old.replaceWith(next); else wl.prepend(next); };
+  next.src = `/api/engine/snapshot?w=${w}&t=${Date.now()}`;
+}
+function renderPv() {
+  const s = src(U.pv) || D.sources[0]; if (!s) { $('#pv').innerHTML = '<p class="muted" style="margin:0">No sources yet.</p>'; return; }
+  U.pv = s.id;
+  const stl = stateLabel(s);
+  $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
+    <dl class="kv"><dt>Address</dt><dd>${esc(s.type === 'media' || s.type === 'image' ? 'Media library' : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
+    <div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button><span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
+}
+function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
+function renderSrcList() {
+  const el = $('#srclist'); if (!el) return;
+  const q = ($('#srcq')?.value || '').toLowerCase();
+  const list = D.sources.filter(s => (U.filter === 'All' || GROUP[s.type] === U.filter) && (!q || (s.name + ' ' + s.addr + ' ' + s.typeLabel).toLowerCase().includes(q)));
+  el.innerHTML = list.length ? list.map(srcItem).join('') : `<p class="muted" style="padding:10px">${D.sources.length ? 'No sources match.' : 'No sources yet. Add them on the Sources page.'}</p>`;
+}
+function renderTabs() {
+  const t = $('#tabs'); if (!t) return;
+  t.innerHTML = D.layouts.map(l => `<button class="tab${l.id === U.active ? ' on' : ''}" role="tab" aria-selected="${l.id === U.active}" data-act="tab" data-id="${esc(l.id)}">${l.id === D.onWall ? '<i class="ow" title="On the wall now"></i>' : ''}${esc(l.name)}</button>`).join('') + (can(2) ? `<button class="tab" data-act="newlay">+ New layout</button>` : '');
+}
+function renderTools() {
+  const t = $('#tools'); if (!t) return;
+  const dirty = U.pending || U.active !== D.onWall;
+  t.innerHTML = `<button class="btn sm" data-act="undo" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button>
+  <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters']].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  <button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
+  <label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
+  ${U.live ? '' : `<button class="btn sm pri" data-act="take" ${dirty ? '' : 'disabled'}>Take to wall${U.pending ? ' (' + U.pending + ')' : ''}</button>`}`;
+  $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); };
+  $('#live').onchange = e => { U.live = e.target.checked; saveUi(); if (U.live && (U.pending || U.active !== D.onWall)) ACT.take(); else { refreshWall(); refreshSnap(); } };
+}
+function renderStage() {
+  const wl = $('#vw'); if (!wl) return;
+  const { cols, rows } = D.wall; let g = '';
+  for (let i = 1; i < cols; i++) g += `<div class="gl" style="left:calc(${i / cols * 100}% - 1px);top:0;bottom:0;width:2px"></div>`;
+  for (let i = 1; i < rows; i++) g += `<div class="gl" style="top:calc(${i / rows * 100}% - 1px);left:0;right:0;height:2px"></div>`;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) g += `<div class="dcell" style="left:${c / cols * 100}%;top:${r / rows * 100}%;width:${100 / cols}%;height:${100 / rows}%"><span class="dl">${r * cols + c + 1}</span></div>`;
+  const img = $('img.snap', wl);
+  wl.style.background = D.wall.bg;
+  wl.innerHTML = g + cur().wins.map(winHTML).join('') + (D.engine.connected ? '' : '<div class="restart">The wall engine is not connected.<br>Layouts can still be edited.</div>');
+  if (img && onWallNow()) wl.prepend(img);
+  $$('.win', wl).forEach(el => setStyle(el, cur().wins.find(w => w.id === el.dataset.w)));
+  const st = $('#stage'); $('.badge', st)?.remove();
+  if (!U.live && (U.pending || U.active !== D.onWall)) { const b = document.createElement('div'); b.className = 'badge'; b.textContent = 'Preview: not on the wall yet'; st.append(b); }
+}
+function renderStrip() {
+  const s = $('#strip'); if (!s) return;
+  const l = cur(), ow = lay(D.onWall);
+  s.innerHTML = `<span>On the wall: <b>${esc(ow ? ow.name : 'Nothing')}</b></span><span>Editing <b>${esc(l.name)}</b> · ${l.wins.length} window${l.wins.length === 1 ? '' : 's'}</span><span>${D.wall.cols}×${D.wall.rows} displays · ${WW()}×${HH()} px</span><span>${U.live ? 'Changes go live immediately' : 'Preview mode: press Take to send'}</span>`;
+}
+function select(id) { U.sel = id; $$('#vw .win').forEach(el => el.classList.toggle('sel', el.dataset.w === id)); renderProps(); }
+function renderProps() {
+  const p = $('#props'); if (!p) return;
+  const l = cur(), w = l.wins.find(x => x.id === U.sel);
+  if (!w) {
+    p.innerHTML = `<h3>Layout</h3><div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label></div>
+    <div class="grp"><h4>Windows, top layer first</h4><div class="wl">${[...l.wins].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}<span class="muted" style="margin-left:auto">${Math.round(x.w)}×${Math.round(x.h)}</span></button>`; }).join('') || '<span class="muted">Empty. Drag a source onto the wall, or press + on a source.</span>'}</div></div>
+    <div class="kbd"><b style="color:var(--ink)">Shortcuts</b><br>Drag to move, corners to resize. <kbd>Shift</kbd> while resizing keeps the shape.<br>Double-click fits a window to its display, again for the full wall.<br><kbd>Delete</kbd> removes · arrows nudge 10 px, with <kbd>Shift</kbd> 100 px · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</div>`;
+    const ln = $('#pLn'), ld = $('#pLd');
+    const saveMeta = () => api('PUT', '/api/layouts/' + l.id, { name: ln.value.trim() || l.name, desc: ld.value, wins: l.wins }, { 'X-Change': encodeURIComponent('Renamed or described layout') }).catch(fail);
+    ln.onchange = saveMeta; ld.onchange = saveMeta;
+    return;
+  }
+  p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
+  <div class="grp"><label class="f"><span>Source</span><select id="pSrc">${D.sources.map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
+  <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
+  <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
+  <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
+  <div class="grp"><h4>Appearance</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
+  <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
+  <button class="btn dan" data-act="delwin">Remove window</button>`;
+  const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
+  $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
+  ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
+  $('#pCap').onchange = e => upd(() => w.cap = e.target.checked, `Caption ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
+  [0, 1, 2, 3].forEach(i => $('#pC' + i).onchange = e => upd(() => w.crop[i] = Math.max(0, Math.min(40, +e.target.value || 0)), `Cropped ${winName(w)}`));
+}
+function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
+function step() { const d = D.wall; return U.snap === 'off' ? null : U.snap === 'display' ? [d.dw, d.dh] : U.snap === 'half' ? [d.dw / 2, d.dh / 2] : [d.dw / 4, d.dh / 4]; }
+const sn = (v, s) => s ? Math.round(v / s) * s : Math.round(v);
+const newId = () => 'w' + Math.random().toString(16).slice(2, 10);
+function addWin(id, col, row) {
+  if (U.page !== 'wall') go('wall');
+  const l = cur(), { dw, dh, cols, rows } = D.wall;
+  if (col === undefined) {
+    let best = 0, bs = Infinity;
+    for (let i = 0; i < cols * rows; i++) {
+      const cx = (i % cols) * dw, cy = Math.floor(i / cols) * dh; let ov = 0;
+      l.wins.forEach(w => { ov += Math.max(0, Math.min(cx + dw, w.x + w.w) - Math.max(cx, w.x)) * Math.max(0, Math.min(cy + dh, w.y + w.h) - Math.max(cy, w.y)); });
+      if (ov < bs) { bs = ov; best = i; }
+    }
+    col = best % cols; row = Math.floor(best / cols);
+  }
+  pushHist();
+  const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
+  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false };
+  l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
+  commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
+  toast(`${src(id).name} added to display ${row * cols + col + 1}`);
+}
+function onDown(e) {
+  const el = e.target.closest('.win');
+  if (!el) { if (e.target.closest('#vw')) select(null); return; }
+  if (e.button > 0) return;
+  const w = cur().wins.find(x => x.id === el.dataset.w); if (!w) return;
+  e.preventDefault(); if (U.sel !== w.id) select(w.id);
+  const sc = $('#vw').clientWidth / WW();
+  drag = { w, el, mode: e.target.dataset.h ? 'rs' : 'mv', dir: e.target.dataset.h || '', sx: e.clientX, sy: e.clientY, o: { x: w.x, y: w.y, w: w.w, h: w.h }, sc, snap: JSON.stringify(cur().wins), moved: false };
+  try { el.setPointerCapture(e.pointerId); } catch (_) { }
+}
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const { w, o, sc } = drag, dx = (e.clientX - drag.sx) / sc, dy = (e.clientY - drag.sy) / sc;
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4 / sc) return;
+  drag.moved = true;
+  const st = step(), W = WW(), H = HH();
+  if (drag.mode === 'mv') { w.x = Math.max(0, Math.min(W - w.w, sn(o.x + dx, st && st[0]))); w.y = Math.max(0, Math.min(H - w.h, sn(o.y + dy, st && st[1]))); }
+  else {
+    let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h; const d = drag.dir;
+    if (d.includes('e')) x2 = sn(x2 + dx, st && st[0]); if (d.includes('w')) x1 = sn(x1 + dx, st && st[0]);
+    if (d.includes('s')) y2 = sn(y2 + dy, st && st[1]); if (d.includes('n')) y1 = sn(y1 + dy, st && st[1]);
+    x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(W, x2); y2 = Math.min(H, y2);
+    if (x2 - x1 < 160) { d.includes('w') ? x1 = x2 - 160 : x2 = x1 + 160; }
+    if (y2 - y1 < 90) { d.includes('n') ? y1 = y2 - 90 : y2 = y1 + 90; }
+    if (e.shiftKey) { const ar = o.w / o.h, nh = (x2 - x1) / ar; d.includes('n') ? y1 = y2 - nh : y2 = y1 + nh; }
+    w.x = x1; w.y = y1; w.w = x2 - x1; w.h = y2 - y1; clampWin(w);
+  }
+  setStyle(drag.el, w);
+  const px = $('#pX'); if (px) { px.value = Math.round(w.x); $('#pY').value = Math.round(w.y); $('#pW').value = Math.round(w.w); $('#pH').value = Math.round(w.h); }
+});
+document.addEventListener('pointerup', () => {
+  if (!drag) return; const d = drag; drag = null; if (!d.moved) return;
+  hist.push({ lay: U.active, w: d.snap });
+  commit(`${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
+  renderProps();
+});
+function cellAt(w) { const { dw, dh, cols, rows } = D.wall; return [Math.min(cols - 1, Math.max(0, Math.floor((w.x + w.w / 2) / dw))), Math.min(rows - 1, Math.max(0, Math.floor((w.y + w.h / 2) / dh)))]; }
+function fit(w, mode) { const { dw, dh } = D.wall; pushHist(); if (mode === 'wall') { w.x = 0; w.y = 0; w.w = WW(); w.h = HH(); } else { const [cx, cy] = cellAt(w); w.x = cx * dw; w.y = cy * dh; w.w = dw; w.h = dh; } renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${mode === 'wall' ? 'the full wall' : 'its display'}`); }
+function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); const { dw, dh } = D.wall, [cx, cy] = cellAt(w); fit(w, (w.x === cx * dw && w.y === cy * dh && w.w === dw && w.h === dh) ? 'wall' : 'cell'); }
+
+// ---------- actions ----------
+const ACT = {
+  logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
+  chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  addsrc: id => { if (src(id)) addWin(id); },
+  tab: async id => {
+    if (U.live) { try { await api('POST', '/api/recall', { id }); U.active = id; D.onWall = id; U.sel = null; hist = hist.filter(h => h.lay === id); refreshWall(); } catch (e) { fail(e); } }
+    else { U.active = id; U.sel = null; U.pending = 0; refreshWall(); refreshSnap(); }
+  },
+  take: async () => {
+    const l = cur();
+    try { await api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent('Edited in preview') }); await api('POST', '/api/recall', { id: l.id }); U.pending = 0; D.onWall = l.id; toast(l.name + ' is on the wall'); refreshWall(); refreshSnap(); }
+    catch (e) { fail(e); }
+  },
+  undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
+  clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
+  selwin: id => select(id), desel: () => select(null),
+  delwin: () => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); l.wins = l.wins.filter(x => x !== w); U.sel = null; renderStage(); renderProps(); commit(`Removed ${winName(w)}`); },
+  fitcell: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'cell'); },
+  fitwall: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'wall'); },
+  z: id => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); const o = [...l.wins].sort((a, b) => a.z - b.z), i = o.indexOf(w); o.splice(i, 1); const ni = { front: o.length, back: 0, up: Math.min(o.length, i + 1), down: Math.max(0, i - 1) }[id]; o.splice(ni, 0, w); o.forEach((x, k) => x.z = k + 1); renderStage(); commit(`Layer of ${winName(w)}: ${id}`); },
+  saveas: () => modal('Save layout as', `<label class="f"><span>Name</span><input type="text" id="mN" value="${esc(cur().name)} copy"></label><label class="f"><span>Description</span><input type="text" id="mD" value="${esc(cur().desc || '')}"></label>`, async () => {
+    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: $('#mD').value, wins: cur().wins });
+    D.layouts.push(l); U.active = l.id; U.pending = 0;
+    if (U.live) { await api('POST', '/api/recall', { id: l.id }); D.onWall = l.id; }
+    refreshWall(); toast('Saved ' + l.name);
+  }),
+  newlay: () => modal('New layout', `<label class="f"><span>Name</span><input type="text" id="mN" placeholder="Night shift"></label><label class="f"><span>Start from</span><select id="mT"><option value="empty">Empty wall</option><option value="copy">Copy of ${esc(cur().name)}</option></select></label>`, async () => {
+    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: '', wins: $('#mT').value === 'copy' ? cur().wins : [] });
+    D.layouts.push(l); U.active = l.id; U.sel = null; U.pending = 0;
+    if (U.live) { await api('POST', '/api/recall', { id: l.id }); D.onWall = l.id; }
+    if (U.page !== 'wall') go('wall'); else refreshWall();
+  }, 'Create'),
+  recall: async id => { try { await api('POST', '/api/recall', { id }); U.active = id; toast(lay(id).name + ' is on the wall'); } catch (e) { fail(e); } },
+  editlay: id => { U.active = id; if (U.live && id !== D.onWall) { U.live = false; saveUi(); toast('Preview mode: edits stay off the wall until you press Take'); } go('wall'); },
+  duplay: async id => { const o = lay(id); try { await api('POST', '/api/layouts', { name: o.name + ' copy', desc: o.desc, wins: o.wins }); } catch (e) { fail(e); } },
+  dellay: id => { const l = lay(id); modal('Delete ' + l.name + '?', `<p style="margin:0">This removes the layout and ${D.schedules.filter(s => s.lay === id).length} schedule(s) that use it.</p>`, () => api('DELETE', '/api/layouts/' + id), 'Delete'); },
+  delsched: id => api('DELETE', '/api/schedules/' + id).catch(fail),
+  addsrcm: () => srcModal(), editsrc: id => srcModal(src(id)),
+  delsrc: id => { const s = src(id), n = D.layouts.reduce((a, l) => a + l.wins.filter(w => w.src === id).length, 0); modal('Delete ' + s.name + '?', `<p style="margin:0">${n ? `It is used in ${n} window${n > 1 ? 's' : ''}; those windows will be removed.` : 'It is not used in any layout.'}</p>`, () => api('DELETE', '/api/sources/' + id), 'Delete'); },
+  pvsrc: id => { U.pv = id; go('wall'); },
+  adduser: () => userModal(), edituser: id => userModal(D.users.find(u => u.id === id)),
+  restart: async () => { try { await api('POST', '/api/engine/restart'); toast('Restarting the wall engine…'); } catch (e) { fail(e); } },
+  copy: (id, b) => copy(b.dataset.txt), apirun: (id, b) => runApi(b.dataset.txt),
+  csv: () => { const rows = [['Time', 'User', 'Category', 'Event', 'Result'], ...LOGS.map(l => [l.t, l.user, l.cat, l.ev, l.res])]; download('wallpro-log.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n'), 'text/csv'); },
+  newkey: () => modal('Make a new API key?', '<p style="margin:0">Control systems using the old key stop working until you give them the new one.</p>', async () => { await api('PUT', '/api/settings', { newApiKey: true }); toast('New API key made'); }, 'Make new key'),
+  pw: () => changePassword(false)
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) { e.preventDefault(); f(b.dataset.id, b, e); } });
+function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => toast('Copy was blocked by the browser', 'err')); }
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+document.addEventListener('keydown', e => {
+  if (U.page !== 'wall' || e.target.closest('input,select,textarea') || $('#modalRoot').innerHTML) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); ACT.undo(); return; }
+  const w = cur().wins.find(x => x.id === U.sel); if (!w) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); ACT.delwin(); return; }
+  if (e.key === 'Escape') { select(null); return; }
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (k) { e.preventDefault(); pushHist(); const d = e.shiftKey ? 100 : 10; w.x += k[0] * d; w.y += k[1] * d; clampWin(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); commit(`Nudged ${winName(w)}`); renderProps(); }
+});
+
+// ---------- sources ----------
+function renderSources(v) {
+  const ed = can(2);
+  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(s.type === 'media' || s.type === 'image' ? 'Media library' : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts"><button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
+  const hd = D.sources.filter(s => s.type === 'hdmi');
+  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video or image</label><input type="file" id="upl" accept="video/*,image/*" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
+  <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
+  <p class="muted" style="font-size:13px">Web, VNC and RDP sources can be set up now; the engine shows them from version 0.2.</p>`;
+  $('#sq').oninput = e => { const q = e.target.value.toLowerCase(); $('#stb').innerHTML = D.sources.filter(s => !q || (s.name + ' ' + s.addr).toLowerCase().includes(q)).map(row).join(''); };
+  const up = $('#upl');
+  if (up) up.onchange = async () => {
+    const f = up.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
+    toast('Uploading ' + f.name + '…');
+    try { const s = await api('POST', '/api/media', fd); toast(s.name + ' added'); } catch (e) { fail(e); }
+    up.value = '';
+  };
+}
+function srcFields(t, s = {}) {
+  const v = k => esc(s[k] ?? '');
+  if (t === 'hdmi' || t === 'pattern' || t === 'media' || t === 'image') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
+  if (t === 'stream') return `<label class="f"><span>Stream address</span><input type="text" id="fA" value="${v('addr')}" placeholder="rtsp://user:pass@10.20.1.40:554/main"></label><label class="f"><span>Backup address, used if the main stream fails</span><input type="text" id="fB" value="${v('backup')}" placeholder="rtsp://10.20.1.40:554/sub"></label><div class="g2"><label class="f"><span>Transport</span><select id="fTr"><option${s.transport === 'UDP' ? '' : ' selected'}>TCP</option><option${s.transport === 'UDP' ? ' selected' : ''}>UDP</option></select></label><label class="f"><span>Reconnect after, seconds</span><input type="number" id="fTo" value="${s.reconnectSec ?? 5}" min="1"></label></div><label class="ck"><input type="checkbox" id="fLl"${s.lowLatency === false ? '' : ' checked'}>Low latency (less buffering)</label>`;
+  if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2"><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label><label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label></div>`;
+  return `<label class="f"><span>Host and port</span><input type="text" id="fA" value="${v('addr')}" placeholder="${t === 'vnc' ? '10.20.5.15:5900' : '10.20.5.41:3389'}"></label><div class="g2"><label class="f"><span>User</span><input type="text" id="fU" value="${v('user')}" autocomplete="off"></label><label class="f"><span>Password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label></div>`;
+}
+function srcModal(s) {
+  const edit = !!s, t0 = s ? s.type : 'stream';
+  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
+    const t = edit ? s.type : $('#fT').value;
+    const body = { name: $('#fN').value, type: t, addr: $('#fA')?.value ?? s?.addr ?? '', backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null };
+    const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
+    U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
+  }, edit ? 'Save' : 'Add source');
+  const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); };
+}
+
+// ---------- layouts & schedules ----------
+function thumb(l) {
+  const W = WW(), H = HH(), { cols, rows } = D.wall; let g = '';
+  for (let i = 1; i < cols; i++) g += `<span class="gl" style="left:${i / cols * 100}%;top:0;bottom:0;width:1px"></span>`;
+  for (let i = 1; i < rows; i++) g += `<span class="gl" style="top:${i / rows * 100}%;left:0;right:0;height:1px"></span>`;
+  return `<div class="lthumb" style="aspect-ratio:${W}/${H}">${[...l.wins].sort((a, b) => a.z - b.z).map(w => { const s = src(w.src); return `<i style="left:${w.x / W * 100}%;top:${w.y / H * 100}%;width:${w.w / W * 100}%;height:${w.h / H * 100}%;background:${s ? TCOL[s.type] : '#555'}">${esc(s ? s.name : '')}</i>`; }).join('')}${g}</div>`;
+}
+function renderLayouts(v) {
+  const ed = can(2), nm = id => esc(lay(id)?.name || 'Deleted');
+  v.innerHTML = `<div class="pghead"><div><h1>Layouts and schedules</h1><p>${D.layouts.length} layouts for ${esc(D.wall.name)} · ${esc(lay(D.onWall)?.name || '')} is on the wall now</p></div>${ed ? '<button class="btn pri" data-act="newlay">New layout</button>' : ''}</div>
+  <div class="cards">${D.layouts.map(l => `<article class="panel card"><h3>${esc(l.name)} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">Edit</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled title="On the wall"' : ''}>Delete</button>` : ''}</div></article>`).join('')}</div>
+  <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
+  ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
+  $$('[data-sch]').forEach(i => i.onchange = () => { const s = D.schedules.find(x => x.id === i.dataset.sch); api('POST', '/api/schedules', { ...s, on: i.checked }).catch(fail); });
+  const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { lay: $('#scL').value, days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
+}
+
+// ---------- displays ----------
+function renderDisplays(v) {
+  const d = D.wall; let cols = d.cols, rows = d.rows;
+  const prev = () => { const n = cols * rows; return `<div class="dprev" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${Array.from({ length: n }, (_, i) => `<div class="${i >= 4 ? 'x' : ''}">Display ${i + 1}<br>${i < 4 ? 'GPU 1 output ' + (i + 1) : 'GPU 2 output ' + (i - 3)}</div>`).join('')}</div>${n > 4 ? `<div class="note warn">This wall needs ${n} outputs. One NVIDIA T1000 has 4, so displays 5 to ${n} need a second graphics card.</div>` : ''}`; };
+  v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div></div>
+  <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3><div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f"><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
+  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
+  <div class="panel card" id="outs"></div></div>`;
+  const up = () => { cols = +$('#dC').value; rows = +$('#dW').value; $('#dprev').innerHTML = prev(); };
+  $('#dC').onchange = up; $('#dW').onchange = up;
+  $('#dform').onsubmit = async e => {
+    e.preventDefault();
+    const [dw, dh] = $('#dR').value.split('x').map(Number);
+    try {
+      await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: d.bezel });
+      if (can(3) && $('#dM').value !== D.settings.engineMode) await api('PUT', '/api/settings', { engineMode: $('#dM').value });
+      toast(`Wall updated: ${cols}×${rows} displays`);
+    } catch (err) { fail(err); }
+  };
+  renderEngineBits();
+}
+function renderEngineBits() {
+  const o = $('#outs'), st = D.engine.status || {};
+  if (o) o.innerHTML = `<h3>Outputs</h3>${D.engine.connected ? `<div class="scroll"><table><thead><tr><th>Monitor</th><th>Position</th><th>Size</th></tr></thead><tbody>${(st.outputs || []).map(m => `<tr><td>${esc(m.name)}${m.primary ? ' (primary)' : ''}</td><td class="num">${m.x}, ${m.y}</td><td class="num">${m.w}×${m.h}</td></tr>`).join('')}</tbody></table></div>
+    <dl class="kv"><dt>Graphics</dt><dd>${esc(st.gpu || '')}</dd><dt>Mode</dt><dd>${st.mode === 'span' ? 'Full wall across all monitors' : 'Preview window'}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '')} fps</dd></dl>
+    <p class="muted" style="margin:0;font-size:13px">In Windows display settings, arrange the monitors in the same grid as the wall.</p>` : '<div class="off-note">The wall engine is not connected, so outputs are unknown.</div>'}`;
+  const e = $('#engineCard'); if (e) e.innerHTML = engineCard();
+}
+
+// ---------- users ----------
+function renderUsers(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change</p></div><div class="row"><button class="btn" data-act="pw">Change my password</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="sec"><h2>Roles</h2><div class="cards">${[['Administrator', 'Everything, including users, system settings, the API key and backups.'], ['Editor', 'Creates sources, layouts and schedules; sets up displays. No user or system settings.'], ['Operator', 'Recalls layouts, moves and swaps windows on the wall. Cannot add sources or save new layouts.'], ['API client', 'Control systems such as Crestron or AMX. Signs in with the API key on the System page.']].map(([r, d]) => `<div class="panel card"><h3>${r}</h3><p class="muted" style="margin:0">${d}</p></div>`).join('')}</div></div>`;
+}
+function userModal(u) {
+  const ed = !!u;
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+    async () => { await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+}
+
+// ---------- logs ----------
+let LOGS = [];
+async function renderLogs(v) {
+  if (!$('#lb')) {
+    v.innerHTML = `<div class="pghead"><div><h1>Event log</h1><p>Every change by people, schedules, control systems and the system itself</p></div><button class="btn" data-act="csv">Download CSV</button></div>
+    <div class="row" style="margin-bottom:10px"><input type="search" id="lq" placeholder="Search events or users" style="max-width:280px" value="${esc(U.logQ)}" aria-label="Search log"><select id="lc" style="width:auto" aria-label="Category">${['All', 'Layout', 'Window', 'Source', 'Schedule', 'User', 'Display', 'Engine', 'System'].map(c => `<option${c === U.logCat ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>User</th><th>Category</th><th>Event</th><th>Result</th></tr></thead><tbody id="lb"></tbody></table></div>`;
+    let t; $('#lq').oninput = e => { U.logQ = e.target.value; clearTimeout(t); t = setTimeout(() => renderLogs(v), 250); };
+    $('#lc').onchange = e => { U.logCat = e.target.value; renderLogs(v); };
+  }
+  try { LOGS = await api('GET', `/api/logs?q=${encodeURIComponent(U.logQ)}&cat=${encodeURIComponent(U.logCat)}&limit=500`); } catch (e) { fail(e); return; }
+  if ($('#lb')) $('#lb').innerHTML = LOGS.map(l => `<tr><td>${esc(fmtTime(l.t))}</td><td>${esc(l.user)}</td><td>${esc(l.cat)}</td><td>${esc(l.ev)}</td><td><span class="pill ${l.res === 'OK' ? '' : l.res === 'Warning' ? 'warn' : 'bad'}">${esc(l.res)}</span></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing matches.</td></tr>';
+}
+
+// ---------- system ----------
+function engineCard() {
+  const e = D.engine, st = e.status || {};
+  return `<h3>Wall engine <span class="pill ${e.connected ? '' : 'bad'}">${e.connected ? 'Running' : 'Not connected'}</span></h3>
+  <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
+  ${can(2) ? `<div class="row"><button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button></div>` : ''}`;
+}
+function renderSystem(v) {
+  const s = D.settings, adm = can(3);
+  v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div></div>
+  <div class="cards">
+  <div class="panel card" id="engineCard">${engineCard()}</div>
+  <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd></dl></div>
+  ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
+    <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
+    <div class="g2"><label class="f"><span>Telnet port (0 = off)</span><input type="number" id="tp" value="${s.telnetPort}" min="0" max="65535"></label><label class="f"><span>Telnet password (optional)</span><input type="text" id="tw" value="${esc(s.telnetPassword || '')}" autocomplete="off"></label>
+    <label class="f"><span>RS232 port (empty = off)</span><input type="text" id="sp" value="${esc(s.serialPort || '')}" placeholder="COM1"></label><label class="f"><span>Baud rate</span><select id="sb">${[9600, 19200, 38400, 57600, 115200].map(b => `<option${b === s.serialBaud ? ' selected' : ''}>${b}</option>`).join('')}</select></label></div>
+    <div class="row"><button class="btn pri">Save</button><span class="muted">Port changes apply after the server restarts.</span></div></form>
+  <div class="panel card"><h3>Backup and restore</h3><p class="muted" style="margin:0">Sources, layouts, schedules, the wall and settings in one file. Users are not included.</p><div class="row"><a class="btn" href="/api/backup">Download backup</a><label class="btn" for="imp">Restore from file</label><input type="file" id="imp" accept=".json,application/json" hidden></div></div>` : ''}</div>`;
+  const f = $('#ctlf');
+  if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
+  const imp = $('#imp');
+  if (imp) imp.onchange = async () => {
+    const file = imp.files[0]; if (!file) return;
+    try { const doc = JSON.parse(await file.text()); await api('POST', '/api/restore', doc); toast('Configuration restored'); } catch (err) { fail(err.message.includes('JSON') ? new Error('That file is not a Wall Pro backup') : err); }
+    imp.value = '';
+  };
+}
+
+// ---------- API & control ----------
+async function runApi(cmd) {
+  cmd = cmd.trim(); if (!cmd) return;
+  U.apiOut.push({ k: 'in', t: '> ' + cmd });
+  try { const r = await api('POST', '/api/command', { cmd }); (r.reply || '').split('\n').forEach(l => U.apiOut.push({ k: l.startsWith('ERR') ? 'err' : l.startsWith('OK') ? 'ok' : '', t: l })); }
+  catch (e) { U.apiOut.push({ k: 'err', t: e.message }); }
+  renderTerm();
+}
+function renderTerm() { const t = $('#term'); if (!t) return; t.innerHTML = U.apiOut.slice(-300).map(o => `<div class="${o.k}">${esc(o.t)}</div>`).join(''); t.scrollTop = t.scrollHeight; }
+function renderApi(v) {
+  if (!U.apiOut.length) U.apiOut.push({ k: '', t: 'Hipersign Wall Pro command console. Type HELP.' });
+  const host = location.hostname, tp = D.settings.telnetPort, key = can(3) ? D.settings.apiKey : '<API key from the System page>';
+  const REF = [
+    ['Recall a layout', `curl -X POST http://${location.host}/api/recall -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"layout\\":\\"${lay(D.onWall)?.name || 'Operations'}\\"}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || 'Operations'}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || ''}"`],
+    ['Run any command', `curl -X POST http://${location.host}/api/command -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"cmd\\":\\"STATUS?\\"}"`, 'STATUS?', 'STATUS?'],
+    ['Add a source to display 2', '', `WINDOW ADD ${D.sources[0]?.id || 'id'} DISPLAY 2`, `WINDOW ADD ${D.sources[0]?.id || 'id'} DISPLAY 2`],
+    ['List layouts', '', 'LAYOUT LIST', 'LAYOUT LIST']];
+  v.innerHTML = `<div class="pghead"><div><h1>API and control</h1><p>The same commands work here, over Telnet ${tp ? `(${esc(host)} port ${tp})` : '(off)'}, over RS232 ${D.settings.serialPort ? '(' + esc(D.settings.serialPort) + ')' : '(off)'} and over HTTP with the API key.</p></div></div>
+  <div class="two"><div><div class="term" id="term" aria-live="polite"></div><form class="cmd" id="cmdf"><input type="text" id="cmdi" placeholder="Type a command, e.g. STATUS?" aria-label="Command" autocomplete="off"><button class="btn pri">Run</button></form></div>
+  <div class="ref">${REF.map(([t, rest, tel, run]) => `<div class="it"><b>${t}</b>${rest ? `<code>${esc(rest)}</code>` : ''}<code>${esc(tel)}</code><div class="row"><button class="btn sm" data-act="apirun" data-txt="${esc(run)}">Run here</button>${rest ? `<button class="btn sm" data-act="copy" data-txt="${esc(rest)}">Copy HTTP</button>` : ''}<button class="btn sm" data-act="copy" data-txt="${esc(tel)}">Copy command</button></div></div>`).join('')}</div></div>`;
+  renderTerm();
+  $('#cmdf').onsubmit = e => { e.preventDefault(); runApi($('#cmdi').value); $('#cmdi').value = ''; };
+}
+
+// ---------- start ----------
+addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall'; if (D && p !== U.page) go(p); });
+addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
+start().catch(() => showLogin());
+}

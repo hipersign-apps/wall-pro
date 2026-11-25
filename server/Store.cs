@@ -1,0 +1,218 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace WallPro;
+
+/// <summary>
+/// All configuration lives in one SQLite file (wallpro.db) as JSON documents, so a backup is one file
+/// and the schema can grow without migrations. Reads come from memory; every change is written through.
+/// </summary>
+public class Store
+{
+    readonly object _lock = new();
+    readonly string _cs;
+    public string DataDir { get; }
+    public string MediaDir { get; }
+
+    public Wall Wall { get; private set; } = new();
+    public Settings Settings { get; private set; } = new();
+    public List<Source> Sources { get; private set; } = new();
+    public List<Layout> Layouts { get; private set; } = new();
+    public List<Schedule> Schedules { get; private set; } = new();
+    public List<User> Users { get; private set; } = new();
+
+    /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
+    public event Action<string>? Changed;
+
+    public Store(string dataDir)
+    {
+        DataDir = dataDir;
+        MediaDir = Path.Combine(dataDir, "media");
+        Directory.CreateDirectory(MediaDir);
+        _cs = new SqliteConnectionStringBuilder { DataSource = Path.Combine(dataDir, "wallpro.db") }.ToString();
+        using var c = Open();
+        Exec(c, "PRAGMA journal_mode=WAL;");
+        Exec(c, "CREATE TABLE IF NOT EXISTS docs(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(kind,id));");
+        Exec(c, "CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT, user TEXT, cat TEXT, ev TEXT, res TEXT);");
+        Load(c);
+        if (Users.Count == 0) Seed();
+        if (string.IsNullOrEmpty(Settings.ApiKey)) { Settings.ApiKey = NewKey(); Put("settings", "main", Settings); }
+    }
+
+    SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
+    static void Exec(SqliteConnection c, string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
+
+    void Load(SqliteConnection c)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT kind,id,json FROM docs";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var kind = r.GetString(0); var json = r.GetString(2);
+            switch (kind)
+            {
+                case "wall": Wall = JsonSerializer.Deserialize<Wall>(json, Json.Opts)!; break;
+                case "settings": Settings = JsonSerializer.Deserialize<Settings>(json, Json.Opts)!; break;
+                case "source": Sources.Add(JsonSerializer.Deserialize<Source>(json, Json.Opts)!); break;
+                case "layout": Layouts.Add(JsonSerializer.Deserialize<Layout>(json, Json.Opts)!); break;
+                case "schedule": Schedules.Add(JsonSerializer.Deserialize<Schedule>(json, Json.Opts)!); break;
+                case "user": Users.Add(JsonSerializer.Deserialize<User>(json, Json.Opts)!); break;
+            }
+        }
+        Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+    }
+
+    void Put(string kind, string id, object doc)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO docs(kind,id,json) VALUES($k,$i,$j) ON CONFLICT(kind,id) DO UPDATE SET json=$j";
+        cmd.Parameters.AddWithValue("$k", kind); cmd.Parameters.AddWithValue("$i", id);
+        cmd.Parameters.AddWithValue("$j", JsonSerializer.Serialize(doc, doc.GetType(), Json.Opts));
+        cmd.ExecuteNonQuery();
+    }
+
+    void Del(string kind, string id)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM docs WHERE kind=$k AND id=$i";
+        cmd.Parameters.AddWithValue("$k", kind); cmd.Parameters.AddWithValue("$i", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public static string NewId(string prefix) => prefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+    public static string NewKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+
+    // ---------- writes (all go through here so the engine and consoles hear about them) ----------
+    void Done(string what) => Changed?.Invoke(what);
+
+    public void SaveWall(Wall w) { lock (_lock) { Wall = w; Put("wall", "main", w); } Done("wall"); }
+    public void SaveSettings(Settings s) { lock (_lock) { Settings = s; Put("settings", "main", s); } Done("settings"); }
+    public void SetOnWall(string layoutId) { lock (_lock) { Settings.OnWall = layoutId; Put("settings", "main", Settings); } Done("onwall"); }
+
+    public void SaveSource(Source s) { lock (_lock) { Upsert(Sources, s, x => x.Id); Put("source", s.Id, s); } Done("sources"); }
+    public void DeleteSource(string id)
+    {
+        lock (_lock)
+        {
+            Sources.RemoveAll(s => s.Id == id); Del("source", id);
+            foreach (var l in Layouts.Where(l => l.Wins.Any(w => w.Src == id)).ToList())
+            { l.Wins.RemoveAll(w => w.Src == id); Put("layout", l.Id, l); }
+        }
+        Done("sources");
+    }
+    /// <summary>Engine state updates are frequent; they skip the database.</summary>
+    public void SetSourceState(string id, string state, string? fmt)
+    {
+        var s = Sources.FirstOrDefault(x => x.Id == id);
+        if (s == null || (s.State == state && (fmt == null || s.Fmt == fmt))) return;
+        s.State = state; if (fmt != null) s.Fmt = fmt;
+        Done("sourcestate");
+    }
+
+    public void SaveLayout(Layout l) { lock (_lock) { Upsert(Layouts, l, x => x.Id); Put("layout", l.Id, l); } Done("layouts"); }
+    public void DeleteLayout(string id)
+    {
+        lock (_lock)
+        {
+            Layouts.RemoveAll(l => l.Id == id); Del("layout", id);
+            foreach (var s in Schedules.Where(s => s.Lay == id).ToList()) { Schedules.Remove(s); Del("schedule", s.Id); }
+        }
+        Done("layouts");
+    }
+
+    public void SaveSchedule(Schedule s) { lock (_lock) { Upsert(Schedules, s, x => x.Id); Put("schedule", s.Id, s); } Done("schedules"); }
+    public void DeleteSchedule(string id) { lock (_lock) { Schedules.RemoveAll(s => s.Id == id); Del("schedule", id); } Done("schedules"); }
+
+    public void SaveUser(User u) { lock (_lock) { Upsert(Users, u, x => x.Id); Put("user", u.Id, u); } Done("users"); }
+
+    static void Upsert<T>(List<T> list, T item, Func<T, string> key)
+    {
+        var i = list.FindIndex(x => key(x) == key(item));
+        if (i >= 0) list[i] = item; else list.Add(item);
+    }
+
+    public Layout? OnWallLayout => Layouts.FirstOrDefault(l => l.Id == Settings.OnWall) ?? Layouts.FirstOrDefault();
+
+    // ---------- event log ----------
+    public void Log(Actor who, string cat, string ev, string res = "OK")
+    {
+        using (var c = Open())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "INSERT INTO logs(t,user,cat,ev,res) VALUES($t,$u,$c,$e,$r)";
+            cmd.Parameters.AddWithValue("$t", DateTime.UtcNow.ToString("o"));
+            cmd.Parameters.AddWithValue("$u", who.Name); cmd.Parameters.AddWithValue("$c", cat);
+            cmd.Parameters.AddWithValue("$e", ev); cmd.Parameters.AddWithValue("$r", res);
+            cmd.ExecuteNonQuery();
+        }
+        Done("logs");
+    }
+
+    public List<LogEntry> Logs(string? q, string? cat, int limit = 300)
+    {
+        var list = new List<LogEntry>();
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        var where = new List<string>();
+        if (!string.IsNullOrWhiteSpace(q)) { where.Add("(ev LIKE $q OR user LIKE $q)"); cmd.Parameters.AddWithValue("$q", "%" + q + "%"); }
+        if (!string.IsNullOrWhiteSpace(cat) && cat != "All") { where.Add("cat=$c"); cmd.Parameters.AddWithValue("$c", cat); }
+        cmd.CommandText = "SELECT id,t,user,cat,ev,res FROM logs" + (where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "") + " ORDER BY id DESC LIMIT $l";
+        cmd.Parameters.AddWithValue("$l", Math.Clamp(limit, 1, 5000));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new LogEntry { Id = r.GetInt64(0), T = r.GetString(1), User = r.GetString(2), Cat = r.GetString(3), Ev = r.GetString(4), Res = r.GetString(5) });
+        return list;
+    }
+
+    // ---------- backup ----------
+    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules };
+
+    public void Import(JsonElement doc)
+    {
+        lock (_lock)
+        {
+            if (doc.TryGetProperty("wall", out var w)) { Wall = w.Deserialize<Wall>(Json.Opts)!; Put("wall", "main", Wall); }
+            if (doc.TryGetProperty("sources", out var s))
+            { foreach (var x in Sources) Del("source", x.Id); Sources = s.Deserialize<List<Source>>(Json.Opts)!; foreach (var x in Sources) Put("source", x.Id, x); }
+            if (doc.TryGetProperty("layouts", out var l))
+            { foreach (var x in Layouts) Del("layout", x.Id); Layouts = l.Deserialize<List<Layout>>(Json.Opts)!; foreach (var x in Layouts) Put("layout", x.Id, x); }
+            if (doc.TryGetProperty("schedules", out var sc))
+            { foreach (var x in Schedules) Del("schedule", x.Id); Schedules = sc.Deserialize<List<Schedule>>(Json.Opts)!; foreach (var x in Schedules) Put("schedule", x.Id, x); }
+            if (doc.TryGetProperty("settings", out var st))
+            {
+                var keepKey = Settings.ApiKey; Settings = st.Deserialize<Settings>(Json.Opts)!;
+                if (string.IsNullOrEmpty(Settings.ApiKey)) Settings.ApiKey = keepKey; Put("settings", "main", Settings);
+            }
+        }
+        Done("all");
+    }
+
+    // ---------- first run ----------
+    void Seed()
+    {
+        Wall = new Wall(); Put("wall", "main", Wall);
+        var pats = new[] { ("p-bars", "Colour bars", "bars"), ("p-grid", "Alignment grid", "grid"), ("p-motion", "Motion test", "motion"), ("p-id", "Display numbers", "ident") };
+        foreach (var (id, name, addr) in pats)
+            SaveSourceRaw(new Source { Id = id, Name = name, Type = SourceTypes.Pattern, Addr = addr, Fmt = "Generated by the engine" });
+        int z = 0;
+        Win W(string src, double x, double y, double w, double h) => new() { Id = NewId("w"), Src = src, X = x, Y = y, W = w, H = h, Z = ++z };
+        var test = new Layout
+        {
+            Id = "L-test", Name = "Test pattern", Desc = "One pattern per display, to check wiring and alignment",
+            Wins = { W("p-bars", 0, 0, 1920, 1080), W("p-grid", 1920, 0, 1920, 1080), W("p-motion", 0, 1080, 1920, 1080), W("p-id", 1920, 1080, 1920, 1080) }
+        };
+        z = 0;
+        var full = new Layout { Id = "L-ident", Name = "Display numbers", Desc = "Full-wall identification", Wins = { W("p-id", 0, 0, 3840, 2160) } };
+        Layouts.Add(test); Put("layout", test.Id, test);
+        Layouts.Add(full); Put("layout", full.Id, full);
+        Settings = new Settings { OnWall = test.Id, ApiKey = NewKey() }; Put("settings", "main", Settings);
+        var admin = new User { Id = "u-admin", Name = "Administrator", Username = "admin", Role = Roles.Admin, Group = "All access", Hash = Auth.Hash("admin"), MustChange = true };
+        Users.Add(admin); Put("user", admin.Id, admin);
+        Log(Actor.System, "System", "First start: created test layouts and the admin account");
+    }
+    void SaveSourceRaw(Source s) { Sources.Add(s); Put("source", s.Id, s); }
+}
