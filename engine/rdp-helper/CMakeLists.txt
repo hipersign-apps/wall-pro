@@ -13,7 +13,7 @@ if(NOT WinPR3_FOUND)
   find_package(WinPR CONFIG REQUIRED)
 endif()
 
-add_executable(WallRdp main.c)
+add_executable(WallRdp main.c net.c)
 target_link_libraries(WallRdp PRIVATE freerdp winpr ws2_32)
 target_compile_definitions(WallRdp PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(MSVC)

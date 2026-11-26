@@ -110,20 +110,21 @@ public:
     std::string state() const override { std::lock_guard<std::mutex> g(mu_); return state_; }
     std::string detail() const override { std::lock_guard<std::mutex> g(mu_); return detail_; }
     void setAudio(bool on, double level) override { audioOn_ = on; audioLevel_ = level; }
-    bool hasAudio() const override { return withAudio(); }  // withAudio() is false once the source fell back to silent
+    bool hasAudio() const override { return withAudio() && !noAudio_; }
 
 private:
     void set(const std::string& s, const std::string& d) { std::lock_guard<std::mutex> g(mu_); state_ = s; detail_ = d; }
 
     // RTSP cameras stay video-only: their audio is rarely wanted and an unused stream can stall rtspsrc.
     bool withAudio() const {
-        if (noAudio_) return false;
         if (def_.type == "hdmi") return !def_.audioDevice.empty();
         if (def_.type == "media") return true;
         return def_.type == "stream" && !startsWith(def_.uri, "rtsp://") && !startsWith(def_.uri, "rtsps://");
     }
 
     std::string audioTail() const {
+        // Silent mode still takes the sound track (an unlinked track stops the whole stream) but throws it away.
+        if (noAudio_) return " ! audioconvert ! fakesink sync=false async=false";
         // async=false: a file without sound must not hold up the picture while the sink waits for data.
         std::string sink = "wasapi2sink async=false low-latency=true";
         if (!def_.audioOut.empty()) sink += " device=" + quote(def_.audioOut);
@@ -136,7 +137,7 @@ private:
         const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         if (def_.type == "hdmi") {
             std::string p = "mfvideosrc device-name=" + quote(uri) + " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
-            if (withAudio()) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
+            if (withAudio() && !noAudio_) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
             return p;
         }
         if (def_.type == "media")
@@ -155,11 +156,16 @@ private:
         if (!a.ok) { set("unsupported", "Install the GStreamer runtime to play video (" + a.why + ")"); return; }
         int attempt = 0;
         bool useBackup = false;
+        if (withAudio() && def_.audioOut.empty()) {
+            bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+            if (listAudioDevices(false).empty()) { noAudio_ = true; logLine(def_.name + ": no sound output on this PC, playing without sound"); }
+            if (com) CoUninitialize();
+        }
         while (!stop_) {
             std::string uri = useBackup && !def_.backup.empty() ? def_.backup : def_.uri;
             set(attempt == 0 ? "connecting" : "reconnecting", useBackup ? "Trying backup address" : "Attempt " + std::to_string(attempt + 1));
             uint64_t before = frameSeq();
-            bool triedAudio = withAudio();
+            bool triedAudio = withAudio() && !noAudio_;
             std::string why = play(uri);
             if (stop_) break;
             // No picture at all while the sound branch was on: the audio output may be missing or busy
