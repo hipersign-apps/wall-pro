@@ -28,6 +28,13 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
 .preview canvas,.preview video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pager{display:flex;gap:10px;align-items:center}.pager b{flex:1;text-align:center;font-variant-numeric:tabular-nums}
 .pager button{padding:12px 18px}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.thumbs button{flex:none;width:76px;height:76px;padding:0;border-radius:8px;overflow:hidden;background:#000;border:2px solid transparent;position:relative;scroll-snap-align:start}
+.thumbs button.on{border-color:var(--accent)}
+.thumbs img,.thumbs video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.thumbs button i{position:absolute;right:4px;bottom:3px;font-style:normal;font-size:12px;background:#000a;border-radius:4px;padding:0 4px;color:#fff}
+.thumbs button.add{display:grid;place-items:center;background:var(--panel2);border:1px dashed var(--line);color:var(--ink);font-size:28px;font-weight:400}
+.row2{display:flex;gap:10px}.row2 button{flex:1}
 </style></head>
 <body><main>
 <div class="brand"><i>▶</i>Hipersign Wall Pro</div>
@@ -46,6 +53,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
   <p class="err" id="err"></p>
   <small id="hint">Laptop: share your screen, a window or a browser tab (a tab can share its sound too).</small>
   <input type="file" id="pick" accept="image/*,video/*" multiple hidden>
+  <input type="file" id="pickMore" accept="image/*,video/*" multiple hidden>
   <input type="file" id="pickPdf" accept="application/pdf,.pdf" hidden>
 </section>
 
@@ -53,6 +61,8 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
   <div class="status" id="st"><i></i><span>Connecting…</span></div>
   <div class="preview" id="pv"><video id="me" muted autoplay playsinline></video><canvas id="cv" hidden></canvas></div>
   <div class="pager" id="pager" hidden><button class="ghost" id="prev">‹</button><b id="pos"></b><button class="ghost" id="next">›</button></div>
+  <div class="thumbs" id="thumbs" hidden></div>
+  <div class="row2" id="gal" hidden><button class="ghost" id="more">Add from library</button><button class="ghost" id="play">Slideshow</button></div>
   <button class="ghost" id="flip" hidden>Switch camera</button>
   <button class="stop" id="stop">Stop sharing</button>
 </section>
@@ -78,7 +88,7 @@ function resetUi() { $('live').hidden = true; $('join').hidden = false; document
 function fail(msg) { stopAll(); resetUi(); $('err').textContent = msg; }
 function stopAll() {
   ended = true;
-  clearInterval(drawTimer); drawTimer = null;
+  clearInterval(drawTimer); drawTimer = null; stopSlides(); audioDest = null;
   if (pc) { pc.close(); pc = null; }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (ws && ws.readyState <= 1) ws.close();
@@ -92,8 +102,20 @@ async function screenStream() {
   s.getVideoTracks().forEach(t => { t.contentHint = 'detail'; });
   return s;
 }
-async function cameraStream() {
-  return navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+let cams = [], camIdx = 0;
+async function cameraStream(deviceId) {
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  return navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: facing, ...size }, audio: false });
+}
+// Camera names are only visible after the first permission; back cameras first.
+async function listCams() {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    cams = all.sort((a, b) => (/front|user|facing front/i.test(a.label) ? 1 : 0) - (/front|user|facing front/i.test(b.label) ? 1 : 0)).map(d => d.deviceId).filter(Boolean);
+    const cur = stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings().deviceId;
+    camIdx = Math.max(0, cams.indexOf(cur));
+  } catch (e) { cams = []; }
+  $('flip').hidden = mode !== 'camera' || cams.length < 2 && !/Android|iPhone|iPad/i.test(navigator.userAgent);
 }
 // Photos, videos and PDF pages are drawn on a 1920×1080 canvas, which is sent like a camera.
 function fit(w, h) { const k = Math.min(cv.width / w, cv.height / h); return [(cv.width - w * k) / 2, (cv.height - h * k) / 2, w * k, h * k]; }
@@ -110,15 +132,32 @@ function canvasStream() {
   drawTimer = setInterval(drawItem, 1000 / 30);
   return s;
 }
+function renderThumbs() {
+  const el = $('thumbs');
+  el.innerHTML = '';
+  items.forEach((it, i) => {
+    const b = document.createElement('button'); b.className = i === idx ? 'on' : ''; b.setAttribute('aria-label', 'Show item ' + (i + 1));
+    if (it.img) { const im = document.createElement('img'); im.src = it.url; b.append(im); }
+    else { const v = document.createElement('video'); v.src = it.url + '#t=0.5'; v.muted = true; v.playsInline = true; v.preload = 'metadata'; b.append(v); const tag = document.createElement('i'); tag.textContent = '▶'; b.append(tag); }
+    b.onclick = () => show(i);
+    el.append(b);
+  });
+  const add = document.createElement('button'); add.className = 'add'; add.textContent = '+'; add.setAttribute('aria-label', 'Add from library'); add.onclick = () => $('more').click();
+  el.append(add);
+  const on = el.children[idx]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+let slideTimer = null;
+function stopSlides() { clearInterval(slideTimer); slideTimer = null; $('play').textContent = 'Slideshow'; const it = items[idx]; if (it && it.video) it.video.loop = true; }
 async function show(i) {
   const old = items[idx]; if (old && old.video) old.video.pause();
   idx = Math.max(0, Math.min(items.length - 1, i));
   const it = items[idx];
   if (mode === 'pdf' && !it.page) await renderPage(it);
-  if (it.video) { it.video.currentTime = 0; it.video.play().catch(() => {}); }
+  if (it.video) { it.video.loop = !slideTimer; it.video.currentTime = 0; it.video.play().catch(() => {}); }
   $('pos').textContent = `${idx + 1} / ${items.length}`;
   $('prev').disabled = idx === 0; $('next').disabled = idx === items.length - 1;
   drawItem();
+  if (mode === 'photos') { $('thumbs').querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === idx)); const on = $('thumbs').children[idx]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }
 }
 async function renderPage(it) {
   const page = await pdf.getPage(it.n), v1 = page.getViewport({ scale: 1 });
@@ -128,8 +167,8 @@ async function renderPage(it) {
   await page.render({ canvasContext: cx, viewport: vp }).promise;
   it.page = c;
 }
-async function loadFiles(files) {
-  items = [];
+async function loadFiles(files, append) {
+  if (!append) items = [];
   for (const f of files) {
     const url = URL.createObjectURL(f);
     if (f.type.startsWith('video/')) {
@@ -142,6 +181,15 @@ async function loadFiles(files) {
   }
   if (!items.length) throw new Error('Choose photos or videos.');
 }
+// Videos added later also send their sound.
+let audioDest = null;
+function hookAudio(list) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!audioDest) audioDest = audioCtx.createMediaStreamDestination();
+    list.filter(it => it.video && !it.hooked).forEach(it => { audioCtx.createMediaElementSource(it.video).connect(audioDest); it.hooked = true; });
+  } catch (e) { }
+}
 async function loadPdf(file) {
   const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
@@ -150,13 +198,8 @@ async function loadPdf(file) {
 }
 // The sound of shared videos goes along with the picture.
 function addVideoAudio(s) {
-  try {
-    if (!items.some(it => it.video)) return;
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const dest = audioCtx.createMediaStreamDestination();
-    items.filter(it => it.video).forEach(it => audioCtx.createMediaElementSource(it.video).connect(dest));
-    dest.stream.getAudioTracks().forEach(t => s.addTrack(t));
-  } catch (e) { }
+  hookAudio(items);  // one sound track for the whole share, so videos added later are heard too
+  if (audioDest) audioDest.stream.getAudioTracks().forEach(t => s.addTrack(t));
 }
 
 // ---------- connection ----------
@@ -223,6 +266,9 @@ async function start(m, files) {
   const live = m === 'screen' || m === 'camera';
   $('me').hidden = !live; $('cv').hidden = live; if (live) $('me').srcObject = stream;
   $('pager').hidden = live || items.length < 2; $('flip').hidden = m !== 'camera';
+  $('thumbs').hidden = $('gal').hidden = m !== 'photos';
+  if (m === 'camera') listCams();
+  if (m === 'photos') renderThumbs();
   $('join').hidden = true; $('live').hidden = false; status('Connecting to the room…', false);
   connect(code, name);
 }
@@ -234,21 +280,51 @@ document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
   else start(m);
 });
 $('pick').onchange = () => { if ($('pick').files.length) start('photos', [...$('pick').files]); };
+$('more').onclick = () => { $('pickMore').value = ''; $('pickMore').click(); };
+$('pickMore').onchange = async () => {
+  const files = [...$('pickMore').files]; if (!files.length) return;
+  const first = items.length;
+  await loadFiles(files, true);
+  hookAudio(items);
+  $('pager').hidden = items.length < 2;
+  renderThumbs(); show(first);
+};
+$('play').onclick = () => {
+  if (slideTimer) { stopSlides(); return; }
+  $('play').textContent = 'Stop slideshow';
+  if (items[idx] && items[idx].video) items[idx].video.loop = false;
+  slideTimer = setInterval(() => {
+    const it = items[idx];
+    if (it && it.video && !it.video.ended) return;  // let a video finish first
+    show((idx + 1) % items.length);
+  }, 5000);
+};
 $('pickPdf').onchange = () => { if ($('pickPdf').files.length) start('pdf', [...$('pickPdf').files]); };
-$('prev').onclick = () => show(idx - 1);
-$('next').onclick = () => show(idx + 1);
+$('prev').onclick = () => { stopSlides(); show(idx - 1); };
+$('next').onclick = () => { stopSlides(); show(idx + 1); };
 // Swipe left and right on the preview to change photo or page.
 let sx = null;
 $('pv').addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
 $('pv').addEventListener('touchend', e => { if (sx === null || mode === 'screen' || mode === 'camera') return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 40) show(idx + (dx < 0 ? 1 : -1)); sx = null; });
+// Phones can open only one camera at a time: close the current one first, then open the next.
 $('flip').onclick = async () => {
+  $('flip').disabled = true;
+  const old = stream;
+  old.getVideoTracks().forEach(t => t.stop());
+  let s = null;
+  const tries = [];
+  if (cams.length > 1) { camIdx = (camIdx + 1) % cams.length; tries.push(() => cameraStream(cams[camIdx])); }
   facing = facing === 'environment' ? 'user' : 'environment';
-  try {
-    const s = await cameraStream(), t = s.getVideoTracks()[0];
-    const sender = pc && pc.getSenders().find(x => x.track && x.track.kind === 'video');
-    if (sender) await sender.replaceTrack(t);
-    stream.getTracks().forEach(x => x.stop()); stream = s; $('me').srcObject = s;
-  } catch (e) { status('Could not switch the camera', false); }
+  tries.push(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing } }, audio: false }));
+  tries.push(() => cameraStream());
+  for (const t of tries) { try { s = await t(); break; } catch (e) { } }
+  if (!s) { try { s = await cameraStream(); } catch (e) { } }  // at least get a camera back
+  if (s) {
+    const sender = pc && pc.getSenders().find(x => x.kind === 'video' || (x.track && x.track.kind === 'video')) || (pc && pc.getSenders()[0]);
+    if (sender) await sender.replaceTrack(s.getVideoTracks()[0]).catch(() => {});
+    stream = s; $('me').srcObject = s;
+  } else status('The camera could not be opened again', false);
+  $('flip').disabled = false;
 };
 $('stop').onclick = () => { stopAll(); resetUi(); };
 $('code').onkeydown = $('name').onkeydown = e => { if (e.key === 'Enter') (canScreen ? $('mScreen') : document.querySelector('[data-mode=camera]')).click(); };
