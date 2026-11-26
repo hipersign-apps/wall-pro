@@ -508,7 +508,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     s.Color = Hex(s.Color, "#ffffff"); s.Bg = Hex(s.Bg, "#101522"); s.Speed = Math.Clamp(s.Speed == 0 ? 160 : s.Speed, 20, 2000);
     if (s.Type == SourceTypes.Clock && s.Addr is not ("time" or "date" or "datetime" or "seconds")) s.Addr = "time";
     if (s.Type == SourceTypes.Ticker && s.Addr.Length == 0) return Bad("Enter the text to scroll.");
-    if (s.Type == SourceTypes.Desktop && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^(monitor:[1-9]|window:.{1,200})$"))
+    if (s.Type == SourceTypes.Desktop && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^(monitor:[1-9]|(window|wgc):.{1,200})$"))
         return Bad("Choose a monitor, or type part of the window title.");
     s.Items ??= new();
     if (s.Type == SourceTypes.Cycle)

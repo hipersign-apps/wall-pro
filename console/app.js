@@ -9,7 +9,7 @@ const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 
 const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams', desktop: 'Inputs', document: 'Media', share: 'Room', welcome: 'Room', airplay: 'Room', miracast: 'Room' };
 const GENERATED = ['pattern', 'clock', 'ticker'];
 const docPager = s => `<div class="row pager"><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-p="1" title="First page" aria-label="First page">«</button><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="-1" title="Previous page" aria-label="Previous page">‹</button><b>Page ${s.page || 1}${s.pages ? ' of ' + s.pages : ''}</b><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="1" title="Next page" aria-label="Next page">›</button></div>`;
-const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
+const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^wgc:/.test(a || '') ? 'Window (video capture): ' + a.slice(4) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
 const KVM_TYPES = ['vnc', 'rdp', 'web'];
 const FILES = ['media', 'image', 'document'];
 const ICON = {
@@ -541,7 +541,8 @@ function srcFields(t, s = {}) {
   if (t === 'desktop') {
     const isWin = !/^monitor:/.test(s.addr || ''), wins = D.engine.windows || [], mons = (D.engine.status?.outputs || []).length || 1;
     return `<label class="f"><span>Show</span><select id="fDm"><option value="window"${isWin ? ' selected' : ''}>An application window (Teams, Zoom, PowerPoint…)</option><option value="monitor"${isWin ? '' : ' selected'}>A whole monitor of this PC</option></select></label>
-    <label class="f" id="fDwL"${isWin ? '' : ' hidden'}><span>Part of the window title</span><input type="text" id="fDw" list="fDwList" value="${esc(isWin ? (s.addr || '').replace(/^window:/, '') : '')}" placeholder="Microsoft Teams"><datalist id="fDwList">${wins.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    <label class="f" id="fDwL"${isWin ? '' : ' hidden'}><span>Part of the window title</span><input type="text" id="fDw" list="fDwList" value="${esc(isWin ? (s.addr || '').replace(/^(window|wgc):/, '') : '')}" placeholder="Microsoft Teams"><datalist id="fDwList">${wins.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    <label class="ck" id="fDgL"${isWin ? '' : ' hidden'}><input type="checkbox" id="fDg"${/^wgc:/.test(s.addr || '') ? ' checked' : ''}>Smooth video capture (Windows graphics capture: for video players and apps that show black)</label>
     <label class="f" id="fDnL"${isWin ? ' hidden' : ''}><span>Monitor</span><select id="fDn">${Array.from({ length: Math.max(mons, 1) }, (_, i) => `<option value="${i + 1}"${s.addr === 'monitor:' + (i + 1) ? ' selected' : ''}>Monitor ${i + 1}</option>`).join('')}</select></label>
     <span class="muted" style="font-size:12.5px">${wins.length ? 'Pick from the windows open on the controller, or type part of a title.' : 'The engine has not reported any open windows yet.'} A window keeps updating even when the wall covers it, but not while it is minimised. A monitor that is part of the wall would show the wall itself.</span>`;
   }
@@ -559,13 +560,13 @@ function srcModal(s) {
   const edit = !!s, t0 = s ? s.type : 'stream';
   modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)'], ['desktop', 'This PC: an application window or monitor']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
-    const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : 'window:' + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
+    const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : ($('#fDg').checked ? 'wgc:' : 'window:') + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
       color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
   }, edit ? 'Save' : 'Add source');
-  const wire = () => { const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
+  const wire = () => { const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDgL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
   const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); wire(); };
   wire();
 }
