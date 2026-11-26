@@ -20,6 +20,7 @@ public class Store
     public List<Source> Sources { get; private set; } = new();
     public List<Layout> Layouts { get; private set; } = new();
     public List<Schedule> Schedules { get; private set; } = new();
+    public List<Screen> Screens { get; private set; } = new();
     public List<User> Users { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
@@ -80,6 +81,7 @@ public class Store
                 case "source": Sources.Add(JsonSerializer.Deserialize<Source>(json, Json.Opts)!); break;
                 case "layout": Layouts.Add(JsonSerializer.Deserialize<Layout>(json, Json.Opts)!); break;
                 case "schedule": Schedules.Add(JsonSerializer.Deserialize<Schedule>(json, Json.Opts)!); break;
+                case "screen": Screens.Add(JsonSerializer.Deserialize<Screen>(json, Json.Opts)!); break;
                 case "user": Users.Add(JsonSerializer.Deserialize<User>(json, Json.Opts)!); break;
             }
         }
@@ -156,6 +158,8 @@ public class Store
     }
 
     public void SaveSchedule(Schedule s) { lock (_lock) { Upsert(Schedules, s, x => x.Id); Put("schedule", s.Id, s); } Done("schedules"); }
+    public void SaveScreen(Screen x) { lock (_lock) { Upsert(Screens, x, y => y.Id); Put("screen", x.Id, x); } Done("screens"); }
+    public void DeleteScreen(string id) { lock (_lock) { Screens.RemoveAll(x => x.Id == id); Del("screen", id); } Done("screens"); }
     public void DeleteSchedule(string id) { lock (_lock) { Schedules.RemoveAll(s => s.Id == id); Del("schedule", id); } Done("schedules"); }
 
     public void SaveUser(User u) { lock (_lock) { Upsert(Users, u, x => x.Id); Put("user", u.Id, u); } Done("users"); }
@@ -200,7 +204,7 @@ public class Store
     }
 
     // ---------- backup ----------
-    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules };
+    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens };
 
     public void Import(JsonElement doc)
     {
@@ -213,6 +217,8 @@ public class Store
             { foreach (var x in Layouts) Del("layout", x.Id); Layouts = l.Deserialize<List<Layout>>(Json.Opts)!; foreach (var x in Layouts) Put("layout", x.Id, x); }
             if (doc.TryGetProperty("schedules", out var sc))
             { foreach (var x in Schedules) Del("schedule", x.Id); Schedules = sc.Deserialize<List<Schedule>>(Json.Opts)!; foreach (var x in Schedules) Put("schedule", x.Id, x); }
+            if (doc.TryGetProperty("screens", out var scr))
+            { foreach (var x in Screens) Del("screen", x.Id); Screens = scr.Deserialize<List<Screen>>(Json.Opts)!; foreach (var x in Screens) Put("screen", x.Id, x); }
             if (doc.TryGetProperty("settings", out var st))
             {
                 var keepKey = Settings.ApiKey; Settings = st.Deserialize<Settings>(Json.Opts)!;

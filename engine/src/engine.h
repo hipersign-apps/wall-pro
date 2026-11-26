@@ -34,7 +34,7 @@
 #include "../third_party/json.hpp"
 using json = nlohmann::json;
 
-#define WALL_ENGINE_VERSION "0.3.0"
+#define WALL_ENGINE_VERSION "0.4.0"
 
 // ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
 template <class T> class Com {
@@ -89,6 +89,7 @@ struct Scene {
     int cols = 2, rows = 2, dw = 1920, dh = 1080;
     int bezel = 0;                  // wall pixels hidden between two neighbouring displays
     std::vector<WinDef> windows;
+    std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100
     bool masterMute = false;
     std::string audioOut;           // render endpoint id; empty = Windows default

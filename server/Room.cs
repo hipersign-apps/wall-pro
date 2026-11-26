@@ -27,7 +27,16 @@ public class Room
     public const int Slots = 4;
     public static int HttpsPort = 8443;
     readonly Store _store;
+    readonly ScreenControl _screens;
     readonly object _lock = new();
+    readonly Dictionary<string, Pending> _pending = new();
+    bool _wired;                      // the room's HDMI cable has a picture
+    DateTime _idleSince = DateTime.UtcNow;
+    bool _asleep;
+
+    public record Pending(string Id, string Name, string From, DateTime Since, TaskCompletionSource<bool> Answer);
+    public List<Pending> Waiting { get { lock (_lock) return _pending.Values.OrderBy(p => p.Since).ToList(); } }
+    public bool Wired => _wired;
     readonly Peer?[] _senders = new Peer?[Slots + 1];
     readonly Peer?[] _receivers = new Peer?[Slots + 1];
     readonly ConcurrentDictionary<string, (int fails, DateTime since)> _codeFails = new();
@@ -56,7 +65,7 @@ public class Room
         }
     }
 
-    public Room(Store store) { _store = store; }
+    public Room(Store store, ScreenControl screens) { _store = store; _screens = screens; }
 
     public List<Presenter> Presenters
     {
@@ -77,6 +86,21 @@ public class Room
         }
         _codeFails.TryRemove(from, out _);
         name = string.IsNullOrWhiteSpace(name) ? "Presenter" : name.Trim()[..Math.Min(40, name.Trim().Length)];
+        if (_store.Settings.RoomApprove)
+        {
+            var p = new Pending(Store.NewId("q"), name, from, DateTime.UtcNow, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+            lock (_lock) _pending[p.Id] = p;
+            _store.Touch("room");
+            await me.Post(new { type = "pending" });
+            var done = await Task.WhenAny(p.Answer.Task, Task.Delay(TimeSpan.FromMinutes(3), ct).ContinueWith(_ => { }));
+            lock (_lock) _pending.Remove(p.Id);
+            _store.Touch("room");
+            if (done != p.Answer.Task || !p.Answer.Task.Result)
+            {
+                await me.Post(new { type = "ended", reason = done == p.Answer.Task ? "The host declined your share." : "The host did not answer. Try again." });
+                return;
+            }
+        }
         int slot = 0;
         lock (_lock)
         {
@@ -87,6 +111,7 @@ public class Room
         _store.Log(new Actor("share", name, Roles.Operator), "Room", $"{name} started sharing on screen {slot} (from {from})");
         await me.Post(new { type = "slot", slot });
         _store.Touch("room");
+        Wake();
         ApplyLayout();
         Peer? rx; lock (_lock) rx = _receivers[slot];
         if (rx != null) { await rx.Post(new { type = "presenter", name }); await me.Post(new { type = "ready" }); }
@@ -150,8 +175,57 @@ public class Room
         s.RoomCode = Store.NewCode();
         if (s.RoomLayout != "auto") s.RoomLayout = "auto";
         _store.SaveSettings(s);
+        List<Pending> waiting; lock (_lock) waiting = _pending.Values.ToList();
+        foreach (var p in waiting) p.Answer.TrySetResult(false);
         _store.Log(who, "Room", "Ended the meeting: shares stopped, new sharing code");
         ApplyLayout(force: true);
+        _idleSince = DateTime.UtcNow;
+        if (s.RoomScreens && _store.Screens.Count > 0) { _asleep = true; _ = _screens.Power(false, who); }
+    }
+
+    public bool Answer(string id, bool ok, Actor who)
+    {
+        Pending? p; lock (_lock) _pending.TryGetValue(id, out p);
+        if (p == null) return false;
+        _store.Log(who, "Room", $"{(ok ? "Approved" : "Declined")} {p.Name}'s share");
+        p.Answer.TrySetResult(ok);
+        return true;
+    }
+
+    /// <summary>Called every second: follows the HDMI cable's signal and puts the screens to sleep when the room is idle.</summary>
+    public void Tick()
+    {
+        var st = _store.Settings;
+        var hdmi = st.RoomHdmi == null ? null : _store.Sources.FirstOrDefault(x => x.Id == st.RoomHdmi);
+        var wired = hdmi?.State == "playing";
+        if (wired != _wired)
+        {
+            _wired = wired;
+            _store.Log(Actor.System, "Room", wired ? $"Laptop cable connected ({hdmi!.Name})" : "Laptop cable disconnected");
+            _store.Touch("room");
+            if (wired) Wake();
+            ApplyLayout();
+        }
+        var busy = _wired || Presenters.Count > 0 || Waiting.Count > 0;
+        if (busy) { _idleSince = DateTime.UtcNow; return; }
+        if (st.RoomSleepMin > 0 && !_asleep && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
+        {
+            _asleep = true;
+            _store.Log(Actor.System, "Room", $"Nobody presented for {st.RoomSleepMin} minutes: screens off");
+            _ = _screens.Power(false, Actor.System);
+        }
+    }
+
+    /// <summary>Someone is presenting: switch the screens on if the room is set up to do that or they were put to sleep.</summary>
+    void Wake()
+    {
+        _idleSince = DateTime.UtcNow;
+        if (_store.Screens.Count == 0) return;
+        if (_asleep || _store.Settings.RoomScreens)
+        {
+            _asleep = false;
+            _ = _screens.Power(true, Actor.System);
+        }
     }
 
     public void NewCode(Actor who)
@@ -166,12 +240,13 @@ public class Room
         var st = _store.Settings;
         if (!st.RoomAuto && !force) return;
         var shares = Presenters.Select(p => $"r-share{p.Slot}").ToList();
+        if (_wired && st.RoomHdmi != null) shares.Insert(0, st.RoomHdmi);  // the cable comes first
         var W = (double)_store.Wall.Width; var H = (double)_store.Wall.Height;
         var wins = new List<Win>();
         int z = 0;
         // Presenters' sound plays (a video in a shared tab); the welcome screen and cameras stay silent.
         void Add(string src, double x, double y, double w, double h, bool cap = true) =>
-            wins.Add(new Win { Id = Store.NewId("w"), Src = src, X = Math.Round(x), Y = Math.Round(y), W = Math.Round(w), H = Math.Round(h), Z = ++z, Cap = cap, Fit = "fit", Aud = src.StartsWith("r-share") });
+            wins.Add(new Win { Id = Store.NewId("w"), Src = src, X = Math.Round(x), Y = Math.Round(y), W = Math.Round(w), H = Math.Round(h), Z = ++z, Cap = cap, Fit = "fit", Aud = src.StartsWith("r-share") || src == st.RoomHdmi });
         var mode = st.RoomLayout;
         if (mode == "auto") mode = shares.Count switch { 0 => "welcome", 1 => "full", 2 => "side", _ => "quad" };
         if (shares.Count == 0 && mode != "camera") mode = "welcome";
@@ -276,5 +351,20 @@ public static class Certs
         using var cert = req.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(10));
         File.WriteAllBytes(path, cert.Export(X509ContentType.Pfx, pw));
         return new X509Certificate2(path, pw, X509KeyStorageFlags.Exportable);
+    }
+}
+
+/// <summary>Runs the room's once-a-second checks (cable signal, idle sleep).</summary>
+public class RoomTicker : BackgroundService
+{
+    readonly Room _room;
+    public RoomTicker(Room room) => _room = room;
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { _room.Tick(); } catch { }
+            await Task.Delay(1000, ct).ContinueWith(_ => { });
+        }
     }
 }

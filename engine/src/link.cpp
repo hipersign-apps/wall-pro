@@ -106,6 +106,8 @@ Scene parseScene(const json& j) {
     if (auto a = j.find("audio"); a != j.end() && a->is_object()) {
         s.masterVolume = int(num(*a, "volume", 80)); s.masterMute = a->value("mute", false); s.audioOut = str(*a, "out");
     }
+    if (auto it = j.find("watch"); it != j.end() && it->is_array())
+        for (const json& w : *it) if (w.is_object()) s.watch.push_back(parseSource(w, s.audioOut));
     if (auto it = j.find("windows"); it != j.end() && it->is_array()) {
         for (const json& w : *it) {
             WinDef d;

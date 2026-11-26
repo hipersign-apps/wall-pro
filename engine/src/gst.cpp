@@ -232,10 +232,19 @@ private:
                 if (buf && w > 0 && h > 0 && a.buffer_map(buf, &mi, GST_MAP_READ)) {
                     size_t need = size_t(w) * h * 4;
                     if (mi.size >= need) {
+                        // Capture cards and USB HDMI sticks often send a solid colour when no cable is connected.
+                        // A picture that stays one flat colour for 5 s counts as "no signal" (it is still shown).
+                        bool blank = false;
+                        if (def_.type == "hdmi") {
+                            if (blankCheck(mi.data, w, h)) { if (!blankSince_) blankSince_ = nowSeconds(); }
+                            else blankSince_ = 0;
+                            blank = blankSince_ && nowSeconds() - blankSince_ > 5;
+                        }
                         std::lock_guard<std::mutex> g(mu_);
                         frame_.pixels.assign(mi.data, mi.data + need);
                         frame_.w = w; frame_.h = h; ++frame_.seq;
-                        state_ = "playing"; detail_ = std::to_string(w) + "\xC3\x97" + std::to_string(h);
+                        if (blank) { state_ = "nosignal"; detail_ = "No signal (blank picture)"; }
+                        else { state_ = "playing"; detail_ = std::to_string(w) + "\xC3\x97" + std::to_string(h); }
                     }
                     a.buffer_unmap(buf, &mi);
                 }
@@ -278,6 +287,18 @@ private:
 
     SourceDef def_;
     std::string capture_;
+    double blankSince_ = 0;
+    // True when 64 samples across the picture are all within a few levels of each other.
+    static bool blankCheck(const uint8_t* p, int w, int h) {
+        int lo = 255 * 3, hi = 0;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x) {
+                const uint8_t* q = p + (size_t(h * (2 * y + 1) / 16) * w + size_t(w * (2 * x + 1) / 16)) * 4;
+                int v = q[0] + q[1] + q[2];
+                lo = std::min(lo, v); hi = std::max(hi, v);
+            }
+        return hi - lo <= 12;
+    }
     int deskTry_ = 0;
     std::thread th_;
     std::atomic<bool> stop_{false};

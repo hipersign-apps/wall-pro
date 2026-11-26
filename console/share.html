@@ -90,7 +90,8 @@ $('go').onclick = async () => {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/share?role=send&code=${encodeURIComponent(code)}&name=${encodeURIComponent(name)}`);
   ws.onmessage = async ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === 'slot') status(`Waiting for screen ${m.slot}…`, false);
+    if (m.type === 'pending') status('Waiting for the host to let you in…', false);
+    else if (m.type === 'slot') status(`Waiting for screen ${m.slot}…`, false);
     else if (m.type === 'ready') { try { await offer(); } catch (e) { status('Could not start: ' + e.message, false); } }
     else if (m.type === 'answer' && pc) await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
     else if (m.type === 'ice' && pc && m.candidate) { try { await pc.addIceCandidate(m.candidate); } catch (e) { } }

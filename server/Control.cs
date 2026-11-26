@@ -16,7 +16,8 @@ public class Commands
     readonly EngineLink _link;
     readonly Supervisor _sup;
     readonly Room _room;
-    public Commands(Store store, EngineLink link, Supervisor sup, Room room) { _store = store; _link = link; _sup = sup; _room = room; }
+    readonly ScreenControl _screens;
+    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; }
 
     public const string Help =
         "Commands (case does not matter):\n" +
@@ -27,6 +28,7 @@ public class Commands
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
         "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
         "  DOC NEXT|PREV <doc> | DOC PAGE <n> <doc>   turn the pages of a PDF\n" +
+        "  SCREENS ON|OFF|STATUS [ALL | name]   switch the physical screens\n" +
         "  ROOM END | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT auto|full|side|quad|camera\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
@@ -55,6 +57,22 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "SCREENS":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var op = args.FirstOrDefault()?.ToUpperInvariant();
+                if (_store.Screens.Count == 0) return "ERR no screens are set up (Displays page)";
+                var rest = args.Skip(1).ToList();
+                var lines = op switch
+                {
+                    "ON" => _screens.Power(true, who, rest).GetAwaiter().GetResult(),
+                    "OFF" => _screens.Power(false, who, rest).GetAwaiter().GetResult(),
+                    "STATUS" => _screens.Refresh(rest).GetAwaiter().GetResult(),
+                    _ => null
+                };
+                if (lines == null) return "ERR usage: SCREENS ON|OFF|STATUS [ALL | name ...]";
+                return lines.Count == 0 ? "ERR no screen with that name" : string.Join("\r\n", lines);
+            }
             case "ROOM":
             {
                 if (who.Level < 1) return "ERR NotAllowed";
@@ -64,6 +82,14 @@ public class Commands
                 {
                     case "END": room.EndMeeting(who).GetAwaiter().GetResult(); return $"OK meeting ended, new code {_store.Settings.RoomCode}";
                     case "CODE": return $"OK code {_store.Settings.RoomCode}";
+                    case "APPROVE" or "DECLINE":
+                    {
+                        var q = string.Join(' ', args.Skip(1));
+                        var list = room.Waiting.Where(p => q.Length == 0 || q.Equals("ALL", StringComparison.OrdinalIgnoreCase) || p.Name.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (list.Count == 0) return "ERR nobody is waiting" + (q.Length > 0 ? $" with the name \"{q}\"" : "");
+                        foreach (var p in list) room.Answer(p.Id, op == "APPROVE", who);
+                        return $"OK {(op == "APPROVE" ? "approved" : "declined")} {string.Join(", ", list.Select(p => p.Name))}";
+                    }
                     case "STOP":
                         if (!int.TryParse(args.Skip(1).FirstOrDefault(), out var sl)) return "ERR usage: ROOM STOP <1-4>";
                         room.Stop(sl, who).GetAwaiter().GetResult(); return $"OK stopped screen {sl}";
@@ -74,8 +100,10 @@ public class Commands
                         return $"OK room layout {l}";
                     case "STATUS":
                         var ps = room.Presenters;
-                        return $"OK code {_store.Settings.RoomCode}, {ps.Count} sharing" + (ps.Count > 0 ? ": " + string.Join(", ", ps.Select(p => $"{p.Slot} {p.Name}")) : "");
-                    default: return "ERR usage: ROOM END | ROOM CODE | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT <mode>";
+                        var wt = room.Waiting;
+                        return $"OK code {_store.Settings.RoomCode}, {ps.Count} sharing" + (ps.Count > 0 ? ": " + string.Join(", ", ps.Select(p => $"{p.Slot} {p.Name}")) : "") +
+                               (room.Wired ? ", laptop cable connected" : "") + (wt.Count > 0 ? $", waiting: {string.Join(", ", wt.Select(p => p.Name))}" : "");
+                    default: return "ERR usage: ROOM END | ROOM CODE | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT <mode> | ROOM APPROVE|DECLINE [name|ALL]";
                 }
             }
             case "DOC":
@@ -291,7 +319,8 @@ public class SerialControl : BackgroundService
 public class Scheduler : BackgroundService
 {
     readonly Store _store;
-    public Scheduler(Store store) => _store = store;
+    readonly ScreenControl _screens;
+    public Scheduler(Store store, ScreenControl screens) { _store = store; _screens = screens; }
     static readonly string[] Wd = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 
     public static bool DayMatches(string days, DayOfWeek d) => days switch
@@ -309,8 +338,13 @@ public class Scheduler : BackgroundService
             var now = DateTime.Now; var hm = now.ToString("HH:mm"); var stamp = now.ToString("yyyy-MM-dd HH:mm");
             foreach (var s in _store.Schedules.Where(s => s.On && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.DayOfWeek)).ToList())
             {
-                var lay = _store.Layouts.FirstOrDefault(l => l.Id == s.Lay);
                 s.LastRun = stamp; _store.SaveSchedule(s);
+                if (s.Action is "screens-on" or "screens-off")
+                {
+                    _ = _screens.Power(s.Action == "screens-on", new Actor("schedule", "Schedule", Roles.Admin));
+                    continue;
+                }
+                var lay = _store.Layouts.FirstOrDefault(l => l.Id == s.Lay);
                 if (lay == null) continue;
                 _store.SetOnWall(lay.Id);
                 _store.Log(Actor.System, "Schedule", $"Ran \"{lay.Name}\" {s.Days} {s.Time}");

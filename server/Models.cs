@@ -112,6 +112,8 @@ public class Layout
 public class Schedule
 {
     public string Id { get; set; } = "";
+    /// <summary>layout (recall Lay), screens-on or screens-off.</summary>
+    public string Action { get; set; } = "layout";
     public string Lay { get; set; } = "";
     public string Days { get; set; } = "Daily";
     public string Time { get; set; } = "08:00";
@@ -177,6 +179,14 @@ public class Settings
     public string RoomCode { get; set; } = "";
     /// <summary>Lets only the engine's own pages (welcome screen, share receivers) read room details.</summary>
     public string RoomToken { get; set; } = "";
+    /// <summary>0.4: the host approves each presenter before their screen appears.</summary>
+    public bool RoomApprove { get; set; }
+    /// <summary>0.4: an HDMI input for a laptop cable; its picture joins the room layout as soon as a signal arrives.</summary>
+    public string? RoomHdmi { get; set; }
+    /// <summary>0.4: switch the screens on when someone presents, and off at End meeting.</summary>
+    public bool RoomScreens { get; set; }
+    /// <summary>0.4: minutes with nobody presenting before the screens switch off (0 = never).</summary>
+    public int RoomSleepMin { get; set; }
 }
 
 public class LogEntry
@@ -194,4 +204,28 @@ public record Actor(string Id, string Name, string Role)
 {
     public int Level => Roles.Level(Role);
     public static readonly Actor System = new("system", "System", Roles.Admin);
+}
+
+/// <summary>How the controller switches one physical screen on and off (0.4).</summary>
+public class Screen
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>pjlink (projectors and many displays), samsung (MDC), lg, or wol (Wake-on-LAN only).</summary>
+    public string Protocol { get; set; } = "samsung";
+    /// <summary>tcp or serial.</summary>
+    public string Transport { get; set; } = "tcp";
+    public string Host { get; set; } = "";
+    public int Port { get; set; }
+    public string? SerialPort { get; set; }
+    public int Baud { get; set; } = 9600;
+    /// <summary>Samsung MDC display id or LG set id (0 = all displays on the RS232 chain).</summary>
+    public int SetId { get; set; } = 1;
+    /// <summary>PJLink password (DPAPI-protected on Windows).</summary>
+    public string? Secret { get; set; }
+    /// <summary>MAC address for Wake-on-LAN, sent before "on" (many displays switch their network off in standby).</summary>
+    public string? Mac { get; set; }
+    /// <summary>Last known power state: on, off, unknown, error.</summary>
+    public string State { get; set; } = "unknown";
+    public string Detail { get; set; } = "";
 }

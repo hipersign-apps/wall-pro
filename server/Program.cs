@@ -59,6 +59,8 @@ builder.Services.AddHostedService<Scheduler>();
 builder.Services.AddHostedService<TourRunner>();
 builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
+builder.Services.AddSingleton<ScreenControl>();
+builder.Services.AddHostedService<RoomTicker>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -72,6 +74,7 @@ var sup = app.Services.GetRequiredService<Supervisor>();
 var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
+var screens = app.Services.GetRequiredService<ScreenControl>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
 
@@ -121,6 +124,7 @@ object StateFor(Actor a) => new
     sources = store.Sources.Select(SourceView),
     layouts = store.Layouts,
     schedules = store.Schedules,
+    screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
     users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last }) : null,
     settings = new
     {
@@ -221,12 +225,56 @@ app.MapPost("/api/sources/{id}/page", (HttpContext c, string id, JsonElement b) 
     return Results.Ok(new { page = Docs.Turn(store, s, b.TryGetProperty("page", out var p) ? p.GetInt32() : null, b.TryGetProperty("delta", out var d) ? d.GetInt32() : 0) });
 });
 
+// ---------- screen power (0.4) ----------
+app.MapPost("/api/screens", (HttpContext c, Screen x) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    x.Name = Clean(x.Name, 60); if (x.Name.Length == 0) return Bad("Give the screen a name.");
+    if (x.Protocol is not ("pjlink" or "samsung" or "lg" or "wol")) return Bad("Choose PJLink, Samsung MDC, LG or Wake-on-LAN.");
+    x.Transport = x.Transport == "serial" && x.Protocol is "samsung" or "lg" ? "serial" : "tcp";
+    x.Host = Clean(x.Host, 200);
+    if (x.Protocol != "wol" && x.Transport == "tcp" && !System.Text.RegularExpressions.Regex.IsMatch(x.Host, @"^[A-Za-z0-9.\-_]+$")) return Bad("Enter the screen's IP address or host name.");
+    if (x.Transport == "serial" && string.IsNullOrWhiteSpace(x.SerialPort)) return Bad("Choose the COM port.");
+    x.Port = x.Port is > 0 and < 65536 ? x.Port : ScreenControl.DefaultPort(x.Protocol);
+    x.SetId = Math.Clamp(x.SetId, 0, 254); x.Baud = x.Baud is 9600 or 19200 or 38400 or 115200 ? x.Baud : 9600;
+    x.Mac = string.IsNullOrWhiteSpace(x.Mac) ? null : Clean(x.Mac, 17).ToUpperInvariant();
+    if (x.Mac != null && new string(x.Mac.Where(Uri.IsHexDigit).ToArray()).Length != 12) return Bad("A MAC address looks like 00:11:22:33:44:55.");
+    if (x.Protocol == "wol" && x.Mac == null) return Bad("Wake-on-LAN needs the screen's MAC address.");
+    var old = store.Screens.FirstOrDefault(y => y.Id == x.Id);
+    if (old == null) { x.Id = Store.NewId("d"); x.Secret = Secrets.Protect(x.Secret); x.State = "unknown"; x.Detail = ""; }
+    else { x.Secret = string.IsNullOrEmpty(x.Secret) ? old.Secret : Secrets.Protect(x.Secret); x.State = old.State; x.Detail = old.Detail; }
+    store.SaveScreen(x); store.Log(a, "Screens", $"{(old == null ? "Added" : "Edited")} screen {x.Name}");
+    return Results.Ok(new { x.Id });
+});
+app.MapDelete("/api/screens/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var x = store.Screens.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    store.DeleteScreen(id); store.Log(a, "Screens", $"Deleted screen {x.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/screens/power", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var on = b.TryGetProperty("on", out var o) && o.GetBoolean();
+    var ids = b.TryGetProperty("ids", out var i) && i.ValueKind == JsonValueKind.Array ? i.EnumerateArray().Select(v => v.GetString() ?? "").ToList() : null;
+    return Results.Ok(new { results = await screens.Power(on, a, ids) });
+});
+app.MapPost("/api/screens/refresh", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    return Results.Ok(new { results = await screens.Refresh() });
+});
+
 // ---------- meeting room ----------
 object RoomView(bool full) => new
 {
     name = store.Settings.RoomName, wifi = store.Settings.RoomWifi, message = store.Settings.RoomMessage, code = store.Settings.RoomCode,
     urls = Room.HttpsPort > 0 ? Room.LanAddresses().Select(ip => $"https://{ip}:{Room.HttpsPort}/share").ToList() : new List<string>(),
     presenters = room.Presenters.Select(p => new { p.Slot, p.Name, from = full ? p.From : null, since = p.Since.ToString("o") }),
+    waiting = full ? room.Waiting.Select(p => new { p.Id, p.Name, p.From }) : null,
+    wired = room.Wired, approve = store.Settings.RoomApprove, hdmi = full ? store.Settings.RoomHdmi : null,
+    screens = full ? store.Settings.RoomScreens : (bool?)null, sleepMin = full ? store.Settings.RoomSleepMin : (int?)null,
     auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null
 };
 bool RoomTokenOk(string? t) => t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(store.Settings.RoomToken));
@@ -249,6 +297,10 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
         if (b.TryGetProperty("message", out var m)) { s.RoomMessage = Clean(m.GetString(), 160); what.Add("message"); }
         if (b.TryGetProperty("auto", out var au)) { s.RoomAuto = au.GetBoolean(); what.Add(s.RoomAuto ? "automatic layouts on" : "automatic layouts off"); }
         if (b.TryGetProperty("camera", out var cam)) { var id = cam.GetString(); s.RoomCamera = store.Sources.Any(x => x.Id == id) ? id : null; what.Add("camera"); }
+        if (b.TryGetProperty("approve", out var ap)) { s.RoomApprove = ap.GetBoolean(); what.Add(s.RoomApprove ? "approval on" : "approval off"); }
+        if (b.TryGetProperty("hdmi", out var hd)) { var id = hd.GetString(); s.RoomHdmi = store.Sources.Any(x => x.Id == id && x.Type == SourceTypes.Hdmi) ? id : null; what.Add("laptop cable input"); }
+        if (b.TryGetProperty("screens", out var sc)) { s.RoomScreens = sc.GetBoolean(); what.Add("screen power"); }
+        if (b.TryGetProperty("sleepMin", out var sm)) { s.RoomSleepMin = Math.Clamp(sm.GetInt32(), 0, 720); what.Add("idle sleep"); }
     }
     store.SaveSettings(s);
     if (what.Count > 0) store.Log(a, "Room", "Room settings: " + string.Join(", ", what));
@@ -256,6 +308,12 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
     return Results.Ok(RoomView(true));
 });
 app.MapPost("/api/room/end", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); await room.EndMeeting(a); return Results.Ok(RoomView(true)); });
+app.MapPost("/api/room/approve", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var ok = room.Answer(b.TryGetProperty("id", out var i) ? i.GetString() ?? "" : "", b.TryGetProperty("ok", out var o) && o.GetBoolean(), a);
+    return ok ? Results.Ok(RoomView(true)) : Results.NotFound();
+});
 app.MapPost("/api/room/code", (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); room.NewCode(a); return Results.Ok(RoomView(true)); });
 app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
 {
@@ -485,11 +543,13 @@ app.MapPut("/api/wall", (HttpContext c, Wall w) =>
 app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
-    if (store.Layouts.All(l => l.Id != s.Lay)) return Bad("Pick a layout.");
+    if (s.Action is not ("layout" or "screens-on" or "screens-off")) s.Action = "layout";
+    if (s.Action == "layout" && store.Layouts.All(l => l.Id != s.Lay)) return Bad("Pick a layout.");
     if (!System.Text.RegularExpressions.Regex.IsMatch(s.Time ?? "", "^([01]\\d|2[0-3]):[0-5]\\d$")) return Bad("Time must be HH:MM.");
     s.Id = string.IsNullOrEmpty(s.Id) || store.Schedules.All(x => x.Id != s.Id) ? Store.NewId("sc") : s.Id;
     s.Days = Clean(s.Days, 40); s.LastRun = store.Schedules.FirstOrDefault(x => x.Id == s.Id)?.LastRun;
-    store.SaveSchedule(s); store.Log(a, "Schedule", $"Saved {s.Days} {s.Time} → {store.Layouts.First(l => l.Id == s.Lay).Name}{(s.On ? "" : " (off)")}");
+    var what = s.Action == "screens-on" ? "screens on" : s.Action == "screens-off" ? "screens off" : store.Layouts.First(l => l.Id == s.Lay).Name;
+    store.SaveSchedule(s); store.Log(a, "Schedule", $"Saved {s.Days} {s.Time} → {what}{(s.On ? "" : " (off)")}");
     return Results.Ok(s);
 });
 app.MapDelete("/api/schedules/{id}", (HttpContext c, string id) =>

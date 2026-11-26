@@ -97,7 +97,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $ver = "0.3.$env:GITHUB_RUN_NUMBER"
+          $ver = "0.4.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
           $defs = @("/DAppVersion=$ver")
           if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }

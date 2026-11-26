@@ -179,6 +179,8 @@ public class EngineLink : BackgroundService
             mode = _store.Settings.EngineMode,
             wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, wall.Bg, wall.Bezel },
             audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
+            // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).
+            watch = _store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs ? new[] { SrcDef(hs, false) } : Array.Empty<object>(),
             windows = wins
         };
     }

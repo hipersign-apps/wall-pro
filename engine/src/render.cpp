@@ -111,6 +111,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
             if (now - it->second < 20) { ++it; continue; }
             bool onWall = false;
             for (auto& w : sc.windows) { if (w.src.id == it->first) onWall = true; for (auto& c : w.src.items) if (c.id == it->first) onWall = true; }
+            for (auto& w : sc.watch) if (w.id == it->first) onWall = true;
             if (!onWall) slots_.erase(it->first);
             it = sideUse_.erase(it);
         }
@@ -179,6 +180,7 @@ static bool needsSlot(const SourceDef& d) { return d.type != "pattern" && d.type
 bool needsSlotPublic(const SourceDef& d) { return needsSlot(d); }
 
 void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
+    for (const SourceDef& d : sc.watch) if (needsSlot(d)) slot(d);  // running, not drawn
     for (const WinDef& w : sc.windows) {
         // Keep every source of a cycle running, so the switch to the next one is instant.
         if (w.src.type == "cycle") for (const SourceDef& c : w.src.items) if (needsSlot(c)) slot(c);
@@ -234,6 +236,7 @@ void Renderer::dropSourcesNotIn(const Scene& sc) {
             if (w.src.id == it->first && (w.src == it->second.def)) used = true;
             for (auto& c : w.src.items) if (c.id == it->first && c == it->second.def) used = true;
         }
+        for (auto& w : sc.watch) if (w.id == it->first && w == it->second.def) used = true;
         auto su = sideUse_.find(it->first);
         if (su != sideUse_.end() && nowSeconds() - su->second < 20) used = true;
         if (!used) it = slots_.erase(it); else ++it;
@@ -298,7 +301,7 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
             drawBitmapShaped(dc, bmp, w, r, D2D1_INTERPOLATION_MODE_LINEAR);
             if (st != "playing") {  // keep the last picture, dimmed, while reconnecting
                 brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.55f)); dc->FillRectangle(r, brush_.get());
-                drawText(dc, L"Reconnecting…", r, std::max(18.f, wh * 0.05f), kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                drawText(dc, st == "nosignal" ? L"No signal" : L"Reconnecting…", r, std::max(18.f, wh * 0.05f), kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
         } else {
             std::wstring big = st == "nosignal" ? L"No signal" : st == "unsupported" ? L"Not available yet" : st == "error" ? L"Source error" : L"Connecting…";

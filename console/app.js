@@ -442,6 +442,12 @@ const ACT = {
   },
   undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
   gridm: () => gridModal(),
+  scrpow: async (id, el) => { try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1', ids: [id] }); toast(r.results.join(' · ')); } catch (e) { fail(e); } },
+  scrall: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1' }); const bad = r.results.filter(x => x.startsWith('ERR')); toast(bad.length ? bad.join(' · ') : `All screens ${el.dataset.on === '1' ? 'on' : 'off'}`); } catch (e) { fail(e); } el.disabled = false; },
+  scrref: async () => { try { await api('POST', '/api/screens/refresh'); toast('Power state checked'); } catch (e) { fail(e); } },
+  scrdel: id => { const x = (D.screens || []).find(y => y.id === id); modal('Delete ' + x.name + '?', '<p style="margin:0">The screen itself is not changed.</p>', () => api('DELETE', '/api/screens/' + id), 'Delete'); },
+  scredit: id => screenModal((D.screens || []).find(y => y.id === id)),
+  roomok: (id, el) => api('POST', '/api/room/approve', { id, ok: el.dataset.ok === '1' }).then(() => render()).catch(fail),
   roomcode: () => api('POST', '/api/room/code').then(() => render()).catch(fail),
   roomstop: id => api('POST', '/api/room/stop', { slot: +id }).then(() => render()).catch(fail),
   roomlay: id => api('PUT', '/api/room', { layout: id }).then(() => render()).catch(fail),
@@ -573,14 +579,14 @@ function renderLayouts(v) {
   <div class="panel" style="padding:12px;display:grid;gap:12px"><div class="row" style="flex-wrap:wrap;gap:6px 16px">${D.layouts.map(l => `<label class="ck"><input type="checkbox" data-tour="${esc(l.id)}"${(U.tourSel || D.settings.tourLayouts || []).includes(l.id) ? ' checked' : ''}${can(1) ? '' : ' disabled'}>${esc(l.name)}</label>`).join('')}</div>
   <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
   <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
-  <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
-  ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${s.action === 'screens-on' ? 'Turn screens on' : s.action === 'screens-off' ? 'Turn screens off' : nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
+  ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout or action">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
   // Ticks are kept here and saved together, so a re-render between quick clicks cannot drop one.
   const saveTour = () => api('PUT', '/api/tour', { layouts: U.tourSel || D.settings.tourLayouts || [], sec: +($('#tS').value || 30) }).catch(fail);
   $$('[data-tour]').forEach(i => i.onchange = () => { const sel = new Set(U.tourSel || D.settings.tourLayouts || []); i.checked ? sel.add(i.dataset.tour) : sel.delete(i.dataset.tour); U.tourSel = D.layouts.map(l => l.id).filter(id => sel.has(id)); clearTimeout(U.tourT); U.tourT = setTimeout(saveTour, 400); });
   const ts = $('#tS'); if (ts) ts.onchange = saveTour;
   $$('[data-sch]').forEach(i => i.onchange = () => { const s = D.schedules.find(x => x.id === i.dataset.sch); api('POST', '/api/schedules', { ...s, on: i.checked }).catch(fail); });
-  const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { lay: $('#scL').value, days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
+  const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { ...($('#scL').value.startsWith('!') ? { action: $('#scL').value.slice(1), lay: '' } : { action: 'layout', lay: $('#scL').value }), days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
 }
 
 // ---------- displays ----------
@@ -592,7 +598,10 @@ function renderDisplays(v) {
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
   <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
-  <div class="panel card" id="outs"></div></div>`;
+  <div class="panel card" id="outs"></div></div>
+  <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
+  <div class="panel scroll"><table><thead><tr><th>Screen</th><th>Control</th><th>Address</th><th>Power</th><th></th></tr></thead><tbody>${(D.screens || []).map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc({ pjlink: 'PJLink', samsung: 'Samsung MDC', lg: 'LG', wol: 'Wake-on-LAN' }[x.protocol] || x.protocol)}${x.transport === 'serial' ? ' · RS232' : ''}</td><td class="addr">${esc(x.transport === 'serial' ? (x.serialPort || '') + ' · ' + x.baud + ' baud' : x.protocol === 'wol' ? x.mac : x.host + ':' + x.port)}</td><td><span class="pill ${x.state === 'on' ? '' : x.state === 'error' ? 'warn' : 'off'}" title="${esc(x.detail || '')}">${esc({ on: 'On', off: 'Off', error: 'No answer', unknown: 'Unknown' }[x.state] || x.state)}</span></td><td class="acts">${can(1) ? `<button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="1">On</button> <button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="0">Off</button>` : ''} ${can(2) ? `<button class="btn sm" data-act="scredit" data-id="${esc(x.id)}">Edit</button> <button class="btn sm dan" data-act="scrdel" data-id="${esc(x.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No screens set up yet.</td></tr>'}</tbody></table></div>
+  <div class="row" style="margin-top:10px">${can(2) ? '<button class="btn" data-act="scredit">Add screen</button>' : ''}${(D.screens || []).length && can(1) ? '<button class="btn pri" data-act="scrall" data-on="1">All screens on</button><button class="btn" data-act="scrall" data-on="0">All screens off</button><button class="btn" data-act="scrref">Check power</button>' : ''}</div></div>`;
   const up = () => { cols = +$('#dC').value; rows = +$('#dW').value; $('#dprev').innerHTML = prev(); };
   $('#dC').onchange = up; $('#dW').onchange = up;
   $('#dform').onsubmit = async e => {
@@ -614,6 +623,25 @@ function renderEngineBits() {
   const e = $('#engineCard'); if (e) e.innerHTML = engineCard();
 }
 
+function screenModal(x) {
+  const e = x || { protocol: 'samsung', transport: 'tcp', setId: 1, baud: 9600 };
+  const f = () => { const p = $('#sP').value, ser = $('#sT').value === 'serial' && p !== 'pjlink' && p !== 'wol';
+    $('#sTL').hidden = p === 'pjlink' || p === 'wol'; $('#sHL').hidden = ser || p === 'wol'; $('#sCL').hidden = !ser; $('#sIL').hidden = p === 'pjlink' || p === 'wol'; $('#sWL').hidden = p !== 'pjlink'; };
+  modal(x ? 'Edit ' + x.name : 'Add screen', `<label class="f"><span>Name</span><input type="text" id="sN" value="${esc(e.name || '')}" placeholder="Display 1 (top left)"></label>
+  <div class="g2"><label class="f"><span>Control</span><select id="sP">${[['samsung', 'Samsung MDC'], ['lg', 'LG'], ['pjlink', 'PJLink (projectors, many displays)'], ['wol', 'Wake-on-LAN only (on, not off)']].map(([k, l]) => `<option value="${k}"${e.protocol === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="f" id="sTL"><span>Connection</span><select id="sT"><option value="tcp"${e.transport !== 'serial' ? ' selected' : ''}>Network</option><option value="serial"${e.transport === 'serial' ? ' selected' : ''}>RS232</option></select></label>
+  <label class="f" id="sHL"><span>IP address</span><input type="text" id="sH" value="${esc(e.host || '')}" placeholder="10.20.5.31"></label>
+  <label class="f" id="sCL"><span>COM port and speed</span><div class="row"><input type="text" id="sC" value="${esc(e.serialPort || '')}" placeholder="COM3" style="width:90px"><select id="sB" style="width:auto">${[9600, 19200, 38400, 115200].map(b => `<option${e.baud === b ? ' selected' : ''}>${b}</option>`).join('')}</select></div></label>
+  <label class="f" id="sIL"><span>Display ID / set ID (0 = all on the RS232 chain)</span><input type="number" id="sI" min="0" max="254" value="${e.setId ?? 1}"></label>
+  <label class="f" id="sWL"><span>PJLink password${x && x.hasSecret ? ' (leave empty to keep)' : ' (if set on the device)'}</span><input type="password" id="sW" autocomplete="new-password"></label>
+  <label class="f"><span>MAC address for Wake-on-LAN (optional)</span><input type="text" id="sM" value="${esc(e.mac || '')}" placeholder="00:11:22:33:44:55"></label></div>
+  <span class="muted" style="font-size:12.5px">Samsung: turn on MDC in the display menu (network port 1515). LG: network control port 9761. Many displays switch their network off in standby; add the MAC address so the controller can wake them.</span>`, async () => {
+    await api('POST', '/api/screens', { id: x?.id, name: $('#sN').value, protocol: $('#sP').value, transport: $('#sT').value, host: $('#sH').value, serialPort: $('#sC').value, baud: +$('#sB').value, setId: +$('#sI').value, secret: $('#sW').value || null, mac: $('#sM').value });
+    toast('Screen saved');
+  }, x ? 'Save' : 'Add screen');
+  $('#sP').onchange = f; $('#sT').onchange = f; f();
+}
+
 // ---------- meeting room ----------
 async function renderRoom(v) {
   let R; try { R = await api('GET', '/api/room'); } catch (e) { v.innerHTML = `<div class="off-note">${esc(e.message)}</div>`; return; }
@@ -624,6 +652,8 @@ async function renderRoom(v) {
   <div class="two">
   <div class="panel card"><h3>Sharing now</h3>
     <div class="row" style="align-items:baseline"><span class="muted">Code</span><b class="roomcode">${esc(R.code)}</b><button class="btn sm" data-act="roomcode">New code</button></div>
+    ${(R.waiting || []).length ? `<div class="note warn">${R.waiting.map(w => `<div class="row"><b>${esc(w.name)}</b><span class="muted">${esc(w.from || '')} wants to share</span><span class="sp"></span><button class="btn sm pri" data-act="roomok" data-id="${esc(w.id)}" data-ok="1">Let in</button><button class="btn sm" data-act="roomok" data-id="${esc(w.id)}" data-ok="0">Decline</button></div>`).join('')}</div>` : ''}
+    ${R.wired ? '<div class="note">Laptop cable connected: its picture is on the wall.</div>' : ''}
     <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
     <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
     <button class="btn dan" data-act="roomend">End meeting</button>
@@ -634,10 +664,15 @@ async function renderRoom(v) {
     <label class="f"><span>Message on the welcome screen</span><input type="text" id="rM" value="${esc(R.message)}" maxlength="160"${ed ? '' : ' disabled'}></label>
     <label class="f"><span>Wi-Fi name for guests (optional)</span><input type="text" id="rW" value="${esc(R.wifi)}" maxlength="60"${ed ? '' : ' disabled'}></label>
     <label class="f"><span>Camera for "Presenter with camera"</span><select id="rC"${ed ? '' : ' disabled'}><option value="">None</option>${cams.map(c => `<option value="${esc(c.id)}"${c.id === R.camera ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f"><span>Laptop cable (HDMI input shown as soon as a laptop is plugged in)</span><select id="rH"${ed ? '' : ' disabled'}><option value="">None</option>${D.sources.filter(x => x.type === 'hdmi').map(c => `<option value="${esc(c.id)}"${c.id === R.hdmi ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
     <label class="ck"><input type="checkbox" id="rA"${R.auto ? ' checked' : ''}${ed ? '' : ' disabled'}>Change the wall by itself when people start or stop sharing</label>
+    <label class="ck"><input type="checkbox" id="rP"${R.approve ? ' checked' : ''}${ed ? '' : ' disabled'}>The host lets each presenter in (from here or the room control page)</label>
+    <label class="ck"><input type="checkbox" id="rS"${R.screens ? ' checked' : ''}${ed ? '' : ' disabled'}${(D.screens || []).length ? '' : ' title="Set up screens on the Displays page first"'}>Switch the screens on when someone presents and off at End meeting</label>
+    <label class="f"><span>Switch the screens off after this many idle minutes (0 = never)</span><input type="number" id="rZ" min="0" max="720" value="${R.sleepMin || 0}"${ed ? '' : ' disabled'}></label>
+    ${(D.screens || []).length ? '' : '<span class="muted" style="font-size:12.5px">Screen power needs the screens set up under Displays → Screen power.</span>'}
     ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
   </form></div>`;
-  const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+  const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0 }); toast('Room settings saved'); } catch (err) { fail(err); } };
 }
 
 // ---------- audio ----------
