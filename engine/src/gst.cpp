@@ -327,7 +327,7 @@ std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) { return std::make
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std::make_unique<UnsupportedSource>(why); }
 
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d) {
-    if (d.type == "web" || d.type == "document") return makeWebSource(d);
+    if (d.type == "web" || d.type == "document" || d.type == "share" || d.type == "welcome") return makeWebSource(d);
     if (d.type == "vnc") return makeVncSource(d);
     if (d.type == "rdp") return makeRdpSource(d);
     return makeGstSource(d);

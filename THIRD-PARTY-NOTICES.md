@@ -12,6 +12,8 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [.NET](https://dot.net) 8 runtime and ASP.NET Core | Control server | MIT |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) / SQLite | Configuration database | MIT / public domain |
 | System.IO.Ports | RS232 control | MIT |
+| [PDF.js](https://mozilla.github.io/pdf.js/) 4.10 (pdfjs-dist) | Showing PDF documents on the wall (`console/vendor/pdfjs`) | Apache 2.0 |
+| [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
 
 The source of GStreamer, including any version shipped with this installer, is available from
 https://gstreamer.freedesktop.org/src/. The MIT licence texts are included with the respective packages.

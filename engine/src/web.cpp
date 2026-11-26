@@ -97,8 +97,9 @@ private:
         RegisterClassExW(&wc);
         // Keep pages painting although their windows are off screen.
         SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            L"--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "
+            L"--disable-features=CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "
             L"--disable-background-timer-throttling --autoplay-policy=no-user-gesture-required");
+        // (WebRtcHideLocalIpsWithMdns off: wireless shares see this PC's real address, not a hidden .local name.)
         startEnvironment();
         while (true) {
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);

@@ -199,6 +199,8 @@ public class EngineLink : BackgroundService
 
     string UriFor(Source s) => s.Type switch
     {
+        SourceTypes.Share => $"http://127.0.0.1:{HttpPort}/room-receiver.html?slot={Uri.EscapeDataString(s.Addr)}&t={Uri.EscapeDataString(_store.Settings.RoomToken)}",
+        SourceTypes.Welcome => $"http://127.0.0.1:{HttpPort}/room-welcome.html?t={Uri.EscapeDataString(_store.Settings.RoomToken)}",
         SourceTypes.Document => $"http://127.0.0.1:{HttpPort}/docview.html?id={Uri.EscapeDataString(s.Id)}&t={Uri.EscapeDataString(s.Token ?? "")}",
         SourceTypes.Media or SourceTypes.Image => Path.Combine(_store.MediaDir, s.Addr),
         _ => s.Addr

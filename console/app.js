@@ -4,9 +4,9 @@
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c' };
-const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF' };
-const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams', desktop: 'Inputs', document: 'Media' };
+const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c', share: '#7c3aed', welcome: '#0e7490' };
+const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF', share: 'SHARE', welcome: 'ROOM' };
+const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams', desktop: 'Inputs', document: 'Media', share: 'Room', welcome: 'Room' };
 const GENERATED = ['pattern', 'clock', 'ticker'];
 const docPager = s => `<div class="row pager"><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-p="1" title="First page" aria-label="First page">«</button><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="-1" title="Previous page" aria-label="Previous page">‹</button><b>Page ${s.page || 1}${s.pages ? ' of ' + s.pages : ''}</b><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="1" title="Next page" aria-label="Next page">›</button></div>`;
 const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
@@ -21,10 +21,11 @@ const ICON = {
   logs: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
-  audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>'
+  audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
+  room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -130,7 +131,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -223,7 +224,7 @@ function renderPv() {
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
-function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
+function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Room', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
 function renderSrcList() {
   const el = $('#srclist'); if (!el) return;
   const q = ($('#srcq')?.value || '').toLowerCase();
@@ -441,6 +442,11 @@ const ACT = {
   },
   undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
   gridm: () => gridModal(),
+  roomcode: () => api('POST', '/api/room/code').then(() => render()).catch(fail),
+  roomstop: id => api('POST', '/api/room/stop', { slot: +id }).then(() => render()).catch(fail),
+  roomlay: id => api('PUT', '/api/room', { layout: id }).then(() => render()).catch(fail),
+  roomon: () => api('POST', '/api/recall', { id: 'L-room' }).then(() => render()).catch(fail),
+  roomend: async (id, el) => { if (el.dataset.armed) { await api('POST', '/api/room/end').catch(fail); render(); return; } el.dataset.armed = '1'; el.textContent = 'Click again to end the meeting'; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = 'End meeting'; } }, 4000); },
   tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
   selwin: id => select(id), desel: () => select(null),
@@ -494,7 +500,7 @@ document.addEventListener('keydown', e => {
 // ---------- sources ----------
 function renderSources(v) {
   const ed = can(2);
-  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
+  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
   const hd = D.sources.filter(s => s.type === 'hdmi');
   v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
@@ -519,6 +525,7 @@ function srcFields(t, s = {}) {
     return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it and choose where its sound comes from.</p>
     <label class="f"><span>Sound from</span><select id="fAd"><option value="">No sound</option>${ins.map(d => `<option value="${esc(d.id)}"${d.id === s.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>${ins.length ? '' : '<span class="muted" style="font-size:12.5px">No audio inputs reported by the engine yet.</span>'}`;
   }
+  if (t === 'share' || t === 'welcome') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}. Built in for meeting rooms; you can rename it. Its settings are on the Meeting room page.</p>`;
   if (t === 'desktop') {
     const isWin = !/^monitor:/.test(s.addr || ''), wins = D.engine.windows || [], mons = (D.engine.status?.outputs || []).length || 1;
     return `<label class="f"><span>Show</span><select id="fDm"><option value="window"${isWin ? ' selected' : ''}>An application window (Teams, Zoom, PowerPoint…)</option><option value="monitor"${isWin ? '' : ' selected'}>A whole monitor of this PC</option></select></label>
@@ -605,6 +612,32 @@ function renderEngineBits() {
     <dl class="kv"><dt>Graphics</dt><dd>${esc(st.gpu || '')}</dd><dt>Mode</dt><dd>${st.mode === 'span' ? 'Full wall across all monitors' : 'Preview window'}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '')} fps</dd></dl>
     <p class="muted" style="margin:0;font-size:13px">In Windows display settings, arrange the monitors in the same grid as the wall.</p>` : '<div class="off-note">The wall engine is not connected, so outputs are unknown.</div>'}`;
   const e = $('#engineCard'); if (e) e.innerHTML = engineCard();
+}
+
+// ---------- meeting room ----------
+async function renderRoom(v) {
+  let R; try { R = await api('GET', '/api/room'); } catch (e) { v.innerHTML = `<div class="off-note">${esc(e.message)}</div>`; return; }
+  if (U.page !== 'room') return;
+  const ed = can(2), cams = D.sources.filter(s => ['hdmi', 'stream', 'vnc', 'rdp', 'desktop'].includes(s.type));
+  const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
+  v.innerHTML = `<div class="pghead"><div><h1>Meeting room</h1><p>Wireless sharing from laptop browsers, a welcome screen and one-tap room layouts</p></div><div class="row"><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
+  <div class="two">
+  <div class="panel card"><h3>Sharing now</h3>
+    <div class="row" style="align-items:baseline"><span class="muted">Code</span><b class="roomcode">${esc(R.code)}</b><button class="btn sm" data-act="roomcode">New code</button></div>
+    <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
+    <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
+    <button class="btn dan" data-act="roomend">End meeting</button>
+    <p class="muted" style="margin:0;font-size:13px">Visitors open ${R.urls.length ? R.urls.map(u => `<code class="k">${esc(u)}</code>`).join(' or ') : '<b>the HTTPS address</b> (HTTPS is off)'} on a laptop on the same network and type the code. The first time, the browser warns that the certificate is self-signed: choose Advanced, then Continue.</p>
+  </div>
+  <form class="panel card" id="roomf"><h3>Room settings</h3>
+    <label class="f"><span>Room name</span><input type="text" id="rN" value="${esc(R.name)}" maxlength="60"${ed ? '' : ' disabled'}></label>
+    <label class="f"><span>Message on the welcome screen</span><input type="text" id="rM" value="${esc(R.message)}" maxlength="160"${ed ? '' : ' disabled'}></label>
+    <label class="f"><span>Wi-Fi name for guests (optional)</span><input type="text" id="rW" value="${esc(R.wifi)}" maxlength="60"${ed ? '' : ' disabled'}></label>
+    <label class="f"><span>Camera for "Presenter with camera"</span><select id="rC"${ed ? '' : ' disabled'}><option value="">None</option>${cams.map(c => `<option value="${esc(c.id)}"${c.id === R.camera ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="ck"><input type="checkbox" id="rA"${R.auto ? ' checked' : ''}${ed ? '' : ' disabled'}>Change the wall by itself when people start or stop sharing</label>
+    ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
+  </form></div>`;
+  const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
 }
 
 // ---------- audio ----------

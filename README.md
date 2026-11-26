@@ -2,7 +2,7 @@
 
 Video wall controller software for Hipersign V-Server controllers (HS-VSU UHD and HS-VSF FHD), replacing the
 white-labelled 4thewall Designer. Control server, web console and wall engine, built into one Windows installer
-by GitHub Actions. Current version: 0.2 (adds web pages, VNC, RDP and audio).
+by GitHub Actions. Current version: 0.3 (adds grids, soft KVM, PDF documents and meeting room sharing).
 
 ## How it fits together
 
@@ -41,19 +41,30 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   to its Windows audio input), master volume and mute, choice of output device, several windows mixed.
   RTSP cameras play without sound.
 - Wall: any grid up to 8×8 displays, windows with move, resize, snap, crop, layers, captions and borders.
+- **0.3 wall editing:** grid tool (split the whole wall, every display or one display into up to 8×8 cells,
+  snap to it and fill it with sources in one step; grids can be mixed), picture shape (stretch, fit, fill),
+  opacity, bezel compensation, clock and text ticker windows, source cycles (one window showing several
+  sources in turn), layout tour.
+- **0.3 sources:** soft KVM from the console for VNC, RDP and web sources (live picture, your keyboard and mouse
+  on that computer); PDF documents with page turning; "This PC": an application window (Teams, Zoom,
+  PowerPoint) or a monitor of the controller.
+- **0.3 meeting rooms:** wireless screen sharing from a laptop browser (no app, up to 4 presenters, a code that
+  changes each meeting), welcome screen with QR code, automatic room layouts, tablet control page at
+  `/room`, End meeting. Sharing uses HTTPS on port 8443 with a self-signed certificate (browsers warn once).
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
 - Control: HTTP API with an API key, Telnet on port 23 and RS232, all with the same commands (`HELP`),
-  including `AUDIO VOLUME`, `AUDIO MUTE` and `AUDIO SOURCE`.
+  including `AUDIO VOLUME`, `AUDIO MUTE`, `AUDIO SOURCE`, `TOUR START`, `DOC NEXT` and `ROOM END`.
 - Event log of every change, CSV download, configuration backup and restore.
 - Engine supervision: if the engine stops, it restarts within about a second and restores the layout.
 
 ## Not yet
 
-Operator PC agent; wall streaming and soft KVM; multi-controller central manager; Magewell SDK low-latency
-capture (Windows Media Foundation for now); bezel compensation; HTTPS; audio level meters; smooth video
-inside web pages (web pages update as they repaint, which suits dashboards). Backups restored on another PC
+Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
+central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); AirPlay, Miracast and
+Google Cast; meeting calendars; display power control; audio level meters; smooth video inside web pages
+(web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 
 ## Building

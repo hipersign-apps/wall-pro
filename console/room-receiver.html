@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- One wireless-share slot, shown on the wall by the engine's web view. Receives a presenter's screen over WebRTC. -->
+<html lang="en"><head><meta charset="utf-8"><title>Wireless share</title>
+<style>
+[hidden]{display:none !important}
+html,body{margin:0;height:100%;background:#05070b;overflow:hidden;font-family:"Segoe UI",Inter,system-ui,sans-serif;color:#e7ebf2}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#idle{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:10px}
+#idle b{font-size:5vh;font-weight:600}#idle span{font-size:2.6vh;color:#8b95a7}
+#tag{position:absolute;left:2vh;bottom:2vh;padding:1vh 2vh;border-radius:1vh;background:#000b;font-size:2.6vh;font-weight:600;transition:opacity .6s}
+</style></head>
+<body>
+<div id="idle"><b id="title">Screen</b><span id="sub">Free · waiting for a presenter</span></div>
+<video id="v" autoplay playsinline hidden></video>
+<div id="tag" hidden></div>
+<script>
+'use strict';
+const q = new URLSearchParams(location.search), slot = q.get('slot'), t = q.get('t');
+const v = document.getElementById('v'), idle = document.getElementById('idle'), tag = document.getElementById('tag');
+document.getElementById('title').textContent = 'Screen ' + slot;
+let ws = null, pc = null, tagTimer = null;
+function showIdle(text) { v.hidden = true; v.srcObject = null; idle.hidden = false; document.getElementById('sub').textContent = text || 'Free · waiting for a presenter'; }
+function showTag(name) { tag.textContent = name; tag.hidden = false; tag.style.opacity = 1; clearTimeout(tagTimer); tagTimer = setTimeout(() => tag.style.opacity = 0, 5000); }
+function closePc() { if (pc) { pc.close(); pc = null; } }
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws/share?role=recv&slot=${encodeURIComponent(slot)}&t=${encodeURIComponent(t)}`);
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello' }));
+  ws.onmessage = async ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'presenter') { showIdle('Connecting to ' + m.name + '…'); showTag(m.name); }
+    else if (m.type === 'offer') {
+      closePc();
+      pc = new RTCPeerConnection({ iceServers: [] });
+      pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type: 'ice', candidate: e.candidate })); };
+      // Sound plays when the wall engine allows it (it mutes or unmutes this page per window); if autoplay with
+      // sound is refused, play muted so the picture always shows.
+      pc.ontrack = e => { if (v.srcObject !== e.streams[0]) v.srcObject = e.streams[0]; v.hidden = false; idle.hidden = true; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); };
+      pc.onconnectionstatechange = () => { if (pc && pc.connectionState === 'failed') showIdle('Connection failed · check the network'); };
+      await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      const a = await pc.createAnswer();
+      await pc.setLocalDescription(a);
+      ws.send(JSON.stringify({ type: 'answer', sdp: pc.localDescription.sdp }));
+    }
+    else if (m.type === 'ice' && pc && m.candidate) { try { await pc.addIceCandidate(m.candidate); } catch (e) { } }
+    else if (m.type === 'stop') { closePc(); showIdle(); tag.hidden = true; }
+  };
+  ws.onclose = () => { closePc(); showIdle(); setTimeout(connect, 2000); };
+}
+connect();
+</script></body></html>

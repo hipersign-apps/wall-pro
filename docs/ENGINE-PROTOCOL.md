@@ -30,10 +30,32 @@ VNC/RDP password; it only ever travels over the loopback link. Source `type`: `h
 ### `snapshot`
 `{"type":"snapshot","width":960}`: reply with a JPEG of the wall at that width.
 
+### `srcsnap` (0.3)
+
+`{"type":"srcsnap","id":"s1","width":1280,"src":{...source as in a scene...}}` asks for a picture of one source.
+The engine starts the source if it is not on the wall and stops it 20 s after the last request. It answers
+`{"type":"srcsnap","id","jpeg":base64,"state","detail","controllable":bool,"w","h"}` (w and h: the source's own size).
+
+### `input` (0.3, soft KVM)
+
+`{"type":"input","id":"s1","src":{...},"events":[...]}`. Events: `{"k":"move|down|up|wheel|key","x":0..1,"y":0..1,
+"b":0|1|2,"dy":wheel delta,"code":"KeyA","key":"a","down":true,"mods":bits}` (mods: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift).
+VNC sends RFB pointer and key events, RDP writes lines to WallRdp.exe's standard input, web pages use the
+DevTools Input domain. Other sources ignore input.
+
+### New source and window fields (0.3)
+
+Sources: `type` may also be `clock`, `ticker`, `cycle` (with `items`, the sources shown in turn, and `interval`
+seconds), `desktop` (`uri` = `monitor:N` or `window:part of title`), `document`, `share` and `welcome` (the last
+three are web pages served by the control server). Clock and ticker use `color`, `bg` and `speed`.
+Windows: `fit` (`stretch`, `fit`, `fill`) and `opacity` (5–100). Wall: `bezel` (pixels hidden between displays).
+
 ### `quit`
 Exit cleanly. The server's supervisor starts the engine again.
 
 ## Engine → server
+
+`devices` also carries `windows`: titles of the application windows open on the PC (0.3).
 
 | Message | When | Body |
 | --- | --- | --- |

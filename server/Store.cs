@@ -38,7 +38,29 @@ public class Store
         Load(c);
         if (Users.Count == 0) Seed();
         if (string.IsNullOrEmpty(Settings.ApiKey)) { Settings.ApiKey = NewKey(); Put("settings", "main", Settings); }
+        EnsureRoom();
     }
+
+    /// <summary>Meeting room pieces added in 0.3: built-in sources for the welcome screen and four wireless shares,
+    /// the "Meeting room" layout, and the room code and token. Runs at every start, so upgrades get them too.</summary>
+    void EnsureRoom()
+    {
+        if (!Sources.Any(x => x.Id == "r-welcome"))
+            SaveSourceRaw(new Source { Id = "r-welcome", Name = "Welcome screen", Type = SourceTypes.Welcome, Addr = "welcome", Fmt = "Room name, clock and sharing code" });
+        for (int i = 1; i <= 4; i++)
+            if (!Sources.Any(x => x.Id == $"r-share{i}"))
+                SaveSourceRaw(new Source { Id = $"r-share{i}", Name = $"Wireless share {i}", Type = SourceTypes.Share, Addr = i.ToString(), Fmt = "Laptop screen shared from a browser" });
+        if (!Layouts.Any(l => l.Id == "L-room"))
+        {
+            var l = new Layout { Id = "L-room", Name = "Meeting room", Desc = "Changes by itself as presenters share", Wins = { new Win { Id = NewId("w"), Src = "r-welcome", X = 0, Y = 0, W = Wall.Width, H = Wall.Height, Z = 1, Cap = false } } };
+            Layouts.Add(l); Put("layout", l.Id, l);
+        }
+        var changed = false;
+        if (string.IsNullOrEmpty(Settings.RoomCode)) { Settings.RoomCode = NewCode(); changed = true; }
+        if (string.IsNullOrEmpty(Settings.RoomToken)) { Settings.RoomToken = NewKey(); changed = true; }
+        if (changed) Put("settings", "main", Settings);
+    }
+    public static string NewCode() => RandomNumberGenerator.GetInt32(1000, 10000).ToString();
 
     SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
     static void Exec(SqliteConnection c, string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }

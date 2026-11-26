@@ -15,7 +15,8 @@ public class Commands
     readonly Store _store;
     readonly EngineLink _link;
     readonly Supervisor _sup;
-    public Commands(Store store, EngineLink link, Supervisor sup) { _store = store; _link = link; _sup = sup; }
+    readonly Room _room;
+    public Commands(Store store, EngineLink link, Supervisor sup, Room room) { _store = store; _link = link; _sup = sup; _room = room; }
 
     public const string Help =
         "Commands (case does not matter):\n" +
@@ -26,6 +27,7 @@ public class Commands
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
         "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
         "  DOC NEXT|PREV <doc> | DOC PAGE <n> <doc>   turn the pages of a PDF\n" +
+        "  ROOM END | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT auto|full|side|quad|camera\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
         "  AUDIO VOLUME <0-100>             master volume\n" +
@@ -53,6 +55,29 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "ROOM":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var room = _room;
+                var op = args.FirstOrDefault()?.ToUpperInvariant();
+                switch (op)
+                {
+                    case "END": room.EndMeeting(who).GetAwaiter().GetResult(); return $"OK meeting ended, new code {_store.Settings.RoomCode}";
+                    case "CODE": return $"OK code {_store.Settings.RoomCode}";
+                    case "STOP":
+                        if (!int.TryParse(args.Skip(1).FirstOrDefault(), out var sl)) return "ERR usage: ROOM STOP <1-4>";
+                        room.Stop(sl, who).GetAwaiter().GetResult(); return $"OK stopped screen {sl}";
+                    case "LAYOUT":
+                        var l = args.Skip(1).FirstOrDefault()?.ToLowerInvariant();
+                        if (l is not ("auto" or "full" or "side" or "quad" or "camera")) return "ERR usage: ROOM LAYOUT auto|full|side|quad|camera";
+                        _store.Settings.RoomLayout = l; _store.SaveSettings(_store.Settings); room.ApplyLayout(force: true);
+                        return $"OK room layout {l}";
+                    case "STATUS":
+                        var ps = room.Presenters;
+                        return $"OK code {_store.Settings.RoomCode}, {ps.Count} sharing" + (ps.Count > 0 ? ": " + string.Join(", ", ps.Select(p => $"{p.Slot} {p.Name}")) : "");
+                    default: return "ERR usage: ROOM END | ROOM CODE | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT <mode>";
+                }
+            }
             case "DOC":
             {
                 if (who.Level < 1) return "ERR NotAllowed";

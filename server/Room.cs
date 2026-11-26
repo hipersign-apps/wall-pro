@@ -1,0 +1,280 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace WallPro;
+
+/// <summary>
+/// Meeting room mode: up to four people share their screens from a browser (WebRTC, no app), the wall changes layout
+/// by itself, and End meeting clears everything and changes the code.
+///
+/// Signalling only passes through here; the video goes straight from the laptop to the engine's web view
+/// (room-receiver.html, one per share slot). Messages:
+///   presenter → server: {type:"offer"|"ice", ...}        relayed to that slot's receiver
+///   receiver  → server: {type:"answer"|"ice", ...}       relayed to the presenter
+///   server → presenter: {type:"slot", slot}, {type:"ready"} (receiver is listening, send an offer), {type:"ended", reason}
+///   server → receiver:  {type:"presenter", name}, {type:"stop"}
+/// </summary>
+public class Room
+{
+    public const int Slots = 4;
+    public static int HttpsPort = 8443;
+    readonly Store _store;
+    readonly object _lock = new();
+    readonly Peer?[] _senders = new Peer?[Slots + 1];
+    readonly Peer?[] _receivers = new Peer?[Slots + 1];
+    readonly ConcurrentDictionary<string, (int fails, DateTime since)> _codeFails = new();
+
+    public record Presenter(int Slot, string Name, string From, DateTime Since);
+
+    sealed class Peer
+    {
+        public required WebSocket Ws;
+        public readonly SemaphoreSlim Send = new(1, 1);
+        public Presenter? Who;
+        public async Task Post(object msg)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(msg, Json.Opts);
+            await Send.WaitAsync();
+            try { if (Ws.State == WebSocketState.Open) await Ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
+            catch { }
+            finally { Send.Release(); }
+        }
+        public async Task Relay(string json)
+        {
+            await Send.WaitAsync();
+            try { if (Ws.State == WebSocketState.Open) await Ws.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None); }
+            catch { }
+            finally { Send.Release(); }
+        }
+    }
+
+    public Room(Store store) { _store = store; }
+
+    public List<Presenter> Presenters
+    {
+        get { lock (_lock) return _senders.Where(p => p?.Who != null).Select(p => p!.Who!).OrderBy(p => p.Slot).ToList(); }
+    }
+
+    // ---------- presenters ----------
+    public async Task ServeSender(WebSocket ws, string code, string name, string from, CancellationToken ct)
+    {
+        var me = new Peer { Ws = ws };
+        if (_codeFails.TryGetValue(from, out var f) && f.fails >= 10 && DateTime.UtcNow - f.since < TimeSpan.FromMinutes(10))
+        { await me.Post(new { type = "ended", reason = "Too many wrong codes. Wait ten minutes and try again." }); return; }
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(code.Trim()), Encoding.UTF8.GetBytes(_store.Settings.RoomCode)))
+        {
+            _codeFails.AddOrUpdate(from, _ => (1, DateTime.UtcNow), (_, v) => DateTime.UtcNow - v.since > TimeSpan.FromMinutes(10) ? (1, DateTime.UtcNow) : (v.fails + 1, v.since));
+            await me.Post(new { type = "ended", reason = "That code is not right. Check the code on the screen." });
+            return;
+        }
+        _codeFails.TryRemove(from, out _);
+        name = string.IsNullOrWhiteSpace(name) ? "Presenter" : name.Trim()[..Math.Min(40, name.Trim().Length)];
+        int slot = 0;
+        lock (_lock)
+        {
+            for (int i = 1; i <= Slots && slot == 0; i++) if (_senders[i] == null) slot = i;
+            if (slot > 0) { me.Who = new Presenter(slot, name, from, DateTime.UtcNow); _senders[slot] = me; }
+        }
+        if (slot == 0) { await me.Post(new { type = "ended", reason = $"{Slots} people are already sharing. Ask one of them to stop." }); return; }
+        _store.Log(new Actor("share", name, Roles.Operator), "Room", $"{name} started sharing on screen {slot} (from {from})");
+        await me.Post(new { type = "slot", slot });
+        _store.Touch("room");
+        ApplyLayout();
+        Peer? rx; lock (_lock) rx = _receivers[slot];
+        if (rx != null) { await rx.Post(new { type = "presenter", name }); await me.Post(new { type = "ready" }); }
+        try
+        {
+            await foreach (var msg in Messages(ws, ct))
+            {
+                var t = TypeOf(msg);
+                if (t is "offer" or "ice") { lock (_lock) rx = _receivers[slot]; if (rx != null) await rx.Relay(msg); }
+            }
+        }
+        finally
+        {
+            bool mine;
+            lock (_lock) { mine = _senders[slot] == me; if (mine) _senders[slot] = null; rx = _receivers[slot]; }
+            if (mine)
+            {
+                if (rx != null) await rx.Post(new { type = "stop" });
+                _store.Log(new Actor("share", name, Roles.Operator), "Room", $"{name} stopped sharing on screen {slot}");
+                _store.Touch("room");
+                ApplyLayout();
+            }
+        }
+    }
+
+    // ---------- the engine's receiver pages ----------
+    public async Task ServeReceiver(WebSocket ws, int slot, CancellationToken ct)
+    {
+        if (slot < 1 || slot > Slots) return;
+        var me = new Peer { Ws = ws };
+        Peer? old, tx;
+        lock (_lock) { old = _receivers[slot]; _receivers[slot] = me; tx = _senders[slot]; }
+        if (old != null) { try { await old.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "replaced", CancellationToken.None); } catch { } }
+        if (tx?.Who != null) { await me.Post(new { type = "presenter", name = tx.Who.Name }); await tx.Post(new { type = "ready" }); }
+        try
+        {
+            await foreach (var msg in Messages(ws, ct))
+            {
+                var t = TypeOf(msg);
+                if (t is "answer" or "ice") { lock (_lock) tx = _senders[slot]; if (tx != null) await tx.Relay(msg); }
+                else if (t == "hello") { lock (_lock) tx = _senders[slot]; if (tx?.Who != null) { await me.Post(new { type = "presenter", name = tx.Who.Name }); await tx.Post(new { type = "ready" }); } }
+            }
+        }
+        finally { lock (_lock) if (_receivers[slot] == me) _receivers[slot] = null; }
+    }
+
+    // ---------- operator actions ----------
+    public async Task Stop(int slot, Actor who, string reason = "The host stopped your share.")
+    {
+        Peer? tx; lock (_lock) tx = slot is >= 1 and <= Slots ? _senders[slot] : null;
+        if (tx == null) return;
+        _store.Log(who, "Room", $"Stopped {tx.Who?.Name}'s share on screen {slot}");
+        await tx.Post(new { type = "ended", reason });
+        try { await tx.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "stopped", CancellationToken.None); } catch { }
+    }
+
+    public async Task EndMeeting(Actor who)
+    {
+        for (int i = 1; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
+        var s = _store.Settings;
+        s.RoomCode = Store.NewCode();
+        if (s.RoomLayout != "auto") s.RoomLayout = "auto";
+        _store.SaveSettings(s);
+        _store.Log(who, "Room", "Ended the meeting: shares stopped, new sharing code");
+        ApplyLayout(force: true);
+    }
+
+    public void NewCode(Actor who)
+    {
+        _store.Settings.RoomCode = Store.NewCode(); _store.SaveSettings(_store.Settings);
+        _store.Log(who, "Room", "New sharing code");
+    }
+
+    /// <summary>In automatic room mode, builds the "Meeting room" layout from who is sharing and puts it on the wall.</summary>
+    public void ApplyLayout(bool force = false)
+    {
+        var st = _store.Settings;
+        if (!st.RoomAuto && !force) return;
+        var shares = Presenters.Select(p => $"r-share{p.Slot}").ToList();
+        var W = (double)_store.Wall.Width; var H = (double)_store.Wall.Height;
+        var wins = new List<Win>();
+        int z = 0;
+        // Presenters' sound plays (a video in a shared tab); the welcome screen and cameras stay silent.
+        void Add(string src, double x, double y, double w, double h, bool cap = true) =>
+            wins.Add(new Win { Id = Store.NewId("w"), Src = src, X = Math.Round(x), Y = Math.Round(y), W = Math.Round(w), H = Math.Round(h), Z = ++z, Cap = cap, Fit = "fit", Aud = src.StartsWith("r-share") });
+        var mode = st.RoomLayout;
+        if (mode == "auto") mode = shares.Count switch { 0 => "welcome", 1 => "full", 2 => "side", _ => "quad" };
+        if (shares.Count == 0 && mode != "camera") mode = "welcome";
+        switch (mode)
+        {
+            case "welcome": Add("r-welcome", 0, 0, W, H, false); break;
+            case "full": Add(shares[0], 0, 0, W, H, false); break;
+            case "side":
+                if (shares.Count < 2) { Add(shares[0], 0, 0, W, H, false); break; }
+                Add(shares[0], 0, 0, W / 2, H); Add(shares[1], W / 2, 0, W / 2, H); break;
+            case "quad":
+                for (int i = 0; i < 4; i++) Add(i < shares.Count ? shares[i] : "r-welcome", (i % 2) * W / 2, (i / 2) * H / 2, W / 2, H / 2, i < shares.Count);
+                break;
+            case "camera":
+                var cam = _store.Sources.FirstOrDefault(x => x.Id == st.RoomCamera);
+                Add(shares.Count > 0 ? shares[0] : "r-welcome", 0, 0, W, H, false);
+                if (cam != null) Add(cam.Id, W * 0.70, H * 0.68, W * 0.28, H * 0.28);
+                break;
+        }
+        var lay = _store.Layouts.FirstOrDefault(l => l.Id == "L-room");
+        if (lay == null) return;
+        string Sig(IEnumerable<Win> ws) => string.Join(";", ws.OrderBy(w => w.Z).Select(w => $"{w.Src}@{w.X},{w.Y},{w.W},{w.H},{w.Cap}"));
+        if (Sig(lay.Wins) != Sig(wins)) { lay.Wins = wins; _store.SaveLayout(lay); }
+        // A share never takes over a wall that is showing something else (a control room, say): it only changes
+        // the wall while the Meeting room layout is on it. End meeting and the room layout buttons bring it back.
+        if (st.OnWall != lay.Id && force) { _store.StopTour(Actor.System); _store.SetOnWall(lay.Id); }
+    }
+
+    // ---------- helpers ----------
+    static string TypeOf(string json) { try { return JsonNode.Parse(json)?["type"]?.GetValue<string>() ?? ""; } catch { return ""; } }
+
+    static async IAsyncEnumerable<string> Messages(WebSocket ws, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var buf = new byte[64 * 1024];
+        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            using var ms = new MemoryStream();
+            WebSocketReceiveResult r;
+            try
+            {
+                do
+                {
+                    r = await ws.ReceiveAsync(buf, ct);
+                    if (r.MessageType == WebSocketMessageType.Close) yield break;
+                    ms.Write(buf, 0, r.Count);
+                    if (ms.Length > 256 * 1024) yield break;  // signalling messages are small
+                } while (!r.EndOfMessage);
+            }
+            catch { yield break; }
+            yield return Encoding.UTF8.GetString(ms.ToArray());
+        }
+    }
+
+    /// <summary>Addresses laptops on the network can reach this PC at, best first.</summary>
+    public static List<string> LanAddresses()
+    {
+        var list = new List<(string ip, int rank)>();
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            var props = ni.GetIPProperties();
+            foreach (var a in props.UnicastAddresses)
+            {
+                if (a.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a.Address)) continue;
+                var ip = a.Address.ToString();
+                if (ip.StartsWith("169.254.")) continue;
+                var rank = (props.GatewayAddresses.Count > 0 ? 0 : 2) + (ni.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase) || ni.Name.Contains("vEthernet") ? 1 : 0);
+                list.Add((ip, rank));
+            }
+        }
+        return list.OrderBy(x => x.rank).Select(x => x.ip).Distinct().ToList();
+    }
+}
+
+/// <summary>A self-signed certificate for the HTTPS port, made once and kept in the data folder.
+/// Browsers only allow screen sharing from secure pages, so wireless sharing needs it.</summary>
+public static class Certs
+{
+    public static X509Certificate2 LoadOrCreate(string dataDir)
+    {
+        var path = Path.Combine(dataDir, "https.pfx");
+        var pw = "wallpro-local";
+        if (File.Exists(path))
+        {
+            try
+            {
+                var c = new X509Certificate2(path, pw, X509KeyStorageFlags.Exportable);
+                if (c.NotAfter > DateTime.Now.AddDays(30)) return c;
+            }
+            catch { }
+        }
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest($"CN=Hipersign Wall Pro ({Environment.MachineName})", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost"); san.AddDnsName(Environment.MachineName);
+        san.AddIpAddress(IPAddress.Loopback);
+        foreach (var ip in Room.LanAddresses()) san.AddIpAddress(IPAddress.Parse(ip));
+        req.CertificateExtensions.Add(san.Build());
+        req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, false));
+        using var cert = req.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(10));
+        File.WriteAllBytes(path, cert.Export(X509ContentType.Pfx, pw));
+        return new X509Certificate2(path, pw, X509KeyStorageFlags.Exportable);
+    }
+}

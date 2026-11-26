@@ -30,15 +30,18 @@ public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
         Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle",
-        Desktop = "desktop", Document = "document";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document };
+        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome };
+    /// <summary>Built in for meeting rooms; created on start, never added or deleted by hand.</summary>
+    public static bool Room(string t) => t is Share or Welcome;
     /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
     public static bool Generated(string t) => t is Pattern or Clock or Ticker;
     public static string Label(string t) => t switch
     {
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
         Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
-        Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document", _ => t
+        Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document",
+        Share => "Wireless share", Welcome => "Welcome screen", _ => t
     };
 }
 
@@ -159,6 +162,21 @@ public class Settings
     public List<string> TourLayouts { get; set; } = new();
     public int TourSec { get; set; } = 30;
     public bool TourOn { get; set; }
+
+    // ---------- meeting room ----------
+    public string RoomName { get; set; } = "Meeting room";
+    public string RoomWifi { get; set; } = "";
+    public string RoomMessage { get; set; } = "Share your screen from a laptop browser";
+    /// <summary>Change the wall by itself as presenters start and stop sharing.</summary>
+    public bool RoomAuto { get; set; } = true;
+    /// <summary>auto (by number of presenters), full, side, quad, camera.</summary>
+    public string RoomLayout { get; set; } = "auto";
+    /// <summary>A camera or HDMI input shown with the presenter in the "camera" room layout.</summary>
+    public string? RoomCamera { get; set; }
+    /// <summary>The code visitors type to share. Changes at each End meeting.</summary>
+    public string RoomCode { get; set; } = "";
+    /// <summary>Lets only the engine's own pages (welcome screen, share receivers) read room details.</summary>
+    public string RoomToken { get; set; } = "";
 }
 
 public class LogEntry

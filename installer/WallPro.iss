@@ -65,6 +65,7 @@ Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passiv
 #endif
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime for web page sources..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro sharing"" dir=in action=allow protocol=TCP localport=8443"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
 Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
@@ -74,6 +75,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: 
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallEngine.exe"; Flags: runhidden; RunOnceId: "KillEngine"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallRdp.exe"; Flags: runhidden; RunOnceId: "KillRdp"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden; RunOnceId: "FwConsole"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro sharing"""; Flags: runhidden; RunOnceId: "FwSharing"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
 
 [Code]

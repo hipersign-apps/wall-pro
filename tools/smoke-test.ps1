@@ -93,6 +93,14 @@ if ($rdpOk) {
 Start-Sleep -Seconds 3
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-3.jpg
 if ($np) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
+
+Write-Host "=== Meeting room"
+Invoke-RestMethod -Method Put "$base/api/room" -ContentType 'application/json' -WebSession $s -Body '{"name":"Board room","wifi":"Hipersign-Guest","layout":"auto"}' | Out-Null
+$room = Invoke-RestMethod "$base/api/room" -WebSession $s
+Write-Host ("room code {0}; sharing addresses: {1}" -f $room.code, ($room.urls -join ', '))
+try { $h = Invoke-WebRequest "https://127.0.0.1:8443/share" -SkipCertificateCheck; Write-Host "HTTPS share page: $($h.StatusCode)" } catch { Write-Host "HTTPS share page failed: $_" }
+Start-Sleep -Seconds 10
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-4-room.jpg
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp -Force -ErrorAction SilentlyContinue

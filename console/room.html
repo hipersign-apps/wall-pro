@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Meeting room control for a wall-mounted tablet or a phone: layouts, presenters, volume and End meeting. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Room control · Hipersign</title>
+<style>
+[hidden]{display:none !important}
+:root{color-scheme:dark;--bg:#06080c;--panel:#0f131b;--panel2:#151b26;--line:#222a37;--ink:#e7ebf2;--muted:#8b95a7;--accent:#3d6dff;--bad:#e5484d;--ok:#30a46c}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Inter,"Segoe UI",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:980px;margin:0 auto;padding:20px;display:grid;gap:16px}
+header{display:flex;align-items:center;gap:12px}header h1{margin:0;font-size:26px;flex:1}
+.code{font-variant-numeric:tabular-nums;font-weight:700;font-size:22px;letter-spacing:.12em;padding:6px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:14px}
+h2{margin:0;font-size:15px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:12px;padding:16px 12px;cursor:pointer;min-height:64px}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}button.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+button.sm{min-height:0;padding:8px 14px;font-size:14px}
+.lay{display:grid;gap:8px;justify-items:center}.lay svg{width:64px;height:40px}
+.pres{display:grid;gap:8px}.pr{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--panel2)}
+.pr b{flex:1}.pr i{font-style:normal;color:var(--muted);font-size:14px}
+.muted{color:var(--muted)}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+input[type=range]{flex:1;accent-color:var(--accent);height:34px}
+.login{max-width:360px;margin:12vh auto;display:grid;gap:12px}
+input[type=text],input[type=password]{font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0a0d13;color:var(--ink)}
+.err{color:var(--bad);min-height:1.2em}
+</style></head>
+<body>
+<form class="card login" id="login" hidden><h1 style="margin:0;font-size:22px">Room control</h1><p class="muted" style="margin:0">Sign in with a Wall Pro account.</p>
+  <input type="text" id="lu" placeholder="Sign-in name" autocomplete="username"><input type="password" id="lp" placeholder="Password" autocomplete="current-password">
+  <button class="on">Sign in</button><div class="err" id="lerr"></div></form>
+<main id="app" hidden>
+  <header><h1 id="room">Meeting room</h1><span class="muted">Code</span><span class="code" id="code">----</span><button class="sm" id="newcode">New code</button></header>
+  <section class="card"><h2>Screen layout</h2><div class="grid" id="lays"></div></section>
+  <section class="card"><h2>Presenters</h2><div class="pres" id="pres"></div></section>
+  <section class="card"><h2>Sound</h2><div class="row"><button class="sm" id="mute">Mute</button><input type="range" id="vol" min="0" max="100" step="5"><b id="volv">–</b></div></section>
+  <button class="bad" id="end" style="min-height:72px;font-size:18px">End meeting</button>
+  <p class="muted" style="margin:0;font-size:13px;text-align:center">End meeting stops every share, shows the welcome screen and changes the code.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const api = async (m, u, b) => { const r = await fetch(u, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined, credentials: 'same-origin' }); if (r.status === 401) { showLogin(); throw new Error('signin'); } const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+const LAYS = [['auto', 'Automatic', '<rect x="2" y="2" width="60" height="36" rx="3" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="6 4"/>'],
+  ['full', 'Full screen', '<rect x="2" y="2" width="60" height="36" rx="3" fill="currentColor"/>'],
+  ['side', 'Side by side', '<rect x="2" y="2" width="29" height="36" rx="3" fill="currentColor"/><rect x="33" y="2" width="29" height="36" rx="3" fill="currentColor"/>'],
+  ['quad', 'Four screens', '<rect x="2" y="2" width="29" height="17" rx="2" fill="currentColor"/><rect x="33" y="2" width="29" height="17" rx="2" fill="currentColor"/><rect x="2" y="21" width="29" height="17" rx="2" fill="currentColor"/><rect x="33" y="21" width="29" height="17" rx="2" fill="currentColor"/>'],
+  ['camera', 'With camera', '<rect x="2" y="2" width="60" height="36" rx="3" fill="currentColor" opacity=".55"/><rect x="40" y="23" width="20" height="13" rx="2" fill="currentColor"/>']];
+let R = null, endArmed = 0, volTimer = null;
+function showLogin() { $('app').hidden = true; $('login').hidden = false; $('lu').focus(); }
+$('login').onsubmit = async e => {
+  e.preventDefault(); $('lerr').textContent = '';
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('lu').value, password: $('lp').value }), credentials: 'same-origin' });
+  if (!r.ok) { $('lerr').textContent = (await r.json().catch(() => ({}))).error || 'Sign-in failed'; return; }
+  $('login').hidden = true; start();
+};
+function render() {
+  $('room').textContent = R.name; $('code').textContent = R.code;
+  $('lays').innerHTML = LAYS.map(([k, l, svg]) => `<button class="lay${R.layout === k ? ' on' : ''}" data-l="${k}"><svg viewBox="0 0 64 40">${svg}</svg>${l}</button>`).join('');
+  $('lays').querySelectorAll('[data-l]').forEach(b => b.onclick = () => act(() => api('PUT', '/api/room', { layout: b.dataset.l })));
+  const p = R.presenters || [];
+  $('pres').innerHTML = p.length ? p.map(x => `<div class="pr"><b></b><i>Screen ${x.slot}</i><button class="sm" data-s="${x.slot}">Stop</button></div>`).join('') : '<span class="muted">Nobody is sharing. Visitors open the address on the room screen and type the code.</span>';
+  p.forEach((x, i) => $('pres').querySelectorAll('.pr b')[i].textContent = x.name);
+  $('pres').querySelectorAll('[data-s]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/stop', { slot: +b.dataset.s })));
+}
+async function act(f) { try { R = await f(); if (R && R.code) render(); } catch (e) { } }
+async function poll() { try { R = await api('GET', '/api/room'); render(); } catch (e) { } }
+async function loadAudio() { try { const st = await api('GET', '/api/state'); $('vol').value = st.settings.masterVolume; $('volv').textContent = st.settings.masterVolume; $('mute').classList.toggle('on', st.settings.masterMute); $('mute').textContent = st.settings.masterMute ? 'Muted' : 'Mute'; } catch (e) { } }
+$('vol').oninput = () => { $('volv').textContent = $('vol').value; clearTimeout(volTimer); volTimer = setTimeout(() => api('PUT', '/api/audio', { volume: +$('vol').value }).catch(() => {}), 200); };
+$('mute').onclick = async () => { const on = !$('mute').classList.contains('on'); await api('PUT', '/api/audio', { mute: on }).catch(() => {}); loadAudio(); };
+$('newcode').onclick = () => act(() => api('POST', '/api/room/code'));
+$('end').onclick = async () => {
+  if (Date.now() - endArmed > 4000) { endArmed = Date.now(); $('end').textContent = 'Tap again to end the meeting'; setTimeout(() => { if (Date.now() - endArmed >= 4000) $('end').textContent = 'End meeting'; }, 4100); return; }
+  endArmed = 0; $('end').textContent = 'End meeting'; await act(() => api('POST', '/api/room/end'));
+};
+async function start() { $('app').hidden = false; await poll(); loadAudio(); setInterval(poll, 1500); setInterval(loadAudio, 10000); }
+api('GET', '/api/room').then(r => { R = r; start(); }).catch(() => {});
+</script></body></html>

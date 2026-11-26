@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Meeting room welcome screen, shown on the wall by the engine's web view while nobody is presenting. -->
+<html lang="en"><head><meta charset="utf-8"><title>Welcome</title>
+<script src="/vendor/qrcode/qrcode.js"></script>
+<style>
+[hidden]{display:none !important}
+html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",Inter,system-ui,sans-serif;color:#eef1f6;
+  background:radial-gradient(120% 140% at 15% 0%,#1b2a55 0%,#0b1020 55%,#05070b 100%)}
+.wrap{position:absolute;inset:0;display:grid;grid-template-columns:1.25fr 1fr;gap:6vh;padding:8vh 8vw;align-items:center}
+.brand{position:absolute;left:8vw;top:5vh;display:flex;gap:1.2vh;align-items:center;font-weight:700;font-size:2.4vh;letter-spacing:.02em;color:#b8c3d9}
+.brand i{width:3.4vh;height:3.4vh;border-radius:.8vh;background:#3d6dff;display:grid;place-items:center;font-style:normal;color:#fff;font-size:1.8vh}
+.clock{position:absolute;right:8vw;top:4.4vh;text-align:right}.clock b{display:block;font-size:4.6vh;font-weight:600;font-variant-numeric:tabular-nums}.clock span{font-size:2vh;color:#9aa6bd}
+h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02em}
+.msg{margin-top:3vh;font-size:3.2vh;color:#b8c3d9;max-width:30ch}
+.wifi{margin-top:5vh;font-size:2.4vh;color:#9aa6bd}.wifi b{color:#eef1f6}
+.share{background:#ffffff0f;border:1px solid #ffffff1f;border-radius:3vh;padding:4.5vh;display:grid;gap:2.6vh;justify-items:center;text-align:center;backdrop-filter:blur(6px)}
+.share .lbl{font-size:2.3vh;color:#9aa6bd;text-transform:uppercase;letter-spacing:.14em}
+.code{font-size:13vh;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;line-height:1}
+.url{font-size:2.5vh;color:#cfd7e6;word-break:break-all}
+#qr{background:#fff;border-radius:2vh;padding:1.6vh;line-height:0}#qr svg{width:24vh;height:24vh}
+.who{position:absolute;left:8vw;bottom:5vh;font-size:2.2vh;color:#9aa6bd}
+</style></head>
+<body>
+<div class="brand"><i>▶</i>HIPERSIGN</div>
+<div class="clock"><b id="time">--:--</b><span id="date"></span></div>
+<div class="wrap">
+  <div><h1 id="name">Meeting room</h1><div class="msg" id="msg"></div><div class="wifi" id="wifi" hidden></div></div>
+  <div class="share"><div class="lbl">Share your screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div></div>
+</div>
+<div class="who" id="who"></div>
+<script>
+'use strict';
+const t = new URLSearchParams(location.search).get('t');
+const $ = id => document.getElementById(id);
+let lastQr = '';
+function tick() {
+  const d = new Date();
+  $('time').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+}
+async function load() {
+  try {
+    const r = await fetch('/room/info?t=' + encodeURIComponent(t), { cache: 'no-store' });
+    if (r.ok) {
+      const i = await r.json();
+      $('name').textContent = i.name || 'Meeting room';
+      $('msg').textContent = i.message || '';
+      $('wifi').hidden = !i.wifi; $('wifi').innerHTML = i.wifi ? 'Wi-Fi: <b></b>' : ''; if (i.wifi) $('wifi').querySelector('b').textContent = i.wifi;
+      $('code').textContent = i.code || '----';
+      const url = (i.urls && i.urls[0]) || '';
+      $('url').textContent = url ? url.replace(/^https:\/\//, '') : 'Sharing needs the HTTPS port';
+      const full = url ? `${url}?code=${i.code}` : '';
+      if (full && full !== lastQr && window.qrcode) {
+        const qr = qrcode(0, 'M'); qr.addData(full); qr.make();
+        $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+        lastQr = full;
+      }
+      $('qr').hidden = !full;
+      const n = (i.presenters || []).length;
+      $('who').textContent = n ? `${n} presenting` : '';
+    }
+  } catch (e) { }
+}
+tick(); setInterval(tick, 1000);
+load(); setInterval(load, 3000);
+</script></body></html>

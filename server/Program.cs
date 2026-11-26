@@ -19,12 +19,29 @@ string consoleDir = cfg["ConsolePath"] ?? new[]
     Path.Combine(Directory.GetCurrentDirectory(), "..", "console"),
 }.Select(Path.GetFullPath).FirstOrDefault(d => File.Exists(Path.Combine(d, "index.html"))) ?? Path.Combine(AppContext.BaseDirectory, "console");
 
-var urls = cfg["Urls"] ?? "http://0.0.0.0:8080";
-builder.WebHost.UseUrls(urls);
+// HTTP for the console (8080) and HTTPS (8443, self-signed) because browsers only share screens from secure pages.
+var httpsPort = int.TryParse(cfg["HttpsPort"], out var hp) ? hp : 8443;
+Directory.CreateDirectory(dataDir);
+if (cfg["Urls"] is string urls)
 {
+    builder.WebHost.UseUrls(urls);
     var m = System.Text.RegularExpressions.Regex.Match(urls, @"http://[^;]*?:(\d+)");
     if (m.Success) EngineLink.HttpPort = int.Parse(m.Groups[1].Value);
+    httpsPort = 0;
 }
+else
+{
+    var httpPort = int.TryParse(cfg["HttpPort"], out var p0) ? p0 : 8080;
+    EngineLink.HttpPort = httpPort;
+    System.Security.Cryptography.X509Certificates.X509Certificate2? cert = null;
+    if (httpsPort > 0) { try { cert = Certs.LoadOrCreate(dataDir); } catch (Exception e) { Console.WriteLine("HTTPS disabled: " + e.Message); httpsPort = 0; } }
+    builder.WebHost.ConfigureKestrel(k =>
+    {
+        k.ListenAnyIP(httpPort);
+        if (cert != null) k.ListenAnyIP(httpsPort, l => l.UseHttps(cert));
+    });
+}
+Room.HttpsPort = httpsPort;
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024);
 builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
 
@@ -41,6 +58,7 @@ builder.Services.AddHostedService<SerialControl>();
 builder.Services.AddHostedService<Scheduler>();
 builder.Services.AddHostedService<TourRunner>();
 builder.Services.AddSingleton<Hub>();
+builder.Services.AddSingleton<Room>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -53,6 +71,7 @@ var link = app.Services.GetRequiredService<EngineLink>();
 var sup = app.Services.GetRequiredService<Supervisor>();
 var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
+var room = app.Services.GetRequiredService<Room>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
 
@@ -202,6 +221,68 @@ app.MapPost("/api/sources/{id}/page", (HttpContext c, string id, JsonElement b) 
     return Results.Ok(new { page = Docs.Turn(store, s, b.TryGetProperty("page", out var p) ? p.GetInt32() : null, b.TryGetProperty("delta", out var d) ? d.GetInt32() : 0) });
 });
 
+// ---------- meeting room ----------
+object RoomView(bool full) => new
+{
+    name = store.Settings.RoomName, wifi = store.Settings.RoomWifi, message = store.Settings.RoomMessage, code = store.Settings.RoomCode,
+    urls = Room.HttpsPort > 0 ? Room.LanAddresses().Select(ip => $"https://{ip}:{Room.HttpsPort}/share").ToList() : new List<string>(),
+    presenters = room.Presenters.Select(p => new { p.Slot, p.Name, from = full ? p.From : null, since = p.Since.ToString("o") }),
+    auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null
+};
+bool RoomTokenOk(string? t) => t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(store.Settings.RoomToken));
+app.MapGet("/room/info", (HttpContext c, string? t) =>
+{
+    if (!RoomTokenOk(t)) return Results.NotFound();
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(RoomView(false));
+});
+app.MapGet("/api/room", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(RoomView(true)) : Deny(Who(c)));
+app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Settings; var what = new List<string>();
+    if (b.TryGetProperty("layout", out var l) && l.GetString() is "auto" or "full" or "side" or "quad" or "camera") { s.RoomLayout = l.GetString()!; what.Add("layout " + s.RoomLayout); }
+    if (a.Level >= 2)
+    {
+        if (b.TryGetProperty("name", out var n)) { s.RoomName = Clean(n.GetString(), 60); what.Add("name"); }
+        if (b.TryGetProperty("wifi", out var w)) { s.RoomWifi = Clean(w.GetString(), 60); what.Add("Wi-Fi"); }
+        if (b.TryGetProperty("message", out var m)) { s.RoomMessage = Clean(m.GetString(), 160); what.Add("message"); }
+        if (b.TryGetProperty("auto", out var au)) { s.RoomAuto = au.GetBoolean(); what.Add(s.RoomAuto ? "automatic layouts on" : "automatic layouts off"); }
+        if (b.TryGetProperty("camera", out var cam)) { var id = cam.GetString(); s.RoomCamera = store.Sources.Any(x => x.Id == id) ? id : null; what.Add("camera"); }
+    }
+    store.SaveSettings(s);
+    if (what.Count > 0) store.Log(a, "Room", "Room settings: " + string.Join(", ", what));
+    room.ApplyLayout(force: b.TryGetProperty("layout", out _));
+    return Results.Ok(RoomView(true));
+});
+app.MapPost("/api/room/end", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); await room.EndMeeting(a); return Results.Ok(RoomView(true)); });
+app.MapPost("/api/room/code", (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); room.NewCode(a); return Results.Ok(RoomView(true)); });
+app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : 0, a);
+    return Results.Ok(RoomView(true));
+});
+app.Map("/ws/share", async (HttpContext c) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    var q = c.Request.Query;
+    if (q["role"] == "recv")
+    {
+        if (!RoomTokenOk(q["t"])) { c.Response.StatusCode = 404; return; }
+        using var rws = await c.WebSockets.AcceptWebSocketAsync();
+        await room.ServeReceiver(rws, int.TryParse(q["slot"], out var sl) ? sl : 0, c.RequestAborted);
+        return;
+    }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await room.ServeSender(ws, q["code"].ToString(), q["name"].ToString(), Ip(c), c.RequestAborted);
+});
+// Browsers share screens only from secure pages, so the plain address sends visitors to the HTTPS one.
+app.MapGet("/share", (HttpContext c) => !c.Request.IsHttps && Room.HttpsPort > 0 && !System.Net.IPAddress.IsLoopback(c.Connection.LocalIpAddress ?? System.Net.IPAddress.Loopback)
+    ? Results.Redirect($"https://{c.Request.Host.Host}:{Room.HttpsPort}/share{c.Request.QueryString}")
+    : Results.File(Path.Combine(consoleDir, "share.html"), "text/html"));
+app.MapGet("/room", () => Results.File(Path.Combine(consoleDir, "room.html"), "text/html"));
+
 // ---------- soft KVM ----------
 app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w) =>
 {
@@ -330,7 +411,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     else s.Items = new();
     if (old != null)
     {
-        if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern or SourceTypes.Document) { s.Type = old.Type; s.Addr = old.Addr; }
+        if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern or SourceTypes.Document or SourceTypes.Share or SourceTypes.Welcome) { s.Type = old.Type; s.Addr = old.Addr; }
         s.Token = old.Token; s.Page = old.Page;
         s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
@@ -338,6 +419,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     else
     {
         if (s.Type == SourceTypes.Document) return Bad("Upload PDF documents with \"Upload video or image\".");
+        if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in.");
         s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); s.Token = null;
     }
     store.SaveSource(s);
@@ -356,6 +438,7 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
+    if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
     foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(id)).ToList()) { cy.Items.Remove(id); store.SaveSource(cy); }
