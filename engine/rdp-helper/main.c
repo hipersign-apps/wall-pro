@@ -4,6 +4,7 @@
  * and writes the password, followed by a newline, to its standard input.
  * The remote screen is copied into the shared memory section NAME (see ../src/rdp_shm.h).
  */
+#include <winsock2.h>
 #include <freerdp/freerdp.h>
 #include <freerdp/gdi/gdi.h>
 #include <freerdp/settings.h>
@@ -92,6 +93,11 @@ int main(int argc, char** argv) {
     const char* bs = strchr(user, '\\');
     if (bs) { snprintf(domain, sizeof domain, "%.*s", (int)(bs - user), user); snprintf(name, sizeof name, "%s", bs + 1); }
     else snprintf(name, sizeof name, "%s", user);
+
+    /* FreeRDP's own clients start Winsock before connecting; without it every name or address
+     * lookup fails and FreeRDP reports "DNS host name was not found". */
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { fprintf(stderr, "WSAStartup failed\n"); return 67; }
 
     freerdp* inst = freerdp_new();
     if (!inst) return 66;

@@ -110,13 +110,14 @@ public:
     std::string state() const override { std::lock_guard<std::mutex> g(mu_); return state_; }
     std::string detail() const override { std::lock_guard<std::mutex> g(mu_); return detail_; }
     void setAudio(bool on, double level) override { audioOn_ = on; audioLevel_ = level; }
-    bool hasAudio() const override { return withAudio(); }
+    bool hasAudio() const override { return withAudio(); }  // withAudio() is false once the source fell back to silent
 
 private:
     void set(const std::string& s, const std::string& d) { std::lock_guard<std::mutex> g(mu_); state_ = s; detail_ = d; }
 
     // RTSP cameras stay video-only: their audio is rarely wanted and an unused stream can stall rtspsrc.
     bool withAudio() const {
+        if (noAudio_) return false;
         if (def_.type == "hdmi") return !def_.audioDevice.empty();
         if (def_.type == "media") return true;
         return def_.type == "stream" && !startsWith(def_.uri, "rtsp://") && !startsWith(def_.uri, "rtsps://");
@@ -157,8 +158,25 @@ private:
         while (!stop_) {
             std::string uri = useBackup && !def_.backup.empty() ? def_.backup : def_.uri;
             set(attempt == 0 ? "connecting" : "reconnecting", useBackup ? "Trying backup address" : "Attempt " + std::to_string(attempt + 1));
+            uint64_t before = frameSeq();
+            bool triedAudio = withAudio();
             std::string why = play(uri);
             if (stop_) break;
+            // No picture at all while the sound branch was on: the audio output may be missing or busy
+            // (no speakers on the controller, unplugged HDMI audio). Retry once without sound; if the
+            // picture then plays, this source stays silent rather than going dark.
+            if (triedAudio && frameSeq() == before) {
+                noAudio_ = true;
+                uint64_t b2 = frameSeq();
+                std::string why2 = play(uri);
+                if (stop_) break;
+                if (frameSeq() != b2) {
+                    logLine(def_.name + ": playing without sound (" + why + ")");
+                    why = why2;
+                } else {
+                    noAudio_ = false;  // not a sound problem; keep sound for the next attempt
+                }
+            }
             ++attempt;
             if (!def_.backup.empty()) useBackup = !useBackup;
             set(def_.type == "hdmi" ? "nosignal" : "reconnecting", why);
@@ -239,6 +257,8 @@ private:
     std::thread th_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> audioOn_{false};
+    std::atomic<bool> noAudio_{false};
+    uint64_t frameSeq() const { std::lock_guard<std::mutex> g(mu_); return frame_.seq; }
     std::atomic<double> audioLevel_{0.8};
     mutable std::mutex mu_;
     Frame frame_;
