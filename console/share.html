@@ -17,6 +17,8 @@ input{font:inherit;font-size:17px;padding:11px 12px;border-radius:10px;border:1p
 input#code{font-size:28px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
 button{font:inherit;font-weight:600;font-size:16px;padding:13px 16px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
 button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--ink)}button.stop{background:var(--bad)}button:disabled{opacity:.5;cursor:default}
+.appbtn{display:flex;gap:14px;align-items:center;padding:16px;margin:0 0 10px;border-radius:14px;background:var(--accent);color:#fff;text-decoration:none}
+.appbtn svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.8;flex:none}.appbtn span{display:grid;gap:3px}.appbtn b{font-size:16px}.appbtn small{color:#fff;opacity:.85;font-size:13px}
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .modes button{display:grid;gap:6px;justify-items:center;padding:16px 8px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);font-size:14.5px}
 .modes button svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.8}
@@ -44,6 +46,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
   <p>Type the code shown on the room screen. Nothing to install.</p>
   <label>Room code<input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="0000"></label>
   <label>Your name<input id="name" autocomplete="name" maxlength="40" placeholder="So others know who is sharing"></label>
+  <a class="appbtn" id="mApp" href="#" hidden><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg><span><b>Share my whole screen</b><small>With the free Hipersign Share app (Android)</small></span></a>
   <div class="modes">
     <button class="main" data-mode="screen" id="mScreen"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Share my screen</button>
     <button data-mode="camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Camera</button>
@@ -76,6 +79,20 @@ const canScreen = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplay
 if (!canScreen) {  // phones and tablets: their browsers cannot share the screen
   $('mScreen').hidden = true;
   $('hint').textContent = 'Phone or tablet: share your camera, photos, videos or a PDF. Browsers on phones cannot share the whole screen.';
+}
+// Android: the Hipersign Share app shares the whole screen. The controller serves the app itself; the link opens it
+// if it is installed, or downloads it (the phone asks to allow installing apps from the browser).
+if (/Android/i.test(navigator.userAgent)) {
+  fetch('/app/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(i => {
+    if (!i || !i.available) return;
+    $('mApp').hidden = false;
+    $('hint').textContent = 'Android: the app shares your whole screen. Without it, share your camera, photos, videos or a PDF here.';
+    $('mApp').onclick = e => {
+      e.preventDefault();
+      const q = `host=${encodeURIComponent(location.host)}&code=${encodeURIComponent($('code').value.trim())}&name=${encodeURIComponent($('name').value.trim())}`;
+      location.href = `intent://share?${q}#Intent;scheme=hipersignshare;package=com.hipersign.share;S.browser_fallback_url=${encodeURIComponent(location.origin + '/app/hipersign-share.apk')};end`;
+    };
+  }).catch(() => {});
 }
 
 let ws = null, pc = null, stream = null, ended = false, mode = '', facing = 'environment';

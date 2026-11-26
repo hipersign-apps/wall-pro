@@ -8,7 +8,7 @@
 
 #define AppName "Hipersign Wall Pro"
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #define AppVersion "0.7.0"
 #endif
 
 [Setup]
@@ -46,6 +46,9 @@ Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignor
 Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
 Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef WithShareApp
+Source: "..\dist\android\HipersignShare.apk"; DestDir: "{app}\android"; Flags: ignoreversion
+#endif
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
 #endif

@@ -8,7 +8,76 @@ on:
   workflow_dispatch:
 
 jobs:
+  android:
+    # The Hipersign Share app (android/), tested end to end in an emulator against the real server.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build the app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          SHARE_KEYSTORE_B64: ${{ secrets.SHARE_KEYSTORE_B64 }}
+          SHARE_KEYSTORE_PASSWORD: ${{ secrets.SHARE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$SHARE_KEYSTORE_B64" ]; then echo "$SHARE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/share.jks"; export SHARE_KEYSTORE="$RUNNER_TEMP/share.jks"
+          else echo "::warning::No SHARE_KEYSTORE_B64 secret: the app is signed with a temporary key, so phones must uninstall the old app before installing a new build."; fi
+          cd android
+          ./gradlew assembleRelease --no-daemon -q
+          cp app/build/outputs/apk/release/app-release.apk ../HipersignShare.apk
+          ABI_ALL=1 ./gradlew assembleRelease --no-daemon -q
+          cp app/build/outputs/apk/release/app-release.apk ../HipersignShare-test.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignShare-apk
+          path: HipersignShare.apk
+
+      - name: Build the control server for the test
+        run: dotnet build server/WallPro.Server.csproj -c Release
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Playwright for the room screen
+        run: pip install -q playwright && python3 -m playwright install --with-deps chromium
+
+      - name: End-to-end test in the Android emulator
+        id: e2e
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/android-e2e.py HipersignShare-test.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-e2e
+          path: |
+            e2e-*.png
+            e2e-server.log
+          if-no-files-found: ignore
+
   windows:
+    needs: android
+    if: ${{ !cancelled() }}   # the Windows build goes ahead even if the Android app fails
     runs-on: windows-2022
     permissions:
       contents: write   # to attach the installer to a release when a v* tag is pushed
@@ -78,6 +147,12 @@ jobs:
         shell: msys2 {0}
         run: bash airplay/build-uxplay.sh
 
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: HipersignShare-apk
+          path: HipersignShare-apk
+
       - name: Publish the control server (self-contained, no .NET install needed)
         run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
 
@@ -87,6 +162,8 @@ jobs:
           New-Item -ItemType Directory -Force dist/engine, dist/console | Out-Null
           Copy-Item build/engine/Release/WallEngine.exe dist/engine/
           if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
+          New-Item -ItemType Directory -Force dist/android | Out-Null
+          if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse
           Copy-Item THIRD-PARTY-NOTICES.md dist/
@@ -127,11 +204,12 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $ver = "0.6.$env:GITHUB_RUN_NUMBER"
+          $ver = "0.7.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
           $defs = @("/DAppVersion=$ver")
           if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }
           if (Test-Path dist/airplay/uxplay.exe) { $defs += "/DWithAirPlay" }
+          if (Test-Path dist/android/HipersignShare.apk) { $defs += "/DWithShareApp" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @defs installer/WallPro.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 

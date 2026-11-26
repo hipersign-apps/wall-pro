@@ -392,6 +392,12 @@ app.MapGet("/share", (HttpContext c) => !c.Request.IsHttps && Room.HttpsPort > 0
     ? Results.Redirect($"https://{c.Request.Host.Host}:{Room.HttpsPort}/share{c.Request.QueryString}")
     : Results.File(Path.Combine(consoleDir, "share.html"), "text/html"));
 app.MapGet("/room", () => Results.File(Path.Combine(consoleDir, "room.html"), "text/html"));
+// The Hipersign Share Android app, installed with Wall Pro ({app}\android), served to phones from the share page.
+var apkPath = app.Configuration["SharePath"] ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignShare.apk"));
+app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath), size = File.Exists(apkPath) ? new FileInfo(apkPath).Length : 0 }));
+app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
+    ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")
+    : Results.NotFound());
 
 // ---------- soft KVM ----------
 app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w) =>

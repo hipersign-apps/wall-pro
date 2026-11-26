@@ -13,6 +13,7 @@ by GitHub Actions. Current version: 0.4 (adds screen power control, phone and ta
 | Web console | `console/` (HTML/JS) | The operator and admin interface, served by the control server on port 8080. |
 | RDP helper | `engine/rdp-helper/` (C, FreeRDP 3) | One process per RDP session, sharing the screen with the engine through shared memory. |
 | AirPlay receiver | `airplay/` (UxPlay 1.74, GPLv3, built in MSYS2) | A separate program (`airplay\uxplay.exe`) that the server starts for meeting rooms: iPhones, iPads and Macs mirror with Screen Mirroring; it hands the video to the engine as H.264 RTP on `127.0.0.1:5300`. Source shipped in `airplay\source`. |
+| Share app | `android/` (Kotlin, WebRTC) | Hipersign Share for Android: whole-screen sharing into the room; installed with Wall Pro in `{app}\android` and served to phones at `/app/hipersign-share.apk`. |
 | Installer | `installer/` (Inno Setup) | Installs everything, the GStreamer and WebView2 runtimes, firewall rules and start at logon. |
 
 The server owns all configuration; the engine only draws what it is sent over `127.0.0.1:5251`
@@ -67,6 +68,10 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   add), runs behind the wall; the engine captures it with Windows.Graphics.Capture and shows who is connected.
   Needs a Wi-Fi card with Wi-Fi Direct. Phones see the PC's Windows name. "This PC" windows can also be
   captured with WGC (`wgc:<title>`), which includes video that PrintWindow misses.
+- **0.7 Hipersign Share (Android app, `android/`):** shares the whole phone screen into the room's existing
+  wireless sharing (same code, approval, layouts and Stop as laptops), so it covers Pixel and every other
+  Android 8+ phone. The controller serves the app itself: on Android the share page shows "Share my whole
+  screen", which opens the app or downloads it. CI tests it in an Android 14 emulator against the real server.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
@@ -78,7 +83,7 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
-central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); an Android sharing app for phones without Miracast (Pixel); Google Cast only through a Google TV device on an HDMI input; meeting calendars; audio level meters; smooth video inside web pages
+central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); sound from the Android app; an iPhone app; Google Cast only through a Google TV device on an HDMI input; meeting calendars; audio level meters; smooth video inside web pages
 (web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 
