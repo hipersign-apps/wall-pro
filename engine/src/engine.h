@@ -83,6 +83,9 @@ struct WinDef {
     std::string fit = "stretch";    // stretch | fit (keep shape, bars) | fill (keep shape, crop)
     float opacity = 1.0f;
     int rotate = 0;                 // 0, 90, 180, 270 degrees clockwise
+    std::string labelPos = "tl";    // 0.8: tl tc tr bl bc br
+    int borderW = 0;                // 0.8: border width in wall pixels (0 = automatic)
+    bool blink = false;             // 0.8: flashing border (alarms)
     SourceDef src;
 };
 struct Scene {
@@ -91,6 +94,9 @@ struct Scene {
     int bezel = 0;                  // wall pixels hidden between two neighbouring displays
     std::string background;         // picture behind all windows (file path), optional
     int transitionMs = 0;           // cross-fade when the layout changes
+    int labelSize = 0;              // 0.8: window label text size in wall pixels (0 = automatic)
+    std::string labelColor = "#ffffff", labelBg = "#000000";
+    float labelBgAlpha = 0.66f;
     std::vector<WinDef> windows;
     std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100
@@ -213,6 +219,7 @@ private:
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
+    void drawDecor(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);  // label and border, always upright
     void drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
     void drawClock(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
     void drawTicker(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);

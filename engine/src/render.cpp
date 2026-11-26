@@ -229,6 +229,7 @@ void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
         } else {
             drawWindow(dc, sc, w, r);
         }
+        drawDecor(dc, sc, w, r);
         if (layer) dc->PopLayer();
         dc->PopAxisAlignedClip();
     }
@@ -313,7 +314,7 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
         if (w.src.items.empty()) { drawSlate(dc, r, L"Nothing to cycle", L"Add sources to this cycle", false); cycleState_[w.src.id] = "error"; return; }
         WinDef child = w;
         child.src = shown(w);
-        if (!w.caption.empty()) child.caption = w.caption + " \xC2\xB7 " + child.src.name;
+        child.caption.clear(); child.border.clear();  // the cycle window's label and border are drawn once, upright
         auto it = slots_.find(child.src.id);
         cycleState_[w.src.id] = needsSlot(child.src) ? (it != slots_.end() && it->second.live ? it->second.live->state() : "connecting") : "playing";
         drawWindow(dc, sc, child, r);
@@ -348,28 +349,44 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
             drawSlate(dc, r, big, widen(sl.live ? sl.live->detail() : std::string()), st == "connecting" || st == "reconnecting");
         }
     }
+}
+
+// Label and border of a window, drawn after the picture and outside its rotation so the words stay upright.
+void Renderer::drawDecor(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r) {
+    const float ww = r.right - r.left, wh = r.bottom - r.top;
     if (!w.border.empty()) {
-        float bw = std::max(4.f, std::min(ww, wh) * 0.006f);
-        brush_->SetColor(hexColor(w.border));
+        float bw = w.borderW > 0 ? float(w.borderW) : std::max(4.f, std::min(ww, wh) * 0.006f);
+        float a = 1.0f;
+        if (w.blink) a = 0.25f + 0.75f * float(0.5 + 0.5 * std::cos(nowSeconds() * 2 * 3.14159265));  // about once a second
+        brush_->SetColor(hexColor(w.border, a));
         dc->DrawRectangle(D2D1::RectF(r.left + bw / 2, r.top + bw / 2, r.right - bw / 2, r.bottom - bw / 2), brush_.get(), bw);
     }
-    if (!w.caption.empty()) {
-        float fs = std::max(18.f, std::min(30.f, wh * 0.035f));
-        std::wstring cap = widen(w.caption);
-        Com<IDWriteTextLayout> lay;
-        auto key = 100000 + int(fs);  // caption formats stay left-aligned, separate from drawText's
-        if (!g_fonts.count(key)) {
-            dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, float(int(fs)), L"en-us", g_fonts[key].put());
-            if (g_fonts[key]) { g_fonts[key]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); }
-        }
-        if (!g_fonts[key]) return;
-        dw_->CreateTextLayout(cap.c_str(), UINT32(cap.size()), g_fonts[key].get(), ww - fs, fs * 2, lay.put());
-        DWRITE_TEXT_METRICS tm{}; if (lay) lay->GetMetrics(&tm);
-        D2D1_RECT_F box = D2D1::RectF(r.left + fs * 0.4f, r.top + fs * 0.4f, r.left + fs * 0.4f + tm.width + fs * 0.8f, r.top + fs * 0.4f + tm.height + fs * 0.4f);
-        brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.66f)); dc->FillRoundedRectangle(D2D1::RoundedRect(box, fs * 0.25f, fs * 0.25f), brush_.get());
-        brush_->SetColor(kWhite);
-        if (lay) dc->DrawTextLayout(D2D1::Point2F(box.left + fs * 0.4f, box.top + fs * 0.2f), lay.get(), brush_.get());
+    if (w.caption.empty()) return;
+    std::string text = w.caption;
+    if (w.src.type == "cycle" && !w.src.items.empty()) text += " \xC2\xB7 " + shown(w).name;
+    float fs = sc.labelSize > 0 ? float(sc.labelSize) : std::max(18.f, std::min(30.f, wh * 0.035f));
+    fs = std::min(fs, std::max(10.f, wh * 0.4f));
+    std::wstring cap = widen(text);
+    Com<IDWriteTextLayout> lay;
+    auto key = 100000 + int(fs);  // label formats stay left-aligned, separate from drawText's
+    if (!g_fonts.count(key)) {
+        dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, float(int(fs)), L"en-us", g_fonts[key].put());
+        if (g_fonts[key]) { g_fonts[key]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); }
     }
+    if (!g_fonts[key]) return;
+    dw_->CreateTextLayout(cap.c_str(), UINT32(cap.size()), g_fonts[key].get(), std::max(10.f, ww - fs * 2), fs * 2, lay.put());
+    if (!lay) return;
+    DWRITE_TEXT_METRICS tm{}; lay->GetMetrics(&tm);
+    const float pad = fs * 0.4f, bwid = std::min(tm.width, ww - fs * 2) + fs * 0.8f, bht = tm.height + fs * 0.4f;
+    const char h = w.labelPos.size() == 2 ? w.labelPos[1] : 'l', v = w.labelPos.empty() ? 't' : w.labelPos[0];
+    const float x = h == 'r' ? r.right - pad - bwid : h == 'c' ? (r.left + r.right - bwid) / 2 : r.left + pad;
+    const float y = v == 'b' ? r.bottom - pad - bht : r.top + pad;
+    D2D1_RECT_F box = D2D1::RectF(x, y, x + bwid, y + bht);
+    brush_->SetColor(hexColor(sc.labelBg, sc.labelBgAlpha)); dc->FillRoundedRectangle(D2D1::RoundedRect(box, fs * 0.25f, fs * 0.25f), brush_.get());
+    brush_->SetColor(hexColor(sc.labelColor));
+    dc->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    dc->DrawTextLayout(D2D1::Point2F(box.left + fs * 0.4f, box.top + fs * 0.2f), lay.get(), brush_.get());
+    dc->PopAxisAlignedClip();
 }
 
 void Renderer::drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT_F r, float size, D2D1_COLOR_F c, bool bold,

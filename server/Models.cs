@@ -46,7 +46,9 @@ public static class SourceTypes
 }
 
 public class Source
-{
+{    /// <summary>0.8: crop (left, top, right, bottom % of the picture) given to new windows of this source.</summary>
+    public double[]? DefaultCrop { get; set; }
+
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Type { get; set; } = SourceTypes.Stream;
@@ -101,6 +103,13 @@ public class Win
     public int Opacity { get; set; } = 100;
     /// <summary>0.4: 0, 90, 180 or 270 degrees clockwise (portrait content on landscape displays, ceiling cameras).</summary>
     public int Rotate { get; set; }
+    /// <summary>0.8: label text shown when Cap is on (empty = the source's name).</summary>
+    public string Label { get; set; } = "";
+    /// <summary>0.8: where the label sits: tl tc tr bl bc br.</summary>
+    public string LabelPos { get; set; } = "tl";
+    /// <summary>0.8: border width in wall pixels (0 = automatic) and a flashing border for alarms.</summary>
+    public int BorderW { get; set; }
+    public bool Blink { get; set; }
 }
 
 public class Layout
@@ -216,6 +225,11 @@ public class Settings
     public bool AlertScreens { get; set; } = true;
     /// <summary>0.4: cross-fade between layouts, milliseconds (0 = cut).</summary>
     public int TransitionMs { get; set; } = 400;
+    /// <summary>0.8: window label style for the whole wall (0 = size chosen from each window's height).</summary>
+    public int LabelSize { get; set; }
+    public string LabelColor { get; set; } = "#ffffff";
+    public string LabelBg { get; set; } = "#000000";
+    public int LabelBgOpacity { get; set; } = 66;
 }
 
 public class LogEntry

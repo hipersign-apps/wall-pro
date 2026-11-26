@@ -114,7 +114,7 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval,
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
 };
 
@@ -142,6 +142,7 @@ object StateFor(Actor a) => new
         apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
         store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut,
         store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn, store.Settings.TransitionMs,
+        store.Settings.LabelSize, store.Settings.LabelColor, store.Settings.LabelBg, store.Settings.LabelBgOpacity,
         alerts = a.Level >= 3 ? new { to = store.Settings.AlertTo, smtpHost = store.Settings.SmtpHost, smtpPort = store.Settings.SmtpPort, smtpTls = store.Settings.SmtpTls,
             smtpUser = store.Settings.SmtpUser, hasSecret = !string.IsNullOrEmpty(store.Settings.SmtpSecret), from = store.Settings.AlertFrom, webhook = store.Settings.AlertWebhook,
             delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens } : null
@@ -156,13 +157,25 @@ static void Norm(Win w, Wall wall)
 {
     w.W = Math.Clamp(w.W, 32, wall.Width); w.H = Math.Clamp(w.H, 18, wall.Height);
     w.X = Math.Clamp(w.X, 0, wall.Width - w.W); w.Y = Math.Clamp(w.Y, 0, wall.Height - w.H);
-    if (w.Crop is not { Length: 4 }) w.Crop = new double[4];
-    for (int i = 0; i < 4; i++) w.Crop[i] = Math.Clamp(w.Crop[i], 0, 40);
+    w.Crop = NormCrop(w.Crop);
+    w.Label = (w.Label ?? "").Trim() is var lb && lb.Length > 80 ? lb[..80] : lb;
+    if (w.LabelPos is not ("tl" or "tc" or "tr" or "bl" or "bc" or "br")) w.LabelPos = "tl";
+    w.BorderW = Math.Clamp(w.BorderW, 0, 60);
     if (string.IsNullOrEmpty(w.Id)) w.Id = Store.NewId("w");
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) w.Bcol = "#e5484d";
     if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
     w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
     w.Rotate = ((w.Rotate % 360) + 360) % 360 is var r && r is 90 or 180 or 270 ? r : 0;
+}
+/// <summary>Crop as % trimmed from each side. Up to 8x zoom: at least 12% of the picture stays, both ways.</summary>
+static double[] NormCrop(double[]? c)
+{
+    var o = new double[4];
+    if (c is not { Length: 4 }) return o;
+    for (int i = 0; i < 4; i++) o[i] = Math.Round(Math.Clamp(double.IsFinite(c[i]) ? c[i] : 0, 0, 88), 2);
+    if (o[0] + o[2] > 88) { var k = 88 / (o[0] + o[2]); o[0] *= k; o[2] *= k; }
+    if (o[1] + o[3] > 88) { var k = 88 / (o[1] + o[3]); o[1] *= k; o[3] *= k; }
+    return o;
 }
 void NormLayoutBg(Layout l)
 {
@@ -531,6 +544,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         s.Token = old.Token; s.Page = old.Page;
         s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
+        s.DefaultCrop = s.DefaultCrop == null ? old.DefaultCrop : NormCrop(s.DefaultCrop);
     }
     else
     {
@@ -543,6 +557,20 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     return Results.Ok(SourceView(s));
 }
 app.MapPost("/api/sources", (HttpContext c, Source s) => Who(c) is { Level: >= 2 } a ? SaveSourceFrom(a, s, null) : Deny(Who(c)));
+// 0.8: the crop new windows of this source start with (null or all zero = none).
+app.MapPost("/api/sources/{id}/crop", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id);
+    if (s == null) return Results.NotFound();
+    double[]? crop = null;
+    if (b.TryGetProperty("crop", out var cr) && cr.ValueKind == JsonValueKind.Array && cr.GetArrayLength() == 4)
+        crop = NormCrop(cr.EnumerateArray().Select(x => x.GetDouble()).ToArray());
+    s.DefaultCrop = crop is { } cc && cc.Any(v => v > 0) ? cc : null;
+    store.SaveSource(s);
+    store.Log(a, "Sources", s.DefaultCrop == null ? $"Cleared the default crop of {s.Name}" : $"Saved a default crop for {s.Name}");
+    return Results.Ok(new { s.Id, s.DefaultCrop });
+});
 app.MapPut("/api/sources/{id}", (HttpContext c, string id, Source s) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
@@ -652,6 +680,11 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("serialBaud", out var x8)) s.SerialBaud = x8.GetInt32();
     if (b.TryGetProperty("engineMode", out var x9) && x9.GetString() is "auto" or "span" or "window") s.EngineMode = x9.GetString()!;
     if (b.TryGetProperty("transitionMs", out var x11)) s.TransitionMs = Math.Clamp(x11.GetInt32(), 0, 3000);
+    static bool Hex(string? v) => v != null && System.Text.RegularExpressions.Regex.IsMatch(v, "^#[0-9a-fA-F]{6}$");
+    if (b.TryGetProperty("labelSize", out var l1)) s.LabelSize = Math.Clamp(l1.GetInt32(), 0, 200);
+    if (b.TryGetProperty("labelColor", out var l2) && Hex(l2.GetString())) s.LabelColor = l2.GetString()!;
+    if (b.TryGetProperty("labelBg", out var l3) && Hex(l3.GetString())) s.LabelBg = l3.GetString()!;
+    if (b.TryGetProperty("labelBgOpacity", out var l4)) s.LabelBgOpacity = Math.Clamp(l4.GetInt32(), 0, 100);
     if (b.TryGetProperty("newApiKey", out var x10) && x10.GetBoolean()) s.ApiKey = Store.NewKey();
     store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
     link.SendScene();

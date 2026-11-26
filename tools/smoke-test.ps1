@@ -123,6 +123,19 @@ Write-Host ("room code {0}; sharing addresses: {1}" -f $room.code, ($room.urls -
 try { $h = Invoke-WebRequest "https://127.0.0.1:8443/share" -SkipCertificateCheck; Write-Host "HTTPS share page: $($h.StatusCode)" } catch { Write-Host "HTTPS share page failed: $_" }
 Start-Sleep -Seconds 10
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-4-room.jpg
+Write-Host "=== 0.8: window labels, borders, crop and zoom"
+Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"labelSize":44,"labelColor":"#ffd54a","labelBg":"#101828","labelBgOpacity":80}' | Out-Null
+$wins8 = @(
+  @{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; label = 'Gate 3 camera'; labelPos = 'bl'; border = $true; bcol = '#e5484d'; borderW = 16; blink = $true },
+  @{ src = 'p-bars'; x = 1920; y = 0; w = 1920; h = 1080; z = 2; cap = $true; label = 'Zoom 3x on the centre'; labelPos = 'tr'; crop = @(33.3, 33.3, 33.3, 33.3) },
+  @{ src = $clock.id; x = 0; y = 1080; w = 1920; h = 1080; z = 3; cap = $true; labelPos = 'bc'; rotate = 90; border = $true; bcol = '#30a46c' },
+  @{ src = 'p-grid'; x = 1920; y = 1080; w = 1920; h = 1080; z = 4; cap = $true; label = 'Top centre label'; labelPos = 'tc'; crop = @(0, 0, 50, 50) }
+)
+$lay8 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 0.8'; desc = ''; wins = $wins8 } | ConvertTo-Json -Depth 5)
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lay8.id } | ConvertTo-Json) | Out-Null
+Start-Sleep -Seconds 4
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-8-labels-crop.jpg
+
 Write-Host "=== AirPlay receiver (0.5)"
 $room = Invoke-RestMethod "$base/api/room" -WebSession $s
 Write-Host ("AirPlay: installed={0} on={1} state={2}: {3}" -f $room.airplayInstalled, $room.airplay, $room.airplayStatus.state, $room.airplayStatus.detail)

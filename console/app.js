@@ -149,6 +149,13 @@ function modal(title, body, ok, label = 'Save') {
 
 // ---------- wall control ----------
 const winName = w => src(w.src)?.name || 'Missing source';
+const LABEL_POS = [['tl', 'Top left'], ['tc', 'Top centre'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['bc', 'Bottom centre'], ['br', 'Bottom right']];
+const startCrop = id => (src(id)?.defaultCrop || [0, 0, 0, 0]).slice();
+function cropText(c) {
+  if (!c || !c.some(v => v > 0)) return 'Whole picture';
+  const z = Math.min(100 / (100 - c[0] - c[2]), 100 / (100 - c[1] - c[3]));
+  return `${z >= 1.05 ? 'Zoom ' + z.toFixed(1) + '×, ' : ''}trimmed ${c.map(v => Math.round(v)).join(' / ')} %`;
+}
 function pushHist() { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); if (hist.length > 60) hist.shift(); }
 let saveT = null, saveMsg = '';
 function commit(msg) {
@@ -164,7 +171,7 @@ const onWallNow = () => U.active === D.onWall && !(U.pending && !U.live);
 function setStyle(el, w) { const W = WW(), H = HH(); el.style.left = w.x / W * 100 + '%'; el.style.top = w.y / H * 100 + '%'; el.style.width = w.w / W * 100 + '%'; el.style.height = w.h / H * 100 + '%'; }
 function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
-  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
+  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
 }
 const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
 const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
@@ -289,9 +296,15 @@ function renderProps() {
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
   <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
-  <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
+  <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label></div>
+  <div class="grp"><h4>Label</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show a label on the wall</label>
+  <label class="f"><span>Text (empty = the source's name)</span><input type="text" id="pLt" maxlength="80" value="${esc(w.label || '')}" placeholder="${esc(src(w.src)?.name || '')}"></label>
+  <label class="f"><span>Position</span><select id="pLp">${LABEL_POS.map(([k, lb]) => `<option value="${k}"${(w.labelPos || 'tl') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label></div>
+  <div class="grp"><h4>Border</h4><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div>
+  <label class="f"><span>Width, pixels (0 = automatic)</span><input type="number" id="pBw" min="0" max="60" value="${w.borderW || 0}"></label>
+  <label class="ck"><input type="checkbox" id="pBl"${w.blink ? ' checked' : ''}>Flash the border (alarm)</label></div>
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
-  <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
+  <div class="grp"><h4>Crop and zoom</h4><div class="row"><span class="muted">${esc(cropText(w.crop))}</span><span class="sp"></span><button class="btn sm" data-act="cropwin">Crop and zoom…</button>${w.crop.some(v => v > 0) ? '<button class="btn sm" data-act="cropreset">Whole picture</button>' : ''}</div></div>
   ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
@@ -299,7 +312,10 @@ function renderProps() {
   $('#pCap').onchange = e => upd(() => w.cap = e.target.checked, `Caption ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
   $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
   $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
-  [0, 1, 2, 3].forEach(i => $('#pC' + i).onchange = e => upd(() => w.crop[i] = Math.max(0, Math.min(40, +e.target.value || 0)), `Cropped ${winName(w)}`));
+  $('#pBw').onchange = e => upd(() => { w.borderW = Math.max(0, Math.min(60, +e.target.value || 0)); w.border = true; }, `Border width for ${winName(w)}`);
+  $('#pBl').onchange = e => upd(() => { w.blink = e.target.checked; if (w.blink) w.border = true; }, `Flashing border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  $('#pLt').onchange = e => upd(() => { w.label = e.target.value.trim().slice(0, 80); if (w.label) w.cap = true; }, `Label of ${winName(w)}: ${e.target.value.trim() || 'source name'}`);
+  $('#pLp').onchange = e => upd(() => { w.labelPos = e.target.value; w.cap = true; }, `Label position of ${winName(w)}`);
   $('#pFit').onchange = e => upd(() => w.fit = e.target.value, `Picture shape of ${winName(w)}: ${e.target.value}`);
   $('#pRot').onchange = e => upd(() => w.rotate = +e.target.value, `Rotated ${winName(w)} ${e.target.value}°`);
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
@@ -355,7 +371,7 @@ function gridModal() {
       l.wins = l.wins.filter(w => !inArea(w));
     }
     let z = Math.max(0, ...l.wins.map(w => w.z));
-    cells.slice(0, order.length).forEach((c, i) => l.wins.push({ id: newId(), src: order[i], x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), z: ++z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100 }));
+    cells.slice(0, order.length).forEach((c, i) => l.wins.push({ id: newId(), src: order[i], x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), z: ++z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(order[i]), aud: false, fit: 'stretch', opacity: 100 }));
     U.sel = null; renderTools(); renderStage(); renderProps();
     commit(`Filled the ${gridName(ng)} with ${Math.min(order.length, cells.length)} sources`);
     toast(`${Math.min(order.length, cells.length)} windows placed` + (order.length > cells.length ? ` (${order.length - cells.length} did not fit)` : ''));
@@ -386,7 +402,7 @@ function addWin(id, col, row) {
   }
   pushHist();
   const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
-  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100, rotate: 0 };
+  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(id), aud: false, fit: 'stretch', opacity: 100, rotate: 0 };
   l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
   commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
@@ -463,6 +479,8 @@ const ACT = {
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
   selwin: id => select(id), desel: () => select(null),
   delwin: () => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); l.wins = l.wins.filter(x => x !== w); U.sel = null; renderStage(); renderProps(); commit(`Removed ${winName(w)}`); },
+  cropwin: () => { const w = cur().wins.find(x => x.id === U.sel); w && cropEditor(w); },
+  cropreset: () => { const w = cur().wins.find(x => x.id === U.sel); if (!w) return; pushHist(); w.crop = [0, 0, 0, 0]; renderStage(); renderProps(); commit(`Whole picture for ${winName(w)}`); },
   fitcell: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'cell'); },
   fitwall: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'wall'); },
   z: id => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); const o = [...l.wins].sort((a, b) => a.z - b.z), i = o.indexOf(w); o.splice(i, 1); const ni = { front: o.length, back: 0, up: Math.min(o.length, i + 1), down: Math.max(0, i - 1) }[id]; o.splice(ni, 0, w); o.forEach((x, k) => x.z = k + 1); renderStage(); commit(`Layer of ${winName(w)}: ${id}`); },
@@ -596,6 +614,90 @@ function renderLayouts(v) {
   const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { ...($('#scL').value.startsWith('!') ? { action: $('#scL').value.slice(1), lay: '' } : { action: 'layout', lay: $('#scL').value }), days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
 }
 
+// ---------- crop and zoom editor (0.8) ----------
+// Drag the box over a live picture of the source; the corners resize it, the slider zooms around its centre.
+// With "keep the window's shape" the box has the window's proportions, so nothing is stretched.
+function cropEditor(w) {
+  const s = src(w.src); if (!s) return;
+  let c = w.crop.slice(), nat = [16, 9], keep = true, timer = 0, url = '', stopped = false, sized = false;
+  const LIM = 12;  // at least 12 % of the picture stays: 8x zoom at most
+  const box = () => ({ x: c[0], y: c[1], w: 100 - c[0] - c[2], h: 100 - c[1] - c[3] });
+  const ratio = () => (w.w / w.h) / (nat[0] / nat[1]);  // box width % over height % for the window's shape
+  const set = (x, y, bw, bh) => {
+    bw = Math.max(LIM, Math.min(100, bw)); bh = Math.max(LIM, Math.min(100, bh));
+    x = Math.max(0, Math.min(100 - bw, x)); y = Math.max(0, Math.min(100 - bh, y));
+    c = [x, y, 100 - x - bw, 100 - y - bh].map(v => Math.round(Math.max(0, v) * 100) / 100);
+  };
+  const shape = (cx, cy, bw) => {  // a box of the window's shape, bw wide, centred on cx, cy
+    let bh = bw / ratio();
+    if (bh > 100) { bh = 100; bw = 100 * ratio(); }
+    if (bw > 100) { bw = 100; bh = 100 / ratio(); }
+    set(cx - bw / 2, cy - bh / 2, bw, bh);
+  };
+  const full = () => keep ? Math.min(100, 100 * ratio()) : 100;  // the box width at 1x
+  const zoomOf = () => Math.max(1, full() / box().w);
+  const show = () => {
+    const b = box(), r = $('#cropR'); if (!r) return;
+    r.style.left = b.x + '%'; r.style.top = b.y + '%'; r.style.width = b.w + '%'; r.style.height = b.h + '%';
+    [0, 1, 2, 3].forEach(i => { const el = $('#cc' + i); if (el && document.activeElement !== el) el.value = c[i]; });
+    $('#czv').textContent = zoomOf().toFixed(1) + '×'; if (document.activeElement !== $('#cz')) $('#cz').value = zoomOf().toFixed(1);
+    $('#cinfo').textContent = c.some(v => v > 0) ? 'trimmed ' + c.map(v => Math.round(v)).join(' / ') + ' %' : 'whole picture';
+  };
+  modal(`Crop and zoom: ${winName(w)}`, `<div class="cropbox" id="cropBox"><img id="cropImg" alt="" draggable="false"><div class="cropr" id="cropR"><i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div><div class="cropmsg" id="cropMsg">Loading a picture of ${esc(s.name)}…</div></div>
+    <label class="f"><span>Zoom <b id="czv">1.0×</b> <span class="muted" id="cinfo"></span></span><input type="range" id="cz" min="1" max="8" step="0.1" value="1"></label>
+    <label class="ck"><input type="checkbox" id="ckeep" checked>Keep the window's shape (no stretching)</label>
+    <div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb} %</span><input type="number" min="0" max="88" step="0.5" id="cc${i}"></label>`).join('')}</div>
+    <div class="row"><button type="button" class="btn sm" id="cwhole">Whole picture</button>${can(2) ? `<button type="button" class="btn sm" id="csave">Save as this source's default</button>` : ''}${s.defaultCrop ? `<button type="button" class="btn sm" id="cdef">Use the source's default</button>` : ''}</div>`,
+    async () => { stopped = true; const cw = cur().wins.find(x => x.id === w.id); if (!cw) return; pushHist(); cw.crop = c.slice(); renderStage(); renderProps(); commit(`${cropText(c)} for ${winName(cw)}`); }, 'Apply');  // the layout may have been reloaded meanwhile
+  const stop = () => { stopped = true; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
+  $('#mcancel').addEventListener('click', stop);
+  const img = $('#cropImg'), boxEl = $('#cropBox');
+  img.onload = () => {
+    if (!img.naturalWidth) return;
+    nat = [img.naturalWidth, img.naturalHeight];
+    // A window without a crop starts with the largest box of its shape, so Apply changes nothing visible.
+    if (!sized) { sized = true; if (!c.some(v => v > 0)) shape(50, 50, full()); }
+    show();
+  };
+  const load = async () => {
+    if (stopped || !document.body.contains(img)) return stop();
+    try {
+      const r = await fetch(`/api/sources/${encodeURIComponent(s.id)}/picture?w=960&t=${Date.now()}`, { credentials: 'same-origin' });
+      if (r.ok && (r.headers.get('content-type') || '').startsWith('image/')) {
+        const u = URL.createObjectURL(await r.blob());
+        img.src = u; if (url) URL.revokeObjectURL(url); url = u; $('#cropMsg').hidden = true;
+      } else $('#cropMsg').textContent = 'No picture yet: ' + decodeURIComponent(r.headers.get('X-Source-Detail') || r.statusText);
+    } catch (e) { $('#cropMsg').textContent = 'No picture: ' + e.message; }
+    if (!stopped) timer = setTimeout(load, 1000);
+  };
+  load(); show();
+  $('#cz').oninput = e => { const b = box(), z = +e.target.value, cx = b.x + b.w / 2, cy = b.y + b.h / 2; if (keep) shape(cx, cy, full() / z); else set(cx - 50 / z, cy - 50 / z, 100 / z, 100 / z); show(); };
+  $('#ckeep').onchange = e => { keep = e.target.checked; if (keep) { const b = box(); shape(b.x + b.w / 2, b.y + b.h / 2, b.w); } show(); };
+  [0, 1, 2, 3].forEach(i => $('#cc' + i).onchange = e => { const v = c.slice(); v[i] = Math.max(0, Math.min(88, +e.target.value || 0)); set(v[0], v[1], 100 - v[0] - v[2], 100 - v[1] - v[3]); show(); });
+  $('#cwhole').onclick = () => { if (keep) shape(50, 50, full()); else c = [0, 0, 0, 0]; show(); };
+  if ($('#cdef')) $('#cdef').onclick = () => { c = s.defaultCrop.slice(); show(); };
+  if ($('#csave')) $('#csave').onclick = async () => { try { await api('POST', `/api/sources/${encodeURIComponent(s.id)}/crop`, { crop: c }); s.defaultCrop = c.some(v => v > 0) ? c.slice() : null; toast(`New windows of ${s.name} start with this crop`); } catch (e) { fail(e); } };
+  let drag = null;
+  boxEl.onpointerdown = e => {
+    if (!e.target.closest('#cropR')) return;
+    e.preventDefault(); boxEl.setPointerCapture(e.pointerId);
+    drag = { h: e.target.dataset.h, sx: e.clientX, sy: e.clientY, b: box(), rect: img.getBoundingClientRect() };
+  };
+  boxEl.onpointermove = e => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.sx) / drag.rect.width * 100, dy = (e.clientY - drag.sy) / drag.rect.height * 100, b = drag.b;
+    if (!drag.h) set(b.x + dx, b.y + dy, b.w, b.h);
+    else {
+      const L = drag.h.includes('w'), T = drag.h.includes('n');
+      let nw = Math.max(LIM, Math.min(100, b.w + (L ? -dx : dx))), nh = Math.max(LIM, Math.min(100, b.h + (T ? -dy : dy)));
+      if (keep) { nh = nw / ratio(); if (nh > 100) { nh = 100; nw = 100 * ratio(); } }
+      set(L ? b.x + b.w - nw : b.x, T ? b.y + b.h - nh : b.y, nw, nh);
+    }
+    show();
+  };
+  boxEl.onpointerup = boxEl.onpointercancel = () => { drag = null; };
+}
+
 // ---------- displays ----------
 function renderDisplays(v) {
   const d = D.wall; let cols = d.cols, rows = d.rows;
@@ -603,7 +705,7 @@ function renderDisplays(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div></div>
   <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3><div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f"><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
-  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Window label size, pixels (0 = automatic)</span><input type="number" id="dLs" min="0" max="200" value="${D.settings.labelSize || 0}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Label text, background, background opacity %</span><span class="row" style="gap:6px"><input type="color" id="dLc" value="${esc(D.settings.labelColor || '#ffffff')}"${can(3) ? '' : ' disabled'} aria-label="Label text colour"><input type="color" id="dLb" value="${esc(D.settings.labelBg || '#000000')}"${can(3) ? '' : ' disabled'} aria-label="Label background colour"><input type="number" id="dLo" min="0" max="100" style="width:80px" value="${D.settings.labelBgOpacity ?? 66}"${can(3) ? '' : ' disabled'} aria-label="Label background opacity"></span></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
@@ -616,7 +718,7 @@ function renderDisplays(v) {
     const [dw, dh] = $('#dR').value.split('x').map(Number);
     try {
       await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: Math.max(0, Math.min(400, +$('#dB').value || 0)) });
-      if (can(3) && ($('#dM').value !== D.settings.engineMode || +$('#dT').value !== D.settings.transitionMs)) await api('PUT', '/api/settings', { engineMode: $('#dM').value, transitionMs: +$('#dT').value || 0 });
+      if (can(3)) await api('PUT', '/api/settings', { engineMode: $('#dM').value, transitionMs: +$('#dT').value || 0, labelSize: Math.max(0, Math.min(200, +$('#dLs').value || 0)), labelColor: $('#dLc').value, labelBg: $('#dLb').value, labelBgOpacity: Math.max(0, Math.min(100, +$('#dLo').value || 0)) });
       toast(`Wall updated: ${cols}×${rows} displays`);
     } catch (err) { fail(err); }
   };

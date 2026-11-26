@@ -105,6 +105,12 @@ Scene parseScene(const json& j) {
     }
     s.background = str(j, "background");
     s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));
+    if (auto lb = j.find("labels"); lb != j.end() && lb->is_object()) {
+        s.labelSize = std::max(0, std::min(200, int(num(*lb, "size", 0))));
+        if (auto c = str(*lb, "color"); c.size() == 7 && c[0] == '#') s.labelColor = c;
+        if (auto c = str(*lb, "bg"); c.size() == 7 && c[0] == '#') s.labelBg = c;
+        s.labelBgAlpha = float(std::max(0.0, std::min(1.0, num(*lb, "bgOpacity", 66) / 100.0)));
+    }
     {
     }
     if (auto a = j.find("audio"); a != j.end() && a->is_object()) {
@@ -123,6 +129,9 @@ Scene parseScene(const json& j) {
             if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
             { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }
+            if (auto p = str(w, "labelPos"); p == "tc" || p == "tr" || p == "bl" || p == "bc" || p == "br") d.labelPos = p;
+            d.borderW = std::max(0, std::min(60, int(num(w, "borderW", 0))));
+            d.blink = w.value("blink", false);
             if (auto sj = w.find("src"); sj != w.end() && sj->is_object()) d.src = parseSource(*sj, s.audioOut);
             if (d.w > 0 && d.h > 0) s.windows.push_back(std::move(d));
         }
