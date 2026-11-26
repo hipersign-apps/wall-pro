@@ -144,7 +144,9 @@ std::unique_ptr<LiveSource> makeVncSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeWebSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeRdpSource(const SourceDef& d);
 std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture);
-std::vector<std::string> listWindowTitles();  // (id, name)
+std::vector<std::string> listWindowTitles();
+std::unique_ptr<LiveSource> makeWindowGrabSource(const SourceDef& d);
+HWND findWindowByTitle(const std::string& part);  // (id, name)
 std::string webStatus();
 bool gstAvailable();
 std::string gstStatus();

@@ -132,33 +132,10 @@ private:
         return " ! audioconvert ! audioresample ! volume name=vol mute=true ! " + sink;
     }
 
-    // "This PC" sources: a whole monitor ("monitor:2") or one application window by part of its title
-    // ("window:Microsoft Teams"). Windows are captured with Windows Graphics Capture, so they keep updating
-    // even when the wall covers them; minimised windows send nothing.
-    static HWND findWindow(const std::string& part) {
-        struct Ctx { std::wstring want; HWND found = nullptr; } c;
-        c.want = widen(part); for (auto& ch : c.want) ch = wchar_t(towlower(ch));
-        EnumWindows([](HWND h, LPARAM lp) -> BOOL {
-            auto* c = reinterpret_cast<Ctx*>(lp);
-            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
-            wchar_t cls[64]; GetClassNameW(h, cls, 64);
-            if (wcsncmp(cls, L"HipersignWall", 13) == 0) return TRUE;  // never capture the wall itself
-            wchar_t t[512]; int n = GetWindowTextW(h, t, 512); if (n <= 0) return TRUE;
-            std::wstring title(t, size_t(n)); for (auto& ch : title) ch = wchar_t(towlower(ch));
-            if (title.find(c->want) != std::wstring::npos) { c->found = h; return FALSE; }
-            return TRUE;
-        }, reinterpret_cast<LPARAM>(&c));
-        return c.found;
-    }
+    // "This PC" monitors through DXGI desktop duplication. (Application windows use wingrab.cpp instead.)
     bool resolveDesktop(std::string& why) {
+        (void)why;
         const std::string& a = def_.uri;
-        if (startsWith(a, "window:")) {
-            HWND h = findWindow(a.substr(7));
-            if (!h) { why = "No open window with \"" + a.substr(7) + "\" in its title"; return false; }
-            if (IsIconic(h)) { why = "The window is minimised"; return false; }
-            capture_ = "d3d11screencapturesrc capture-api=wgc show-cursor=true window-handle=" + std::to_string(reinterpret_cast<uintptr_t>(h));
-            return true;
-        }
         int mon = startsWith(a, "monitor:") ? std::max(1, atoi(a.c_str() + 8)) : 1;
         capture_ = "d3d11screencapturesrc show-cursor=true monitor-index=" + std::to_string(mon - 1);
         return true;
@@ -333,6 +310,7 @@ std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std
 
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d) {
     if (d.type == "web" || d.type == "document" || d.type == "share" || d.type == "welcome") return makeWebSource(d);
+    if (d.type == "desktop" && startsWith(d.uri, "window:")) return makeWindowGrabSource(d);
     if (d.type == "vnc") return makeVncSource(d);
     if (d.type == "rdp") return makeRdpSource(d);
     return makeGstSource(d);
