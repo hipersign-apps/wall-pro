@@ -129,7 +129,25 @@ Write-Host ("AirPlay: installed={0} on={1} state={2}: {3}" -f $room.airplayInsta
 $room.airplayStatus.log | Select-Object -First 25 | ForEach-Object { Write-Host "  uxplay: $_" }
 Get-Process uxplay -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  uxplay.exe running, pid $($_.Id), started $($_.StartTime)" }
 Get-NetTCPConnection -State Listen -LocalPort 7000, 7001, 7100 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  listening on TCP $($_.LocalPort) (pid $($_.OwningProcess))" }
-Get-NetUDPEndpoint -LocalPort 5353, 6000, 6001, 7011 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  UDP $($_.LocalAddress):$($_.LocalPort) (pid $($_.OwningProcess))" }
+$uxp = Get-Process uxplay -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($uxp) { Get-NetUDPEndpoint -OwningProcess $uxp.Id -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  uxplay UDP $($_.LocalAddress):$($_.LocalPort)" } }
+# What a phone does: ask the network (mDNS) for AirPlay receivers.
+try {
+  python -m pip install -q --disable-pip-version-check zeroconf 2>&1 | Out-Null
+  @'
+import time
+from zeroconf import Zeroconf, ServiceBrowser
+found = []
+class L:
+    def add_service(self, zc, t, n):
+        i = zc.get_service_info(t, n); found.append(n); print("  mDNS found:", n, "port", i.port if i else "?", flush=True)
+    def update_service(self, *a): pass
+    def remove_service(self, *a): pass
+zc = Zeroconf(); ServiceBrowser(zc, ["_airplay._tcp.local.", "_raop._tcp.local."], L()); time.sleep(8); zc.close()
+print("  mDNS: %d AirPlay services seen" % len(found))
+'@ | Out-File -Encoding ascii "$env:RUNNER_TEMP\mdns.py"
+  python "$env:RUNNER_TEMP\mdns.py" | ForEach-Object { Write-Host $_ }
+} catch { Write-Host "mDNS check could not run: $_" }
 # The phone's side cannot run here, so play the helper's part: H.264 RTP into the engine's AirPlay port.
 $gl = if ($env:MSYS2_ROOT) { Join-Path $env:MSYS2_ROOT 'ucrt64\bin\gst-launch-1.0.exe' } else { '' }
 if ($gl -and (Test-Path $gl)) {
