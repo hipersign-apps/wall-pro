@@ -19,7 +19,12 @@ string consoleDir = cfg["ConsolePath"] ?? new[]
     Path.Combine(Directory.GetCurrentDirectory(), "..", "console"),
 }.Select(Path.GetFullPath).FirstOrDefault(d => File.Exists(Path.Combine(d, "index.html"))) ?? Path.Combine(AppContext.BaseDirectory, "console");
 
-builder.WebHost.UseUrls(cfg["Urls"] ?? "http://0.0.0.0:8080");
+var urls = cfg["Urls"] ?? "http://0.0.0.0:8080";
+builder.WebHost.UseUrls(urls);
+{
+    var m = System.Text.RegularExpressions.Regex.Match(urls, @"http://[^;]*?:(\d+)");
+    if (m.Success) EngineLink.HttpPort = int.Parse(m.Groups[1].Value);
+}
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024);
 builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
 
@@ -62,7 +67,9 @@ if (Directory.Exists(consoleDir))
 {
     var fp = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(consoleDir);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = fp, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+    var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+    types.Mappings[".mjs"] = "text/javascript";
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = fp, ContentTypeProvider = types, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 }
 
 // ---------- helpers ----------
@@ -76,13 +83,14 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval,
+    page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
 };
 
 object EngineView() => new
 {
     connected = link.Connected, version = link.Version, supervised = sup.Enabled, restarts = sup.Restarts,
-    rdpHelper = link.RdpHelper, gstreamer = link.GStreamer, audioIn = link.AudioIn, audioOut = link.AudioOut,
+    rdpHelper = link.RdpHelper, gstreamer = link.GStreamer, audioIn = link.AudioIn, audioOut = link.AudioOut, windows = link.Windows,
     since = link.ConnectedAt?.ToString("o"), status = link.Status
 };
 
@@ -162,6 +170,63 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w) =>
     if (Who(c) == null) return Deny(null);
     var b = await link.Snapshot(w ?? 960);
     return b == null ? Results.NoContent() : Results.File(b, "image/jpeg");
+});
+
+// ---------- PDF documents ----------
+// The wall engine shows a PDF through docview.html. These three addresses need the document's token instead of a
+// sign-in, because the engine's web view has no session; the token is never shown in the console.
+Source? DocFor(string id, string? t) => store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Document && x.Token != null &&
+    t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(x.Token), System.Text.Encoding.UTF8.GetBytes(t)));
+app.MapGet("/docview/{id}/file", (string id, string? t) =>
+{
+    var s = DocFor(id, t); if (s == null) return Results.NotFound();
+    var path = Path.Combine(store.MediaDir, Path.GetFileName(s.Addr));
+    return File.Exists(path) ? Results.File(path, "application/pdf", enableRangeProcessing: true) : Results.NotFound();
+});
+app.MapGet("/docview/{id}/page", (HttpContext c, string id, string? t) =>
+{
+    var s = DocFor(id, t); if (s == null) return Results.NotFound();
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { page = s.Page });
+});
+app.MapGet("/docview/{id}/info", (string id, string? t, int? pages) =>
+{
+    var s = DocFor(id, t); if (s == null) return Results.NotFound();
+    if (pages is > 0 and < 100000 && Docs.Pages(id) != pages) { Docs.SetPages(id, pages.Value); store.Touch("sources"); }
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/sources/{id}/page", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Document); if (s == null) return Results.NotFound();
+    return Results.Ok(new { page = Docs.Turn(store, s, b.TryGetProperty("page", out var p) ? p.GetInt32() : null, b.TryGetProperty("delta", out var d) ? d.GetInt32() : 0) });
+});
+
+// ---------- soft KVM ----------
+app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    var p = await link.SourceSnapshot(s, w ?? 1280);
+    if (p == null) return Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
+    c.Response.Headers["X-Source-State"] = p.State;
+    c.Response.Headers["X-Source-Detail"] = Uri.EscapeDataString(p.Detail);
+    c.Response.Headers["X-Source-Control"] = p.Controllable ? "1" : "0";
+    c.Response.Headers["X-Source-Size"] = $"{p.W}x{p.H}";
+    c.Response.Headers.CacheControl = "no-store";
+    return p.Jpeg is { Length: > 0 } ? Results.File(p.Jpeg, "image/jpeg") : Results.NoContent();
+});
+var kvmLogged = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>();
+app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web)) return Bad("Only VNC, RDP and web sources can be controlled.");
+    if (!b.TryGetProperty("events", out var ev) || ev.ValueKind != JsonValueKind.Array || ev.GetArrayLength() > 200) return Bad("Send up to 200 events.");
+    // One log line per person and source every 10 minutes is enough to see who took control.
+    var key = a.Id + "|" + id;
+    if (!kvmLogged.TryGetValue(key, out var last) || DateTime.UtcNow - last > TimeSpan.FromMinutes(10)) { kvmLogged[key] = DateTime.UtcNow; store.Log(a, "Control", $"Took keyboard and mouse control of {s.Name}"); }
+    return link.Input(s, ev) ? Results.Ok(new { ok = true }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
 });
 
 // ---------- operate ----------
@@ -252,6 +317,8 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     s.Color = Hex(s.Color, "#ffffff"); s.Bg = Hex(s.Bg, "#101522"); s.Speed = Math.Clamp(s.Speed == 0 ? 160 : s.Speed, 20, 2000);
     if (s.Type == SourceTypes.Clock && s.Addr is not ("time" or "date" or "datetime" or "seconds")) s.Addr = "time";
     if (s.Type == SourceTypes.Ticker && s.Addr.Length == 0) return Bad("Enter the text to scroll.");
+    if (s.Type == SourceTypes.Desktop && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^(monitor:[1-9]|window:.{1,200})$"))
+        return Bad("Choose a monitor, or type part of the window title.");
     s.Items ??= new();
     if (s.Type == SourceTypes.Cycle)
     {
@@ -263,11 +330,16 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     else s.Items = new();
     if (old != null)
     {
-        if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern) { s.Type = old.Type; s.Addr = old.Addr; }
+        if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern or SourceTypes.Document) { s.Type = old.Type; s.Addr = old.Addr; }
+        s.Token = old.Token; s.Page = old.Page;
         s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
     }
-    else { s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); }
+    else
+    {
+        if (s.Type == SourceTypes.Document) return Bad("Upload PDF documents with \"Upload video or image\".");
+        s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); s.Token = null;
+    }
     store.SaveSource(s);
     store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");
     return Results.Ok(SourceView(s));
@@ -284,7 +356,7 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
-    if (s.Type is SourceTypes.Media or SourceTypes.Image) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
+    if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
     foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(id)).ToList()) { cy.Items.Remove(id); store.SaveSource(cy); }
     return Results.Ok(new { ok = true });
@@ -298,12 +370,13 @@ app.MapPost("/api/media", async (HttpContext c) =>
     var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
     var video = new[] { ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mpg", ".mpeg" };
     var image = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff" };
-    var type = video.Contains(ext) ? SourceTypes.Media : image.Contains(ext) ? SourceTypes.Image : null;
-    if (type == null) return Bad("Use a video (MP4, MOV, MKV…) or an image (PNG, JPG, BMP).");
+    var type = video.Contains(ext) ? SourceTypes.Media : image.Contains(ext) ? SourceTypes.Image : ext == ".pdf" ? SourceTypes.Document : null;
+    if (type == null) return Bad("Use a video (MP4, MOV, MKV…), an image (PNG, JPG, BMP) or a PDF document.");
     var stored = Store.NewId("m") + ext;
     await using (var fs = File.Create(Path.Combine(store.MediaDir, stored))) await f.CopyToAsync(fs);
     var name = Clean(form["name"].ToString(), 80); if (name.Length == 0) name = Path.GetFileName(f.FileName);
-    var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
+    var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : type == SourceTypes.Document ? "PDF" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
+    if (type == SourceTypes.Document) { s.Token = Store.NewKey(); s.Page = 1; }
     store.SaveSource(s); store.Log(a, "Source", $"Uploaded {s.Name}");
     return Results.Ok(SourceView(s));
 });
@@ -467,5 +540,21 @@ public class Hub
         try { while (ws.State == WebSocketState.Open && !(await ws.ReceiveAsync(buf, ct)).CloseStatus.HasValue) { } }
         catch { }
         _clients.TryRemove(ws, out _);
+    }
+}
+
+/// <summary>Page counts reported by the document viewer, and page turning shared by the API and Telnet.</summary>
+public static class Docs
+{
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _pages = new();
+    public static int? Pages(string id) => _pages.TryGetValue(id, out var n) ? n : null;
+    public static void SetPages(string id, int n) => _pages[id] = n;
+    public static int Turn(Store store, Source s, int? page, int delta)
+    {
+        var n = page ?? s.Page + delta;
+        var max = Pages(s.Id) ?? int.MaxValue;
+        n = Math.Clamp(n, 1, max);
+        if (n != s.Page) { s.Page = n; store.SaveSource(s); }
+        return n;
     }
 }

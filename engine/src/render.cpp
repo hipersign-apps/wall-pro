@@ -105,6 +105,16 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     (void)fps;
     ++tick_;
     if (tick_ % 15 == 0) applyAudio(sc);
+    if (tick_ % 120 == 0 && !sideUse_.empty()) {
+        const double now = nowSeconds();
+        for (auto it = sideUse_.begin(); it != sideUse_.end();) {
+            if (now - it->second < 20) { ++it; continue; }
+            bool onWall = false;
+            for (auto& w : sc.windows) { if (w.src.id == it->first) onWall = true; for (auto& c : w.src.items) if (c.id == it->first) onWall = true; }
+            if (!onWall) slots_.erase(it->first);
+            it = sideUse_.erase(it);
+        }
+    }
     if (!target_) return true;
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -163,7 +173,10 @@ const SourceDef& Renderer::shown(const WinDef& w) {
     return w.src.items[i];
 }
 
+bool needsSlotPublic(const SourceDef& d);
 static bool needsSlot(const SourceDef& d) { return d.type != "pattern" && d.type != "image" && d.type != "clock" && d.type != "ticker" && d.type != "cycle"; }
+
+bool needsSlotPublic(const SourceDef& d) { return needsSlot(d); }
 
 void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
     for (const WinDef& w : sc.windows) {
@@ -221,6 +234,8 @@ void Renderer::dropSourcesNotIn(const Scene& sc) {
             if (w.src.id == it->first && (w.src == it->second.def)) used = true;
             for (auto& c : w.src.items) if (c.id == it->first && c == it->second.def) used = true;
         }
+        auto su = sideUse_.find(it->first);
+        if (su != sideUse_.end() && nowSeconds() - su->second < 20) used = true;
         if (!used) it = slots_.erase(it); else ++it;
     }
 }
@@ -464,10 +479,40 @@ json Renderer::sourceStates() const {
 }
 
 std::vector<uint8_t> Renderer::snapshot(const Scene& sc, int width) {
-    std::vector<uint8_t> jpeg;
-    if (!dc_ || !wic_) return jpeg;
     UINT32 w = UINT32(std::max(160, std::min(width, 1920)));
     UINT32 h = UINT32(std::max(90.0, w * sc.height() / sc.width()));
+    return encodeOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawScene(dc, sc, D2D1::SizeF(float(w), float(h)), true); });
+}
+
+void Renderer::input(const SourceDef& d, const json& events) {
+    if (!needsSlotPublic(d)) return;
+    sideUse_[d.id] = nowSeconds();
+    Slot& sl = slot(d);
+    if (!sl.live || !sl.live->controllable() || !events.is_array()) return;
+    for (const json& ev : events) if (ev.is_object()) sl.live->input(ev);
+}
+
+std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info) {
+    float aw = 16, ah = 9;
+    std::string state = "playing", detail;
+    bool ctl = false;
+    if (needsSlotPublic(d)) {
+        sideUse_[d.id] = nowSeconds();
+        Slot& sl = slot(d);
+        if (sl.live) { state = sl.live->state(); detail = sl.live->detail(); ctl = sl.live->controllable(); }
+        if (dc_) bitmapFor(dc_.get(), d);
+        if (sl.bw > 0 && sl.bh > 0) { aw = float(sl.bw); ah = float(sl.bh); }
+    }
+    info = {{"state", state == "reconnecting" ? "connecting" : state}, {"detail", detail}, {"controllable", ctl}, {"w", int(aw)}, {"h", int(ah)}};
+    UINT32 w = UINT32(std::max(160, std::min(width, 1920)));
+    UINT32 h = UINT32(std::max(90.f, w * ah / aw));
+    WinDef wd; wd.id = "preview"; wd.src = d; wd.fit = "fit";
+    return encodeOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawWindow(dc, sc, wd, D2D1::RectF(0, 0, float(w), float(h))); });
+}
+
+std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw) {
+    std::vector<uint8_t> jpeg;
+    if (!dc_ || !wic_) return jpeg;
     Com<ID2D1Bitmap1> off, cpu;
     auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
     D2D1_BITMAP_PROPERTIES1 p1 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);
@@ -477,7 +522,7 @@ std::vector<uint8_t> Renderer::snapshot(const Scene& sc, int width) {
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
-    drawScene(dc_.get(), sc, D2D1::SizeF(float(w), float(h)), true);
+    draw(dc_.get());
     dc_->EndDraw();
     dc_->SetTarget(target_.get());
     D2D1_POINT_2U origin = D2D1::Point2U(0, 0);

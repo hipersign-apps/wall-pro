@@ -1,6 +1,7 @@
 // Live video through GStreamer, loaded at run time so the engine starts even where GStreamer is missing.
 // GStreamer is LGPL and is used as separate DLLs from the official Windows runtime installer.
 #include "engine.h"
+#include <cwctype>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <chrono>
@@ -131,6 +132,38 @@ private:
         return " ! audioconvert ! audioresample ! volume name=vol mute=true ! " + sink;
     }
 
+    // "This PC" sources: a whole monitor ("monitor:2") or one application window by part of its title
+    // ("window:Microsoft Teams"). Windows are captured with Windows Graphics Capture, so they keep updating
+    // even when the wall covers them; minimised windows send nothing.
+    static HWND findWindow(const std::string& part) {
+        struct Ctx { std::wstring want; HWND found = nullptr; } c;
+        c.want = widen(part); for (auto& ch : c.want) ch = wchar_t(towlower(ch));
+        EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
+            wchar_t cls[64]; GetClassNameW(h, cls, 64);
+            if (wcsncmp(cls, L"HipersignWall", 13) == 0) return TRUE;  // never capture the wall itself
+            wchar_t t[512]; int n = GetWindowTextW(h, t, 512); if (n <= 0) return TRUE;
+            std::wstring title(t, size_t(n)); for (auto& ch : title) ch = wchar_t(towlower(ch));
+            if (title.find(c->want) != std::wstring::npos) { c->found = h; return FALSE; }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&c));
+        return c.found;
+    }
+    bool resolveDesktop(std::string& why) {
+        const std::string& a = def_.uri;
+        if (startsWith(a, "window:")) {
+            HWND h = findWindow(a.substr(7));
+            if (!h) { why = "No open window with \"" + a.substr(7) + "\" in its title"; return false; }
+            if (IsIconic(h)) { why = "The window is minimised"; return false; }
+            capture_ = "d3d11screencapturesrc capture-api=wgc show-cursor=true window-handle=" + std::to_string(reinterpret_cast<uintptr_t>(h));
+            return true;
+        }
+        int mon = startsWith(a, "monitor:") ? std::max(1, atoi(a.c_str() + 8)) : 1;
+        capture_ = "d3d11screencapturesrc show-cursor=true monitor-index=" + std::to_string(mon - 1);
+        return true;
+    }
+
     std::string pipeline(const std::string& uri) const {
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
@@ -140,6 +173,8 @@ private:
             if (withAudio() && !noAudio_) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
             return p;
         }
+        if (def_.type == "desktop")
+            return capture_ + " ! d3d11download ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
@@ -185,7 +220,7 @@ private:
             }
             ++attempt;
             if (!def_.backup.empty()) useBackup = !useBackup;
-            set(def_.type == "hdmi" ? "nosignal" : "reconnecting", why);
+            set(def_.type == "hdmi" || def_.type == "desktop" ? "nosignal" : "reconnecting", why);
             logLine(def_.name + ": " + why);
             for (int i = 0; i < def_.reconnectSec * 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
@@ -194,6 +229,7 @@ private:
     // Plays until error or stop. Returns the reason it stopped.
     std::string play(const std::string& uri) {
         Api& a = api();
+        if (def_.type == "desktop") { std::string why; if (!resolveDesktop(why)) return why; }
         GError* err = nullptr;
         GstElement* pipe = a.parse_launch(pipeline(uri).c_str(), &err);
         if (err) { std::string m = err->message ? err->message : "parse error"; a.error_free(err); if (pipe) a.object_unref(pipe); return m; }
@@ -205,7 +241,7 @@ private:
         a.set_state(pipe, GST_STATE_PLAYING);
         std::string why;
         auto lastFrame = std::chrono::steady_clock::now();
-        bool live = def_.type != "media";
+        bool live = def_.type != "media" && def_.type != "desktop";  // a still desktop sends no new frames
         while (!stop_) {
             if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
                 GstCaps* caps = a.sample_caps(smp);
@@ -260,6 +296,7 @@ private:
     }
 
     SourceDef def_;
+    std::string capture_;
     std::thread th_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> audioOn_{false};
@@ -290,10 +327,26 @@ std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) { return std::make
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std::make_unique<UnsupportedSource>(why); }
 
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d) {
-    if (d.type == "web") return makeWebSource(d);
+    if (d.type == "web" || d.type == "document") return makeWebSource(d);
     if (d.type == "vnc") return makeVncSource(d);
     if (d.type == "rdp") return makeRdpSource(d);
     return makeGstSource(d);
+}
+
+// Titles of the application windows on this PC, for the "This PC" source form.
+std::vector<std::string> listWindowTitles() {
+    std::vector<std::string> out;
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* v = reinterpret_cast<std::vector<std::string>*>(lp);
+        if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) || v->size() >= 40) return TRUE;
+        wchar_t cls[64]; GetClassNameW(h, cls, 64);
+        if (wcsncmp(cls, L"HipersignWall", 13) == 0 || wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"Shell_TrayWnd") == 0) return TRUE;
+        wchar_t t[256]; int n = GetWindowTextW(h, t, 256);
+        if (n > 0) v->push_back(narrow(std::wstring(t, size_t(n))));
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&out));
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 // Capture inputs as Windows sees them (Magewell cards appear here, as does a webcam on an office PC).

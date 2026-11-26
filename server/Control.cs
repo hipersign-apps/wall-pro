@@ -25,6 +25,7 @@ public class Commands
         "  SOURCE LIST                      sources with their ids\n" +
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
         "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
+        "  DOC NEXT|PREV <doc> | DOC PAGE <n> <doc>   turn the pages of a PDF\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
         "  AUDIO VOLUME <0-100>             master volume\n" +
@@ -52,6 +53,21 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "DOC":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var op = args.FirstOrDefault()?.ToUpperInvariant();
+                int? page = null; var rest = args.Skip(1).ToList();
+                if (op == "PAGE") { if (rest.Count == 0 || !int.TryParse(rest[0], out var pn)) return "ERR usage: DOC PAGE <n> <document>"; page = pn; rest = rest.Skip(1).ToList(); }
+                else if (op is not ("NEXT" or "PREV")) return "ERR usage: DOC NEXT|PREV <document> | DOC PAGE <n> <document>";
+                var q = string.Join(' ', rest);
+                var docs = _store.Sources.Where(x => x.Type == SourceTypes.Document).ToList();
+                var d = q.Length == 0 ? (docs.Count == 1 ? docs[0] : null)
+                    : docs.FirstOrDefault(x => x.Id.Equals(q, StringComparison.OrdinalIgnoreCase)) ?? docs.FirstOrDefault(x => x.Name.Equals(q, StringComparison.OrdinalIgnoreCase));
+                if (d == null) return q.Length == 0 ? "ERR name the document" : $"ERR DocumentNotFound \"{q}\"";
+                var n = Docs.Turn(_store, d, page, op == "NEXT" ? 1 : op == "PREV" ? -1 : 0);
+                return $"OK {d.Name} page {n}" + (Docs.Pages(d.Id) is int max ? $" of {max}" : "");
+            }
             case "TOUR":
             {
                 if (who.Level < 1) return "ERR NotAllowed";

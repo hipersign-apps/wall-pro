@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- PDF page viewer for the wall engine's web view. The control server says which page to show. -->
+<html lang="en"><head><meta charset="utf-8"><title>Document</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #222}
+#m{position:absolute;inset:0;display:grid;place-items:center;color:#aab;font:28px "Segoe UI",system-ui,sans-serif}</style></head>
+<body><div id="m">Opening the document…</div><canvas id="c"></canvas>
+<script type="module">
+import * as pdfjs from '/vendor/pdfjs/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+const q = new URLSearchParams(location.search), base = `/docview/${encodeURIComponent(q.get('id'))}`, t = encodeURIComponent(q.get('t') || '');
+const msg = document.getElementById('m'), c = document.getElementById('c');
+let doc, cur = 0, task = null;
+try { doc = await pdfjs.getDocument({ url: `${base}/file?t=${t}` }).promise; }
+catch (e) { msg.textContent = 'This PDF could not be opened: ' + e.message; throw e; }
+msg.remove();
+fetch(`${base}/info?t=${t}&pages=${doc.numPages}`).catch(() => {});
+async function show(n) {
+  n = Math.max(1, Math.min(doc.numPages, n | 0));
+  if (n === cur) return;
+  cur = n;
+  const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+  const dpr = window.devicePixelRatio || 1, k = Math.min(innerWidth / v1.width, innerHeight / v1.height);
+  const vp = page.getViewport({ scale: k * dpr });
+  if (task) task.cancel();
+  const off = document.createElement('canvas'); off.width = Math.floor(vp.width); off.height = Math.floor(vp.height);
+  task = page.render({ canvasContext: off.getContext('2d'), viewport: vp });
+  try { await task.promise; } catch (e) { return; }
+  // Swap in the finished page in one step, so the wall never shows half a page.
+  c.width = off.width; c.height = off.height; c.style.width = off.width / dpr + 'px'; c.style.height = off.height / dpr + 'px';
+  c.getContext('2d').drawImage(off, 0, 0);
+}
+async function poll() {
+  try { const r = await fetch(`${base}/page?t=${t}`, { cache: 'no-store' }); if (r.ok) await show((await r.json()).page); } catch (e) { }
+  setTimeout(poll, 300);
+}
+poll();
+addEventListener('resize', () => { const n = cur; cur = 0; show(n); });
+</script></body></html>

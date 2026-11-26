@@ -72,6 +72,9 @@ struct WebState {
     ICoreWebView2Controller* ctl = nullptr;
     ICoreWebView2* wv = nullptr;
     bool created = false, screencast = false, capturing = false, applied = false, appliedMute = true;
+    // Soft KVM: DevTools calls queued by the render thread, sent on the web thread.
+    std::mutex inMu;
+    std::vector<std::pair<std::wstring, std::wstring>> cdp;
     double navAt = 0, lastReload = 0, lastShot = 0;
 };
 
@@ -243,6 +246,11 @@ private:
             s.applied = true; s.appliedMute = mute;
         }
         if (s.def.reload > 0 && t - s.lastReload >= s.def.reload) { s.wv->Reload(); s.lastReload = t; }
+        {
+            std::vector<std::pair<std::wstring, std::wstring>> q;
+            { std::lock_guard<std::mutex> g(s.inMu); q.swap(s.cdp); }
+            for (auto& [m, p] : q) s.wv->CallDevToolsProtocolMethod(m.c_str(), p.c_str(), nullptr);
+        }
         // A page that never repaints sends no screencast frames: take a still picture once a second.
         if (!s.screencast && !s.capturing && t - s.navAt > 3 && t - s.lastShot > 1) {
             s.lastShot = t;
@@ -299,8 +307,42 @@ public:
     std::string detail() const override { return st_->fs.detail(); }
     void setAudio(bool on, double) override { st_->mute = !on; }  // WebView2 can mute, not set a level
     bool hasAudio() const override { return true; }
+    bool controllable() const override { return true; }
+
+    // Mouse and keyboard through the DevTools Input domain, in CSS pixels of the page.
+    void input(const json& ev) override {
+        const SourceDef& d = st_->def;
+        const double z = std::max(25, d.zoom) / 100.0;
+        const double x = std::max(0.0, std::min(1.0, ev.value("x", 0.0))) * d.width / z, y = std::max(0.0, std::min(1.0, ev.value("y", 0.0))) * d.height / z;
+        const int mods = ev.value("mods", 0);
+        const std::string k = ev.value("k", "");
+        static const char* btn[3] = {"left", "middle", "right"};
+        const int b = std::max(0, std::min(2, ev.value("b", 0)));
+        json p;
+        std::string method = "Input.dispatchMouseEvent";
+        if (k == "move") p = {{"type", "mouseMoved"}, {"x", x}, {"y", y}, {"modifiers", mods}, {"button", buttons_ ? btn[lastBtn_] : "none"}, {"buttons", buttons_}};
+        else if (k == "down" || k == "up") {
+            static const int bits[3] = {1, 4, 2};
+            if (k == "down") buttons_ |= bits[b]; else buttons_ &= ~bits[b];
+            lastBtn_ = b;
+            p = {{"type", k == "down" ? "mousePressed" : "mouseReleased"}, {"x", x}, {"y", y}, {"button", btn[b]}, {"buttons", buttons_}, {"clickCount", 1}, {"modifiers", mods}};
+        } else if (k == "wheel") p = {{"type", "mouseWheel"}, {"x", x}, {"y", y}, {"deltaX", 0}, {"deltaY", ev.value("dy", 0.0)}, {"modifiers", mods}};
+        else if (k == "key") {
+            method = "Input.dispatchKeyEvent";
+            const std::string key = ev.value("key", ""), code = ev.value("code", "");
+            const bool down = ev.value("down", true);
+            int chars = 0; for (unsigned char c : key) if ((c & 0xC0) != 0x80) ++chars;  // one character, not a key name like "Tab"
+            const bool printable = chars == 1 && static_cast<unsigned char>(key[0]) >= 0x20 && !(mods & 6);
+            p = {{"type", down ? (printable ? "keyDown" : "rawKeyDown") : "keyUp"}, {"key", key}, {"code", code}, {"modifiers", mods},
+                 {"windowsVirtualKeyCode", kvmVirtualKey(code, key)}};
+            if (down && printable) { p["text"] = key; p["unmodifiedText"] = key; }
+        } else return;
+        std::lock_guard<std::mutex> g(st_->inMu);
+        if (st_->cdp.size() < 512) st_->cdp.emplace_back(widen(method), widen(p.dump()));
+    }
 private:
     std::shared_ptr<WebState> st_;
+    int buttons_ = 0, lastBtn_ = 0;
 };
 
 }  // namespace

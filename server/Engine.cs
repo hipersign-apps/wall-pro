@@ -28,6 +28,7 @@ public class EngineLink : BackgroundService
     public JsonNode? Status { get; private set; }
     public JsonNode? AudioIn { get; private set; }
     public JsonNode? AudioOut { get; private set; }
+    public JsonNode? Windows { get; private set; }
     public bool RdpHelper { get; private set; }
     public string? GStreamer { get; private set; }
     public DateTime? ConnectedAt { get; private set; }
@@ -108,7 +109,7 @@ public class EngineLink : BackgroundService
                 StatusChanged?.Invoke();
                 break;
             case "devices":
-                AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone();
+                AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone(); Windows = msg["windows"]?.DeepClone();
                 StatusChanged?.Invoke();
                 // Capture devices the engine can see. New ones become HDMI sources automatically.
                 if (msg["list"] is JsonArray devs)
@@ -129,6 +130,15 @@ public class EngineLink : BackgroundService
                 }
                 catch { _snap?.TrySetResult(null); }
                 break;
+            case "srcsnap":
+            {
+                var id = (string?)msg["id"] ?? "";
+                byte[]? jpg = null;
+                try { jpg = Convert.FromBase64String((string?)msg["jpeg"] ?? ""); } catch { }
+                var info = new SourcePicture(jpg, (string?)msg["state"] ?? "", (string?)msg["detail"] ?? "", (bool?)msg["controllable"] ?? false, (int?)msg["w"] ?? 0, (int?)msg["h"] ?? 0);
+                lock (_srcSnaps) { _srcSnapCache[id] = (info, DateTime.UtcNow); if (_srcSnaps.Remove(id, out var t)) t.TrySetResult(info); }
+                break;
+            }
             case "log":
                 _store.Log(Actor.System, "Engine", (string?)msg["text"] ?? "", (string?)msg["level"] == "warn" ? "Warning" : "OK");
                 break;
@@ -184,13 +194,43 @@ public class EngineLink : BackgroundService
             : null
     };
 
+    /// <summary>The control server's own HTTP port, for pages the engine loads from it (PDF viewer).</summary>
+    public static int HttpPort = 8080;
+
     string UriFor(Source s) => s.Type switch
     {
+        SourceTypes.Document => $"http://127.0.0.1:{HttpPort}/docview.html?id={Uri.EscapeDataString(s.Id)}&t={Uri.EscapeDataString(s.Token ?? "")}",
         SourceTypes.Media or SourceTypes.Image => Path.Combine(_store.MediaDir, s.Addr),
         _ => s.Addr
     };
 
     public void SendScene() => Send(BuildScene());
+
+    // ---------- soft KVM and live source pictures ----------
+    readonly Dictionary<string, TaskCompletionSource<SourcePicture?>> _srcSnaps = new();
+    readonly Dictionary<string, (SourcePicture pic, DateTime at)> _srcSnapCache = new();
+
+    /// <summary>A picture of one source, started on demand if it is not on the wall. Cached for 100 ms per source.</summary>
+    public async Task<SourcePicture?> SourceSnapshot(Source s, int width)
+    {
+        TaskCompletionSource<SourcePicture?> tcs;
+        lock (_srcSnaps)
+        {
+            if (_srcSnapCache.TryGetValue(s.Id, out var c) && DateTime.UtcNow - c.at < TimeSpan.FromMilliseconds(100)) return c.pic;
+            if (!_srcSnaps.TryGetValue(s.Id, out tcs!))
+            {
+                tcs = new TaskCompletionSource<SourcePicture?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _srcSnaps[s.Id] = tcs;
+                if (!Send(new { type = "srcsnap", id = s.Id, width = Math.Clamp(width, 160, 1920), src = SrcDef(s, true) })) { _srcSnaps.Remove(s.Id); return null; }
+            }
+        }
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(2000));
+        if (done == tcs.Task) return tcs.Task.Result;
+        lock (_srcSnaps) { _srcSnaps.Remove(s.Id); return _srcSnapCache.TryGetValue(s.Id, out var c) ? c.pic : null; }
+    }
+
+    /// <summary>Keyboard and mouse events for a VNC, RDP or web source.</summary>
+    public bool Input(Source s, JsonElement events) => Send(new { type = "input", id = s.Id, src = SrcDef(s, true), events });
 
     /// <summary>A small JPEG of what the wall shows right now. Cached for 700 ms so many consoles cost one frame.</summary>
     public async Task<byte[]?> Snapshot(int width)
@@ -278,3 +318,5 @@ public class Supervisor : BackgroundService
         _ = Task.Delay(3000).ContinueWith(_ => { try { if (_proc is { HasExited: false } && !_link.Connected) _proc.Kill(); } catch { } });
     }
 }
+
+public record SourcePicture(byte[]? Jpeg, string State, string Detail, bool Controllable, int W, int H);

@@ -28,7 +28,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/vcpkg-cache
-          key: vcpkg-freerdp-x64-windows-static-v1
+          # A cache entry is never overwritten, so each run saves a new one and restores the newest. When the
+          # runner's compiler or vcpkg changes, only that run rebuilds FreeRDP; the next ones reuse its result.
+          key: vcpkg-freerdp-x64-windows-static-v2-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-freerdp-x64-windows-static-v2-
+            vcpkg-freerdp-x64-windows-static-v1
 
       - name: Build the RDP helper (FreeRDP, optional)
         id: rdp
@@ -108,7 +113,9 @@ jobs:
         if: always()
         with:
           name: smoke-test
-          path: wall-snapshot*.jpg
+          path: |
+            wall-snapshot*.jpg
+            *-picture*.jpg
           if-no-files-found: ignore
 
       - name: Attach to release

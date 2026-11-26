@@ -4,10 +4,14 @@
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5' };
-const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE' };
-const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams' };
+const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c' };
+const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF' };
+const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams', desktop: 'Inputs', document: 'Media' };
 const GENERATED = ['pattern', 'clock', 'ticker'];
+const docPager = s => `<div class="row pager"><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-p="1" title="First page" aria-label="First page">«</button><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="-1" title="Previous page" aria-label="Previous page">‹</button><b>Page ${s.page || 1}${s.pages ? ' of ' + s.pages : ''}</b><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="1" title="Next page" aria-label="Next page">›</button></div>`;
+const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
+const KVM_TYPES = ['vnc', 'rdp', 'web'];
+const FILES = ['media', 'image', 'document'];
 const ICON = {
   wall: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M12 4v14M3 11h18"/>',
   sources: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>',
@@ -87,7 +91,7 @@ async function reload(what) {
   if (U.live) U.active = D.onWall;
   renderTop();
   if (drag) return;
-  if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else refreshWall(); }
+  if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources') { renderSrcList(); renderPv(); renderProps(); } } }
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
 function connectWs() {
@@ -161,8 +165,8 @@ function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
   return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
 }
-const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
-const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || (s.state === 'idle' && (s.type === 'media' || s.type === 'image')) ? '' : s.state === 'idle' ? 'off' : 'warn';
+const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
+const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
@@ -216,8 +220,8 @@ function renderPv() {
   U.pv = s.id;
   const stl = stateLabel(s);
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
-    <dl class="kv"><dt>Address</dt><dd>${esc(s.type === 'media' || s.type === 'image' ? 'Media library' : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
-    <div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button><span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
+    <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
+    ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
 function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
 function renderSrcList() {
@@ -283,7 +287,7 @@ function renderProps() {
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
-  <button class="btn dan" data-act="delwin">Remove window</button>`;
+  ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
   ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
@@ -464,6 +468,8 @@ const ACT = {
   addsrcm: () => srcModal(), editsrc: id => srcModal(src(id)),
   delsrc: id => { const s = src(id), n = D.layouts.reduce((a, l) => a + l.wins.filter(w => w.src === id).length, 0); modal('Delete ' + s.name + '?', `<p style="margin:0">${n ? `It is used in ${n} window${n > 1 ? 's' : ''}; those windows will be removed.` : 'It is not used in any layout.'}</p>`, () => api('DELETE', '/api/sources/' + id), 'Delete'); },
   pvsrc: id => { U.pv = id; go('wall'); },
+  kvm: id => openKvm(id),
+  docpg: (id, el) => api('POST', `/api/sources/${id}/page`, el.dataset.p ? { page: +el.dataset.p } : { delta: +el.dataset.d }).catch(fail),
   adduser: () => userModal(), edituser: id => userModal(D.users.find(u => u.id === id)),
   restart: async () => { try { await api('POST', '/api/engine/restart'); toast('Restarting the wall engine…'); } catch (e) { fail(e); } },
   copy: (id, b) => copy(b.dataset.txt), apirun: (id, b) => runApi(b.dataset.txt),
@@ -475,6 +481,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => toast('Copy was blocked by the browser', 'err')); }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 document.addEventListener('keydown', e => {
+  if (KVM.open) return;
   if (U.page !== 'wall' || e.target.closest('input,select,textarea') || $('#modalRoot').innerHTML) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); ACT.undo(); return; }
   const w = cur().wins.find(x => x.id === U.sel); if (!w) return;
@@ -487,9 +494,9 @@ document.addEventListener('keydown', e => {
 // ---------- sources ----------
 function renderSources(v) {
   const ed = can(2);
-  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(s.type === 'media' || s.type === 'image' ? 'Media library' : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts"><button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
+  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
   const hd = D.sources.filter(s => s.type === 'hdmi');
-  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video or image</label><input type="file" id="upl" accept="video/*,image/*" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
+  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
   <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC.</p>`;
@@ -512,10 +519,17 @@ function srcFields(t, s = {}) {
     return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it and choose where its sound comes from.</p>
     <label class="f"><span>Sound from</span><select id="fAd"><option value="">No sound</option>${ins.map(d => `<option value="${esc(d.id)}"${d.id === s.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>${ins.length ? '' : '<span class="muted" style="font-size:12.5px">No audio inputs reported by the engine yet.</span>'}`;
   }
+  if (t === 'desktop') {
+    const isWin = !/^monitor:/.test(s.addr || ''), wins = D.engine.windows || [], mons = (D.engine.status?.outputs || []).length || 1;
+    return `<label class="f"><span>Show</span><select id="fDm"><option value="window"${isWin ? ' selected' : ''}>An application window (Teams, Zoom, PowerPoint…)</option><option value="monitor"${isWin ? '' : ' selected'}>A whole monitor of this PC</option></select></label>
+    <label class="f" id="fDwL"${isWin ? '' : ' hidden'}><span>Part of the window title</span><input type="text" id="fDw" list="fDwList" value="${esc(isWin ? (s.addr || '').replace(/^window:/, '') : '')}" placeholder="Microsoft Teams"><datalist id="fDwList">${wins.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    <label class="f" id="fDnL"${isWin ? ' hidden' : ''}><span>Monitor</span><select id="fDn">${Array.from({ length: Math.max(mons, 1) }, (_, i) => `<option value="${i + 1}"${s.addr === 'monitor:' + (i + 1) ? ' selected' : ''}>Monitor ${i + 1}</option>`).join('')}</select></label>
+    <span class="muted" style="font-size:12.5px">${wins.length ? 'Pick from the windows open on the controller, or type part of a title.' : 'The engine has not reported any open windows yet.'} A window keeps updating even when the wall covers it, but not while it is minimised. A monitor that is part of the wall would show the wall itself.</span>`;
+  }
   if (t === 'clock') return `<div class="g2"><label class="f"><span>Shows</span><select id="fCs">${[['time', 'Time'], ['seconds', 'Time with seconds'], ['datetime', 'Time and date'], ['date', 'Date']].map(([k, l]) => `<option value="${k}"${(s.addr || 'time') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><span></span>${colours(s)}</div><span class="muted" style="font-size:12.5px">Uses the controller's clock and time zone.</span>`;
   if (t === 'ticker') return `<label class="f"><span>Text</span><textarea id="fA" rows="3" placeholder="Welcome to Hipersign · Safety first · Visitors please sign in at reception">${v('addr')}</textarea></label><div class="g2"><label class="f"><span>Speed, pixels per second</span><input type="number" id="fSp" min="20" max="2000" value="${s.speed ?? 160}"></label><span></span>${colours(s)}</div>`;
   if (t === 'cycle') { const items = s.items || []; const opts = D.sources.filter(x => x.type !== 'cycle' && x.id !== s.id); return `<label class="f"><span>Seconds per source</span><input type="number" id="fIv" min="3" max="3600" value="${s.interval ?? 10}"></label><div class="glist" id="fIt">${opts.map(x => `<label class="ck"><input type="checkbox" data-cy="${esc(x.id)}"${items.includes(x.id) ? ' checked' : ''}><span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>${esc(x.name)}</label>`).join('')}</div><span class="muted" style="font-size:12.5px">One window shows these sources in turn. All of them keep running, so each switch is instant.</span>`; }
-  if (t === 'pattern' || t === 'media' || t === 'image') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
+  if (t === 'pattern' || FILES.includes(t)) return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
   if (t === 'stream') return `<label class="f"><span>Stream address</span><input type="text" id="fA" value="${v('addr')}" placeholder="rtsp://user:pass@10.20.1.40:554/main"></label><label class="f"><span>Backup address, used if the main stream fails</span><input type="text" id="fB" value="${v('backup')}" placeholder="rtsp://10.20.1.40:554/sub"></label><div class="g2"><label class="f"><span>Transport</span><select id="fTr"><option${s.transport === 'UDP' ? '' : ' selected'}>TCP</option><option${s.transport === 'UDP' ? ' selected' : ''}>UDP</option></select></label><label class="f"><span>Reconnect after, seconds</span><input type="number" id="fTo" value="${s.reconnectSec ?? 5}" min="1"></label></div><label class="ck"><input type="checkbox" id="fLl"${s.lowLatency === false ? '' : ' checked'}>Low latency (less buffering)</label>`;
   if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2">${resSel(s)}<label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label></div><span class="muted" style="font-size:12.5px">The page is drawn at this resolution, then scaled into its window on the wall.</span>`;
   if (t === 'vnc') return `<label class="f"><span>Host, with :port or :display if not 5900</span><input type="text" id="fA" value="${v('addr')}" placeholder="10.20.5.15:5900"></label><label class="f"><span>VNC password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label><span class="muted" style="font-size:12.5px">View only. The wall shows the remote screen at its own resolution.</span>`;
@@ -524,15 +538,17 @@ function srcFields(t, s = {}) {
 const colours = s => `<label class="f"><span>Text colour</span><input type="color" id="fCo" value="${esc(s.color || '#ffffff')}"></label><label class="f"><span>Background</span><input type="color" id="fBg" value="${esc(s.bg || '#101522')}"></label>`;
 function srcModal(s) {
   const edit = !!s, t0 = s ? s.type : 'stream';
-  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
+  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)'], ['desktop', 'This PC: an application window or monitor']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
-    const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : $('#fA')?.value ?? s?.addr ?? '',
+    const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : 'window:' + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
       color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
   }, edit ? 'Save' : 'Add source');
-  const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); };
+  const wire = () => { const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
+  const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); wire(); };
+  wire();
 }
 
 // ---------- layouts & schedules ----------
@@ -597,7 +613,7 @@ function renderAudio(v) {
   const srcAudio = id => (st.sources || []).find(x => x.id === id);
   const rows = (ow?.wins || []).slice().sort((a, b) => a.z - b.z).map(w => {
     const so = src(w.src), live = srcAudio(w.src);
-    const can0 = so && !['pattern', 'image', 'vnc', 'rdp'].includes(so.type) && !(so.type === 'stream' && /^rtsps?:/i.test(so.addr)) && !(so.type === 'hdmi' && !so.audioDevice);
+    const can0 = so && !['pattern', 'image', 'vnc', 'rdp', 'desktop', 'document', 'clock', 'ticker'].includes(so.type) && !(so.type === 'stream' && /^rtsps?:/i.test(so.addr)) && !(so.type === 'hdmi' && !so.audioDevice);
     const why = !so ? '' : so.type === 'hdmi' && !so.audioDevice ? 'Choose its sound input below' : ['vnc', 'rdp'].includes(so.type) ? 'Remote screens carry no sound' : so.type === 'stream' && /^rtsps?:/i.test(so.addr) ? 'RTSP cameras play without sound' : ['pattern', 'image'].includes(so.type) ? 'No sound' : '';
     return `<tr><td><span class="tile" style="background:${so ? TCOL[so.type] : '#555'}">${so ? TSHORT[so.type] : ''}</span></td><td><b>${esc(winName(w))}</b></td><td>${can0 ? `<label class="sw"><input type="checkbox" data-aud="${esc(w.id)}"${w.aud ? ' checked' : ''}${can(1) ? '' : ' disabled'} aria-label="Sound from ${esc(winName(w))}">${w.aud ? 'Playing' : 'Off'}</label>` : `<span class="muted">${why}</span>`}</td><td class="muted">${live && w.aud ? (live.state === 'playing' ? 'Live' : esc(live.state)) : ''}</td></tr>`;
   }).join('');
@@ -702,6 +718,74 @@ function renderApi(v) {
   <div class="ref">${REF.map(([t, rest, tel, run]) => `<div class="it"><b>${t}</b>${rest ? `<code>${esc(rest)}</code>` : ''}<code>${esc(tel)}</code><div class="row"><button class="btn sm" data-act="apirun" data-txt="${esc(run)}">Run here</button>${rest ? `<button class="btn sm" data-act="copy" data-txt="${esc(rest)}">Copy HTTP</button>` : ''}<button class="btn sm" data-act="copy" data-txt="${esc(tel)}">Copy command</button></div></div>`).join('')}</div></div>`;
   renderTerm();
   $('#cmdf').onsubmit = e => { e.preventDefault(); runApi($('#cmdi').value); $('#cmdi').value = ''; };
+}
+
+// ---------- soft KVM: keyboard and mouse on a VNC, RDP or web source ----------
+const KVM = { open: false };
+function openKvm(id) {
+  const s = src(id); if (!s) return;
+  closeKvm();
+  const root = document.createElement('div'); root.className = 'kvm'; root.id = 'kvm';
+  root.innerHTML = `<div class="kvmbar"><span class="tile sm" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><b>${esc(s.name)}</b><span class="pill" id="kvmSt">Connecting</span><span class="muted" id="kvmHint">Click the picture, then type. Your keys and mouse go to ${esc(s.name)}.</span><span class="sp"></span>
+    ${s.type === 'rdp' ? '<button class="btn sm" id="kvmCad" title="Ctrl+Alt+Del cannot be typed in a browser">Send Ctrl+Alt+Del</button>' : ''}<button class="btn sm" id="kvmWin" title="The Windows key">Win</button><button class="btn sm pri" id="kvmClose">Close</button></div>
+    <div class="kvmstage" id="kvmStage" tabindex="0"><img id="kvmImg" alt="" draggable="false"><div class="kvmmsg" id="kvmMsg">Starting ${esc(s.name)}…</div></div>`;
+  document.body.append(root);
+  Object.assign(KVM, { open: true, id, q: [], move: null, sending: false, stop: false, size: [16, 9], url: null });
+  const img = $('#kvmImg'), stage = $('#kvmStage');
+  const pos = e => {  // fraction of the source picture under the pointer (the image is letterboxed with object-fit: contain)
+    const r = img.getBoundingClientRect(), [w, h] = KVM.size, k = Math.min(r.width / w, r.height / h), dw = w * k, dh = h * k;
+    const ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+    return { x: Math.max(0, Math.min(1, (e.clientX - ox) / dw)), y: Math.max(0, Math.min(1, (e.clientY - oy) / dh)) };
+  };
+  const mods = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  const push = ev => { KVM.q.push(ev); flush(); };
+  stage.onpointermove = e => { KVM.move = { k: 'move', ...pos(e), mods: mods(e) }; flush(); };
+  stage.onpointerdown = e => { stage.focus(); e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch (_) { } push({ k: 'down', b: [0, 1, 2][e.button] ?? 0, ...pos(e), mods: mods(e) }); };
+  stage.onpointerup = e => push({ k: 'up', b: [0, 1, 2][e.button] ?? 0, ...pos(e), mods: mods(e) });
+  stage.onwheel = e => { e.preventDefault(); push({ k: 'wheel', dy: e.deltaY, ...pos(e), mods: mods(e) }); };
+  stage.oncontextmenu = e => e.preventDefault();
+  KVM.key = e => { if (!KVM.open || document.activeElement !== stage) return; e.preventDefault(); e.stopPropagation(); push({ k: 'key', code: e.code, key: e.key, down: e.type === 'keydown', mods: mods(e) }); };
+  window.addEventListener('keydown', KVM.key, true); window.addEventListener('keyup', KVM.key, true);
+  const combo = codes => { codes.forEach(([code, key]) => KVM.q.push({ k: 'key', code, key, down: true })); [...codes].reverse().forEach(([code, key]) => KVM.q.push({ k: 'key', code, key, down: false })); flush(); stage.focus(); };
+  $('#kvmClose').onclick = closeKvm;
+  $('#kvmWin').onclick = () => combo([['MetaLeft', 'Meta']]);
+  if ($('#kvmCad')) $('#kvmCad').onclick = () => combo([['ControlLeft', 'Control'], ['AltLeft', 'Alt'], ['Delete', 'Delete']]);
+  stage.focus();
+  pictureLoop();
+}
+async function flush() {
+  if (KVM.sending || !KVM.open) return;
+  if (KVM.move) { KVM.q.push(KVM.move); KVM.move = null; }
+  if (!KVM.q.length) return;
+  const events = KVM.q.splice(0, 200);
+  KVM.sending = true;
+  try { await api('POST', `/api/sources/${KVM.id}/input`, { events }); } catch (e) { $('#kvmHint').textContent = e.message; }
+  KVM.sending = false;
+  if (KVM.q.length || KVM.move) setTimeout(flush, 25);
+}
+async function pictureLoop() {
+  const id = KVM.id;
+  while (KVM.open && KVM.id === id) {
+    const t0 = performance.now();
+    try {
+      const w = Math.min(1920, Math.round(($('#kvmStage')?.clientWidth || 1280) * (window.devicePixelRatio || 1)));
+      const r = await fetch(`/api/sources/${id}/picture?w=${w}&t=${Date.now()}`, { credentials: 'same-origin' });
+      if (!KVM.open || KVM.id !== id) break;
+      const st = r.headers.get('X-Source-State') || '', det = decodeURIComponent(r.headers.get('X-Source-Detail') || '');
+      const sz = (r.headers.get('X-Source-Size') || '16x9').split('x').map(Number); if (sz[0] > 0 && sz[1] > 0) KVM.size = sz;
+      const pill = $('#kvmSt'); pill.textContent = { playing: 'Live', connecting: 'Connecting', error: 'Error', unsupported: 'Not available' }[st] || st || 'Waiting'; pill.className = 'pill ' + (st === 'playing' ? '' : 'warn');
+      $('#kvmMsg').textContent = st === 'playing' ? '' : det || 'Connecting…'; $('#kvmMsg').hidden = st === 'playing';
+      if (r.status === 200) { const b = await r.blob(); const u = URL.createObjectURL(b); $('#kvmImg').src = u; if (KVM.url) URL.revokeObjectURL(KVM.url); KVM.url = u; }
+      else if (!r.ok) { const j = await r.json().catch(() => ({})); $('#kvmMsg').hidden = false; $('#kvmMsg').textContent = j.error || 'No picture'; await new Promise(res => setTimeout(res, 1000)); }
+    } catch (e) { await new Promise(res => setTimeout(res, 1000)); }
+    const dt = performance.now() - t0; if (dt < 110) await new Promise(res => setTimeout(res, 110 - dt));  // about 8 pictures a second
+  }
+}
+function closeKvm() {
+  if (!KVM.open) return;
+  KVM.open = false; $('#kvm')?.remove();
+  window.removeEventListener('keydown', KVM.key, true); window.removeEventListener('keyup', KVM.key, true);
+  if (KVM.url) URL.revokeObjectURL(KVM.url);
 }
 
 // ---------- start ----------

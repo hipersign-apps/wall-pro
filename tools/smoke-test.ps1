@@ -52,14 +52,18 @@ Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wal
 # 0.3 window features: a source cycle, clock, ticker, a 2x2 grid inside one display, fit/fill and transparency.
 $clock = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Clock'; type = 'clock'; addr = 'datetime' } | ConvertTo-Json)
 $tick = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Ticker'; type = 'ticker'; addr = 'Hipersign Wall Pro 0.3 smoke test - grids, cycles, clock and ticker'; color = '#ffd54a'; bg = '#1b1f2e' } | ConvertTo-Json)
+$pdf = Invoke-RestMethod -Method Post "$base/api/media" -Form @{ file = Get-Item tests/assets/sample.pdf; name = 'Sample PDF' } -WebSession $s
+$np = Start-Process notepad.exe -PassThru
+Start-Sleep -Seconds 2
+$desk = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Notepad window'; type = 'desktop'; addr = 'window:Notepad' } | ConvertTo-Json)
 $cyc = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Cycle'; type = 'cycle'; items = @($video.id, 'p-motion', 'p-grid'); interval = 4 } | ConvertTo-Json)
 $wins2 = @(
   @{ src = $cyc.id; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; fit = 'fit' },
   @{ src = $clock.id; x = 1920; y = 0; w = 1920; h = 810; z = 2; cap = $false },
   @{ src = $tick.id; x = 1920; y = 810; w = 1920; h = 270; z = 3; cap = $false },
   @{ src = 'p-bars'; x = 0; y = 1080; w = 960; h = 540; z = 4; cap = $true },
-  @{ src = 'p-grid'; x = 960; y = 1080; w = 960; h = 540; z = 5; cap = $true },
-  @{ src = 'p-motion'; x = 0; y = 1620; w = 960; h = 540; z = 6; cap = $true },
+  @{ src = $pdf.id; x = 960; y = 1080; w = 960; h = 540; z = 5; cap = $true },
+  @{ src = $desk.id; x = 0; y = 1620; w = 960; h = 540; z = 6; cap = $true; fit = 'fit' },
   @{ src = $web.id; x = 960; y = 1620; w = 960; h = 540; z = 7; cap = $true; fit = 'fill' },
   @{ src = $video.id; x = 2400; y = 1400; w = 1200; h = 675; z = 8; cap = $true; opacity = 60 }
 )
@@ -71,6 +75,24 @@ Write-Host "=== 0.3 layout"
 $st2.engine.status | Select-Object fps | Format-List | Out-String | Write-Host
 foreach ($x in $st2.engine.status.sources) { Write-Host ("{0,-10} {1,-12} {2}" -f $x.id, $x.state, $x.fmt) }
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-2.jpg
+
+Write-Host "=== PDF page turn, soft KVM"
+(Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"DOC NEXT Sample PDF"}').reply | Write-Host
+$r = Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=800" -WebSession $s -OutFile web-picture.jpg -PassThru
+Write-Host ("web picture: state={0} control={1} size={2}" -f $r.Headers['X-Source-State'], $r.Headers['X-Source-Control'], $r.Headers['X-Source-Size'])
+$ev = @{ events = @(@{ k = 'move'; x = 0.5; y = 0.5 }, @{ k = 'wheel'; dy = 300; x = 0.5; y = 0.5 }) } | ConvertTo-Json -Depth 4
+(Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/input" -ContentType 'application/json' -WebSession $s -Body $ev).ok | ForEach-Object { Write-Host "web input accepted: $_" }
+if ($rdpOk) {
+  $r = Invoke-WebRequest "$base/api/sources/$($rdp.id)/picture?w=800" -WebSession $s -OutFile rdp-picture.jpg -PassThru
+  Write-Host ("rdp picture: state={0} control={1}" -f $r.Headers['X-Source-State'], $r.Headers['X-Source-Control'])
+  $ev = @{ events = @(@{ k = 'key'; code = 'MetaLeft'; key = 'Meta'; down = $true }, @{ k = 'key'; code = 'MetaLeft'; key = 'Meta'; down = $false }) } | ConvertTo-Json -Depth 4
+  Invoke-RestMethod -Method Post "$base/api/sources/$($rdp.id)/input" -ContentType 'application/json' -WebSession $s -Body $ev | Out-Null
+  Start-Sleep -Seconds 3
+  Invoke-WebRequest "$base/api/sources/$($rdp.id)/picture?w=800" -WebSession $s -OutFile rdp-picture-after-winkey.jpg | Out-Null
+}
+Start-Sleep -Seconds 3
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-3.jpg
+if ($np) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp -Force -ErrorAction SilentlyContinue

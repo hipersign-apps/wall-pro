@@ -96,6 +96,7 @@ struct Scene {
     double height() const { return double(rows) * dh; }
 };
 Scene parseScene(const json& j);
+SourceDef parseSourceDef(const json& j, const std::string& audioOut);
 
 // ---------- live sources ----------
 // A decoded frame, BGRA, top-down, stride = width * 4.
@@ -115,7 +116,14 @@ public:
     // Audio of this source: on/off and level 0..1 (already multiplied by the master level).
     virtual void setAudio(bool on, double level) { (void)on; (void)level; }
     virtual bool hasAudio() const { return false; }
+    // Soft KVM: one keyboard or mouse event from the console (see kvm.cpp). Sources that cannot be controlled ignore it.
+    virtual void input(const json& ev) { (void)ev; }
+    virtual bool controllable() const { return false; }
 };
+
+bool kvmScancode(const std::string& code, int& sc, bool& ext);
+int kvmVirtualKey(const std::string& code, const std::string& key);
+uint32_t kvmKeysym(const std::string& code, const std::string& key);
 
 // Shared helper for sources that produce frames on their own thread.
 class FrameStore {
@@ -135,7 +143,8 @@ std::unique_ptr<LiveSource> makeSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeVncSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeWebSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeRdpSource(const SourceDef& d);
-std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture);  // (id, name)
+std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture);
+std::vector<std::string> listWindowTitles();  // (id, name)
 std::string webStatus();
 bool gstAvailable();
 std::string gstStatus();
@@ -179,7 +188,13 @@ public:
     void dropSourcesNotIn(const Scene& sc);
     void applyAudio(const Scene& sc);
     json sourceStates() const;
+    // Soft KVM and source previews. Both work for sources that are not on the wall too: the source is
+    // started on demand and stopped again 20 s after the console last asked for it.
+    void input(const SourceDef& d, const json& events);
+    std::vector<uint8_t> sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info);
 private:
+    std::vector<uint8_t> encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw);
+    std::map<std::string, double> sideUse_;
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);

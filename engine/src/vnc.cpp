@@ -35,8 +35,41 @@ public:
     bool latest(Frame& out, uint64_t have) override { return fs_.get(out, have); }
     std::string state() const override { return fs_.state(); }
     std::string detail() const override { return fs_.detail(); }
+    bool controllable() const override { return true; }
+
+    // Mouse and keyboard to the VNC server. Runs on the render thread; writes are serialised with the session's own.
+    void input(const json& ev) override {
+        if (!ready_ || w_ <= 0 || h_ <= 0) return;
+        const std::string k = ev.value("k", "");
+        auto pos = [&](uint16_t& x, uint16_t& y) {
+            x = uint16_t(std::max(0.0, std::min(1.0, ev.value("x", 0.0))) * (w_ - 1));
+            y = uint16_t(std::max(0.0, std::min(1.0, ev.value("y", 0.0))) * (h_ - 1));
+        };
+        try {
+            if (k == "move" || k == "down" || k == "up") {
+                static const uint8_t bit[3] = {1, 2, 4};  // left, middle, right
+                int b = std::max(0, std::min(2, ev.value("b", 0)));
+                if (k == "down") mask_ |= bit[b]; else if (k == "up") mask_ &= uint8_t(~bit[b]);
+                uint16_t x, y; pos(x, y); pointer(mask_, x, y);
+            } else if (k == "wheel") {
+                uint16_t x, y; pos(x, y);
+                uint8_t wb = ev.value("dy", 0.0) < 0 ? 8 : 16;  // up : down
+                int steps = std::max(1, std::min(10, int(std::abs(ev.value("dy", 0.0)) / 100)));
+                for (int i = 0; i < steps; ++i) { pointer(uint8_t(mask_ | wb), x, y); pointer(mask_, x, y); }
+            } else if (k == "key") {
+                uint32_t ks = kvmKeysym(ev.value("code", ""), ev.value("key", ""));
+                if (!ks) return;
+                uint8_t m[8] = {4, uint8_t(ev.value("down", true) ? 1 : 0), 0, 0, uint8_t(ks >> 24), uint8_t(ks >> 16), uint8_t(ks >> 8), uint8_t(ks)};
+                std::lock_guard<std::mutex> g(wmu_); writeAll(m, sizeof m);
+            }
+        } catch (...) {}  // the session thread notices a broken connection and reconnects
+    }
 
 private:
+    void pointer(uint8_t mask, uint16_t x, uint16_t y) {
+        uint8_t m[6] = {5, mask, uint8_t(x >> 8), uint8_t(x), uint8_t(y >> 8), uint8_t(y)};
+        std::lock_guard<std::mutex> g(wmu_); writeAll(m, sizeof m);
+    }
     // ---------- socket helpers ----------
     void readExact(void* buf, size_t n) {
         auto* p = static_cast<char*>(buf);
@@ -160,7 +193,7 @@ private:
 
     void request(bool incremental) {
         uint8_t m[10] = {3, uint8_t(incremental ? 1 : 0), 0, 0, 0, 0, uint8_t(w_ >> 8), uint8_t(w_), uint8_t(h_ >> 8), uint8_t(h_)};
-        writeAll(m, 10);
+        std::lock_guard<std::mutex> g(wmu_); writeAll(m, 10);
     }
 
     void fill(int x, int y, int w, int h, uint32_t px) {
@@ -229,6 +262,7 @@ private:
         connectTo();
         fs_.set("connecting", "Signing in");
         handshake();
+        ready_ = true;
         fs_.set("connecting", "Connected to " + name_);
         auto lastPub = std::chrono::steady_clock::now() - std::chrono::seconds(1);
         bool dirty = false;
@@ -252,7 +286,7 @@ private:
 
     void run() {
         while (!stop_) {
-            try { session(); }
+            try { ready_ = false; session(); }
             catch (const std::exception& e) {
                 if (stop_) break;
                 fs_.set("connecting", e.what());
@@ -268,6 +302,9 @@ private:
     std::thread th_;
     std::atomic<bool> stop_{false};
     std::atomic<SOCKET> sock_{INVALID_SOCKET};
+    std::atomic<bool> ready_{false};
+    std::mutex wmu_;
+    uint8_t mask_ = 0;
     FrameStore fs_;
     std::vector<uint8_t> fb_;
     int w_ = 0, h_ = 0;

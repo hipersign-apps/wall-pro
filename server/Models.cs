@@ -29,15 +29,16 @@ public class Wall
 public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
-        Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle };
+        Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle",
+        Desktop = "desktop", Document = "document";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document };
     /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
     public static bool Generated(string t) => t is Pattern or Clock or Ticker;
     public static string Label(string t) => t switch
     {
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
         Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
-        Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", _ => t
+        Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document", _ => t
     };
 }
 
@@ -69,6 +70,9 @@ public class Source
     /// <summary>Source cycle: the sources shown in turn, and seconds per source.</summary>
     public List<string> Items { get; set; } = new();
     public int Interval { get; set; } = 10;
+    /// <summary>PDF documents: the page on the wall, and a random token that lets only the engine's viewer read the file.</summary>
+    public int Page { get; set; } = 1;
+    public string? Token { get; set; }
     /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
     public string State { get; set; } = "idle";
     public string Fmt { get; set; } = "";

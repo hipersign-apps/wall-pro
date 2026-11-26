@@ -88,6 +88,8 @@ public class Store
 
     // ---------- writes (all go through here so the engine and consoles hear about them) ----------
     void Done(string what) => Changed?.Invoke(what);
+    /// <summary>Tells listeners (consoles, the engine link) that something changed without saving anything.</summary>
+    public void Touch(string what) => Done(what);
 
     public void SaveWall(Wall w) { lock (_lock) { Wall = w; Put("wall", "main", w); } Done("wall"); }
     /// <summary>A manual recall ends a running layout tour, so the operator's choice stays on the wall.</summary>

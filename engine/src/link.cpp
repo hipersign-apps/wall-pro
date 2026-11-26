@@ -70,6 +70,9 @@ void Link::run() {
 static double num(const json& j, const char* k, double d = 0) { auto it = j.find(k); return it != j.end() && it->is_number() ? it->get<double>() : d; }
 static std::string str(const json& j, const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); }
 
+static SourceDef parseSource(const json& sj, const std::string& audioOut);
+SourceDef parseSourceDef(const json& sj, const std::string& audioOut) { return parseSource(sj, audioOut); }
+
 static SourceDef parseSource(const json& sj, const std::string& audioOut) {
     SourceDef d;
     d.id = str(sj, "id"); d.type = str(sj, "type"); d.name = str(sj, "name");

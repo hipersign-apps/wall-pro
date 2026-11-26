@@ -161,6 +161,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             } else if (type == "snapshot") {
                 auto jpg = g_r.snapshot(scene, m.value("width", 960));
                 link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}});
+            } else if (type == "input" && m.contains("src")) {
+                g_r.input(parseSourceDef(m["src"], scene.audioOut), m.value("events", json::array()));
+            } else if (type == "srcsnap" && m.contains("src")) {
+                json info;
+                auto jpg = g_r.sourceSnapshot(scene, parseSourceDef(m["src"], scene.audioOut), m.value("width", 960), info);
+                info["type"] = "srcsnap"; info["id"] = m.value("id", ""); info["jpeg"] = base64(jpg);
+                link.send(info);
             } else if (type == "quit") {
                 logLine("Quit requested by the control server");
                 g_quit = true;
@@ -176,6 +183,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             lastDevices = now;
             auto d = listCaptureDevices();
             auto ain = listAudioDevices(true), aout = listAudioDevices(false);
+            auto wins = listWindowTitles();
+            for (auto& t : wins) d.push_back("win:" + t);
             for (auto& x : ain) d.push_back("in:" + x.first);
             for (auto& x : aout) d.push_back("out:" + x.first);
             if (d != devices) {
@@ -184,7 +193,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 for (auto& n : listCaptureDevices()) list.push_back({{"name", n}});
                 for (auto& x : ain) ji.push_back({{"id", x.first}, {"name", x.second}});
                 for (auto& x : aout) jo.push_back({{"id", x.first}, {"name", x.second}});
-                link.send({{"type", "devices"}, {"list", list}, {"audioIn", ji}, {"audioOut", jo}});
+                link.send({{"type", "devices"}, {"list", list}, {"audioIn", ji}, {"audioOut", jo}, {"windows", wins}});
             }
         }
         if (g_resize) { g_resize = false; g_r.resize(); }

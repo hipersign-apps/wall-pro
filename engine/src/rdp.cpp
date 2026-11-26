@@ -36,6 +36,26 @@ public:
     bool latest(Frame& out, uint64_t have) override { return fs_.get(out, have); }
     std::string state() const override { return fs_.state(); }
     std::string detail() const override { return fs_.detail(); }
+    bool controllable() const override { return true; }
+
+    // Mouse and keyboard go to WallRdp.exe as text lines on its standard input (see rdp-helper/main.c).
+    void input(const json& ev) override {
+        const std::string k = ev.value("k", "");
+        const int W = fw_, H = fh_;
+        if (W <= 0 || H <= 0) return;
+        const int x = int(std::max(0.0, std::min(1.0, ev.value("x", 0.0))) * (W - 1)), y = int(std::max(0.0, std::min(1.0, ev.value("y", 0.0))) * (H - 1));
+        char line[96] = {0};
+        if (k == "move") snprintf(line, sizeof line, "m %d %d\n", x, y);
+        else if (k == "down" || k == "up") snprintf(line, sizeof line, "b %d %d %d %d\n", std::max(0, std::min(2, ev.value("b", 0))), k == "down" ? 1 : 0, x, y);
+        else if (k == "wheel") snprintf(line, sizeof line, "w %d %d %d\n", ev.value("dy", 0.0) < 0 ? 120 : -120, x, y);
+        else if (k == "key") {
+            int sc = 0; bool ext = false;
+            if (!kvmScancode(ev.value("code", ""), sc, ext)) return;
+            snprintf(line, sizeof line, "k %d %d %d\n", sc, ext ? 1 : 0, ev.value("down", true) ? 1 : 0);
+        } else return;
+        std::lock_guard<std::mutex> g(inMu_);
+        if (in_) { DWORD n = 0; if (!WriteFile(in_, line, DWORD(strlen(line)), &n, nullptr)) { CloseHandle(in_); in_ = nullptr; } }
+    }
 
 private:
     void run() {
@@ -57,11 +77,12 @@ private:
                 if (s1 != seen && (s1 & 1) == 0 && hdr->w > 0 && hdr->h > 0 && hdr->w <= RDP_MAX_W && hdr->h <= RDP_MAX_H) {
                     uint32_t fw = hdr->w, fh = hdr->h;
                     buf.assign(shm + RDP_SHM_PIXELS, shm + RDP_SHM_PIXELS + size_t(fw) * fh * 4);
-                    if (hdr->seq == s1) { fs_.put(buf.data(), int(fw), int(fh), int(fw) * 4); seen = s1; }
+                    if (hdr->seq == s1) { fs_.put(buf.data(), int(fw), int(fh), int(fw) * 4); seen = s1; fw_ = int(fw); fh_ = int(fh); }
                 }
                 std::string st(hdr->state, strnlen(hdr->state, sizeof hdr->state)), dt(hdr->detail, strnlen(hdr->detail, sizeof hdr->detail));
                 if (!st.empty()) fs_.set(st, dt);
             }
+            { std::lock_guard<std::mutex> g(inMu_); if (in_) { CloseHandle(in_); in_ = nullptr; } }
             if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 0);
             WaitForSingleObject(pi.hProcess, 2000);
             DWORD code = 0; GetExitCodeProcess(pi.hProcess, &code);
@@ -99,7 +120,7 @@ private:
         std::string pw = def_.secret + "\n"; DWORD n = 0;
         WriteFile(wr, pw.data(), DWORD(pw.size()), &n, nullptr);
         SecureZeroMemory(&pw[0], pw.size());
-        CloseHandle(wr);
+        { std::lock_guard<std::mutex> g(inMu_); in_ = wr; }  // kept open for mouse and keyboard
         return true;
     }
 
@@ -108,6 +129,9 @@ private:
     HANDLE job_ = nullptr;
     std::thread th_;
     std::atomic<bool> stop_{false};
+    std::mutex inMu_;
+    HANDLE in_ = nullptr;
+    std::atomic<int> fw_{0}, fh_{0};
     FrameStore fs_;
 };
 
