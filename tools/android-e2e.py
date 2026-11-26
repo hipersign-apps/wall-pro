@@ -49,7 +49,8 @@ async def main():
     # 1. The control server, as on a controller (no engine: Chrome plays the room screen's part).
     subprocess.run(['rm', '-rf', DATA]); os.makedirs(DATA)
     env = dict(os.environ, WALLPRO_DATA=DATA, SharePath=os.path.abspath(APK))
-    srv = subprocess.Popen(['dotnet', 'server/bin/Release/net8.0/WallPro.Server.dll'], cwd=os.getcwd(), env=env,
+    env['ConsolePath'] = os.path.abspath('console')
+    srv = subprocess.Popen(['dotnet', 'bin/Release/net8.0/WallPro.Server.dll'], cwd=os.path.abspath('server'), env=env,
                            stdout=open('e2e-server.log', 'w'), stderr=subprocess.STDOUT)
     import http.cookiejar
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -73,6 +74,7 @@ async def main():
         rx = await b.new_page(viewport={'width': 1280, 'height': 720})
         await rx.goto(f'{BASE}/room-receiver.html?slot=1&t={token}')
         await rx.wait_for_timeout(1500)
+        print('room screen page:', await rx.evaluate("document.title + ' / video element: ' + !!document.getElementById('v')"), flush=True)
 
         # 3. The phone: install, allow screen capture for the test, open the share-page link.
         print(adb('install', '-r', '-g', APK, check=True).strip(), flush=True)
