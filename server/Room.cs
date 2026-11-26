@@ -69,7 +69,90 @@ public class Room
 
     public List<Presenter> Presenters
     {
-        get { lock (_lock) return _senders.Where(p => p?.Who != null).Select(p => p!.Who!).OrderBy(p => p.Slot).ToList(); }
+        get
+        {
+            lock (_lock)
+            {
+                var list = _senders.Where(p => p?.Who != null).Select(p => p!.Who!).ToList();
+                if (_airplay != null) list.Add(_airplay);
+                return list.OrderBy(p => p.Slot).ToList();
+            }
+        }
+    }
+
+    // ---------- AirPlay (iPhone, iPad, Mac) ----------
+    // The AirPlay helper (AirPlay.cs) reports devices; AirPlay is "screen 0" and shows as the r-airplay source.
+    Presenter? _airplay;
+    string? _airplayAdmitted;
+    int _airplayConnections;
+    /// <summary>Set by the AirPlay helper: drops the device that is mirroring (restarts the helper).</summary>
+    public Action? KickAirPlay;
+
+    /// <summary>A device asks to mirror. Answers at once, or after the host approves when approval is on.</summary>
+    public async Task<bool> AirPlayRequest(string name, string model)
+    {
+        name = string.IsNullOrWhiteSpace(name) ? (string.IsNullOrWhiteSpace(model) ? "iPhone or iPad" : model.Trim()) : name.Trim();
+        name = name[..Math.Min(40, name.Length)];
+        var from = "AirPlay" + (string.IsNullOrWhiteSpace(model) ? "" : $" ({model.Trim()})");
+        if (_store.Settings.RoomApprove)
+        {
+            var p = new Pending(Store.NewId("q"), name, from, DateTime.UtcNow, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+            lock (_lock) _pending[p.Id] = p;
+            _store.Touch("room");
+            // The device waits for the answer; UxPlay gives up after a minute.
+            var done = await Task.WhenAny(p.Answer.Task, Task.Delay(TimeSpan.FromSeconds(55)));
+            lock (_lock) _pending.Remove(p.Id);
+            _store.Touch("room");
+            if (done != p.Answer.Task || !p.Answer.Task.Result)
+            {
+                _store.Log(Actor.System, "Room", $"AirPlay from {name} was {(done == p.Answer.Task ? "declined" : "not answered")}");
+                return false;
+            }
+        }
+        lock (_lock) _airplayAdmitted = name;
+        if (_airplayConnections > 0) AirPlayStarted();
+        return true;
+    }
+
+    /// <summary>Number of open AirPlay connections, from the helper.</summary>
+    public void AirPlayConnections(int n)
+    {
+        bool start = false, stop = false;
+        lock (_lock)
+        {
+            _airplayConnections = n;
+            if (n > 0 && _airplay == null && _airplayAdmitted != null) start = true;
+            if (n == 0) { _airplayAdmitted = null; stop = _airplay != null; }
+        }
+        if (start) AirPlayStarted();
+        if (stop) AirPlayEnded();
+    }
+
+    /// <summary>The helper stopped (crash, settings change): nobody is mirroring any more.</summary>
+    public void AirPlayReset() { lock (_lock) { _airplayAdmitted = null; _airplayConnections = 0; } if (_airplay != null) AirPlayEnded(); }
+
+    void AirPlayStarted()
+    {
+        string name;
+        lock (_lock)
+        {
+            if (_airplay != null || _airplayAdmitted == null) return;
+            name = _airplayAdmitted;
+            _airplay = new Presenter(0, name, "AirPlay", DateTime.UtcNow);
+        }
+        _store.Log(new Actor("share", name, Roles.Operator), "Room", $"{name} started mirroring with AirPlay");
+        _store.Touch("room");
+        Wake();
+        ApplyLayout();
+    }
+
+    void AirPlayEnded()
+    {
+        Presenter? was; lock (_lock) { was = _airplay; _airplay = null; }
+        if (was == null) return;
+        _store.Log(new Actor("share", was.Name, Roles.Operator), "Room", $"{was.Name} stopped mirroring with AirPlay");
+        _store.Touch("room");
+        ApplyLayout();
     }
 
     // ---------- presenters ----------
@@ -161,6 +244,14 @@ public class Room
     // ---------- operator actions ----------
     public async Task Stop(int slot, Actor who, string reason = "The host stopped your share.")
     {
+        if (slot == 0)
+        {
+            Presenter? ap; lock (_lock) ap = _airplay;
+            if (ap == null) return;
+            _store.Log(who, "Room", $"Stopped {ap.Name}'s AirPlay mirroring");
+            KickAirPlay?.Invoke();
+            return;
+        }
         Peer? tx; lock (_lock) tx = slot is >= 1 and <= Slots ? _senders[slot] : null;
         if (tx == null) return;
         _store.Log(who, "Room", $"Stopped {tx.Who?.Name}'s share on screen {slot}");
@@ -170,7 +261,7 @@ public class Room
 
     public async Task EndMeeting(Actor who)
     {
-        for (int i = 1; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
+        for (int i = 0; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
         var s = _store.Settings;
         s.RoomCode = Store.NewCode();
         if (s.RoomLayout != "auto") s.RoomLayout = "auto";
@@ -239,7 +330,7 @@ public class Room
     {
         var st = _store.Settings;
         if (!st.RoomAuto && !force) return;
-        var shares = Presenters.Select(p => $"r-share{p.Slot}").ToList();
+        var shares = Presenters.Select(p => p.Slot == 0 ? "r-airplay" : $"r-share{p.Slot}").ToList();
         if (_wired && st.RoomHdmi != null) shares.Insert(0, st.RoomHdmi);  // the cable comes first
         var W = (double)_store.Wall.Width; var H = (double)_store.Wall.Height;
         var wins = new List<Win>();

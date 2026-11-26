@@ -12,6 +12,7 @@ by GitHub Actions. Current version: 0.4 (adds screen power control, phone and ta
 | Wall engine | `engine/` (C++17, Direct3D 11 / Direct2D) | Draws the layout across all monitors, plays sources, reports status, sends live preview images. Restarted automatically if it ever stops. |
 | Web console | `console/` (HTML/JS) | The operator and admin interface, served by the control server on port 8080. |
 | RDP helper | `engine/rdp-helper/` (C, FreeRDP 3) | One process per RDP session, sharing the screen with the engine through shared memory. |
+| AirPlay receiver | `airplay/` (UxPlay 1.74, GPLv3, built in MSYS2) | A separate program (`airplay\uxplay.exe`) that the server starts for meeting rooms: iPhones, iPads and Macs mirror with Screen Mirroring; it hands the video to the engine as H.264 RTP on `127.0.0.1:5300`. Source shipped in `airplay\source`. |
 | Installer | `installer/` (Inno Setup) | Installs everything, the GStreamer and WebView2 runtimes, firewall rules and start at logon. |
 
 The server owns all configuration; the engine only draws what it is sent over `127.0.0.1:5251`
@@ -57,6 +58,10 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   a laptop-cable HDMI input that joins the room layout when a picture arrives; idle screen sleep; email and
   webhook alerts when inputs, streams, the engine or screens fail and recover; layout background pictures,
   cross-fades between layouts and window rotation.
+- **0.5 AirPlay:** iPhones, iPads and Macs mirror their whole screen, with sound, to the meeting room from
+  Control Center → Screen Mirroring (no app, no Apple Bonjour install). The room name is the AirPlay name;
+  the first time in each meeting a device types the room code; host approval and Stop work as for browser
+  shares; one device mirrors at a time. Not certified by Apple.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
@@ -68,8 +73,8 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
-central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); full phone screen
-mirroring (AirPlay, Google Cast, Miracast or an app); meeting calendars; audio level meters; smooth video inside web pages
+central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); full screen
+mirroring for Android phones (Miracast or an app; Google Cast only through a Google TV device on an HDMI input); meeting calendars; audio level meters; smooth video inside web pages
 (web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 

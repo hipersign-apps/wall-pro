@@ -29,7 +29,7 @@ public class Commands
         "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
         "  DOC NEXT|PREV <doc> | DOC PAGE <n> <doc>   turn the pages of a PDF\n" +
         "  SCREENS ON|OFF|STATUS [ALL | name]   switch the physical screens\n" +
-        "  ROOM END | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT auto|full|side|quad|camera\n" +
+        "  ROOM END | ROOM STATUS | ROOM STOP <n> (0 = AirPlay) | ROOM LAYOUT auto|full|side|quad|camera\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
         "  AUDIO VOLUME <0-100>             master volume\n" +
@@ -91,7 +91,7 @@ public class Commands
                         return $"OK {(op == "APPROVE" ? "approved" : "declined")} {string.Join(", ", list.Select(p => p.Name))}";
                     }
                     case "STOP":
-                        if (!int.TryParse(args.Skip(1).FirstOrDefault(), out var sl)) return "ERR usage: ROOM STOP <1-4>";
+                        if (!int.TryParse(args.Skip(1).FirstOrDefault(), out var sl)) return "ERR usage: ROOM STOP <0-4> (0 = AirPlay)";
                         room.Stop(sl, who).GetAwaiter().GetResult(); return $"OK stopped screen {sl}";
                     case "LAYOUT":
                         var l = args.Skip(1).FirstOrDefault()?.ToLowerInvariant();
@@ -103,7 +103,7 @@ public class Commands
                         var wt = room.Waiting;
                         return $"OK code {_store.Settings.RoomCode}, {ps.Count} sharing" + (ps.Count > 0 ? ": " + string.Join(", ", ps.Select(p => $"{p.Slot} {p.Name}")) : "") +
                                (room.Wired ? ", laptop cable connected" : "") + (wt.Count > 0 ? $", waiting: {string.Join(", ", wt.Select(p => p.Name))}" : "");
-                    default: return "ERR usage: ROOM END | ROOM CODE | ROOM STATUS | ROOM STOP <n> | ROOM LAYOUT <mode> | ROOM APPROVE|DECLINE [name|ALL]";
+                    default: return "ERR usage: ROOM END | ROOM CODE | ROOM STATUS | ROOM STOP <n> (0 = AirPlay) | ROOM LAYOUT <mode> | ROOM APPROVE|DECLINE [name|ALL]";
                 }
             }
             case "DOC":

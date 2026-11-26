@@ -123,8 +123,36 @@ Write-Host ("room code {0}; sharing addresses: {1}" -f $room.code, ($room.urls -
 try { $h = Invoke-WebRequest "https://127.0.0.1:8443/share" -SkipCertificateCheck; Write-Host "HTTPS share page: $($h.StatusCode)" } catch { Write-Host "HTTPS share page failed: $_" }
 Start-Sleep -Seconds 10
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-4-room.jpg
+Write-Host "=== AirPlay receiver (0.5)"
+$room = Invoke-RestMethod "$base/api/room" -WebSession $s
+Write-Host ("AirPlay: installed={0} on={1} state={2}: {3}" -f $room.airplayInstalled, $room.airplay, $room.airplayStatus.state, $room.airplayStatus.detail)
+$room.airplayStatus.log | Select-Object -First 15 | ForEach-Object { Write-Host "  uxplay: $_" }
+Get-NetTCPConnection -State Listen -LocalPort 7000, 7001, 7100 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  listening on TCP $($_.LocalPort) (pid $($_.OwningProcess))" }
+Get-NetUDPEndpoint -LocalPort 5353, 6000, 6001, 7011 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  UDP $($_.LocalAddress):$($_.LocalPort) (pid $($_.OwningProcess))" }
+# The phone's side cannot run here, so play the helper's part: H.264 RTP into the engine's AirPlay port.
+$gl = if ($env:MSYS2_ROOT) { Join-Path $env:MSYS2_ROOT 'ucrt64\bin\gst-launch-1.0.exe' } else { '' }
+if ($gl -and (Test-Path $gl)) {
+  $wa = @(@{ src = 'r-airplay'; x = 0; y = 0; w = 3840; h = 2160; z = 1; cap = $true; fit = 'fit' })
+  $layA = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test AirPlay'; desc = ''; wins = $wa } | ConvertTo-Json -Depth 5)
+  Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $layA.id } | ConvertTo-Json) | Out-Null
+  Start-Sleep -Seconds 4
+  $env:GST_PLUGIN_SYSTEM_PATH_1_0 = Join-Path $env:MSYS2_ROOT 'ucrt64\lib\gstreamer-1.0'; $env:GST_REGISTRY_1_0 = "$env:RUNNER_TEMP\msys-gst-registry.bin"
+  $tx = Start-Process $gl -ArgumentList 'videotestsrc pattern=ball is-live=true ! video/x-raw,width=886,height=1920,framerate=30/1 ! x264enc tune=zerolatency key-int-max=30 ! rtph264pay config-interval=1 ! udpsink host=127.0.0.1 port=5300' -PassThru -WindowStyle Hidden
+  Remove-Item Env:GST_PLUGIN_SYSTEM_PATH_1_0, Env:GST_REGISTRY_1_0
+  Start-Sleep -Seconds 12
+  $stA = Invoke-RestMethod "$base/api/state" -WebSession $s
+  foreach ($x in $stA.engine.status.sources | Where-Object { $_.id -eq 'r-airplay' }) { Write-Host ("r-airplay  {0,-12} {1}" -f $x.state, $x.fmt) }
+  Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-6-airplay.jpg
+  # A phone whose screen does not change sends nothing: the picture must stay (no "lost" restart).
+  Stop-Process -Id $tx.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 14
+  $stA = Invoke-RestMethod "$base/api/state" -WebSession $s
+  foreach ($x in $stA.engine.status.sources | Where-Object { $_.id -eq 'r-airplay' }) { Write-Host ("r-airplay after 14 s of silence  {0,-12} {1}" -f $x.state, $x.fmt) }
+  Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-7-airplay-still.jpg
+} else { Write-Host "MSYS2 gst-launch not found; skipping the AirPlay video test" }
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
-Stop-Process -Name WallPro.Server, WallEngine, WallRdp -Force -ErrorAction SilentlyContinue
+Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

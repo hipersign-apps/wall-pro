@@ -51,6 +51,33 @@ jobs:
           cmake --build build/rdp --config Release
           if ($LASTEXITCODE -ne 0) { throw "WallRdp build failed" }
 
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        continue-on-error: true
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libplist
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-gst-plugins-ugly
+
+      - name: Build the AirPlay receiver (UxPlay, optional)
+        id: airplay
+        continue-on-error: true
+        shell: msys2 {0}
+        run: bash airplay/build-uxplay.sh
+
       - name: Publish the control server (self-contained, no .NET install needed)
         run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
 
@@ -60,6 +87,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/engine, dist/console | Out-Null
           Copy-Item build/engine/Release/WallEngine.exe dist/engine/
           if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
+          if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse
           Copy-Item THIRD-PARTY-NOTICES.md dist/
 
@@ -89,6 +117,8 @@ jobs:
         id: smoke
         continue-on-error: true
         shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           if (Test-Path deps/gstreamer-runtime.msi) { Start-Process msiexec -ArgumentList '/i', 'deps\gstreamer-runtime.msi', '/qn', 'ADDLOCAL=ALL' -Wait }
           ./tools/smoke-test.ps1
@@ -97,10 +127,11 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $ver = "0.4.$env:GITHUB_RUN_NUMBER"
+          $ver = "0.5.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
           $defs = @("/DAppVersion=$ver")
           if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }
+          if (Test-Path dist/airplay/uxplay.exe) { $defs += "/DWithAirPlay" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @defs installer/WallPro.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 

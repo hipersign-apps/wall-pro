@@ -30,10 +30,10 @@ public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
         Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle",
-        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome };
+        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome", AirPlay = "airplay";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome, AirPlay };
     /// <summary>Built in for meeting rooms; created on start, never added or deleted by hand.</summary>
-    public static bool Room(string t) => t is Share or Welcome;
+    public static bool Room(string t) => t is Share or Welcome or AirPlay;
     /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
     public static bool Generated(string t) => t is Pattern or Clock or Ticker;
     public static string Label(string t) => t switch
@@ -41,7 +41,7 @@ public static class SourceTypes
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
         Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
         Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document",
-        Share => "Wireless share", Welcome => "Welcome screen", _ => t
+        Share => "Wireless share", Welcome => "Welcome screen", AirPlay => "AirPlay", _ => t
     };
 }
 
@@ -192,6 +192,10 @@ public class Settings
     public bool RoomScreens { get; set; }
     /// <summary>0.4: minutes with nobody presenting before the screens switch off (0 = never).</summary>
     public int RoomSleepMin { get; set; }
+    /// <summary>iPhones, iPads and Macs can mirror with AirPlay (Screen Mirroring) to this room.</summary>
+    public bool RoomAirplay { get; set; } = true;
+    /// <summary>AirPlay asks for the room's sharing code the first time a device connects in each meeting.</summary>
+    public bool RoomAirplayCode { get; set; } = true;
 
     // ---------- alerts (0.4) ----------
     public string AlertTo { get; set; } = "";

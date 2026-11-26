@@ -51,6 +51,8 @@ public class Store
         for (int i = 1; i <= 4; i++)
             if (!Sources.Any(x => x.Id == $"r-share{i}"))
                 SaveSourceRaw(new Source { Id = $"r-share{i}", Name = $"Wireless share {i}", Type = SourceTypes.Share, Addr = i.ToString(), Fmt = "Laptop screen shared from a browser" });
+        if (!Sources.Any(x => x.Id == "r-airplay"))
+            SaveSourceRaw(new Source { Id = "r-airplay", Name = "AirPlay", Type = SourceTypes.AirPlay, Addr = AirPlayVideoPort.ToString(), Fmt = "iPhone, iPad or Mac screen mirroring" });
         if (!Layouts.Any(l => l.Id == "L-room"))
         {
             var l = new Layout { Id = "L-room", Name = "Meeting room", Desc = "Changes by itself as presenters share", Wins = { new Win { Id = NewId("w"), Src = "r-welcome", X = 0, Y = 0, W = Wall.Width, H = Wall.Height, Z = 1, Cap = false } } };
@@ -61,6 +63,8 @@ public class Store
         if (string.IsNullOrEmpty(Settings.RoomToken)) { Settings.RoomToken = NewKey(); changed = true; }
         if (changed) Put("settings", "main", Settings);
     }
+    /// <summary>Local UDP port on which the AirPlay helper hands the engine its video.</summary>
+    public const int AirPlayVideoPort = 5300;
     public static string NewCode() => RandomNumberGenerator.GetInt32(1000, 10000).ToString();
 
     SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }

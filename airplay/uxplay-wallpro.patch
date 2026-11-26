@@ -1,0 +1,117 @@
+diff --git a/uxplay.cpp b/uxplay.cpp
+index 38dd417..e349c37 100644
+--- a/uxplay.cpp
++++ b/uxplay.cpp
+@@ -66,6 +66,10 @@
+ # endif
+ #endif
+ 
++#include <thread>
++#include <mutex>
++#include <condition_variable>
++#include <map>
+ #include "lib/raop.h"
+ #include "lib/stream.h"
+ #include "lib/logger.h"
+@@ -300,6 +304,47 @@ static void log(int level, const char* format, ...) {
+ #define LOGW(...) log(LOGGER_WARNING, __VA_ARGS__)
+ #define LOGE(...) log(LOGGER_ERR, __VA_ARGS__)
+ 
++/* ---- Hipersign Wall Pro control (active only when UXPLAY_WALLPRO=1) ----
++   Wall Pro runs UxPlay as a helper and talks to it over stdin/stdout:
++     out "@@WALLPRO request <id>\t<name>\t<model>"   a device asks to mirror
++     in  "@@ admit <id>" / "@@ deny <id>"              the host's answer (60 s, then deny)
++     out "@@WALLPRO connections <n>"                   open AirPlay connections
++     out "@@WALLPRO pin <nnnn>"                        pin shown when a device pairs     */
++static bool wallpro = false;
++static std::mutex wp_mu;
++static std::condition_variable wp_cv;
++static std::map<std::string, int> wp_answers;   /* 1 admit, 0 deny */
++static void wallpro_out(const char *fmt, ...) {
++    va_list ap; va_start(ap, fmt);
++    std::lock_guard<std::mutex> g(wp_mu);
++    fputs("@@WALLPRO ", stdout); vprintf(fmt, ap); fputs("\n", stdout); fflush(stdout);
++    va_end(ap);
++}
++static void wallpro_reader() {
++    char line[512];
++    while (fgets(line, sizeof line, stdin)) {
++        std::string l(line);
++        while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
++        int ans = -1; std::string id;
++        if (l.rfind("@@ admit ", 0) == 0) { ans = 1; id = l.substr(9); }
++        else if (l.rfind("@@ deny ", 0) == 0) { ans = 0; id = l.substr(8); }
++        if (ans < 0) continue;
++        { std::lock_guard<std::mutex> g(wp_mu); wp_answers[id] = ans; }
++        wp_cv.notify_all();
++    }
++}
++static bool wallpro_ask(const char *id, const char *name, const char *model) {
++    std::string key = id ? id : "(none)";
++    { std::lock_guard<std::mutex> g(wp_mu); wp_answers.erase(key); }
++    wallpro_out("request %s\t%s\t%s", key.c_str(), name ? name : "", model ? model : "");
++    std::unique_lock<std::mutex> lk(wp_mu);
++    bool got = wp_cv.wait_for(lk, std::chrono::seconds(60), [&]{ return wp_answers.count(key) > 0; });
++    bool ok = got && wp_answers[key] == 1;
++    wp_answers.erase(key);
++    return ok;
++}
++
++
+ #ifdef DBUS
+ static void dbus_screensaver_inhibiter(bool inhibit) {
+     g_assert(inhibit != dbus_last_message);
+@@ -2709,6 +2754,7 @@ extern "C" int video_set_codec_and_size(void *cls, video_codec_t codec, unsigned
+ }
+ 
+ extern "C" void display_pin(void *cls, char *pin) {
++    if (wallpro) wallpro_out("pin %s", pin);
+     int margin = 10;
+     int spacing = 3;
+     char *image = create_pin_display(pin, margin, spacing);
+@@ -2750,6 +2796,7 @@ extern "C" void export_dacp(void *cls, const char *active_remote, const char *da
+ extern "C" void conn_init (void *cls) {
+     open_connections++;
+     LOGD("Open connections: %i", open_connections);
++    if (wallpro) wallpro_out("connections %u", open_connections);
+     //video_renderer_update_background(1);
+ }
+ 
+@@ -2757,6 +2804,7 @@ extern "C" void conn_destroy (void *cls) {
+     //video_renderer_update_background(-1);
+     open_connections--;
+     LOGD("Open connections: %i", open_connections);
++    if (wallpro) wallpro_out("connections %u", open_connections);
+     if (open_connections == 0) {
+         remote_clock_offset = 0;
+         if (use_audio) {
+@@ -2808,12 +2856,16 @@ extern "C" void report_client_request(void *cls, char *deviceid, char * model, c
+         *admit = true;
+     }
+     if (!deviceid) {
++        if (*admit && wallpro) *admit = wallpro_ask(NULL, name, model);
+         return;
+     }
+     if (check_blocked_client(deviceid)) {
+         *admit = false;
+         LOGI("*** attempt to connect by blocked client (clientID %s): DENIED\n", deviceid);
+     }
++    if (*admit && wallpro) {
++        *admit = wallpro_ask(deviceid, name, model);
++    }
+     // Pass device model to renderer for device frame display
+     if (*admit && use_video) {
+         video_renderer_set_device_model(model, name);
+@@ -3420,6 +3472,12 @@ int main (int argc, char *argv[]) {
+     std::vector<char> server_hw_addr;
+     std::string config_file = "";
+ 
++    if (getenv("UXPLAY_WALLPRO") && !strcmp(getenv("UXPLAY_WALLPRO"), "1")) {
++        wallpro = true;
++        setvbuf(stdout, NULL, _IONBF, 0);   /* Wall Pro reads the log line by line */
++        std::thread(wallpro_reader).detach();
++    }
++
+ #ifdef _WIN32
+     /* initialise Windows kernel qpc frequency for recv timestamping */
+     ntp_global_init();

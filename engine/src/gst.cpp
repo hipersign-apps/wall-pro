@@ -153,6 +153,13 @@ private:
         if (def_.type == "desktop")  // two ways to get the picture out of the GPU; the second is tried if the first fails
             return capture_ + (deskTry_ % 2 == 0 ? " ! d3d11download" : " ! d3d11convert ! video/x-raw(memory:D3D11Memory),format=BGRA ! d3d11download") +
                    " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
+        if (def_.type == "airplay") {
+            // The AirPlay helper (uxplay.exe) sends the phone's decrypted H.264 as RTP to this local port.
+            int port = atoi(uri.c_str()); if (port <= 0) port = 5300;
+            return "udpsrc address=127.0.0.1 port=" + std::to_string(port) + " buffer-size=4194304"
+                   " caps=\"application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96\""
+                   " ! rtpjitterbuffer latency=60 drop-on-latency=true ! rtph264depay ! h264parse ! decodebin" + vtail + " sync=false";
+        }
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
@@ -220,7 +227,9 @@ private:
         a.set_state(pipe, GST_STATE_PLAYING);
         std::string why;
         auto lastFrame = std::chrono::steady_clock::now();
-        bool live = def_.type != "media" && def_.type != "desktop";  // a still desktop sends no new frames
+        // A still desktop sends no new frames, and nor does a phone whose screen is not changing (AirPlay).
+        bool live = def_.type != "media" && def_.type != "desktop" && def_.type != "airplay";
+        if (def_.type == "airplay") set("nosignal", "Waiting for an iPhone, iPad or Mac (AirPlay)");
         while (!stop_) {
             if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
                 GstCaps* caps = a.sample_caps(smp);

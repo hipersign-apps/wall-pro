@@ -3,11 +3,12 @@
 ;   {app}\server\WallPro.Server.exe   control server + web console host, starts at logon
 ;   {app}\engine\WallEngine.exe       wall renderer, started and watched by the server
 ;   {app}\console\                    web console files
+;   {app}\airplay\uxplay.exe          AirPlay receiver (UxPlay, GPLv3, separate program; source in {app}\airplay\source)
 ;   C:\ProgramData\Hipersign\WallPro  database, media, logs (kept on uninstall)
 
 #define AppName "Hipersign Wall Pro"
 #ifndef AppVersion
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.5.0"
 #endif
 
 [Setup]
@@ -44,6 +45,9 @@ Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignor
 Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
 Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef WithAirPlay
+Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
+#endif
 #ifdef WithGStreamer
 Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{tmp}"; Flags: deleteafterinstall
 #endif
@@ -67,6 +71,10 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro sharing"" dir=in action=allow protocol=TCP localport=8443"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
+#ifdef WithAirPlay
+; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro AirPlay"" dir=in action=allow program=""{app}\airplay\uxplay.exe"" enable=yes"; Flags: runhidden
+#endif
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
 Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
 
@@ -74,6 +82,8 @@ Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: 
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallEngine.exe"; Flags: runhidden; RunOnceId: "KillEngine"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallRdp.exe"; Flags: runhidden; RunOnceId: "KillRdp"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM uxplay.exe"; Flags: runhidden; RunOnceId: "KillAirPlay"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro AirPlay"""; Flags: runhidden; RunOnceId: "FwAirPlay"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden; RunOnceId: "FwConsole"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro sharing"""; Flags: runhidden; RunOnceId: "FwSharing"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
@@ -102,5 +112,6 @@ begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallPro.Server.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallEngine.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WallRdp.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM uxplay.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
   end;
 end;

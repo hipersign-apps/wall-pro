@@ -61,6 +61,8 @@ builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
 builder.Services.AddSingleton<ScreenControl>();
 builder.Services.AddHostedService<RoomTicker>();
+builder.Services.AddSingleton<AirPlay>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -77,6 +79,7 @@ var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
 var screens = app.Services.GetRequiredService<ScreenControl>();
+var airplay = app.Services.GetRequiredService<AirPlay>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
@@ -313,7 +316,10 @@ object RoomView(bool full) => new
     waiting = full ? room.Waiting.Select(p => new { p.Id, p.Name, p.From }) : null,
     wired = room.Wired, approve = store.Settings.RoomApprove, hdmi = full ? store.Settings.RoomHdmi : null,
     screens = full ? store.Settings.RoomScreens : (bool?)null, sleepMin = full ? store.Settings.RoomSleepMin : (int?)null,
-    auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null
+    auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null,
+    airplay = store.Settings.RoomAirplay && airplay.Installed, airplayCode = store.Settings.RoomAirplayCode,
+    airplayOn = full ? store.Settings.RoomAirplay : (bool?)null, airplayInstalled = airplay.Installed,
+    airplayStatus = full ? airplay.Status() : null
 };
 bool RoomTokenOk(string? t) => t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(store.Settings.RoomToken));
 app.MapGet("/room/info", (HttpContext c, string? t) =>
@@ -339,6 +345,8 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
         if (b.TryGetProperty("hdmi", out var hd)) { var id = hd.GetString(); s.RoomHdmi = store.Sources.Any(x => x.Id == id && x.Type == SourceTypes.Hdmi) ? id : null; what.Add("laptop cable input"); }
         if (b.TryGetProperty("screens", out var sc)) { s.RoomScreens = sc.GetBoolean(); what.Add("screen power"); }
         if (b.TryGetProperty("sleepMin", out var sm)) { s.RoomSleepMin = Math.Clamp(sm.GetInt32(), 0, 720); what.Add("idle sleep"); }
+        if (b.TryGetProperty("airplay", out var apo)) { s.RoomAirplay = apo.GetBoolean(); what.Add(s.RoomAirplay ? "AirPlay on" : "AirPlay off"); }
+        if (b.TryGetProperty("airplayCode", out var apc)) { s.RoomAirplayCode = apc.GetBoolean(); what.Add(s.RoomAirplayCode ? "AirPlay asks for the code" : "AirPlay without code"); }
     }
     store.SaveSettings(s);
     if (what.Count > 0) store.Log(a, "Room", "Room settings: " + string.Join(", ", what));
@@ -356,7 +364,7 @@ app.MapPost("/api/room/code", (HttpContext c) => { var a = Who(c); if (a is not 
 app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
-    await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : 0, a);
+    await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : -1, a);
     return Results.Ok(RoomView(true));
 });
 app.Map("/ws/share", async (HttpContext c) =>

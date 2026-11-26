@@ -18,6 +18,7 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 .code{font-size:13vh;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;line-height:1}
 .url{font-size:2.5vh;color:#cfd7e6;word-break:break-all}
 #qr{background:#fff;border-radius:2vh;padding:1.6vh;line-height:0}#qr svg{width:24vh;height:24vh}
+.ap{font-size:2.2vh;color:#b8c3d9;max-width:34ch;line-height:1.4}.ap b{color:#eef1f6}
 .who{position:absolute;left:8vw;bottom:5vh;font-size:2.2vh;color:#9aa6bd}
 </style></head>
 <body>
@@ -25,7 +26,7 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
 <div class="wrap">
   <div><h1 id="name">Meeting room</h1><div class="msg" id="msg"></div><div class="wifi" id="wifi" hidden></div></div>
-  <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div></div>
+  <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div><div class="ap" id="ap" hidden></div></div>
 </div>
 <div class="who" id="who"></div>
 <script>
@@ -47,6 +48,8 @@ async function load() {
       $('msg').textContent = i.message || '';
       $('wifi').hidden = !i.wifi; $('wifi').innerHTML = i.wifi ? 'Wi-Fi: <b></b>' : ''; if (i.wifi) $('wifi').querySelector('b').textContent = i.wifi;
       $('code').textContent = i.code || '----';
+      $('ap').hidden = !i.airplay;
+      if (i.airplay) { $('ap').innerHTML = 'iPhone, iPad or Mac: <b>Screen Mirroring</b> → <b></b>'; $('ap').querySelectorAll('b')[1].textContent = i.name || 'Meeting room'; }
       const url = (i.urls && i.urls[0]) || '';
       $('url').textContent = url ? url.replace(/^https:\/\//, '') : 'Sharing needs the HTTPS port';
       const full = url ? `${url}?code=${i.code}` : '';
