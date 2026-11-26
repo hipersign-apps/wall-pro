@@ -158,11 +158,8 @@ public class EngineLink : BackgroundService
                 wins.Add(new
                 {
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? s.Name : null, border = w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
-                    src = new
-                    {
-                        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom,
-                        s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice
-                    }
+                    fit = w.Fit, opacity = w.Opacity,
+                    src = SrcDef(s, true)
                 });
             }
         return new
@@ -175,6 +172,17 @@ public class EngineLink : BackgroundService
             windows = wins
         };
     }
+
+    object SrcDef(Source s, bool withItems) => new
+    {
+        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom,
+        s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice,
+        s.Color, s.Bg, s.Speed, s.Interval,
+        // A source cycle carries the sources it shows, so the engine can keep them all running.
+        items = withItems && s.Type == SourceTypes.Cycle
+            ? s.Items.Select(id => _store.Sources.FirstOrDefault(x => x.Id == id)).Where(x => x != null && x.Type != SourceTypes.Cycle).Select(x => SrcDef(x!, false)).ToList()
+            : null
+    };
 
     string UriFor(Source s) => s.Type switch
     {

@@ -95,7 +95,7 @@ void Renderer::resize() {
 void Renderer::applyAudio(const Scene& sc) {
     // A source plays sound when at least one of its windows has audio on and the master is not muted.
     std::map<std::string, bool> want;
-    for (const WinDef& w : sc.windows) if (w.audio) want[w.src.id] = true;
+    for (const WinDef& w : sc.windows) if (w.audio) want[shown(w).id] = true;
     const double level = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
     for (auto& [id, sl] : slots_)
         if (sl.live) sl.live->setAudio(!sc.masterMute && want.count(id) > 0, level);
@@ -130,18 +130,72 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy);
     dc->SetTransform(m);
     brush_->SetColor(hexColor(sc.bg)); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get());
-    for (const WinDef& w : sc.windows) {
-        D2D1_RECT_F r = D2D1::RectF(float(w.x), float(w.y), float(w.x + w.w), float(w.y + w.h));
-        dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
-        drawWindow(dc, sc, w, r);
-        dc->PopAxisAlignedClip();
+    if (sc.bezel > 0 && (sc.cols > 1 || sc.rows > 1) && !forSnapshot) {
+        // Bezel compensation: the layout is stretched over a canvas that includes the hidden strips behind
+        // the display frames, and each display shows only its own part of it, so lines stay straight.
+        const float B = float(sc.bezel);
+        const float sx = (W + (sc.cols - 1) * B) / W, sy = (H + (sc.rows - 1) * B) / H;
+        for (int row = 0; row < sc.rows; ++row)
+            for (int col = 0; col < sc.cols; ++col) {
+                dc->SetTransform(m);
+                dc->PushAxisAlignedClip(D2D1::RectF(float(col * sc.dw), float(row * sc.dh), float((col + 1) * sc.dw), float((row + 1) * sc.dh)), D2D1_ANTIALIAS_MODE_ALIASED);
+                dc->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) * D2D1::Matrix3x2F::Translation(-col * B, -row * B) * m);
+                drawLayer(dc, sc);
+                dc->SetTransform(m);
+                dc->PopAxisAlignedClip();
+            }
+    } else {
+        drawLayer(dc, sc);
     }
+    dc->SetTransform(m);
     // In the preview window, faint lines show where the physical displays meet.
     if (!forSnapshot && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - W) > 1)) {
         brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
         for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.dw), 0), D2D1::Point2F(float(c * sc.dw), H), brush_.get(), 2 / s);
         for (int r = 1; r < sc.rows; ++r) dc->DrawLine(D2D1::Point2F(0, float(r * sc.dh)), D2D1::Point2F(W, float(r * sc.dh)), brush_.get(), 2 / s);
     }
+}
+
+const SourceDef& Renderer::shown(const WinDef& w) {
+    if (w.src.type != "cycle" || w.src.items.empty()) return w.src;
+    const auto n = w.src.items.size();
+    const auto i = size_t(nowSeconds() / std::max(1, w.src.interval)) % n;
+    return w.src.items[i];
+}
+
+static bool needsSlot(const SourceDef& d) { return d.type != "pattern" && d.type != "image" && d.type != "clock" && d.type != "ticker" && d.type != "cycle"; }
+
+void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
+    for (const WinDef& w : sc.windows) {
+        // Keep every source of a cycle running, so the switch to the next one is instant.
+        if (w.src.type == "cycle") for (const SourceDef& c : w.src.items) if (needsSlot(c)) slot(c);
+        D2D1_RECT_F r = D2D1::RectF(float(w.x), float(w.y), float(w.x + w.w), float(w.y + w.h));
+        dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+        const bool layer = w.opacity < 0.999f;
+        if (layer) dc->PushLayer(D2D1::LayerParameters1(r, nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), w.opacity), nullptr);
+        drawWindow(dc, sc, w, r);
+        if (layer) dc->PopLayer();
+        dc->PopAxisAlignedClip();
+    }
+}
+
+// Draws a picture into the window: stretched, fitted with bars, or filling the window and cropped.
+void Renderer::drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode) {
+    D2D1_SIZE_F bs = bmp->GetSize();
+    D2D1_RECT_F src = D2D1::RectF(float(bs.width * w.crop[0] / 100), float(bs.height * w.crop[1] / 100),
+                                  float(bs.width * (1 - w.crop[2] / 100)), float(bs.height * (1 - w.crop[3] / 100)));
+    const float sw = src.right - src.left, sh = src.bottom - src.top, rw = r.right - r.left, rh = r.bottom - r.top;
+    D2D1_RECT_F dst = r;
+    if (w.fit == "fit" && sw > 0 && sh > 0) {
+        const float k = std::min(rw / sw, rh / sh), dw = sw * k, dh = sh * k;
+        brush_->SetColor(D2D1::ColorF(0, 0, 0, 1)); dc->FillRectangle(r, brush_.get());
+        dst = D2D1::RectF(r.left + (rw - dw) / 2, r.top + (rh - dh) / 2, r.left + (rw + dw) / 2, r.top + (rh + dh) / 2);
+    } else if (w.fit == "fill" && sw > 0 && sh > 0) {
+        const float k = std::max(rw / sw, rh / sh), vw = rw / k, vh = rh / k;
+        const float cx = (src.left + src.right) / 2, cy = (src.top + src.bottom) / 2;
+        src = D2D1::RectF(cx - vw / 2, cy - vh / 2, cx + vw / 2, cy + vh / 2);
+    }
+    dc->DrawBitmap(bmp, &dst, 1.0f, mode, &src, nullptr);
 }
 
 Renderer::Slot& Renderer::slot(const SourceDef& d) {
@@ -156,9 +210,17 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
 }
 
 void Renderer::dropSourcesNotIn(const Scene& sc) {
+    for (auto it = cycleState_.begin(); it != cycleState_.end();) {
+        bool used = false;
+        for (auto& w : sc.windows) if (w.src.id == it->first) used = true;
+        if (!used) it = cycleState_.erase(it); else ++it;
+    }
     for (auto it = slots_.begin(); it != slots_.end();) {
         bool used = false;
-        for (auto& w : sc.windows) if (w.src.id == it->first && (w.src == it->second.def)) used = true;
+        for (auto& w : sc.windows) {
+            if (w.src.id == it->first && (w.src == it->second.def)) used = true;
+            for (auto& c : w.src.items) if (c.id == it->first && c == it->second.def) used = true;
+        }
         if (!used) it = slots_.erase(it); else ++it;
     }
 }
@@ -189,28 +251,36 @@ static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* 
 }
 
 void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r) {
+    if (w.src.type == "cycle") {
+        if (w.src.items.empty()) { drawSlate(dc, r, L"Nothing to cycle", L"Add sources to this cycle", false); cycleState_[w.src.id] = "error"; return; }
+        WinDef child = w;
+        child.src = shown(w);
+        if (!w.caption.empty()) child.caption = w.caption + " \xC2\xB7 " + child.src.name;
+        auto it = slots_.find(child.src.id);
+        cycleState_[w.src.id] = needsSlot(child.src) ? (it != slots_.end() && it->second.live ? it->second.live->state() : "connecting") : "playing";
+        drawWindow(dc, sc, child, r);
+        return;
+    }
     const std::string& t = w.src.type;
     const float ww = r.right - r.left, wh = r.bottom - r.top;
     if (t == "pattern") {
         drawPattern(dc, sc, w, r);
+    } else if (t == "clock") {
+        drawClock(dc, w, r);
+    } else if (t == "ticker") {
+        drawTicker(dc, w, r);
     } else if (t == "image") {
         auto it = images_.find(w.src.uri);
         if (it == images_.end()) { std::string err; images_[w.src.uri] = loadImage(wic_.get(), dc, w.src.uri, err); imageErr_[w.src.uri] = err; it = images_.find(w.src.uri); }
         if (it->second) {
-            D2D1_SIZE_F is = it->second->GetSize();
-            D2D1_RECT_F src = D2D1::RectF(float(is.width * w.crop[0] / 100), float(is.height * w.crop[1] / 100),
-                                          float(is.width * (1 - w.crop[2] / 100)), float(is.height * (1 - w.crop[3] / 100)));
-            dc->DrawBitmap(it->second.get(), &r, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src, nullptr);
+            drawBitmapShaped(dc, it->second.get(), w, r, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         } else drawSlate(dc, r, L"Image unavailable", widen(imageErr_[w.src.uri]), false);
     } else {
         ID2D1Bitmap1* bmp = bitmapFor(dc, w.src);
         Slot& sl = slots_[w.src.id];
         std::string st = sl.live ? sl.live->state() : "error";
         if (bmp) {
-            D2D1_SIZE_F bs = bmp->GetSize();
-            D2D1_RECT_F src = D2D1::RectF(float(bs.width * w.crop[0] / 100), float(bs.height * w.crop[1] / 100),
-                                          float(bs.width * (1 - w.crop[2] / 100)), float(bs.height * (1 - w.crop[3] / 100)));
-            dc->DrawBitmap(bmp, &r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, &src, nullptr);
+            drawBitmapShaped(dc, bmp, w, r, D2D1_INTERPOLATION_MODE_LINEAR);
             if (st != "playing") {  // keep the last picture, dimmed, while reconnecting
                 brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.55f)); dc->FillRectangle(r, brush_.get());
                 drawText(dc, L"Reconnecting…", r, std::max(18.f, wh * 0.05f), kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -273,6 +343,55 @@ void Renderer::drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstri
             dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * float(cos(a)), y + rad * float(sin(a))), fs * 0.09f, fs * 0.09f), brush_.get());
         }
     }
+}
+
+void Renderer::drawClock(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r) {
+    static const wchar_t* days[] = {L"Sunday", L"Monday", L"Tuesday", L"Wednesday", L"Thursday", L"Friday", L"Saturday"};
+    static const wchar_t* months[] = {L"January", L"February", L"March", L"April", L"May", L"June", L"July", L"August", L"September", L"October", L"November", L"December"};
+    const float ww = r.right - r.left, wh = r.bottom - r.top;
+    brush_->SetColor(hexColor(w.src.bg)); dc->FillRectangle(r, brush_.get());
+    SYSTEMTIME t; GetLocalTime(&t);
+    wchar_t tm[32], dt[96];
+    if (w.src.uri == "seconds") swprintf(tm, 32, L"%02u:%02u:%02u", t.wHour, t.wMinute, t.wSecond);
+    else swprintf(tm, 32, L"%02u:%02u", t.wHour, t.wMinute);
+    swprintf(dt, 96, L"%ls, %u %ls %u", days[t.wDayOfWeek % 7], t.wDay, months[(t.wMonth + 11) % 12], t.wYear);
+    const D2D1_COLOR_F c = hexColor(w.src.color), muted = hexColor(w.src.color, 0.72f);
+    if (w.src.uri == "date") {
+        drawText(dc, dt, r, std::min(wh * 0.4f, ww / 13.f), c, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    } else if (w.src.uri == "datetime") {
+        const float big = std::min(wh * 0.5f, ww / (w.src.uri == "seconds" ? 5.f : 3.4f));
+        drawText(dc, tm, D2D1::RectF(r.left, r.top, r.right, r.top + wh * 0.68f), big, c, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_FAR);
+        drawText(dc, dt, D2D1::RectF(r.left, r.top + wh * 0.68f, r.right, r.bottom), std::min(wh * 0.14f, ww / 16.f), muted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    } else {
+        drawText(dc, tm, r, std::min(wh * 0.62f, ww / (w.src.uri == "seconds" ? 4.6f : 3.0f)), c, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
+}
+
+void Renderer::drawTicker(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r) {
+    static std::map<std::wstring, Com<IDWriteTextLayout>> cache;
+    const float ww = r.right - r.left, wh = r.bottom - r.top;
+    brush_->SetColor(hexColor(w.src.bg)); dc->FillRectangle(r, brush_.get());
+    const int fs = std::max(12, int(wh * 0.55f));
+    const std::wstring text = widen(w.src.uri);
+    const std::wstring key = text + L"\x1f" + std::to_wstring(fs);
+    auto& lay = cache[key];
+    if (!lay) {
+        if (cache.size() > 64) { cache.clear(); }
+        Com<IDWriteTextFormat> f;
+        dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, float(fs), L"en-us", f.put());
+        if (!f) return;
+        f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        dw_->CreateTextLayout(text.c_str(), UINT32(text.size()), f.get(), 100000.f, float(fs) * 1.5f, cache[key].put());
+    }
+    auto& l2 = cache[key];
+    if (!l2) return;
+    DWRITE_TEXT_METRICS tm{}; l2->GetMetrics(&tm);
+    // Scrolls right to left; the next pass starts as soon as the text has fully left the window.
+    const double period = (tm.widthIncludingTrailingWhitespace + ww) / std::max(10, w.src.speed);
+    const double t = fmod(nowSeconds(), period);
+    const float x = r.right - float(t * w.src.speed);
+    brush_->SetColor(hexColor(w.src.color));
+    dc->DrawTextLayout(D2D1::Point2F(x, r.top + (wh - tm.height) / 2), l2.get(), brush_.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void Renderer::drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r) {
@@ -339,6 +458,8 @@ json Renderer::sourceStates() const {
         std::string st = sl.live->state();
         a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}});
     }
+    for (auto& [id, st] : cycleState_)
+        a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", "Cycling"}, {"audio", false}});
     return a;
 }
 

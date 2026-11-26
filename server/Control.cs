@@ -24,6 +24,7 @@ public class Commands
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
+        "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
         "  WALL CLEAR                       remove every window\n" +
         "  ENGINE RESTART                   restart the wall engine\n" +
         "  AUDIO VOLUME <0-100>             master volume\n" +
@@ -51,6 +52,16 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "TOUR":
+            {
+                if (who.Level < 1) return "ERR NotAllowed";
+                var on = args.FirstOrDefault()?.ToUpperInvariant();
+                if (on is not ("START" or "STOP")) return "ERR usage: TOUR START | TOUR STOP";
+                if (on == "START" && _store.Settings.TourLayouts.Count(id => _store.Layouts.Any(l => l.Id == id)) < 2) return "ERR choose at least two tour layouts first";
+                _store.Settings.TourOn = on == "START"; _store.SaveSettings(_store.Settings);
+                _store.Log(who, "Layout", on == "START" ? "Layout tour started" : "Layout tour stopped");
+                return "OK tour " + (on == "START" ? "started" : "stopped");
+            }
             case "STATUS":
             {
                 var lay = _store.OnWallLayout;
@@ -69,6 +80,7 @@ public class Commands
                     : _store.Layouts.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
                       ?? _store.Layouts.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));
                 if (lay == null || q.Length == 0) return $"ERR LayoutNotFound \"{q}\"";
+                _store.StopTour(who);
                 _store.SetOnWall(lay.Id);
                 _store.Log(who, "Layout", $"Recalled {lay.Name}");
                 return $"OK recalled \"{lay.Name}\"";
@@ -263,6 +275,35 @@ public class Scheduler : BackgroundService
                 _store.Log(Actor.System, "Schedule", $"Ran \"{lay.Name}\" {s.Days} {s.Time}");
             }
             await Task.Delay(15000, ct).ContinueWith(_ => { });
+        }
+    }
+}
+
+/// <summary>Layout tour: recalls the chosen layouts in turn while it is on.</summary>
+public class TourRunner : BackgroundService
+{
+    readonly Store _store;
+    public TourRunner(Store store) => _store = store;
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var next = DateTime.UtcNow;
+        while (!ct.IsCancellationRequested)
+        {
+            var st = _store.Settings;
+            if (!st.TourOn) next = DateTime.UtcNow;  // the first step happens as soon as the tour starts
+            else if (DateTime.UtcNow >= next)
+            {
+                var ids = st.TourLayouts.Where(id => _store.Layouts.Any(l => l.Id == id)).ToList();
+                if (ids.Count < 2) { st.TourOn = false; _store.SaveSettings(st); _store.Log(Actor.System, "Layout", "Layout tour stopped: fewer than two layouts left", "Warning"); }
+                else
+                {
+                    var i = ids.IndexOf(st.OnWall);
+                    _store.SetOnWall(ids[(i + 1) % ids.Count]);
+                    next = DateTime.UtcNow.AddSeconds(Math.Clamp(st.TourSec, 5, 86400));
+                }
+            }
+            await Task.Delay(500, ct).ContinueWith(_ => { });
         }
     }
 }

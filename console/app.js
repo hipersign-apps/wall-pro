@@ -4,9 +4,10 @@
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b' };
-const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST' };
-const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test' };
+const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5' };
+const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE' };
+const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams' };
+const GENERATED = ['pattern', 'clock', 'ticker'];
 const ICON = {
   wall: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M12 4v14M3 11h18"/>',
   sources: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>',
@@ -22,9 +23,9 @@ const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]
 const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 
 let D = null;                 // state from the server
-const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
+const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
 try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap })); } catch (e) { } };
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------
@@ -160,8 +161,8 @@ function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
   return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap">${esc(winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
 }
-const stateLabel = s => s.type === 'pattern' ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
-const stateClass = s => s.type === 'pattern' || s.state === 'playing' || (s.state === 'idle' && (s.type === 'media' || s.type === 'image')) ? '' : s.state === 'idle' ? 'off' : 'warn';
+const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : s.type === 'image' && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
+const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || (s.state === 'idle' && (s.type === 'media' || s.type === 'image')) ? '' : s.state === 'idle' ? 'off' : 'warn';
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
@@ -218,7 +219,7 @@ function renderPv() {
     <dl class="kv"><dt>Address</dt><dd>${esc(s.type === 'media' || s.type === 'image' ? 'Media library' : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     <div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button><span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
-function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
+function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
 function renderSrcList() {
   const el = $('#srclist'); if (!el) return;
   const q = ($('#srcq')?.value || '').toLowerCase();
@@ -233,11 +234,11 @@ function renderTools() {
   const t = $('#tools'); if (!t) return;
   const dirty = U.pending || U.active !== D.onWall;
   t.innerHTML = `<button class="btn sm" data-act="undo" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button>
-  <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters']].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-  <button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
+  <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters'], ...(U.grid ? [['grid', 'Snap to ' + gridName(U.grid)]] : [])].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  <button class="btn sm" data-act="gridm" title="Split the wall or each display into a grid, and fill it with sources">Grid…</button><button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
   <label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
   ${U.live ? '' : `<button class="btn sm pri" data-act="take" ${dirty ? '' : 'disabled'}>Take to wall${U.pending ? ' (' + U.pending + ')' : ''}</button>`}`;
-  $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); };
+  $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); renderStage(); };
   $('#live').onchange = e => { U.live = e.target.checked; saveUi(); if (U.live && (U.pending || U.active !== D.onWall)) ACT.take(); else { refreshWall(); refreshSnap(); } };
 }
 function renderStage() {
@@ -245,6 +246,7 @@ function renderStage() {
   const { cols, rows } = D.wall; let g = '';
   for (let i = 1; i < cols; i++) g += `<div class="gl" style="left:calc(${i / cols * 100}% - 1px);top:0;bottom:0;width:2px"></div>`;
   for (let i = 1; i < rows; i++) g += `<div class="gl" style="top:calc(${i / rows * 100}% - 1px);left:0;right:0;height:2px"></div>`;
+  g += gridLines();
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) g += `<div class="dcell" style="left:${c / cols * 100}%;top:${r / rows * 100}%;width:${100 / cols}%;height:${100 / rows}%"><span class="dl">${r * cols + c + 1}</span></div>`;
   const img = $('img.snap', wl);
   wl.style.background = D.wall.bg;
@@ -277,7 +279,8 @@ function renderProps() {
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
   <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
-  <div class="grp"><h4>Appearance</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
+  <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
+  <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
   <button class="btn dan" data-act="delwin">Remove window</button>`;
@@ -288,10 +291,75 @@ function renderProps() {
   $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
   $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
   [0, 1, 2, 3].forEach(i => $('#pC' + i).onchange = e => upd(() => w.crop[i] = Math.max(0, Math.min(40, +e.target.value || 0)), `Cropped ${winName(w)}`));
+  $('#pFit').onchange = e => upd(() => w.fit = e.target.value, `Picture shape of ${winName(w)}: ${e.target.value}`);
+  $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
+  $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
 }
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
-function step() { const d = D.wall; return U.snap === 'off' ? null : U.snap === 'display' ? [d.dw, d.dh] : U.snap === 'half' ? [d.dw / 2, d.dh / 2] : [d.dw / 4, d.dh / 4]; }
+function step() {
+  const d = D.wall, g = U.grid;
+  if (U.snap === 'grid' && g) return g.scope === 'wall' ? [WW() / g.c, HH() / g.r] : [d.dw / g.c, d.dh / g.r];
+  return U.snap === 'off' ? null : U.snap === 'display' ? [d.dw, d.dh] : U.snap === 'half' ? [d.dw / 2, d.dh / 2] : [d.dw / 4, d.dh / 4];
+}
+const gridName = g => g.scope === 'wall' ? `${g.c}×${g.r} grid over the wall` : `${g.c}×${g.r} grid in ${g.disp ? 'display ' + g.disp : 'each display'}`;
+// Cells of a grid, in wall pixels: display by display (left to right, top to bottom), then cell by cell.
+function gridCells(g) {
+  const { dw, dh, cols, rows } = D.wall, out = [];
+  if (g.scope === 'wall') { const cw = WW() / g.c, ch = HH() / g.r; for (let r = 0; r < g.r; r++) for (let c = 0; c < g.c; c++) out.push({ x: c * cw, y: r * ch, w: cw, h: ch }); return out; }
+  const disps = g.disp ? [g.disp - 1] : Array.from({ length: cols * rows }, (_, i) => i);
+  disps.forEach(i => { const ox = (i % cols) * dw, oy = Math.floor(i / cols) * dh; for (let r = 0; r < g.r; r++) for (let c = 0; c < g.c; c++) out.push({ x: ox + c * dw / g.c, y: oy + r * dh / g.r, w: dw / g.c, h: dh / g.r }); });
+  return out;
+}
+function gridLines() {
+  const g = U.grid; if (U.snap !== 'grid' || !g) return '';
+  const W = WW(), H = HH(), { dw, dh, cols, rows } = D.wall; let h = '';
+  const v = x => h += `<div class="gg" style="left:${x / W * 100}%;top:0;bottom:0;width:0;border-left-width:1px"></div>`;
+  const hz = y => h += `<div class="gg" style="top:${y / H * 100}%;left:0;right:0;height:0;border-top-width:1px"></div>`;
+  if (g.scope === 'wall') { for (let i = 1; i < g.c; i++) v(i * W / g.c); for (let i = 1; i < g.r; i++) hz(i * H / g.r); return h; }
+  const disps = g.disp ? [g.disp - 1] : Array.from({ length: cols * rows }, (_, i) => i);
+  disps.forEach(i => { const ox = (i % cols) * dw, oy = Math.floor(i / cols) * dh;
+    for (let c = 1; c < g.c; c++) h += `<div class="gg" style="left:${(ox + c * dw / g.c) / W * 100}%;top:${oy / H * 100}%;height:${dh / H * 100}%;width:0;border-left-width:1px"></div>`;
+    for (let r = 1; r < g.r; r++) h += `<div class="gg" style="top:${(oy + r * dh / g.r) / H * 100}%;left:${ox / W * 100}%;width:${dw / W * 100}%;height:0;border-top-width:1px"></div>`; });
+  return h;
+}
+function gridModal() {
+  if (U.page !== 'wall') go('wall');
+  const g = U.grid || { scope: 'display', c: 2, r: 2, disp: 0 }, n = D.wall.cols * D.wall.rows, order = [];
+  const pickable = D.sources;
+  modal('Grid', `<p class="muted" style="margin:0">Split the whole wall, every display or one display into a grid. Windows snap to its lines, and you can fill it with sources in one step. Use it again on another display to mix grids.</p>
+  <div class="g2"><label class="f"><span>Grid over</span><select id="gS"><option value="display"${g.scope !== 'wall' ? ' selected' : ''}>Displays</option><option value="wall"${g.scope === 'wall' ? ' selected' : ''}>The whole wall</option></select></label>
+  <label class="f"><span>Which displays</span><select id="gD"><option value="0">All displays</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}"${g.disp === i + 1 ? ' selected' : ''}>Display ${i + 1}</option>`).join('')}</select></label>
+  <label class="f"><span>Columns</span><input type="number" id="gC" min="1" max="8" value="${g.c}"></label><label class="f"><span>Rows</span><input type="number" id="gR" min="1" max="8" value="${g.r}"></label></div>
+  <label class="ck"><input type="checkbox" id="gF">Fill the grid with these sources, in the order you tick them</label>
+  <div id="gL" class="glist">${pickable.map(s => `<label class="ck"><input type="checkbox" data-gs="${esc(s.id)}"><span class="tile sm" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span>${esc(s.name)}<b class="gn"></b></label>`).join('')}</div>
+  <label class="ck"><input type="checkbox" id="gX" checked>Remove the windows already in that area first</label><p class="muted" id="gI" style="margin:0;font-size:12.5px"></p>`, async () => {
+    const ng = { scope: $('#gS').value, c: Math.max(1, Math.min(8, +$('#gC').value || 1)), r: Math.max(1, Math.min(8, +$('#gR').value || 1)), disp: $('#gS').value === 'wall' ? 0 : +$('#gD').value };
+    U.grid = ng; U.snap = 'grid'; saveUi();
+    if (!$('#gF').checked) { renderTools(); renderStage(); toast('Windows now snap to the ' + gridName(ng)); return; }
+    if (!order.length) throw new Error('Tick the sources to place, or untick "Fill the grid".');
+    const cells = gridCells(ng), l = cur(), { dw, dh, cols } = D.wall;
+    pushHist();
+    if ($('#gX').checked) {
+      const inArea = w => { const cx = w.x + w.w / 2, cy = w.y + w.h / 2; if (ng.scope === 'wall' || !ng.disp) return true; const i = ng.disp - 1, ox = (i % cols) * dw, oy = Math.floor(i / cols) * dh; return cx >= ox && cx < ox + dw && cy >= oy && cy < oy + dh; };
+      l.wins = l.wins.filter(w => !inArea(w));
+    }
+    let z = Math.max(0, ...l.wins.map(w => w.z));
+    cells.slice(0, order.length).forEach((c, i) => l.wins.push({ id: newId(), src: order[i], x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), z: ++z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100 }));
+    U.sel = null; renderTools(); renderStage(); renderProps();
+    commit(`Filled the ${gridName(ng)} with ${Math.min(order.length, cells.length)} sources`);
+    toast(`${Math.min(order.length, cells.length)} windows placed` + (order.length > cells.length ? ` (${order.length - cells.length} did not fit)` : ''));
+  }, 'Apply');
+  const info = () => { const sc = $('#gS').value; $('#gD').disabled = sc === 'wall'; const ng = { scope: sc, c: +$('#gC').value || 1, r: +$('#gR').value || 1, disp: sc === 'wall' ? 0 : +$('#gD').value }; $('#gI').textContent = `${gridCells(ng).length} cells` + (order.length ? ` · ${order.length} sources ticked` : ''); };
+  ['gS', 'gD', 'gC', 'gR'].forEach(id => $('#' + id).oninput = info);
+  $$('[data-gs]').forEach(cb => cb.onchange = () => {
+    const id = cb.dataset.gs, i = order.indexOf(id);
+    if (cb.checked && i < 0) order.push(id); if (!cb.checked && i >= 0) order.splice(i, 1);
+    $$('[data-gs]').forEach(x => { const k = order.indexOf(x.dataset.gs); x.parentElement.querySelector('.gn').textContent = k >= 0 ? k + 1 : ''; });
+    if (order.length) $('#gF').checked = true; info();
+  });
+  info();
+}
 const sn = (v, s) => s ? Math.round(v / s) * s : Math.round(v);
 const newId = () => 'w' + Math.random().toString(16).slice(2, 10);
 function addWin(id, col, row) {
@@ -308,7 +376,7 @@ function addWin(id, col, row) {
   }
   pushHist();
   const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
-  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false };
+  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100 };
   l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
   commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
@@ -368,6 +436,8 @@ const ACT = {
     catch (e) { fail(e); }
   },
   undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
+  gridm: () => gridModal(),
+  tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
   selwin: id => select(id), desel: () => select(null),
   delwin: () => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); l.wins = l.wins.filter(x => x !== w); U.sel = null; renderStage(); renderProps(); commit(`Removed ${winName(w)}`); },
@@ -442,17 +512,22 @@ function srcFields(t, s = {}) {
     return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it and choose where its sound comes from.</p>
     <label class="f"><span>Sound from</span><select id="fAd"><option value="">No sound</option>${ins.map(d => `<option value="${esc(d.id)}"${d.id === s.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>${ins.length ? '' : '<span class="muted" style="font-size:12.5px">No audio inputs reported by the engine yet.</span>'}`;
   }
+  if (t === 'clock') return `<div class="g2"><label class="f"><span>Shows</span><select id="fCs">${[['time', 'Time'], ['seconds', 'Time with seconds'], ['datetime', 'Time and date'], ['date', 'Date']].map(([k, l]) => `<option value="${k}"${(s.addr || 'time') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><span></span>${colours(s)}</div><span class="muted" style="font-size:12.5px">Uses the controller's clock and time zone.</span>`;
+  if (t === 'ticker') return `<label class="f"><span>Text</span><textarea id="fA" rows="3" placeholder="Welcome to Hipersign · Safety first · Visitors please sign in at reception">${v('addr')}</textarea></label><div class="g2"><label class="f"><span>Speed, pixels per second</span><input type="number" id="fSp" min="20" max="2000" value="${s.speed ?? 160}"></label><span></span>${colours(s)}</div>`;
+  if (t === 'cycle') { const items = s.items || []; const opts = D.sources.filter(x => x.type !== 'cycle' && x.id !== s.id); return `<label class="f"><span>Seconds per source</span><input type="number" id="fIv" min="3" max="3600" value="${s.interval ?? 10}"></label><div class="glist" id="fIt">${opts.map(x => `<label class="ck"><input type="checkbox" data-cy="${esc(x.id)}"${items.includes(x.id) ? ' checked' : ''}><span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>${esc(x.name)}</label>`).join('')}</div><span class="muted" style="font-size:12.5px">One window shows these sources in turn. All of them keep running, so each switch is instant.</span>`; }
   if (t === 'pattern' || t === 'media' || t === 'image') return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
   if (t === 'stream') return `<label class="f"><span>Stream address</span><input type="text" id="fA" value="${v('addr')}" placeholder="rtsp://user:pass@10.20.1.40:554/main"></label><label class="f"><span>Backup address, used if the main stream fails</span><input type="text" id="fB" value="${v('backup')}" placeholder="rtsp://10.20.1.40:554/sub"></label><div class="g2"><label class="f"><span>Transport</span><select id="fTr"><option${s.transport === 'UDP' ? '' : ' selected'}>TCP</option><option${s.transport === 'UDP' ? ' selected' : ''}>UDP</option></select></label><label class="f"><span>Reconnect after, seconds</span><input type="number" id="fTo" value="${s.reconnectSec ?? 5}" min="1"></label></div><label class="ck"><input type="checkbox" id="fLl"${s.lowLatency === false ? '' : ' checked'}>Low latency (less buffering)</label>`;
   if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2">${resSel(s)}<label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label></div><span class="muted" style="font-size:12.5px">The page is drawn at this resolution, then scaled into its window on the wall.</span>`;
   if (t === 'vnc') return `<label class="f"><span>Host, with :port or :display if not 5900</span><input type="text" id="fA" value="${v('addr')}" placeholder="10.20.5.15:5900"></label><label class="f"><span>VNC password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label><span class="muted" style="font-size:12.5px">View only. The wall shows the remote screen at its own resolution.</span>`;
   return `<label class="f"><span>Host, with :port if not 3389</span><input type="text" id="fA" value="${v('addr')}" placeholder="10.20.5.41"></label><div class="g2"><label class="f"><span>User (DOMAIN\\user for domain accounts)</span><input type="text" id="fU" value="${v('user')}" autocomplete="off"></label><label class="f"><span>Password${s.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="fP" autocomplete="new-password"></label></div>${resSel(s)}<span class="muted" style="font-size:12.5px">View only. Signing in starts a session on that PC as this user.</span>`;
 }
+const colours = s => `<label class="f"><span>Text colour</span><input type="color" id="fCo" value="${esc(s.color || '#ffffff')}"></label><label class="f"><span>Background</span><input type="color" id="fBg" value="${esc(s.bg || '#101522')}"></label>`;
 function srcModal(s) {
   const edit = !!s, t0 = s ? s.type : 'stream';
-  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
+  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
-    const body = { name: $('#fN').value, type: t, addr: $('#fA')?.value ?? s?.addr ?? '', backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
+    const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : $('#fA')?.value ?? s?.addr ?? '',
+      color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
@@ -471,9 +546,16 @@ function renderLayouts(v) {
   const ed = can(2), nm = id => esc(lay(id)?.name || 'Deleted');
   v.innerHTML = `<div class="pghead"><div><h1>Layouts and schedules</h1><p>${D.layouts.length} layouts for ${esc(D.wall.name)} · ${esc(lay(D.onWall)?.name || '')} is on the wall now</p></div>${ed ? '<button class="btn pri" data-act="newlay">New layout</button>' : ''}</div>
   <div class="cards">${D.layouts.map(l => `<article class="panel card"><h3>${esc(l.name)} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">Edit</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled title="On the wall"' : ''}>Delete</button>` : ''}</div></article>`).join('')}</div>
+  <div class="sec"><h2>Layout tour ${D.settings.tourOn ? '<span class="pill">Running</span>' : ''}</h2><p class="muted" style="margin:-4px 0 10px">Shows the ticked layouts in turn. Recalling a layout by hand stops the tour.</p>
+  <div class="panel" style="padding:12px;display:grid;gap:12px"><div class="row" style="flex-wrap:wrap;gap:6px 16px">${D.layouts.map(l => `<label class="ck"><input type="checkbox" data-tour="${esc(l.id)}"${(U.tourSel || D.settings.tourLayouts || []).includes(l.id) ? ' checked' : ''}${can(1) ? '' : ' disabled'}>${esc(l.name)}</label>`).join('')}</div>
+  <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
   <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
   ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
+  // Ticks are kept here and saved together, so a re-render between quick clicks cannot drop one.
+  const saveTour = () => api('PUT', '/api/tour', { layouts: U.tourSel || D.settings.tourLayouts || [], sec: +($('#tS').value || 30) }).catch(fail);
+  $$('[data-tour]').forEach(i => i.onchange = () => { const sel = new Set(U.tourSel || D.settings.tourLayouts || []); i.checked ? sel.add(i.dataset.tour) : sel.delete(i.dataset.tour); U.tourSel = D.layouts.map(l => l.id).filter(id => sel.has(id)); clearTimeout(U.tourT); U.tourT = setTimeout(saveTour, 400); });
+  const ts = $('#tS'); if (ts) ts.onchange = saveTour;
   $$('[data-sch]').forEach(i => i.onchange = () => { const s = D.schedules.find(x => x.id === i.dataset.sch); api('POST', '/api/schedules', { ...s, on: i.checked }).catch(fail); });
   const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { lay: $('#scL').value, days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
 }
@@ -485,7 +567,7 @@ function renderDisplays(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div></div>
   <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3><div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f"><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
-  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>`;
   const up = () => { cols = +$('#dC').value; rows = +$('#dW').value; $('#dprev').innerHTML = prev(); };
@@ -494,7 +576,7 @@ function renderDisplays(v) {
     e.preventDefault();
     const [dw, dh] = $('#dR').value.split('x').map(Number);
     try {
-      await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: d.bezel });
+      await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: Math.max(0, Math.min(400, +$('#dB').value || 0)) });
       if (can(3) && $('#dM').value !== D.settings.engineMode) await api('PUT', '/api/settings', { engineMode: $('#dM').value });
       toast(`Wall updated: ${cols}×${rows} displays`);
     } catch (err) { fail(err); }

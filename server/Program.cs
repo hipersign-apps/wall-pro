@@ -34,6 +34,7 @@ builder.Services.AddSingleton<Commands>();
 builder.Services.AddHostedService<TelnetServer>();
 builder.Services.AddHostedService<SerialControl>();
 builder.Services.AddHostedService<Scheduler>();
+builder.Services.AddHostedService<TourRunner>();
 builder.Services.AddSingleton<Hub>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -74,7 +75,8 @@ static string Clean(string? s, int max = 200) => (s ?? "").Trim() is var t && t.
 object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
-    s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice
+    s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval
 };
 
 object EngineView() => new
@@ -98,7 +100,8 @@ object StateFor(Actor a) => new
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
         telnetPassword = a.Level >= 3 ? store.Settings.TelnetPassword : null, store.Settings.SerialPort, store.Settings.SerialBaud,
         apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
-        store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut
+        store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut,
+        store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn
     },
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir }
@@ -112,7 +115,10 @@ static void Norm(Win w, Wall wall)
     for (int i = 0; i < 4; i++) w.Crop[i] = Math.Clamp(w.Crop[i], 0, 40);
     if (string.IsNullOrEmpty(w.Id)) w.Id = Store.NewId("w");
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) w.Bcol = "#e5484d";
+    if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
+    w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
 }
+static string Hex(string? v, string dflt) => System.Text.RegularExpressions.Regex.IsMatch(v ?? "", "^#[0-9a-fA-F]{6}$") ? v! : dflt;
 
 // ---------- sign-in ----------
 app.MapPost("/api/login", (HttpContext c, JsonElement b) =>
@@ -166,8 +172,25 @@ app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
     var name = b.TryGetProperty("layout", out var n) ? n.GetString() : null;
     var lay = store.Layouts.FirstOrDefault(l => l.Id == id) ?? store.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
     if (lay == null) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
+    store.StopTour(a);
     store.SetOnWall(lay.Id); store.Log(a, "Layout", $"Recalled {lay.Name}");
     return Results.Ok(new { ok = true, layout = lay.Name });
+});
+app.MapPut("/api/tour", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("layouts", out var ls) && ls.ValueKind == JsonValueKind.Array)
+        s.TourLayouts = ls.EnumerateArray().Select(x => x.GetString() ?? "").Where(id => store.Layouts.Any(l => l.Id == id)).Distinct().ToList();
+    if (b.TryGetProperty("sec", out var sec)) s.TourSec = Math.Clamp(sec.GetInt32(), 5, 86400);
+    if (b.TryGetProperty("on", out var on))
+    {
+        if (on.GetBoolean() && s.TourLayouts.Count < 2) return Bad("Choose at least two layouts for the tour.");
+        if (on.GetBoolean() != s.TourOn) store.Log(a, "Layout", on.GetBoolean() ? $"Layout tour started ({s.TourLayouts.Count} layouts, {s.TourSec} s each)" : "Layout tour stopped");
+        s.TourOn = on.GetBoolean();
+    }
+    store.SaveSettings(s);
+    return Results.Ok(new { ok = true, s.TourOn, s.TourLayouts, s.TourSec });
 });
 app.MapPost("/api/command", (HttpContext c, JsonElement b) =>
 {
@@ -226,6 +249,18 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     s.AudioDevice = string.IsNullOrWhiteSpace(s.AudioDevice) ? null : Clean(s.AudioDevice, 300);
     if (s.Type is SourceTypes.Vnc or SourceTypes.Rdp && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^[A-Za-z0-9.\-_\[\]:]+$"))
         return Bad("Enter a host name or IP address, optionally with :port");
+    s.Color = Hex(s.Color, "#ffffff"); s.Bg = Hex(s.Bg, "#101522"); s.Speed = Math.Clamp(s.Speed == 0 ? 160 : s.Speed, 20, 2000);
+    if (s.Type == SourceTypes.Clock && s.Addr is not ("time" or "date" or "datetime" or "seconds")) s.Addr = "time";
+    if (s.Type == SourceTypes.Ticker && s.Addr.Length == 0) return Bad("Enter the text to scroll.");
+    s.Items ??= new();
+    if (s.Type == SourceTypes.Cycle)
+    {
+        s.Items = s.Items.Where(id => store.Sources.Any(x => x.Id == id && x.Type != SourceTypes.Cycle)).Distinct().Take(32).ToList();
+        if (s.Items.Count < 2) return Bad("Pick at least two sources to cycle through.");
+        s.Interval = Math.Clamp(s.Interval == 0 ? 10 : s.Interval, 3, 3600);
+        s.Addr = "";
+    }
+    else s.Items = new();
     if (old != null)
     {
         if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern) { s.Type = old.Type; s.Addr = old.Addr; }
@@ -251,6 +286,7 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
+    foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(id)).ToList()) { cy.Items.Remove(id); store.SaveSource(cy); }
     return Results.Ok(new { ok = true });
 });
 app.MapPost("/api/media", async (HttpContext c) =>

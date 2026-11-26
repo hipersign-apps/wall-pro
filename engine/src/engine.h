@@ -34,7 +34,7 @@
 #include "../third_party/json.hpp"
 using json = nlohmann::json;
 
-#define WALL_ENGINE_VERSION "0.2.0"
+#define WALL_ENGINE_VERSION "0.3.0"
 
 // ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
 template <class T> class Com {
@@ -65,10 +65,14 @@ struct SourceDef {
     std::string audioOut;           // where this source's sound plays (render endpoint id, empty = default)
     bool lowLatency = true;
     int reconnectSec = 5, reload = 0, zoom = 100, width = 1920, height = 1080;
+    std::string color = "#ffffff", bg = "#101522";  // clock and ticker
+    int speed = 160, interval = 10;                 // ticker pixels per second; cycle seconds per source
+    std::vector<SourceDef> items;                   // source cycle: the sources shown in turn
     bool operator==(const SourceDef& o) const {
         return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport &&
                lowLatency == o.lowLatency && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut &&
-               reload == o.reload && zoom == o.zoom && width == o.width && height == o.height;
+               reload == o.reload && zoom == o.zoom && width == o.width && height == o.height &&
+               color == o.color && bg == o.bg && speed == o.speed && interval == o.interval && items == o.items;
     }
 };
 struct WinDef {
@@ -76,11 +80,14 @@ struct WinDef {
     double x = 0, y = 0, w = 0, h = 0, crop[4] = {0, 0, 0, 0};
     int z = 0;
     bool audio = false;
+    std::string fit = "stretch";    // stretch | fit (keep shape, bars) | fill (keep shape, crop)
+    float opacity = 1.0f;
     SourceDef src;
 };
 struct Scene {
     std::string layout, name = "Main wall", bg = "#000000", mode = "auto";
     int cols = 2, rows = 2, dw = 1920, dh = 1080;
+    int bezel = 0;                  // wall pixels hidden between two neighbouring displays
     std::vector<WinDef> windows;
     int masterVolume = 80;          // 0..100
     bool masterMute = false;
@@ -177,6 +184,11 @@ private:
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
     void drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
+    void drawClock(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
+    void drawTicker(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
+    void drawLayer(ID2D1DeviceContext* dc, const Scene& sc);
+    void drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode);
+    static const SourceDef& shown(const WinDef& w);
     void drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& sub, bool spinner);
     void drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT_F r, float size, D2D1_COLOR_F c, bool bold, DWRITE_TEXT_ALIGNMENT al, DWRITE_PARAGRAPH_ALIGNMENT pal);
     ID2D1Bitmap1* bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d);
@@ -197,6 +209,7 @@ private:
     std::map<std::string, Slot> slots_;
     std::map<std::string, Com<ID2D1Bitmap1>> images_;
     std::map<std::string, std::string> imageErr_;
+    std::map<std::string, std::string> cycleState_;   // cycle id -> state of the source it shows now
     std::string adapter_;
     uint64_t tick_ = 0;
     double t0_ = 0;

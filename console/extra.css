@@ -12,3 +12,11 @@
 .pvbox .kv{font-size:13px}
 .off-note{padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--bad) 14%,transparent);border:1px solid var(--bad);font-size:13px}
 code.k{font:12.5px ui-monospace,Consolas,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+
+/* 0.3: grid tool, overlays, source cycles */
+.wall .gg{position:absolute;border:0 dashed #ffd54a;opacity:.7;pointer-events:none;z-index:1}
+.glist{display:grid;gap:4px;max-height:220px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.glist .ck{gap:8px}
+.glist .gn{margin-left:auto;color:var(--accent);min-width:1.5em;text-align:right}
+.tile.sm{width:42px;height:22px;font-size:9.5px;flex:none}
+textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);resize:vertical}

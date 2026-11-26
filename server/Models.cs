@@ -29,12 +29,15 @@ public class Wall
 public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
-        Vnc = "vnc", Rdp = "rdp", Pattern = "pattern";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern };
+        Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle };
+    /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
+    public static bool Generated(string t) => t is Pattern or Clock or Ticker;
     public static string Label(string t) => t switch
     {
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
-        Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern", _ => t
+        Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
+        Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", _ => t
     };
 }
 
@@ -58,6 +61,14 @@ public class Source
     public int Height { get; set; } = 1080;
     /// <summary>HDMI inputs: the Windows audio capture endpoint carrying this input's sound.</summary>
     public string? AudioDevice { get; set; }
+    /// <summary>Clock and ticker: text colour and background (#rrggbb).</summary>
+    public string Color { get; set; } = "#ffffff";
+    public string Bg { get; set; } = "#101522";
+    /// <summary>Ticker: scroll speed in wall pixels per second.</summary>
+    public int Speed { get; set; } = 160;
+    /// <summary>Source cycle: the sources shown in turn, and seconds per source.</summary>
+    public List<string> Items { get; set; } = new();
+    public int Interval { get; set; } = 10;
     /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
     public string State { get; set; } = "idle";
     public string Fmt { get; set; } = "";
@@ -77,6 +88,10 @@ public class Win
     public string Bcol { get; set; } = "#e5484d";
     public double[] Crop { get; set; } = new double[4];
     public bool Aud { get; set; }
+    /// <summary>stretch: fill the window exactly; fit: keep the shape with bars; fill: keep the shape and crop.</summary>
+    public string Fit { get; set; } = "stretch";
+    /// <summary>0..100 %.</summary>
+    public int Opacity { get; set; } = 100;
 }
 
 public class Layout
@@ -136,6 +151,10 @@ public class Settings
     public bool MasterMute { get; set; }
     /// <summary>Windows audio output endpoint id; empty = the Windows default output.</summary>
     public string AudioOut { get; set; } = "";
+    /// <summary>Layout tour: these layouts are recalled in turn, TourSec seconds each, while TourOn.</summary>
+    public List<string> TourLayouts { get; set; } = new();
+    public int TourSec { get; set; } = 30;
+    public bool TourOn { get; set; }
 }
 
 public class LogEntry

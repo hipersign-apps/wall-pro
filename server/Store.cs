@@ -90,6 +90,13 @@ public class Store
     void Done(string what) => Changed?.Invoke(what);
 
     public void SaveWall(Wall w) { lock (_lock) { Wall = w; Put("wall", "main", w); } Done("wall"); }
+    /// <summary>A manual recall ends a running layout tour, so the operator's choice stays on the wall.</summary>
+    public void StopTour(Actor who)
+    {
+        if (!Settings.TourOn) return;
+        Settings.TourOn = false; SaveSettings(Settings);
+        Log(who, "Layout", "Layout tour stopped");
+    }
     public void SaveSettings(Settings s) { lock (_lock) { Settings = s; Put("settings", "main", s); } Done("settings"); }
     public void SetOnWall(string layoutId) { lock (_lock) { Settings.OnWall = layoutId; Put("settings", "main", Settings); } Done("onwall"); }
 

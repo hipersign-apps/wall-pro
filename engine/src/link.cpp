@@ -70,6 +70,25 @@ void Link::run() {
 static double num(const json& j, const char* k, double d = 0) { auto it = j.find(k); return it != j.end() && it->is_number() ? it->get<double>() : d; }
 static std::string str(const json& j, const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); }
 
+static SourceDef parseSource(const json& sj, const std::string& audioOut) {
+    SourceDef d;
+    d.id = str(sj, "id"); d.type = str(sj, "type"); d.name = str(sj, "name");
+    d.uri = str(sj, "uri"); d.backup = str(sj, "backup");
+    auto t = str(sj, "transport"); if (!t.empty()) d.transport = t;
+    d.lowLatency = sj.value("lowLatency", true);
+    d.reconnectSec = std::max(1, int(num(sj, "reconnectSec", 5)));
+    d.user = str(sj, "user"); d.secret = str(sj, "secret"); d.audioDevice = str(sj, "audioDevice");
+    d.reload = std::max(0, int(num(sj, "reload", 0))); d.zoom = std::max(25, int(num(sj, "zoom", 100)));
+    d.width = std::max(320, int(num(sj, "width", 1920))); d.height = std::max(180, int(num(sj, "height", 1080)));
+    if (auto c = str(sj, "color"); !c.empty()) d.color = c;
+    if (auto b = str(sj, "bg"); !b.empty()) d.bg = b;
+    d.speed = std::max(10, int(num(sj, "speed", 160))); d.interval = std::max(1, int(num(sj, "interval", 10)));
+    if (auto it = sj.find("items"); it != sj.end() && it->is_array())
+        for (const json& c : *it) if (c.is_object() && str(c, "type") != "cycle") d.items.push_back(parseSource(c, audioOut));
+    d.audioOut = audioOut;
+    return d;
+}
+
 Scene parseScene(const json& j) {
     Scene s;
     s.layout = str(j, "layout");
@@ -79,6 +98,7 @@ Scene parseScene(const json& j) {
         s.name = str(w, "name"); s.bg = str(w, "bg"); if (s.bg.empty()) s.bg = "#000000";
         s.cols = std::max(1, int(num(w, "cols", 2))); s.rows = std::max(1, int(num(w, "rows", 2)));
         s.dw = std::max(320, int(num(w, "dw", 1920))); s.dh = std::max(180, int(num(w, "dh", 1080)));
+        s.bezel = std::max(0, std::min(400, int(num(w, "bezel", 0))));
     }
     if (auto a = j.find("audio"); a != j.end() && a->is_object()) {
         s.masterVolume = int(num(*a, "volume", 80)); s.masterMute = a->value("mute", false); s.audioOut = str(*a, "out");
@@ -91,17 +111,9 @@ Scene parseScene(const json& j) {
             if (auto c = w.find("crop"); c != w.end() && c->is_array() && c->size() == 4)
                 for (int i = 0; i < 4; ++i) d.crop[i] = (*c)[i].is_number() ? (*c)[i].get<double>() : 0;
             d.audio = w.value("audio", false);
-            if (auto sj = w.find("src"); sj != w.end() && sj->is_object()) {
-                d.src.id = str(*sj, "id"); d.src.type = str(*sj, "type"); d.src.name = str(*sj, "name");
-                d.src.uri = str(*sj, "uri"); d.src.backup = str(*sj, "backup");
-                auto t = str(*sj, "transport"); if (!t.empty()) d.src.transport = t;
-                d.src.lowLatency = sj->value("lowLatency", true);
-                d.src.reconnectSec = std::max(1, int(num(*sj, "reconnectSec", 5)));
-                d.src.user = str(*sj, "user"); d.src.secret = str(*sj, "secret"); d.src.audioDevice = str(*sj, "audioDevice");
-                d.src.reload = std::max(0, int(num(*sj, "reload", 0))); d.src.zoom = std::max(25, int(num(*sj, "zoom", 100)));
-                d.src.width = std::max(320, int(num(*sj, "width", 1920))); d.src.height = std::max(180, int(num(*sj, "height", 1080)));
-                d.src.audioOut = s.audioOut;
-            }
+            if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
+            d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
+            if (auto sj = w.find("src"); sj != w.end() && sj->is_object()) d.src = parseSource(*sj, s.audioOut);
             if (d.w > 0 && d.h > 0) s.windows.push_back(std::move(d));
         }
         std::stable_sort(s.windows.begin(), s.windows.end(), [](const WinDef& a, const WinDef& b) { return a.z < b.z; });
