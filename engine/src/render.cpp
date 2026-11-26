@@ -322,12 +322,20 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
     }
     const std::string& t = w.src.type;
     const float ww = r.right - r.left, wh = r.bottom - r.top;
+    // Pictures the engine draws itself are cropped by drawing them larger, offset, inside the window's clip.
+    D2D1_RECT_F gr = r;
+    if (t == "pattern" || t == "clock" || t == "ticker") {
+        const double kx = std::max(0.12, 1 - (w.crop[0] + w.crop[2]) / 100), ky = std::max(0.12, 1 - (w.crop[1] + w.crop[3]) / 100);
+        const float fw = float(ww / kx), fh = float(wh / ky);
+        gr = D2D1::RectF(r.left - float(fw * w.crop[0] / 100), r.top - float(fh * w.crop[1] / 100), 0, 0);
+        gr.right = gr.left + fw; gr.bottom = gr.top + fh;
+    }
     if (t == "pattern") {
-        drawPattern(dc, sc, w, r);
+        drawPattern(dc, sc, w, gr);
     } else if (t == "clock") {
-        drawClock(dc, w, r);
+        drawClock(dc, w, gr);
     } else if (t == "ticker") {
-        drawTicker(dc, w, r);
+        drawTicker(dc, w, gr);
     } else if (t == "image") {
         auto it = images_.find(w.src.uri);
         if (it == images_.end()) { std::string err; images_[w.src.uri] = loadImage(wic_.get(), dc, w.src.uri, err); imageErr_[w.src.uri] = err; it = images_.find(w.src.uri); }

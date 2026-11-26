@@ -129,7 +129,8 @@ $wins8 = @(
   @{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; label = 'Gate 3 camera'; labelPos = 'bl'; border = $true; bcol = '#e5484d'; borderW = 16; blink = $true },
   @{ src = 'p-bars'; x = 1920; y = 0; w = 1920; h = 1080; z = 2; cap = $true; label = 'Zoom 3x on the centre'; labelPos = 'tr'; crop = @(33.3, 33.3, 33.3, 33.3) },
   @{ src = $clock.id; x = 0; y = 1080; w = 1920; h = 1080; z = 3; cap = $true; labelPos = 'bc'; rotate = 90; border = $true; bcol = '#30a46c' },
-  @{ src = 'p-grid'; x = 1920; y = 1080; w = 1920; h = 1080; z = 4; cap = $true; label = 'Top centre label'; labelPos = 'tc'; crop = @(0, 0, 50, 50) }
+  @{ src = 'p-grid'; x = 1920; y = 1080; w = 960; h = 1080; z = 4; cap = $true; label = 'Grid, top-left quarter'; labelPos = 'tc'; crop = @(0, 0, 50, 50) },
+  @{ src = $video.id; x = 2880; y = 1080; w = 960; h = 1080; z = 5; cap = $true; label = 'Video, right half'; labelPos = 'br'; crop = @(50, 0, 0, 0) }
 )
 $lay8 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 0.8'; desc = ''; wins = $wins8 } | ConvertTo-Json -Depth 5)
 Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lay8.id } | ConvertTo-Json) | Out-Null
