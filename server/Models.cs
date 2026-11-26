@@ -154,6 +154,26 @@ public class User
     public bool On { get; set; } = true;
     public string? Last { get; set; }
     public bool MustChange { get; set; }
+    /// <summary>0.8: sources and layouts this person may use (null = all). Administrators always have all.</summary>
+    public List<string>? Sources { get; set; }
+    public List<string>? Layouts { get; set; }
+    /// <summary>0.8: "local" (password here) or "directory" (Active Directory / LDAP; rights from directory groups).</summary>
+    public string Kind { get; set; } = "local";
+    /// <summary>0.8: two-step sign-in (authenticator app): the protected secret, and whether it is switched on.</summary>
+    public string? Totp { get; set; }
+    public bool TotpOn { get; set; }
+}
+
+/// <summary>0.8: a directory (Active Directory / LDAP) group and what its members may do in Wall Pro.</summary>
+public class AccessGroup
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>The group in the directory: its name (e.g. "VideoWall Operators") or distinguished name.</summary>
+    public string Directory { get; set; } = "";
+    public string Role { get; set; } = Roles.Operator;
+    public List<string>? Sources { get; set; }
+    public List<string>? Layouts { get; set; }
 }
 
 public class Settings
@@ -230,6 +250,22 @@ public class Settings
     public string LabelColor { get; set; } = "#ffffff";
     public string LabelBg { get; set; } = "#000000";
     public int LabelBgOpacity { get; set; } = 66;
+    /// <summary>0.8: everyone must use two-step sign-in (an authenticator app code after the password).</summary>
+    public bool Require2fa { get; set; }
+    /// <summary>0.8: Active Directory / LDAP sign-in.</summary>
+    public bool DirOn { get; set; }
+    public string DirServer { get; set; } = "";
+    public int DirPort { get; set; } = 389;
+    public bool DirSsl { get; set; }
+    /// <summary>Domain for short names: "corp.local" (sign in as user@corp.local) or "CORP" (CORP\user).</summary>
+    public string DirDomain { get; set; } = "";
+    public string DirBaseDn { get; set; } = "";
+    /// <summary>Optional service account to look people up (needed for directories that are not Active Directory).</summary>
+    public string DirBindUser { get; set; } = "";
+    public string? DirBindSecret { get; set; }
+    /// <summary>0.8 licensing: the licence key, and when the 30-day trial started (protected).</summary>
+    public string? LicenceKey { get; set; }
+    public string? TrialStart { get; set; }
 }
 
 public class LogEntry
@@ -246,6 +282,14 @@ public class LogEntry
 public record Actor(string Id, string Name, string Role)
 {
     public int Level => Roles.Level(Role);
+    /// <summary>0.8: sources and layouts this caller may use; null = all (administrators always all).</summary>
+    public IReadOnlySet<string>? Srcs { get; init; }
+    public IReadOnlySet<string>? Lays { get; init; }
+    /// <summary>0.8: signed in, but two-step sign-in must be set up before anything else.</summary>
+    public bool Needs2fa { get; init; }
+    public bool CanSource(string id) => Level >= 3 || Srcs == null || Srcs.Contains(id);
+    public bool CanLayout(string id) => Level >= 3 || Lays == null || Lays.Contains(id);
+    public bool Restricted => Level < 3 && (Srcs != null || Lays != null);
     public static readonly Actor System = new("system", "System", Roles.Admin);
 }
 

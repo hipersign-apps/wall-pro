@@ -22,6 +22,7 @@ public class Store
     public List<Schedule> Schedules { get; private set; } = new();
     public List<Screen> Screens { get; private set; } = new();
     public List<User> Users { get; private set; } = new();
+    public List<AccessGroup> Groups { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -89,6 +90,7 @@ public class Store
                 case "schedule": Schedules.Add(JsonSerializer.Deserialize<Schedule>(json, Json.Opts)!); break;
                 case "screen": Screens.Add(JsonSerializer.Deserialize<Screen>(json, Json.Opts)!); break;
                 case "user": Users.Add(JsonSerializer.Deserialize<User>(json, Json.Opts)!); break;
+                case "group": Groups.Add(JsonSerializer.Deserialize<AccessGroup>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -169,6 +171,9 @@ public class Store
     public void DeleteSchedule(string id) { lock (_lock) { Schedules.RemoveAll(s => s.Id == id); Del("schedule", id); } Done("schedules"); }
 
     public void SaveUser(User u) { lock (_lock) { Upsert(Users, u, x => x.Id); Put("user", u.Id, u); } Done("users"); }
+    public void DeleteUser(string id) { lock (_lock) { Users.RemoveAll(x => x.Id == id); Del("user", id); } Done("users"); }
+    public void SaveGroup(AccessGroup g) { lock (_lock) { Upsert(Groups, g, x => x.Id); Put("group", g.Id, g); } Done("users"); }
+    public void DeleteGroup(string id) { lock (_lock) { Groups.RemoveAll(x => x.Id == id); Del("group", id); } Done("users"); }
 
     static void Upsert<T>(List<T> list, T item, Func<T, string> key)
     {
@@ -210,7 +215,7 @@ public class Store
     }
 
     // ---------- backup ----------
-    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens };
+    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens, groups = Groups };
 
     public void Import(JsonElement doc)
     {
@@ -225,10 +230,16 @@ public class Store
             { foreach (var x in Schedules) Del("schedule", x.Id); Schedules = sc.Deserialize<List<Schedule>>(Json.Opts)!; foreach (var x in Schedules) Put("schedule", x.Id, x); }
             if (doc.TryGetProperty("screens", out var scr))
             { foreach (var x in Screens) Del("screen", x.Id); Screens = scr.Deserialize<List<Screen>>(Json.Opts)!; foreach (var x in Screens) Put("screen", x.Id, x); }
+            if (doc.TryGetProperty("groups", out var gr))
+            { foreach (var x in Groups) Del("group", x.Id); Groups = gr.Deserialize<List<AccessGroup>>(Json.Opts)!; foreach (var x in Groups) Put("group", x.Id, x); }
             if (doc.TryGetProperty("settings", out var st))
             {
-                var keepKey = Settings.ApiKey; Settings = st.Deserialize<Settings>(Json.Opts)!;
-                if (string.IsNullOrEmpty(Settings.ApiKey)) Settings.ApiKey = keepKey; Put("settings", "main", Settings);
+                // The licence and the trial belong to this PC, not to the backup.
+                var keepKey = Settings.ApiKey; var lic = Settings.LicenceKey; var trial = Settings.TrialStart;
+                Settings = st.Deserialize<Settings>(Json.Opts)!;
+                if (string.IsNullOrEmpty(Settings.ApiKey)) Settings.ApiKey = keepKey;
+                Settings.LicenceKey = lic; Settings.TrialStart = trial;
+                Put("settings", "main", Settings);
             }
         }
         Done("all");

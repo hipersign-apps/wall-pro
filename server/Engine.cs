@@ -35,6 +35,9 @@ public class EngineLink : BackgroundService
     public event Action? StatusChanged;
     public event Action? HelloReceived;
 
+    /// <summary>0.8 licensing: small text shown on every display (null when licensed).</summary>
+    public static Func<string?>? Watermark;
+
     public EngineLink(Store store, ILogger<EngineLink> log)
     {
         _store = store; _log = log;
@@ -180,6 +183,7 @@ public class EngineLink : BackgroundService
             wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel },
             background = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
             transition = _store.Settings.TransitionMs,
+            watermark = Watermark?.Invoke(),
             labels = new { size = _store.Settings.LabelSize, color = _store.Settings.LabelColor, bg = _store.Settings.LabelBg, bgOpacity = _store.Settings.LabelBgOpacity },
             audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).

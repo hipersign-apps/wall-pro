@@ -105,6 +105,8 @@ Scene parseScene(const json& j) {
     }
     s.background = str(j, "background");
     s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));
+    s.watermark = str(j, "watermark");
+    if (s.watermark.size() > 120) s.watermark.resize(120);
     if (auto lb = j.find("labels"); lb != j.end() && lb->is_object()) {
         s.labelSize = std::max(0, std::min(200, int(num(*lb, "size", 0))));
         if (auto c = str(*lb, "color"); c.size() == 7 && c[0] == '#') s.labelColor = c;

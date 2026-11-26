@@ -47,7 +47,9 @@ builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat =
 
 var store = new Store(dataDir);
 builder.Services.AddSingleton(store);
+builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
+builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<EngineLink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineLink>());
 builder.Services.AddSingleton<Supervisor>();
@@ -76,6 +78,11 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 var app = builder.Build();
 var auth = app.Services.GetRequiredService<Auth>();
 var link = app.Services.GetRequiredService<EngineLink>();
+var licence = app.Services.GetRequiredService<Licence>();
+EngineLink.Watermark = () => licence.Current().Watermark;
+// Re-check the licence now and then (the trial ends, a key expires) and update the wall when the mark changes.
+string? lastMark = licence.Current().Watermark;
+var licTimer = new Timer(_ => { try { licence.Invalidate(); var m = licence.Current().Watermark; if (m != lastMark) { lastMark = m; link.SendScene(); } } catch { } }, null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(10));
 var sup = app.Services.GetRequiredService<Supervisor>();
 var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
@@ -92,6 +99,19 @@ app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    await next();
+});
+// 0.8: when two-step sign-in is required, a person who has not set it up yet can only do that (and sign out).
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path.Value ?? "";
+    if (p.StartsWith("/api/") && !p.StartsWith("/api/me/") && p is not ("/api/login" or "/api/login/code" or "/api/logout" or "/api/state")
+        && auth.Resolve(ctx) is { Needs2fa: true })
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Set up two-step sign-in first.", setup2fa = true });
+        return;
+    }
     await next();
 });
 if (Directory.Exists(consoleDir))
@@ -125,16 +145,34 @@ object EngineView() => new
     since = link.ConnectedAt?.ToString("o"), status = link.Status
 };
 
-object StateFor(Actor a) => new
+object MeView(Actor a)
 {
-    me = new { a.Id, a.Name, a.Role, level = a.Level, mustChange = store.Users.FirstOrDefault(u => u.Id == a.Id)?.MustChange ?? false },
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id);
+    return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? "api", totpOn = u?.TotpOn ?? false,
+        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa };
+}
+object StateFor(Actor a)
+{
+    if (a.Needs2fa) return new { me = MeView(a) };
+    // People with limited rights see their layouts, and their sources plus any other source those layouts show (locked).
+    var lays = store.Layouts.Where(l => a.CanLayout(l.Id)).ToList();
+    var shown = new HashSet<string>(lays.SelectMany(l => l.Wins.Select(w => w.Src)));
+    var lic = licence.Current();
+    return new
+    {
+    me = MeView(a),
     wall = store.Wall,
     onWall = store.Settings.OnWall,
-    sources = store.Sources.Select(SourceView),
-    layouts = store.Layouts,
+    sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
+    layouts = lays,
+    groups = a.Level >= 3 ? store.Groups : null,
+    licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null },
+    security = a.Level >= 3 ? new { store.Settings.Require2fa, dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
+        dirSsl = store.Settings.DirSsl, dirDomain = store.Settings.DirDomain, dirBaseDn = store.Settings.DirBaseDn, dirBindUser = store.Settings.DirBindUser,
+        dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
-    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last }) : null,
+    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts }) : null,
     settings = new
     {
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
@@ -151,7 +189,21 @@ object StateFor(Actor a) => new
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
         // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
         lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList() }
-};
+    };
+}
+object LockedView(Source s) => new { s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.State, s.Fmt, locked = true, s.Items, Addr = "" };
+// Rights check for one source or layout; a 403 with a plain reason.
+IResult NoRight(string what) => Results.Json(new { error = $"You do not have access to this {what}." }, statusCode: 403);
+// A new source or layout made by someone with limited rights joins their own list (local accounts; directory rights come from groups).
+void Grant(Actor a, string? source = null, string? layout = null)
+{
+    if (a.Level >= 3) return;
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind == "directory") return;
+    var ch = false;
+    if (source != null && u.Sources != null && !u.Sources.Contains(source)) { u.Sources.Add(source); ch = true; }
+    if (layout != null && u.Layouts != null && !u.Layouts.Contains(layout)) { u.Layouts.Add(layout); ch = true; }
+    if (ch) store.SaveUser(u);
+}
 
 static void Norm(Win w, Wall wall)
 {
@@ -189,11 +241,20 @@ app.MapPost("/api/login", (HttpContext c, JsonElement b) =>
 {
     var u = b.TryGetProperty("username", out var x) ? x.GetString() ?? "" : "";
     var p = b.TryGetProperty("password", out var y) ? y.GetString() ?? "" : "";
-    var (token, user, err) = auth.Login(u, p, Ip(c));
-    if (token == null) return Results.Json(new { error = err }, statusCode: 401);
-    c.Response.Cookies.Append(Auth.Cookie, token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
-    return Results.Ok(new { ok = true, token, name = user!.Name, role = user.Role, mustChange = user.MustChange });
+    return LoginReply(c, auth.Login(u, p, Ip(c)));
 });
+// Step 2 for people with two-step sign-in: the code from their authenticator app.
+app.MapPost("/api/login/code", (HttpContext c, JsonElement b) =>
+    LoginReply(c, auth.LoginCode(b.TryGetProperty("ticket", out var t) ? t.GetString() ?? "" : "", b.TryGetProperty("code", out var k) ? k.GetString() ?? "" : "", Ip(c))));
+IResult LoginReply(HttpContext c, Auth.LoginResult r)
+{
+    if (r.Ticket != null && r.Token == null)
+        return r.Error == null ? Results.Ok(new { ok = false, needCode = true, ticket = r.Ticket }) : Results.Json(new { error = r.Error, needCode = true, ticket = r.Ticket }, statusCode: 401);
+    if (r.Token == null) return Results.Json(new { error = r.Error }, statusCode: 401);
+    c.Response.Cookies.Append(Auth.Cookie, r.Token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+    var user = r.User!;
+    return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind != "directory", setup2fa = r.Setup2fa });
+}
 app.MapPost("/api/logout", (HttpContext c) =>
 {
     var t = c.Request.Cookies[Auth.Cookie]; if (t != null) auth.Logout(t);
@@ -202,13 +263,53 @@ app.MapPost("/api/logout", (HttpContext c) =>
 app.MapPost("/api/me/password", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a == null) return Deny(a);
-    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null) return Bad("This account cannot change a password here.");
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind == "directory") return Bad("This account cannot change a password here.");
     var cur = b.GetProperty("current").GetString() ?? ""; var nw = b.GetProperty("next").GetString() ?? "";
     if (!Auth.Verify(cur, u.Hash)) return Bad("The current password is wrong.");
     if (nw.Length < 8) return Bad("Use at least 8 characters.");
     u.Hash = Auth.Hash(nw); u.MustChange = false; store.SaveUser(u);
     store.Log(a, "User", "Changed own password");
     return Results.Ok(new { ok = true });
+});
+
+// ---------- two-step sign-in (0.8) ----------
+app.MapPost("/api/me/2fa/start", (HttpContext c) =>
+{
+    var a = Who(c); var u = a == null ? null : store.Users.FirstOrDefault(x => x.Id == a.Id);
+    if (u == null) return Deny(a);
+    var (secret, uri) = auth.StartTotp(u);
+    return Results.Ok(new { secret, uri });
+});
+app.MapPost("/api/me/2fa/confirm", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); var u = a == null ? null : store.Users.FirstOrDefault(x => x.Id == a.Id);
+    if (u == null) return Deny(a);
+    if (!auth.ConfirmTotp(u, b.TryGetProperty("code", out var k) ? k.GetString() ?? "" : "", Auth.Token(c)))
+        return Bad("That code is not right. Check the phone's clock, then type the newest code.");
+    store.Log(a!, "User", "Switched on two-step sign-in");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/me/2fa/off", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); var u = a == null ? null : store.Users.FirstOrDefault(x => x.Id == a.Id);
+    if (u == null) return Deny(a);
+    if (store.Settings.Require2fa) return Bad("Two-step sign-in is required for everyone here.");
+    if (!auth.CheckCode(u, b.TryGetProperty("code", out var k) ? k.GetString() ?? "" : "")) return Bad("That code is not right.");
+    auth.ClearTotp(u); store.Log(a!, "User", "Switched off two-step sign-in");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- licence (0.8) ----------
+app.MapGet("/api/licence", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(licence.Status()) : Deny(Who(c)));
+app.MapPost("/api/licence", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var err = licence.Apply(b.TryGetProperty("key", out var k) ? k.GetString() ?? "" : "");
+    if (err != null) return Bad(err);
+    var st = licence.Current(); lastMark = st.Watermark;
+    store.Log(a, "System", $"Added a licence key: {st.Message}");
+    link.SendScene(); store.Touch("all");
+    return Results.Ok(st);
 });
 
 // ---------- read ----------
@@ -255,6 +356,7 @@ app.MapPost("/api/sources/{id}/page", (HttpContext c, string id, JsonElement b) 
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Document); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     return Results.Ok(new { page = Docs.Turn(store, s, b.TryGetProperty("page", out var p) ? p.GetInt32() : null, b.TryGetProperty("delta", out var d) ? d.GetInt32() : 0) });
 });
 
@@ -417,6 +519,7 @@ app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w)
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     var p = await link.SourceSnapshot(s, w ?? 1280);
     if (p == null) return Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
     c.Response.Headers["X-Source-State"] = p.State;
@@ -431,6 +534,7 @@ app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b)
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     if (s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web)) return Bad("Only VNC, RDP and web sources can be controlled.");
     if (!b.TryGetProperty("events", out var ev) || ev.ValueKind != JsonValueKind.Array || ev.GetArrayLength() > 200) return Bad("Send up to 200 events.");
     // One log line per person and source every 10 minutes is enough to see who took control.
@@ -446,7 +550,7 @@ app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
     var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
     var name = b.TryGetProperty("layout", out var n) ? n.GetString() : null;
     var lay = store.Layouts.FirstOrDefault(l => l.Id == id) ?? store.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
-    if (lay == null) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
+    if (lay == null || !a.CanLayout(lay.Id)) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
     store.StopTour(a);
     store.SetOnWall(lay.Id); store.Log(a, "Layout", $"Recalled {lay.Name}");
     return Results.Ok(new { ok = true, layout = lay.Name });
@@ -456,7 +560,7 @@ app.MapPut("/api/tour", (HttpContext c, JsonElement b) =>
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Settings;
     if (b.TryGetProperty("layouts", out var ls) && ls.ValueKind == JsonValueKind.Array)
-        s.TourLayouts = ls.EnumerateArray().Select(x => x.GetString() ?? "").Where(id => store.Layouts.Any(l => l.Id == id)).Distinct().ToList();
+        s.TourLayouts = ls.EnumerateArray().Select(x => x.GetString() ?? "").Where(id => store.Layouts.Any(l => l.Id == id) && a.CanLayout(id)).Distinct().ToList();
     if (b.TryGetProperty("sec", out var sec)) s.TourSec = Math.Clamp(sec.GetInt32(), 5, 86400);
     if (b.TryGetProperty("on", out var on))
     {
@@ -481,14 +585,18 @@ app.MapPost("/api/layouts", (HttpContext c, Layout l) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     l.Id = Store.NewId("L"); l.Name = Clean(l.Name, 80); if (l.Name.Length == 0) return Bad("Give the layout a name.");
     l.Desc = Clean(l.Desc, 200); NormLayoutBg(l);
+    if (l.Wins.Any(w => !a.CanSource(w.Src))) return NoRight("source");
     foreach (var w in l.Wins) { w.Id = Store.NewId("w"); Norm(w, store.Wall); }
-    store.SaveLayout(l); store.Log(a, "Layout", $"Created layout {l.Name}");
+    store.SaveLayout(l); Grant(a, layout: l.Id); store.Log(a, "Layout", $"Created layout {l.Name}");
     return Results.Ok(l);
 });
 app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var old = store.Layouts.FirstOrDefault(x => x.Id == id); if (old == null) return Results.NotFound();
+    if (!a.CanLayout(id)) return NoRight("layout");
+    // Windows of sources this person may not use can stay where they are, but not be added or switched to.
+    if ((l.Wins ?? new()).Any(w => !a.CanSource(w.Src) && !old.Wins.Any(o => o.Id == w.Id && o.Src == w.Src))) return NoRight("source");
     var next = new Layout { Id = id, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage };
     if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); }
     foreach (var w in next.Wins) Norm(w, store.Wall);
@@ -502,6 +610,7 @@ app.MapDelete("/api/layouts/{id}", (HttpContext c, string id) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
+    if (!a.CanLayout(id)) return NoRight("layout");
     if (store.Settings.OnWall == id) return Bad("Recall another layout before deleting the one on the wall.");
     store.DeleteLayout(id); store.Log(a, "Layout", $"Deleted {l.Name}");
     return Results.Ok(new { ok = true });
@@ -532,7 +641,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     s.Items ??= new();
     if (s.Type == SourceTypes.Cycle)
     {
-        s.Items = s.Items.Where(id => store.Sources.Any(x => x.Id == id && x.Type != SourceTypes.Cycle)).Distinct().Take(32).ToList();
+        s.Items = s.Items.Where(id => store.Sources.Any(x => x.Id == id && x.Type != SourceTypes.Cycle) && (a.CanSource(id) || old?.Items.Contains(id) == true)).Distinct().Take(32).ToList();
         if (s.Items.Count < 2) return Bad("Pick at least two sources to cycle through.");
         s.Interval = Math.Clamp(s.Interval == 0 ? 10 : s.Interval, 3, 3600);
         s.Addr = "";
@@ -552,7 +661,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in.");
         s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); s.Token = null;
     }
-    store.SaveSource(s);
+    store.SaveSource(s); if (old == null) Grant(a, source: s.Id);
     store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");
     return Results.Ok(SourceView(s));
 }
@@ -563,6 +672,7 @@ app.MapPost("/api/sources/{id}/crop", (HttpContext c, string id, JsonElement b) 
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id);
     if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     double[]? crop = null;
     if (b.TryGetProperty("crop", out var cr) && cr.ValueKind == JsonValueKind.Array && cr.GetArrayLength() == 4)
         crop = NormCrop(cr.EnumerateArray().Select(x => x.GetDouble()).ToArray());
@@ -575,12 +685,14 @@ app.MapPut("/api/sources/{id}", (HttpContext c, string id, Source s) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var old = store.Sources.FirstOrDefault(x => x.Id == id); if (old == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     s.Id = id; return SaveSourceFrom(a, s, old);
 });
 app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
     if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
     if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
@@ -604,7 +716,7 @@ app.MapPost("/api/media", async (HttpContext c) =>
     var name = Clean(form["name"].ToString(), 80); if (name.Length == 0) name = Path.GetFileName(f.FileName);
     var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : type == SourceTypes.Document ? "PDF" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
     if (type == SourceTypes.Document) { s.Token = Store.NewKey(); s.Page = 1; }
-    store.SaveSource(s); store.Log(a, "Source", $"Uploaded {s.Name}");
+    store.SaveSource(s); Grant(a, source: s.Id); store.Log(a, "Source", $"Uploaded {s.Name}");
     return Results.Ok(SourceView(s));
 });
 
@@ -650,6 +762,18 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
     var u = id == null ? new User { Id = Store.NewId("u") } : store.Users.FirstOrDefault(x => x.Id == id);
     if (u == null) return Results.NotFound();
+    // Rights: null (or absent) = all sources / layouts.
+    List<string>? Ids(string prop, Func<string, bool> exists) =>
+        b.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").Where(exists).Distinct().ToList() : null;
+    if (u.Kind == "directory")
+    {   // Directory people: name, role and rights come from their groups; only on/off can change here.
+        if (b.TryGetProperty("on", out var don)) u.On = don.GetBoolean();
+        if (!u.On) auth.EndSessionsFor(u.Id);
+        store.SaveUser(u); store.Log(a, "User", $"{(u.On ? "Switched on" : "Switched off")} directory user {u.Name}");
+        return Results.Ok(new { ok = true, id = u.Id });
+    }
+    u.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
+    u.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
     u.Name = Clean(b.GetProperty("name").GetString(), 80);
     u.Username = Clean(b.GetProperty("username").GetString(), 40);
     u.Role = b.GetProperty("role").GetString() ?? Roles.Operator;
@@ -665,6 +789,80 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     if (!u.On) auth.EndSessionsFor(u.Id);
     store.SaveUser(u); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} user {u.Name} ({u.Role})");
     return Results.Ok(new { ok = true, id = u.Id });
+});
+app.MapDelete("/api/users/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var u = store.Users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    if (u.Id == a.Id) return Bad("You cannot delete your own account.");
+    auth.EndSessionsFor(u.Id); store.DeleteUser(u.Id); store.Log(a, "User", $"Deleted user {u.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/users/{id}/2fa/reset", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var u = store.Users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    auth.ClearTotp(u); auth.EndSessionsFor(u.Id);
+    store.Log(a, "User", $"Reset two-step sign-in for {u.Name}");
+    return Results.Ok(new { ok = true });
+});
+// Directory groups: which directory group gets which role, sources and layouts.
+app.MapPost("/api/groups", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
+    var g = id == null ? new AccessGroup { Id = Store.NewId("g") } : store.Groups.FirstOrDefault(x => x.Id == id);
+    if (g == null) return Results.NotFound();
+    g.Directory = Clean(b.TryGetProperty("directory", out var d) ? d.GetString() : "", 300);
+    g.Name = Clean(b.TryGetProperty("name", out var n) ? n.GetString() : "", 80); if (g.Name.Length == 0) g.Name = DirectoryLogin.Cn(g.Directory);
+    g.Role = b.TryGetProperty("role", out var r) ? r.GetString() ?? Roles.Operator : Roles.Operator;
+    if (g.Directory.Length == 0) return Bad("Enter the directory group's name.");
+    if (!Roles.All.Contains(g.Role) || g.Role == Roles.Api) return Bad("Unknown role.");
+    List<string>? Ids(string prop, Func<string, bool> exists) =>
+        b.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").Where(exists).Distinct().ToList() : null;
+    g.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
+    g.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
+    store.SaveGroup(g); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} directory group {g.Name} ({g.Role})");
+    return Results.Ok(new { ok = true, id = g.Id });
+});
+app.MapDelete("/api/groups/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var g = store.Groups.FirstOrDefault(x => x.Id == id); if (g == null) return Results.NotFound();
+    store.DeleteGroup(id); store.Log(a, "User", $"Deleted directory group {g.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPut("/api/security", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("require2fa", out var r2))
+    {
+        var me = store.Users.FirstOrDefault(x => x.Id == a.Id);
+        if (r2.GetBoolean() && me is { TotpOn: false }) return Bad("Switch on two-step sign-in for your own account first, so you are not locked out.");
+        s.Require2fa = r2.GetBoolean();
+    }
+    if (b.TryGetProperty("dirOn", out var x1)) s.DirOn = x1.GetBoolean();
+    if (b.TryGetProperty("dirServer", out var x2)) s.DirServer = Clean(x2.GetString(), 200);
+    if (b.TryGetProperty("dirPort", out var x3)) s.DirPort = Math.Clamp(x3.GetInt32(), 0, 65535);
+    if (b.TryGetProperty("dirSsl", out var x4)) s.DirSsl = x4.GetBoolean();
+    if (b.TryGetProperty("dirDomain", out var x5)) s.DirDomain = Clean(x5.GetString(), 200);
+    if (b.TryGetProperty("dirBaseDn", out var x6)) s.DirBaseDn = Clean(x6.GetString(), 400);
+    if (b.TryGetProperty("dirBindUser", out var x7)) s.DirBindUser = Clean(x7.GetString(), 300);
+    if (b.TryGetProperty("dirBindPassword", out var x8) && x8.GetString() is { Length: > 0 } bp) s.DirBindSecret = Secrets.Protect(bp);
+    if (s.DirOn && s.DirServer.Length == 0) return Bad("Enter the directory server (for example dc1.corp.local).");
+    store.SaveSettings(s); store.Log(a, "User", $"Changed sign-in settings (directory {(s.DirOn ? "on" : "off")}, two-step {(s.Require2fa ? "required" : "optional")})");
+    return Results.Ok(new { ok = true });
+});
+// Try a directory sign-in without signing in: shows the groups found and what they give.
+app.MapPost("/api/directory/test", (HttpContext c, JsonElement b, DirectoryLogin dir) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var r = dir.SignIn(b.TryGetProperty("username", out var u) ? u.GetString() ?? "" : "", b.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "");
+    if (!r.Ok) return Bad(r.Error);
+    var mapped = store.Groups.Where(g => r.Groups.Any(x => DirectoryLogin.GroupMatches(g.Directory, x))).ToList();
+    return Results.Ok(new { r.Account, r.DisplayName, groups = r.Groups.Select(DirectoryLogin.Cn).OrderBy(x => x), mapped = mapped.Select(g => g.Name),
+        role = mapped.Count == 0 ? null : mapped.OrderByDescending(g => Roles.Level(g.Role)).First().Role });
 });
 app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
 {

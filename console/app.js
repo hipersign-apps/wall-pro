@@ -44,7 +44,9 @@ async function api(method, url, body, headers = {}) {
   return data;
 }
 const can = lvl => D && D.me.level >= lvl;
-const src = id => D.sources.find(s => s.id === id);
+const src = id => (D.allSources || D.sources).find(s => s.id === id);
+// Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
+const prep = d => { if (d && d.sources) { d.allSources = d.sources; d.sources = d.sources.filter(s => !s.locked); } return d; };
 const lay = id => D.layouts.find(l => l.id === id);
 const cur = () => lay(U.active) || lay(D.onWall) || D.layouts[0];
 const WW = () => D.wall.cols * D.wall.dw, HH = () => D.wall.rows * D.wall.dh;
@@ -53,7 +55,13 @@ const fail = e => toast(e.message || String(e), 'err');
 const fmtTime = iso => { const d = new Date(iso), n = new Date(); return (d.toDateString() === n.toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(); };
 
 // ---------- sign-in ----------
+let loginTicket = null;
+function loginStep(code) {
+  $('#lcodeRow').hidden = !code; $('#lpRow').hidden = !!code; $('#lu').readOnly = !!code; $('#lp').required = !code;
+  if (code) setTimeout(() => $('#lcode').focus(), 50);
+}
 function showLogin() {
+  loginTicket = null; loginStep(false); $('#lcode').value = '';
   $('#app').hidden = true; $('#login').hidden = false; $('#loginHost').textContent = location.host;
   if (ws) { try { ws.close(); } catch (e) { } ws = null; }
   setTimeout(() => $('#lu').focus(), 50);
@@ -61,12 +69,39 @@ function showLogin() {
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#lerr').textContent = '';
   try {
-    const r = await api('POST', '/api/login', { username: $('#lu').value.trim(), password: $('#lp').value });
-    $('#lp').value = '';
+    let r;
+    if (loginTicket) {
+      const res = await fetch('/api/login/code', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: loginTicket, code: $('#lcode').value }) });
+      r = await res.json();
+      if (!res.ok) { $('#lcode').value = ''; if (!r.needCode) showLogin(); throw new Error(r.error || 'Sign in again.'); }
+    } else {
+      r = await api('POST', '/api/login', { username: $('#lu').value.trim(), password: $('#lp').value });
+      $('#lp').value = '';
+      if (r.needCode) { loginTicket = r.ticket; loginStep(true); return; }
+    }
+    loginTicket = null; loginStep(false); $('#lcode').value = '';
     await start();
-    if (r.mustChange) changePassword(true);
+    if (r.mustChange && !D.me.setup2fa) changePassword(true);
   } catch (err) { $('#lerr').textContent = err.message; }
 };
+// Two-step sign-in: scan the code with Google or Microsoft Authenticator (or any TOTP app), then type its first code.
+async function twoStepSetup(forced) {
+  let k; try { k = await api('POST', '/api/me/2fa/start'); } catch (e) { return fail(e); }
+  let qr = '';
+  try { const q = qrcode(0, 'M'); q.addData(k.uri); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
+  modal('Set up two-step sign-in', `${forced ? '<p class="muted" style="margin:0">Your administrator asks everyone to use a code from a phone app as well as the password.</p>' : ''}
+    <p style="margin:0">1. Open Google Authenticator, Microsoft Authenticator or a similar app and add an account by scanning this code.</p>
+    <div class="qr2fa">${qr}</div>
+    <p class="muted" style="margin:0;font-size:12.5px">Cannot scan? Type this key into the app: <code class="k">${esc(k.secret.replace(/(.{4})/g, '$1 ').trim())}</code></p>
+    <label class="f"><span>2. Type the 6-digit code the app shows</span><input type="text" id="tfC" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>`,
+    async () => { await api('POST', '/api/me/2fa/confirm', { code: $('#tfC').value }); toast('Two-step sign-in is on'); if (forced) await start(); else await reload(); }, 'Switch on');
+  setTimeout(() => $('#tfC') && $('#tfC').focus(), 50);
+  if (forced) $('#mcancel').onclick = async () => { $('#modalRoot').innerHTML = ''; try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); };
+}
+function twoStepOff() {
+  modal('Switch off two-step sign-in', `<label class="f"><span>Type a code from your authenticator app to confirm</span><input type="text" id="tfC" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>`,
+    async () => { await api('POST', '/api/me/2fa/off', { code: $('#tfC').value }); toast('Two-step sign-in is off'); await reload(); }, 'Switch off');
+}
 function changePassword(first) {
   modal(first ? 'Choose a new password' : 'Change password', `${first ? '<p style="margin:0" class="muted">You are using the default password. Set your own before going on.</p>' : ''}
     <label class="f"><span>Current password</span><input type="password" id="pc" autocomplete="current-password"></label>
@@ -76,7 +111,8 @@ function changePassword(first) {
 
 // ---------- boot and live updates ----------
 async function start() {
-  D = await api('GET', '/api/state');
+  D = prep(await api('GET', '/api/state'));
+  if (D.me.setup2fa) { $('#app').hidden = true; $('#login').hidden = false; return twoStepSetup(true); }
   $('#login').hidden = true; $('#app').hidden = false;
   if (!U.active || !lay(U.active)) U.active = D.onWall;
   if (U.live) U.active = D.onWall;
@@ -86,7 +122,8 @@ async function start() {
 async function reload(what) {
   const keep = !U.live && U.pending ? JSON.stringify(cur().wins) : null;
   const keepId = U.active;
-  D = await api('GET', '/api/state');
+  D = prep(await api('GET', '/api/state'));
+  if (D.me.setup2fa) return start();
   if (keep && lay(keepId)) lay(keepId).wins = JSON.parse(keep);
   if (!lay(U.active)) U.active = D.onWall;
   if (U.live) U.active = D.onWall;
@@ -115,6 +152,9 @@ function renderTop() {
   $('#stats').innerHTML = e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
+  const lc = D.licence;
+  if (lc && lc.state !== 'licensed' && (lc.state !== 'trial' || lc.daysLeft <= 7))
+    $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
 }
 function renderNav() {
   $('#nav').innerHTML = NAV.filter(n => can(n[2])).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
@@ -290,7 +330,7 @@ function renderProps() {
     return;
   }
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
-  <div class="grp"><label class="f"><span>Source</span><select id="pSrc">${D.sources.map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
+  <div class="grp"><label class="f"><span>Source</span><select id="pSrc"${src(w.src)?.locked ? ' disabled title="You do not have access to this source"' : ''}>${(src(w.src)?.locked ? [src(w.src)] : []).concat(D.sources).map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
   <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
@@ -507,6 +547,15 @@ const ACT = {
   kvm: id => openKvm(id),
   docpg: (id, el) => api('POST', `/api/sources/${id}/page`, el.dataset.p ? { page: +el.dataset.p } : { delta: +el.dataset.d }).catch(fail),
   adduser: () => userModal(), edituser: id => userModal(D.users.find(u => u.id === id)),
+  deluser: id => { const u = D.users.find(x => x.id === id); modal('Delete ' + u.name + '?', `<p style="margin:0">${u.kind === 'directory' ? 'They can sign in again with their directory account while they are in a mapped group. To keep them out, switch the account off instead.' : 'The account is removed. The event log keeps what they did.'}</p>`, async () => { await api('DELETE', '/api/users/' + encodeURIComponent(id)); toast('User deleted'); }, 'Delete'); },
+  reset2fa: id => { const u = D.users.find(x => x.id === id); modal('Reset two-step sign-in for ' + u.name + '?', `<p style="margin:0">Use this when they lost or replaced their phone. They are signed out, and set it up again at their next sign-in${D.security?.require2fa ? '' : ' if they want to'}.</p>`, async () => { await api('POST', `/api/users/${encodeURIComponent(id)}/2fa/reset`); toast('Two-step sign-in reset'); }, 'Reset'); },
+  twostep: () => D.me.totpOn ? twoStepOff() : twoStepSetup(false),
+  addgroup: () => groupModal(), editgroup: id => groupModal(D.groups.find(g => g.id === id)),
+  delgroup: id => { const g = D.groups.find(x => x.id === id); modal('Delete ' + g.name + '?', '<p style="margin:0">Members of this directory group lose the access it gave at their next sign-in.</p>', async () => { await api('DELETE', '/api/groups/' + encodeURIComponent(id)); toast('Group deleted'); }, 'Delete'); },
+  dirtest: () => modal('Try a directory sign-in', `<p class="muted" style="margin:0">Save the settings first. This checks a name and password with the directory and shows the groups it finds, without signing in.</p><div class="g2"><label class="f"><span>User name</span><input type="text" id="dtU" autocomplete="off"></label><label class="f"><span>Password</span><input type="password" id="dtP" autocomplete="off"></label></div><div id="dtR"></div>`,
+    async () => { const r = await api('POST', '/api/directory/test', { username: $('#dtU').value, password: $('#dtP').value }); $('#dtR').innerHTML = `<dl class="kv"><dt>Account</dt><dd>${esc(r.account)} (${esc(r.displayName)})</dd><dt>Directory groups</dt><dd>${r.groups.map(esc).join(', ') || 'None'}</dd><dt>Wall Pro access</dt><dd>${r.role ? `${esc(r.role)} through ${r.mapped.map(esc).join(', ')}` : '<b>None</b>: no group above is mapped, so this person cannot sign in.'}</dd></dl>`; return false; }, 'Try'),
+  addlic: () => modal('Add licence key', `<p class="muted" style="margin:0">Paste the key Hipersign sent for this PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>).</p><label class="f"><span>Licence key</span><textarea id="lkK" rows="5" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>`,
+    async () => { await api('POST', '/api/licence', { key: $('#lkK').value }); toast('Licence added'); await loadLicence(); }, 'Add key'),
   restart: async () => { try { await api('POST', '/api/engine/restart'); toast('Restarting the wall engine…'); } catch (e) { fail(e); } },
   copy: (id, b) => copy(b.dataset.txt), apirun: (id, b) => runApi(b.dataset.txt),
   csv: () => { const rows = [['Time', 'User', 'Category', 'Event', 'Result'], ...LOGS.map(l => [l.t, l.user, l.cat, l.ev, l.res])]; download('wallpro-log.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n'), 'text/csv'); },
@@ -822,15 +871,65 @@ function renderAudio(v) {
 }
 
 // ---------- users ----------
+// Rights: "All" or a ticked list of sources / layouts (null = all).
+const accessText = (sources, layouts, role) => role === 'Administrator' ? 'Everything' : sources == null && layouts == null ? 'All sources and layouts'
+  : `${sources == null ? 'All sources' : sources.length + ' source' + (sources.length === 1 ? '' : 's')}, ${layouts == null ? 'all layouts' : layouts.length + ' layout' + (layouts.length === 1 ? '' : 's')}`;
+function rightsPicker(id, label, items, sel) {
+  return `<div class="f rights"><span>${label}</span><div class="row"><label class="ck"><input type="radio" name="${id}m" value="all"${sel == null ? ' checked' : ''}>All, including new ones</label><label class="ck"><input type="radio" name="${id}m" value="some"${sel != null ? ' checked' : ''}>Only these</label></div>
+    <div class="glist" id="${id}"${sel == null ? ' hidden' : ''}>${items.map(x => `<label class="ck"><input type="checkbox" data-r="${esc(x.id)}"${sel && sel.includes(x.id) ? ' checked' : ''}>${x.type ? `<span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>` : ''}${esc(x.name)}</label>`).join('') || '<span class="muted">None yet</span>'}</div></div>`;
+}
+const wirePicker = id => $$(`[name=${id}m]`).forEach(r => r.onchange = () => $('#' + id).hidden = $(`[name=${id}m]:checked`).value === 'all');
+const pickerVal = id => $(`[name=${id}m]:checked`).value === 'all' ? null : $$(`#${id} [data-r]`).filter(c => c.checked).map(c => c.dataset.r);
+const rightsBlock = (p, s, l) => `<div class="rightsbox" id="${p}Rb"><h3 style="margin:0">What they may use</h3><p class="muted" style="margin:0;font-size:12.5px">Operators and editors see and control only these. A layout can still show other sources; they cannot add or control those.</p>${rightsPicker(p + 'S', 'Sources', D.sources, s)}${rightsPicker(p + 'L', 'Layouts', D.layouts, l)}</div>`;
 function renderUsers(v) {
-  v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change</p></div><div class="row"><button class="btn" data-act="pw">Change my password</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
-  <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button></td></tr>`).join('')}</tbody></table></div>
+  const sec = D.security || {}, me = D.me;
+  v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change, rights decide which sources and layouts</p></div><div class="row">${me.kind === 'local' ? '<button class="btn" data-act="pw">Change my password</button>' : ''}<button class="btn" data-act="twostep">${me.totpOn ? 'Switch off my two-step sign-in' : 'Set up my two-step sign-in'}</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Access</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b>${u.kind === 'directory' ? ' <span class="pill">Directory</span>' : ''}${u.totpOn ? ' <span class="pill" title="Signs in with a code from a phone app">2-step</span>' : ''}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(accessText(u.sources, u.layouts, u.role))}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button>${u.totpOn ? `<button class="btn sm" data-act="reset2fa" data-id="${esc(u.id)}">Reset 2-step</button>` : ''}${u.id !== me.id ? `<button class="btn sm" data-act="deluser" data-id="${esc(u.id)}" aria-label="Delete ${esc(u.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  <div class="secgrid">
+  <form class="panel card" id="secf"><h3>Sign-in</h3>
+    <label class="ck"><input type="checkbox" id="s2f"${sec.require2fa ? ' checked' : ''}>Everyone must use two-step sign-in (a code from a phone app after the password)</label>
+    <label class="ck"><input type="checkbox" id="sDo"${sec.dirOn ? ' checked' : ''}>Sign in with Active Directory (or another LDAP directory)</label>
+    <div id="sDir"${sec.dirOn ? '' : ' hidden'}>
+    <div class="g2"><label class="f"><span>Directory server</span><input type="text" id="sDs" value="${esc(sec.dirServer || '')}" placeholder="dc1.corp.local"></label><label class="f"><span>Port</span><input type="number" id="sDp" value="${sec.dirPort || 389}" min="1" max="65535"></label>
+    <label class="f"><span>Domain</span><input type="text" id="sDd" value="${esc(sec.dirDomain || '')}" placeholder="corp.local or CORP"></label><label class="f"><span>Search base (optional)</span><input type="text" id="sDb" value="${esc(sec.dirBaseDn || '')}" placeholder="DC=corp,DC=local"></label>
+    <label class="f"><span>Service account (only for directories that are not Active Directory)</span><input type="text" id="sDu" value="${esc(sec.dirBindUser || '')}" autocomplete="off" placeholder="cn=reader,dc=example,dc=com"></label><label class="f"><span>Service account password</span><input type="password" id="sDw" autocomplete="new-password" placeholder="${sec.dirHasSecret ? 'Saved; type to change' : ''}"></label></div>
+    <label class="ck"><input type="checkbox" id="sDl"${sec.dirSsl ? ' checked' : ''}>Secure connection (LDAPS, usually port 636)</label>
+    <p class="muted" style="margin:0;font-size:12.5px">People sign in with their usual Windows name and password. Who gets in, with which role and rights, is set by the directory groups below. Local accounts above keep working.</p></div>
+    <div class="row"><button class="btn pri">Save</button>${sec.dirOn ? '<button type="button" class="btn" data-act="dirtest">Try a sign-in</button>' : ''}</div></form>
+  <div class="panel card"${sec.dirOn ? '' : ' hidden'}><h3>Directory groups</h3><p class="muted" style="margin:0">Members of these directory groups may sign in. Someone in several groups gets the highest role and everything the groups allow.</p>
+    <table class="stack"><thead><tr><th>Group</th><th>In the directory</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>${(D.groups || []).map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.directory)}</td><td>${esc(g.role)}</td><td>${esc(accessText(g.sources, g.layouts, g.role))}</td><td class="acts"><button class="btn sm" data-act="editgroup" data-id="${esc(g.id)}">Edit</button><button class="btn sm" data-act="delgroup" data-id="${esc(g.id)}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups yet, so nobody can sign in with the directory.</td></tr>'}</tbody></table>
+    <div class="row"><button class="btn" data-act="addgroup">Add directory group</button></div></div></div>
   <div class="sec"><h2>Roles</h2><div class="cards">${[['Administrator', 'Everything, including users, system settings, the API key and backups.'], ['Editor', 'Creates sources, layouts and schedules; sets up displays. No user or system settings.'], ['Operator', 'Recalls layouts, moves and swaps windows on the wall. Cannot add sources or save new layouts.'], ['API client', 'Control systems such as Crestron or AMX. Signs in with the API key on the System page.']].map(([r, d]) => `<div class="panel card"><h3>${r}</h3><p class="muted" style="margin:0">${d}</p></div>`).join('')}</div></div>`;
+  $('#sDo').onchange = e => $('#sDir').hidden = !e.target.checked;
+  $('#secf').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await api('PUT', '/api/security', { require2fa: $('#s2f').checked, dirOn: $('#sDo').checked, dirServer: $('#sDs').value.trim(), dirPort: +$('#sDp').value || 389, dirSsl: $('#sDl').checked,
+        dirDomain: $('#sDd').value.trim(), dirBaseDn: $('#sDb').value.trim(), dirBindUser: $('#sDu').value.trim(), dirBindPassword: $('#sDw').value });
+      toast('Sign-in settings saved'); await reload();
+    } catch (err) { fail(err); }
+  };
 }
 function userModal(u) {
   const ed = !!u;
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
-    async () => { await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+  if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
+    async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL') }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+  wireRights('u');
+}
+function wireRights(p) {
+  wirePicker(p + 'S'); wirePicker(p + 'L');
+  const role = $('#' + p + 'R'), show = () => $('#' + p + 'Rb').hidden = role.value === 'Administrator' || role.value === 'API client';
+  role.addEventListener('change', show); show();
+}
+function groupModal(g) {
+  const ed = !!g;
+  modal(ed ? 'Edit ' + g.name : 'Add directory group', `<div class="g2"><label class="f"><span>Group in the directory</span><input type="text" id="gD" value="${esc(g?.directory || '')}" placeholder="VideoWall Operators"></label><label class="f"><span>Name shown here (optional)</span><input type="text" id="gN" value="${esc(g?.name || '')}"></label></div>
+    <label class="f"><span>Role</span><select id="gR">${['Administrator', 'Editor', 'Operator'].map(r => `<option${(g?.role || 'Operator') === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label>${rightsBlock('g', g?.sources ?? null, g?.layouts ?? null)}
+    <p class="muted" style="margin:0;font-size:12.5px">Type the group's name as it appears in Active Directory, or its full distinguished name (CN=…,OU=…,DC=…). Groups inside groups count too.</p>`,
+    async () => { const adm = $('#gR').value === 'Administrator'; await api('POST', '/api/groups', { id: g?.id, directory: $('#gD').value, name: $('#gN').value, role: $('#gR').value, sources: adm ? null : pickerVal('gS'), layouts: adm ? null : pickerVal('gL') }); toast(ed ? 'Saved' : 'Group added'); }, ed ? 'Save' : 'Add group');
+  wireRights('g');
 }
 
 // ---------- logs ----------
@@ -848,6 +947,16 @@ async function renderLogs(v) {
 }
 
 // ---------- system ----------
+let LIC = null;
+const LIC_PILL = { licensed: ['Licensed', ''], trial: ['Trial', 'warn'], unlicensed: ['Not licensed', 'bad'], expired: ['Expired', 'bad'], 'wrong-machine': ['Other PC', 'bad'], 'over-limit': ['Too many displays', 'bad'] };
+async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
+function licCard() {
+  const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
+  return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
+  <dl class="kv"><dt>Machine ID</dt><dd>${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</dd>${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
+  <p class="muted" style="margin:0;font-size:12.5px">Send the Machine ID to Hipersign to get a licence key for this PC.</p>
+  <div class="row"><button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="addlic">${l.state === 'licensed' ? 'Replace licence key' : 'Add licence key'}</button></div>`;
+}
 function engineCard() {
   const e = D.engine, st = e.status || {};
   return `<h3>Wall engine <span class="pill ${e.connected ? '' : 'bad'}">${e.connected ? 'Running' : 'Not connected'}</span></h3>
@@ -859,6 +968,7 @@ function renderSystem(v) {
   v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div></div>
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
+  ${adm ? `<div class="panel card" id="licCard">${licCard()}</div>` : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
     <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
@@ -873,6 +983,7 @@ function renderSystem(v) {
   <label class="f"><span>Sender address (optional)</span><input type="text" id="aF" value="${esc(a.from)}"></label><label class="f"><span>Alert after a problem lasts, seconds</span><input type="number" id="aD" min="10" max="3600" value="${a.delaySec}"></label></div>
   <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label></div>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}`;
+  if (adm) loadLicence();
   const f = $('#ctlf');
   if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
   const alf = $('#alf');

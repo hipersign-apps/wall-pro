@@ -200,6 +200,21 @@ Write-Host ("Miracast: name={0} state={1}: {2} | {3}" -f $room.miracastName, $ro
 $stM = Invoke-RestMethod "$base/api/state" -WebSession $s
 foreach ($x in $stM.engine.status.sources | Where-Object { $_.id -eq 'r-miracast' }) { Write-Host ("r-miracast  {0,-12} {1}" -f $x.state, $x.fmt) }
 
+Write-Host "=== 0.8: licence, rights per user"
+$lic = Invoke-RestMethod "$base/api/licence" -WebSession $s
+Write-Host ("licence: {0} | machine {1} | {2}" -f $lic.state, $lic.machine, $lic.message)
+# An expired key (harmless to keep here) makes the engine draw the "Licence expired" mark on every display.
+$lic2 = Invoke-RestMethod -Method Post "$base/api/licence" -ContentType 'application/json' -WebSession $s -Body (@{ key = 'HWP1.eyJpZCI6IkwtMEJGMzQ5OEIwOSIsImN1c3RvbWVyIjoiU21va2UgdGVzdCAoZXhwaXJlZCkiLCJlZGl0aW9uIjoiY29udHJvbGxlciIsImRpc3BsYXlzIjowLCJleHBpcmVzIjoiMjAyNi0wMS0wMSIsIm1hY2hpbmUiOiIqIiwiaXNzdWVkIjoiMjAyNi0xMS0yNiJ9.qPbwJ5S3XlvAjPf1rtfgygKM3VI-addnciV8gllaaOMK3CBmuh3Kc-IRSvPvxWNe2KjpXi2ofVrktNrCcwmK1A' } | ConvertTo-Json)
+Write-Host ("after expired key: {0} | {1}" -f $lic2.state, $lic2.watermark)
+Start-Sleep -Seconds 3
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-9-licence-mark.jpg
+$op = Invoke-RestMethod -Method Post "$base/api/users" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke operator'; username = 'smokeop'; password = 'smokeop123'; role = 'Operator'; sources = @('p-id'); layouts = @('L-ident') } | ConvertTo-Json)
+$so = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"smokeop","password":"smokeop123"}' -WebSession $so | Out-Null
+$sto = Invoke-RestMethod "$base/api/state" -WebSession $so
+Write-Host ("operator sees layouts: {0}" -f (($sto.layouts | ForEach-Object { $_.name }) -join ', '))
+try { Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $so -Body '{"id":"L-test"}' | Out-Null; throw "An operator recalled a layout they have no right to." } catch { if ($_.Exception.Message -like '*no right*') { throw } ; Write-Host "operator recall of L-test refused: OK" }
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

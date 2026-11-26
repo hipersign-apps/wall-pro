@@ -14,7 +14,8 @@
     <div class="brand"><svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg0)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg> Hipersign Wall Pro</div>
     <p class="muted" id="loginHost" style="margin:0"></p>
     <label class="f"><span>User name</span><input type="text" id="lu" autocomplete="username" required></label>
-    <label class="f"><span>Password</span><input type="password" id="lp" autocomplete="current-password" required></label>
+    <label class="f" id="lpRow"><span>Password</span><input type="password" id="lp" autocomplete="current-password" required></label>
+    <label class="f" id="lcodeRow" hidden><span>6-digit code from your authenticator app</span><input type="text" id="lcode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*"></label>
     <p class="err" id="lerr" role="alert"></p>
     <button class="btn pri">Sign in</button>
   </form>
@@ -34,6 +35,7 @@
 </div>
 <div id="modalRoot"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/vendor/qrcode/qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

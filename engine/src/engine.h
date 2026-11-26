@@ -97,6 +97,7 @@ struct Scene {
     int labelSize = 0;              // 0.8: window label text size in wall pixels (0 = automatic)
     std::string labelColor = "#ffffff", labelBg = "#000000";
     float labelBgAlpha = 0.66f;
+    std::string watermark;          // 0.8 licensing: text shown small on every display (unlicensed copy)
     std::vector<WinDef> windows;
     std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100

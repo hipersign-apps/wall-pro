@@ -138,16 +138,17 @@ public class Commands
                 return $"OK engine={(_link.Connected ? "running" : "stopped")} fps={fps} wall=\"{_store.Wall.Name}\" layout=\"{lay?.Name}\" windows={lay?.Wins.Count ?? 0}";
             }
             case "LAYOUTS":
-                return string.Join("\n", _store.Layouts.Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(l.Id == _store.Settings.OnWall ? "  <- on wall" : "")}"));
+                return string.Join("\n", _store.Layouts.Where(l => who.CanLayout(l.Id)).Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(l.Id == _store.Settings.OnWall ? "  <- on wall" : "")}"));
             case "SOURCES":
-                return string.Join("\n", _store.Sources.Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
+                return string.Join("\n", _store.Sources.Where(s => who.CanSource(s.Id)).Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
             case "RECALL":
             {
                 if (who.Level < 1) return "ERR NotAllowed";
                 var q = string.Join(' ', args);
-                var lay = int.TryParse(q, out var n) && n >= 1 && n <= _store.Layouts.Count ? _store.Layouts[n - 1]
-                    : _store.Layouts.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
-                      ?? _store.Layouts.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));
+                var mine = _store.Layouts.Where(l => who.CanLayout(l.Id)).ToList();
+                var lay = int.TryParse(q, out var n) && n >= 1 && n <= mine.Count ? mine[n - 1]
+                    : mine.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
+                      ?? mine.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));
                 if (lay == null || q.Length == 0) return $"ERR LayoutNotFound \"{q}\"";
                 _store.StopTour(who);
                 _store.SetOnWall(lay.Id);
@@ -160,13 +161,14 @@ public class Commands
                 if (args.Count == 0) return "ERR usage: WINDOW ADD <source id> [DISPLAY <n>]";
                 var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
                         ?? _store.Sources.FirstOrDefault(x => x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
-                if (s == null) return $"ERR SourceNotFound \"{args[0]}\"";
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{args[0]}\"";
                 var disp = 1;
                 var dn = args.Skip(1).Where(a => !a.Equals("DISPLAY", StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
                 if (dn != null && !int.TryParse(dn, out disp)) return "ERR display must be a number";
                 var wall = _store.Wall; var cells = wall.Cols * wall.Rows;
                 if (disp < 1 || disp > cells) return $"ERR display must be 1 to {cells}";
                 var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                if (!who.CanLayout(lay.Id)) return "ERR NotAllowed";
                 var i = disp - 1;
                 lay.Wins.Add(new Win
                 {
@@ -181,6 +183,7 @@ public class Commands
             {
                 if (who.Level < 1) return "ERR NotAllowed";
                 var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                if (!who.CanLayout(lay.Id)) return "ERR NotAllowed";
                 lay.Wins.Clear(); _store.SaveLayout(lay);
                 _store.Log(who, "Window", "Cleared all windows");
                 return "OK wall cleared";
@@ -209,6 +212,7 @@ public class Commands
             {
                 if (who.Level < 1) return "ERR NotAllowed";
                 var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
+                if (!who.CanLayout(lay.Id)) return "ERR NotAllowed";
                 var id = args.FirstOrDefault() ?? "";
                 bool none = id.Equals("NONE", StringComparison.OrdinalIgnoreCase);
                 if (!none && lay.Wins.All(w => !w.Src.Equals(id, StringComparison.OrdinalIgnoreCase))) return $"ERR that source is not on the wall";

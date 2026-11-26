@@ -72,6 +72,15 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   wireless sharing (same code, approval, layouts and Stop as laptops), so it covers Pixel and every other
   Android 8+ phone. The controller serves the app itself: on Android the share page shows "Share my whole
   screen", which opens the app or downloads it. CI tests it in an Android 14 emulator against the real server.
+- **0.8 Sell-ready:** window labels (position, size, colour), thick or blinking borders, crop and zoom per
+  window (up to 8×) with a default crop per source. Rights per user: which sources and layouts each operator or
+  editor may use, enforced by the server for the console, the API, Telnet and RS232. Sign-in with Active
+  Directory or another LDAP directory, with directory groups mapped to a role and rights (nested AD groups count).
+  Two-step sign-in with any authenticator app (TOTP), optional or required for everyone, with an admin reset.
+  Licensing: a signed key per PC (Machine ID from the motherboard), Controller or Room edition, a displays limit,
+  permanent or until a date; 30-day full trial, after which the wall shows a small "Unlicensed copy" mark and
+  keeps working. Keys are made by Hipersign with `tools/make-licence.py` and Hipersign's private key, which is
+  never in this repository.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.

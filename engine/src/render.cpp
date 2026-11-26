@@ -170,6 +170,16 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
         drawLayer(dc, sc);
     }
     dc->SetTransform(m);
+    if (!sc.watermark.empty()) {   // licensing: small, on every display, also in snapshots
+        const std::wstring wm = widen(sc.watermark);
+        const float fs = std::max(14.f, float(sc.dh) * 0.026f);
+        for (int row = 0; row < sc.rows; ++row)
+            for (int col = 0; col < sc.cols; ++col) {
+                const float x1 = float((col + 1) * sc.dw) - fs, y1 = float((row + 1) * sc.dh) - fs * 0.8f;
+                D2D1_RECT_F r = D2D1::RectF(x1 - fs * 22, y1 - fs * 1.8f, x1, y1);
+                drawText(dc, wm, r, fs, D2D1::ColorF(1, 1, 1, 0.55f), true, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_FAR);
+            }
+    }
     // In the preview window, faint lines show where the physical displays meet.
     if (!forSnapshot && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - W) > 1)) {
         brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));

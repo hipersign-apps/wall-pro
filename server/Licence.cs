@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace WallPro;
+
+/// <summary>
+/// 0.8 licensing, kept simple. A licence key is issued by Hipersign for one PC (its Machine ID) and signed with
+/// Hipersign's private key; Wall Pro checks it with the public key below, offline. Without a key the first 30 days
+/// are a full trial. After that, or with a key for another PC, an expired key or more displays than licensed,
+/// everything keeps working but every display shows a small "Unlicensed copy" mark and the console says why.
+///
+/// Key: "HWP1." + base64url(JSON) + "." + base64url(ECDSA P-256 SHA-256 signature of the JSON bytes).
+/// JSON: { id, customer, edition: "controller" | "room", displays (0 = any), expires ("yyyy-mm-dd" or null),
+///         machine ("ABCDE-FGHIJ-KLMNO-PQRST" or "*"), issued }
+/// Keys are made with tools/licence (Hipersign only; it needs the private key).
+/// </summary>
+public class Licence
+{
+    const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
+    public const int TrialDays = 30;
+
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued);
+    public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
+        string? Expires, int? DaysLeft, string Machine, string? Id);
+
+    readonly Store _store;
+    static string? _machine;
+
+    public Licence(Store store) => _store = store;
+
+    /// <summary>This PC's ID, from the motherboard (SMBIOS UUID), so it survives a Windows reinstall.</summary>
+    public static string MachineId()
+    {
+        if (_machine != null) return _machine;
+        string raw = "";
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_ComputerSystemProduct).UUID\"")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+                raw = p.StandardOutput.ReadToEnd().Trim(); p.WaitForExit(15000);
+                // Some boards report all zeros or FFs: fall back to Windows' own ID.
+                if (raw.Length < 8 || raw.Trim('0', '-', 'F', 'f').Length == 0)
+                    raw = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography", "MachineGuid", "") as string ?? "";
+            }
+            else if (File.Exists("/etc/machine-id")) raw = File.ReadAllText("/etc/machine-id").Trim();
+        }
+        catch { }
+        if (raw.Length == 0) raw = Environment.MachineName;
+        var h = SHA256.HashData(Encoding.UTF8.GetBytes("hipersign-wallpro|" + raw.ToUpperInvariant()));
+        const string A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I to misread
+        var sb = new StringBuilder();
+        for (int i = 0; i < 20; i++) { if (i > 0 && i % 5 == 0) sb.Append('-'); sb.Append(A[h[i] % 32]); }
+        return _machine = sb.ToString();
+    }
+
+    /// <summary>Checks a key's signature; null if it is not a valid Hipersign key.</summary>
+    public static Key? Parse(string? text, out string error)
+    {
+        error = "";
+        var t = (text ?? "").Trim().Replace("\r", "").Replace("\n", "").Replace(" ", "");
+        var parts = t.Split('.');
+        if (parts.Length != 3 || parts[0] != "HWP1") { error = "This is not a Wall Pro licence key."; return null; }
+        try
+        {
+            var json = B64(parts[1]); var sig = B64(parts[2]);
+            using var ec = ECDsa.Create();
+            ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
+            if (!ec.VerifyData(json, sig, HashAlgorithmName.SHA256)) { error = "The licence key is damaged or was not issued by Hipersign."; return null; }
+            using var d = JsonDocument.Parse(json);
+            var r = d.RootElement;
+            string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            return new Key(S("id"), S("customer"), S("edition") == "room" ? "room" : "controller",
+                r.TryGetProperty("displays", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : 0,
+                S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null);
+        }
+        catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
+    }
+
+    static byte[] B64(string s)
+    {
+        s = s.Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(s.PadRight(s.Length + (4 - s.Length % 4) % 4, '='));
+    }
+
+    /// <summary>The trial's first day, set once and kept (protected) in the settings.</summary>
+    DateTime TrialStart()
+    {
+        var s = _store.Settings;
+        if (Secrets.Unprotect(s.TrialStart) is string t && DateTime.TryParse(t, null, System.Globalization.DateTimeStyles.RoundtripKind, out var d)) return d;
+        var now = DateTime.UtcNow;
+        s.TrialStart = Secrets.Protect(now.ToString("o")); _store.SaveSettings(s);
+        return now;
+    }
+
+    Info? _cached; DateTime _cachedAt;
+    /// <summary>The status, worked out at most once a minute.</summary>
+    public Info Current()
+    {
+        if (_cached == null || DateTime.UtcNow - _cachedAt > TimeSpan.FromMinutes(1)) { _cached = Status(); _cachedAt = DateTime.UtcNow; }
+        return _cached;
+    }
+    public void Invalidate() => _cached = null;
+
+    public Info Status()
+    {
+        var machine = MachineId();
+        var displays = Math.Max(1, _store.Wall.Cols * _store.Wall.Rows);
+        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
+        if (key == null)
+        {
+            var left = TrialDays - (int)Math.Floor((DateTime.UtcNow - TrialStart()).TotalDays);
+            return left > 0
+                ? new Info("trial", $"Trial: {left} day{(left == 1 ? "" : "s")} left. Send the Machine ID to Hipersign for a licence key.", null, "trial", null, 0, null, left, machine, null)
+                : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",
+                    "Unlicensed copy · Hipersign Wall Pro", "none", null, 0, null, 0, machine, null);
+        }
+        var edition = key.Edition == "room" ? "Room edition" : "Controller edition";
+        if (key.Machine != "*" && !string.Equals(key.Machine, machine, StringComparison.OrdinalIgnoreCase))
+            return new Info("wrong-machine", $"This licence is for another PC ({key.Machine}). This PC is {machine}.", "Licence is for another PC · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, null, machine, key.Id);
+        int? days = null;
+        if (key.Expires != null && DateTime.TryParse(key.Expires, out var exp))
+        {
+            days = (int)Math.Ceiling((exp.Date.AddDays(1) - DateTime.Now).TotalDays);
+            if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", "Licence expired · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
+        }
+        if (key.Displays > 0 && displays > key.Displays)
+            return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id);
+        var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";
+        return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id);
+    }
+
+    /// <summary>Stores a key after checking it. Returns an error message, or null.</summary>
+    public string? Apply(string text)
+    {
+        var key = Parse(text, out var err);
+        if (key == null) return err;
+        if (key.Machine != "*" && !string.Equals(key.Machine, MachineId(), StringComparison.OrdinalIgnoreCase))
+            return $"This key is for another PC ({key.Machine}). This PC's Machine ID is {MachineId()}.";
+        var s = _store.Settings; s.LicenceKey = text.Trim(); _store.SaveSettings(s);
+        Invalidate();
+        return null;
+    }
+}

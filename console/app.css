@@ -220,3 +220,12 @@ canvas.tb{width:96px;height:54px;border-radius:5px;background:#000;display:block
 .cropr .hd{position:absolute;display:block;width:14px;height:14px;background:#fff;border:1px solid #000;border-radius:3px;opacity:1}
 .cropr .nw{left:-8px;top:-8px;cursor:nwse-resize}.cropr .ne{right:-8px;top:-8px;cursor:nesw-resize}.cropr .sw{left:-8px;bottom:-8px;cursor:nesw-resize}.cropr .se{right:-8px;bottom:-8px;cursor:nwse-resize}
 .cropmsg{position:absolute;inset:0;display:grid;place-items:center;color:#cfd7e6;font-size:13px;line-height:1.4;padding:12px;text-align:center}
+
+/* 0.8 users, rights, two-step sign-in */
+.rightsbox { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line, #2a3242); border-radius: 10px; padding: 12px; }
+.rights .glist { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; padding: 4px 2px; }
+.qr2fa { display: flex; justify-content: center; }
+.qr2fa svg { width: 200px; height: 200px; background: #fff; border-radius: 8px; padding: 6px; }
+.secgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
+@media (max-width: 1100px) { .secgrid { grid-template-columns: minmax(0, 1fr); } }
+code.nowrap { white-space: nowrap; }
