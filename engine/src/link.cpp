@@ -103,6 +103,10 @@ Scene parseScene(const json& j) {
         s.dw = std::max(320, int(num(w, "dw", 1920))); s.dh = std::max(180, int(num(w, "dh", 1080)));
         s.bezel = std::max(0, std::min(400, int(num(w, "bezel", 0))));
     }
+    s.background = str(j, "background");
+    s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));
+    {
+    }
     if (auto a = j.find("audio"); a != j.end() && a->is_object()) {
         s.masterVolume = int(num(*a, "volume", 80)); s.masterMute = a->value("mute", false); s.audioOut = str(*a, "out");
     }
@@ -118,6 +122,7 @@ Scene parseScene(const json& j) {
             d.audio = w.value("audio", false);
             if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
+            { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }
             if (auto sj = w.find("src"); sj != w.end() && sj->is_object()) d.src = parseSource(*sj, s.audioOut);
             if (d.w > 0 && d.h > 0) s.windows.push_back(std::move(d));
         }

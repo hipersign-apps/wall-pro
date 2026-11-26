@@ -102,6 +102,20 @@ Start-Sleep -Seconds 3
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-3.jpg
 if ($np) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
 
+Write-Host "=== 0.4: background picture, rotation, fade"
+$bgimg = Invoke-RestMethod -Method Post "$base/api/media" -Form @{ file = Get-Item tests/assets/background.png; name = 'Background' } -WebSession $s
+Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"transitionMs":800}' | Out-Null
+$wins3 = @(
+  @{ src = $video.id; x = 300; y = 200; w = 1500; h = 844; z = 1; cap = $true; fit = 'fit' },
+  @{ src = 'p-bars'; x = 2400; y = 100; w = 1080; h = 1920; z = 2; cap = $true; rotate = 90 },
+  @{ src = $clock.id; x = 300; y = 1300; w = 1500; h = 600; z = 3; cap = $false; rotate = 180 }
+)
+$lay3 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 0.4'; desc = ''; bgImage = $bgimg.id; wins = $wins3 } | ConvertTo-Json -Depth 5)
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lay3.id } | ConvertTo-Json) | Out-Null
+Start-Sleep -Seconds 6
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-5-background-rotation.jpg
+(Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"SCREENS STATUS"}').reply | Write-Host
+
 Write-Host "=== Meeting room"
 Invoke-RestMethod -Method Put "$base/api/room" -ContentType 'application/json' -WebSession $s -Body '{"name":"Board room","wifi":"Hipersign-Guest","layout":"auto"}' | Out-Null
 $room = Invoke-RestMethod "$base/api/room" -WebSession $s

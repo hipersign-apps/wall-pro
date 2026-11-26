@@ -122,6 +122,17 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
     D2D1_SIZE_F sz = target_->GetSize();
     drawScene(dc_.get(), sc, sz, false);
+    if (fading_) {
+        const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
+        if (t >= 1.0) { fading_ = false; fadeFrom_ = Scene(); dropSourcesNotIn(sc); }
+        else {
+            dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+            dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
+            drawScene(dc_.get(), fadeFrom_, sz, false);
+            dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+            dc_->PopLayer();
+        }
+    }
     if (!linkUp) {  // small notice; the wall keeps showing the last layout
         dc_->SetTransform(D2D1::Matrix3x2F::Identity());
         D2D1_RECT_F r = D2D1::RectF(sz.width - 330, sz.height - 44, sz.width - 12, sz.height - 12);
@@ -140,7 +151,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     const float ox = (t.width - W * s) / 2, oy = (t.height - H * s) / 2;
     const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy);
     dc->SetTransform(m);
-    brush_->SetColor(hexColor(sc.bg)); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get());
+    drawBackground(dc, sc, W, H);
     if (sc.bezel > 0 && (sc.cols > 1 || sc.rows > 1) && !forSnapshot) {
         // Bezel compensation: the layout is stretched over a canvas that includes the hidden strips behind
         // the display frames, and each display shows only its own part of it, so lines stay straight.
@@ -167,6 +178,24 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     }
 }
 
+static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* dc, const std::string& path, std::string& err);
+
+void Renderer::beginFade(const Scene& from, int ms) { fadeFrom_ = from; fadeStart_ = nowSeconds(); fadeMs_ = ms; fading_ = true; }
+
+void Renderer::drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H) {
+    brush_->SetColor(hexColor(sc.bg)); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get());
+    if (sc.background.empty()) return;
+    auto it = images_.find(sc.background);
+    if (it == images_.end()) { std::string err; images_[sc.background] = loadImage(wic_.get(), dc, sc.background, err); it = images_.find(sc.background); }
+    if (!it->second) return;
+    // Cover the whole wall, keeping the picture's shape.
+    D2D1_SIZE_F is = it->second->GetSize();
+    const float k = std::max(W / is.width, H / is.height), vw = W / k, vh = H / k;
+    D2D1_RECT_F src = D2D1::RectF((is.width - vw) / 2, (is.height - vh) / 2, (is.width + vw) / 2, (is.height + vh) / 2);
+    D2D1_RECT_F dst = D2D1::RectF(0, 0, W, H);
+    dc->DrawBitmap(it->second.get(), &dst, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src, nullptr);
+}
+
 const SourceDef& Renderer::shown(const WinDef& w) {
     if (w.src.type != "cycle" || w.src.items.empty()) return w.src;
     const auto n = w.src.items.size();
@@ -188,7 +217,18 @@ void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
         dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
         const bool layer = w.opacity < 0.999f;
         if (layer) dc->PushLayer(D2D1::LayerParameters1(r, nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), w.opacity), nullptr);
-        drawWindow(dc, sc, w, r);
+        if (w.rotate) {
+            // Draw into a rectangle of the turned shape, then rotate it about the window's centre.
+            D2D1_MATRIX_3X2_F t0; dc->GetTransform(&t0);
+            const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = (r.right - r.left) / 2, hh = (r.bottom - r.top) / 2;
+            const bool swap = w.rotate == 90 || w.rotate == 270;
+            D2D1_RECT_F rr = swap ? D2D1::RectF(cx - hh, cy - hw, cx + hh, cy + hw) : r;
+            dc->SetTransform(D2D1::Matrix3x2F::Rotation(float(w.rotate), D2D1::Point2F(cx, cy)) * t0);
+            drawWindow(dc, sc, w, rr);
+            dc->SetTransform(t0);
+        } else {
+            drawWindow(dc, sc, w, r);
+        }
         if (layer) dc->PopLayer();
         dc->PopAxisAlignedClip();
     }

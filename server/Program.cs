@@ -61,6 +61,8 @@ builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
 builder.Services.AddSingleton<ScreenControl>();
 builder.Services.AddHostedService<RoomTicker>();
+builder.Services.AddSingleton<Alerts>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -75,6 +77,7 @@ var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
 var screens = app.Services.GetRequiredService<ScreenControl>();
+var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
 
@@ -132,7 +135,10 @@ object StateFor(Actor a) => new
         telnetPassword = a.Level >= 3 ? store.Settings.TelnetPassword : null, store.Settings.SerialPort, store.Settings.SerialBaud,
         apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
         store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut,
-        store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn
+        store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn, store.Settings.TransitionMs,
+        alerts = a.Level >= 3 ? new { to = store.Settings.AlertTo, smtpHost = store.Settings.SmtpHost, smtpPort = store.Settings.SmtpPort, smtpTls = store.Settings.SmtpTls,
+            smtpUser = store.Settings.SmtpUser, hasSecret = !string.IsNullOrEmpty(store.Settings.SmtpSecret), from = store.Settings.AlertFrom, webhook = store.Settings.AlertWebhook,
+            delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens } : null
     },
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir }
@@ -148,6 +154,12 @@ static void Norm(Win w, Wall wall)
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) w.Bcol = "#e5484d";
     if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
     w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
+    w.Rotate = ((w.Rotate % 360) + 360) % 360 is var r && r is 90 or 180 or 270 ? r : 0;
+}
+void NormLayoutBg(Layout l)
+{
+    l.Bg = System.Text.RegularExpressions.Regex.IsMatch(l.Bg ?? "", "^#[0-9a-fA-F]{6}$") ? l.Bg! : "";
+    if (l.BgImage != null && !store.Sources.Any(x => x.Id == l.BgImage && x.Type == SourceTypes.Image)) l.BgImage = null;
 }
 static string Hex(string? v, string dflt) => System.Text.RegularExpressions.Regex.IsMatch(v ?? "", "^#[0-9a-fA-F]{6}$") ? v! : dflt;
 
@@ -223,6 +235,30 @@ app.MapPost("/api/sources/{id}/page", (HttpContext c, string id, JsonElement b) 
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Document); if (s == null) return Results.NotFound();
     return Results.Ok(new { page = Docs.Turn(store, s, b.TryGetProperty("page", out var p) ? p.GetInt32() : null, b.TryGetProperty("delta", out var d) ? d.GetInt32() : 0) });
+});
+
+// ---------- alerts (0.4) ----------
+app.MapPut("/api/alerts", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    string Str(string k, int max) => b.TryGetProperty(k, out var v) ? Clean(v.GetString(), max) : "";
+    s.AlertTo = Str("to", 300); s.SmtpHost = Str("smtpHost", 200); s.SmtpUser = Str("smtpUser", 200); s.AlertFrom = Str("from", 200); s.AlertWebhook = Str("webhook", 500);
+    if (s.AlertWebhook.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(s.AlertWebhook, "^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return Bad("The webhook address starts with http:// or https://");
+    if (b.TryGetProperty("smtpPort", out var p)) s.SmtpPort = Math.Clamp(p.GetInt32(), 1, 65535);
+    if (b.TryGetProperty("smtpTls", out var t)) s.SmtpTls = t.GetBoolean();
+    if (b.TryGetProperty("secret", out var pw) && !string.IsNullOrEmpty(pw.GetString())) s.SmtpSecret = Secrets.Protect(pw.GetString());
+    if (b.TryGetProperty("delaySec", out var d)) s.AlertDelaySec = Math.Clamp(d.GetInt32(), 10, 3600);
+    if (b.TryGetProperty("sources", out var x1)) s.AlertSources = x1.GetBoolean();
+    if (b.TryGetProperty("engine", out var x2)) s.AlertEngine = x2.GetBoolean();
+    if (b.TryGetProperty("screens", out var x3)) s.AlertScreens = x3.GetBoolean();
+    store.SaveSettings(s); store.Log(a, "Alert", "Changed alert settings");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/alerts/test", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    return Results.Ok(new { result = await alerts.Test(a) });
 });
 
 // ---------- screen power (0.4) ----------
@@ -409,7 +445,7 @@ app.MapPost("/api/layouts", (HttpContext c, Layout l) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     l.Id = Store.NewId("L"); l.Name = Clean(l.Name, 80); if (l.Name.Length == 0) return Bad("Give the layout a name.");
-    l.Desc = Clean(l.Desc, 200);
+    l.Desc = Clean(l.Desc, 200); NormLayoutBg(l);
     foreach (var w in l.Wins) { w.Id = Store.NewId("w"); Norm(w, store.Wall); }
     store.SaveLayout(l); store.Log(a, "Layout", $"Created layout {l.Name}");
     return Results.Ok(l);
@@ -418,8 +454,8 @@ app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var old = store.Layouts.FirstOrDefault(x => x.Id == id); if (old == null) return Results.NotFound();
-    var next = new Layout { Id = id, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new() };
-    if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); }
+    var next = new Layout { Id = id, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage };
+    if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); }
     foreach (var w in next.Wins) Norm(w, store.Wall);
     next.Wins.RemoveAll(w => store.Sources.All(s => s.Id != w.Src));
     store.SaveLayout(next);
@@ -593,6 +629,7 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("serialPort", out var x7)) s.SerialPort = string.IsNullOrWhiteSpace(x7.GetString()) ? null : Clean(x7.GetString(), 20);
     if (b.TryGetProperty("serialBaud", out var x8)) s.SerialBaud = x8.GetInt32();
     if (b.TryGetProperty("engineMode", out var x9) && x9.GetString() is "auto" or "span" or "window") s.EngineMode = x9.GetString()!;
+    if (b.TryGetProperty("transitionMs", out var x11)) s.TransitionMs = Math.Clamp(x11.GetInt32(), 0, 3000);
     if (b.TryGetProperty("newApiKey", out var x10) && x10.GetBoolean()) s.ApiKey = Store.NewKey();
     store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
     link.SendScene();

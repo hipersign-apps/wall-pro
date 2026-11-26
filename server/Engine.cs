@@ -168,7 +168,7 @@ public class EngineLink : BackgroundService
                 wins.Add(new
                 {
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? s.Name : null, border = w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
-                    fit = w.Fit, opacity = w.Opacity,
+                    fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate,
                     src = SrcDef(s, true)
                 });
             }
@@ -177,7 +177,9 @@ public class EngineLink : BackgroundService
             type = "scene",
             layout = lay?.Name,
             mode = _store.Settings.EngineMode,
-            wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, wall.Bg, wall.Bezel },
+            wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel },
+            background = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
+            transition = _store.Settings.TransitionMs,
             audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).
             watch = _store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs ? new[] { SrcDef(hs, false) } : Array.Empty<object>(),

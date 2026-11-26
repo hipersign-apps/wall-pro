@@ -82,12 +82,15 @@ struct WinDef {
     bool audio = false;
     std::string fit = "stretch";    // stretch | fit (keep shape, bars) | fill (keep shape, crop)
     float opacity = 1.0f;
+    int rotate = 0;                 // 0, 90, 180, 270 degrees clockwise
     SourceDef src;
 };
 struct Scene {
     std::string layout, name = "Main wall", bg = "#000000", mode = "auto";
     int cols = 2, rows = 2, dw = 1920, dh = 1080;
     int bezel = 0;                  // wall pixels hidden between two neighbouring displays
+    std::string background;         // picture behind all windows (file path), optional
+    int transitionMs = 0;           // cross-fade when the layout changes
     std::vector<WinDef> windows;
     std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100
@@ -194,10 +197,17 @@ public:
     // Soft KVM and source previews. Both work for sources that are not on the wall too: the source is
     // started on demand and stopped again 20 s after the console last asked for it.
     void input(const SourceDef& d, const json& events);
+    // Cross-fade from the scene that was on the wall to the next one (sources of both keep running meanwhile).
+    void beginFade(const Scene& from, int ms);
     std::vector<uint8_t> sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info);
 private:
     std::vector<uint8_t> encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw);
     std::map<std::string, double> sideUse_;
+    Scene fadeFrom_;
+    double fadeStart_ = 0;
+    int fadeMs_ = 0;
+    bool fading_ = false;
+    void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);

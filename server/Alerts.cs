@@ -1,0 +1,149 @@
+using System.Net;
+using System.Net.Mail;
+using System.Text;
+using System.Text.Json;
+
+namespace WallPro;
+
+/// <summary>
+/// Health alerts (0.4): email and/or a webhook when a source on the wall, the wall engine or a screen fails, and again
+/// when it recovers. Problems must last AlertDelaySec; events found together go out in one message, at most one
+/// message every two minutes.
+/// </summary>
+public class Alerts : BackgroundService
+{
+    readonly Store _store;
+    readonly EngineLink _link;
+    readonly ScreenControl _screens;
+    readonly ILogger<Alerts> _log;
+    readonly Dictionary<string, (DateTime since, bool alerted, string detail)> _bad = new();
+    readonly List<AlertEvent> _queue = new();
+    DateTime _lastSend = DateTime.MinValue, _lastScreenCheck = DateTime.UtcNow;
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    public record AlertEvent(string Kind, string Name, bool Ok, string Detail, DateTime At);
+
+    public Alerts(Store store, EngineLink link, ScreenControl screens, ILogger<Alerts> log) { _store = store; _link = link; _screens = screens; _log = log; }
+
+    public bool Configured => !string.IsNullOrWhiteSpace(_store.Settings.AlertWebhook) || (!string.IsNullOrWhiteSpace(_store.Settings.SmtpHost) && !string.IsNullOrWhiteSpace(_store.Settings.AlertTo));
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        await Task.Delay(20000, ct).ContinueWith(_ => { });  // let the engine start before judging anything
+        while (!ct.IsCancellationRequested)
+        {
+            try { Check(); await Flush(false); } catch (Exception e) { _log.LogWarning("Alerts: {Msg}", e.Message); }
+            await Task.Delay(5000, ct).ContinueWith(_ => { });
+        }
+    }
+
+    void Check()
+    {
+        var st = _store.Settings;
+        var delay = TimeSpan.FromSeconds(Math.Clamp(st.AlertDelaySec, 10, 3600));
+        var now = DateTime.UtcNow;
+        var problems = new Dictionary<string, (string kind, string name, string detail)>();
+        if (st.AlertEngine && !_link.Connected && OperatingSystem.IsWindows())
+            problems["engine"] = ("Engine", "Wall engine", "The wall engine is not running or not answering");
+        if (st.AlertSources && _link.Connected)
+        {
+            var lay = _store.OnWallLayout;
+            foreach (var id in (lay?.Wins.Select(w => w.Src) ?? Enumerable.Empty<string>()).Distinct())
+            {
+                var s = _store.Sources.FirstOrDefault(x => x.Id == id);
+                if (s == null || SourceTypes.Generated(s.Type) || SourceTypes.Room(s.Type) || s.Type is SourceTypes.Image or SourceTypes.Cycle) continue;
+                if (s.State is "nosignal" or "error" or "connecting" or "unsupported")
+                    problems["src:" + s.Id] = ("Source", s.Name, $"{(s.State == "nosignal" ? "No signal" : s.State == "connecting" ? "Not connecting" : "Error")}{(string.IsNullOrEmpty(s.Fmt) ? "" : ": " + s.Fmt)}");
+            }
+        }
+        if (st.AlertScreens && _store.Screens.Count > 0)
+        {
+            if (now - _lastScreenCheck > TimeSpan.FromMinutes(5)) { _lastScreenCheck = now; _ = _screens.Refresh(); }
+            foreach (var x in _store.Screens.Where(x => x.State == "error"))
+                problems["scr:" + x.Id] = ("Screen", x.Name, "Does not answer: " + x.Detail);
+        }
+        foreach (var (key, p) in problems)
+        {
+            if (!_bad.TryGetValue(key, out var b)) { _bad[key] = (now, false, p.detail); continue; }
+            if (!b.alerted && now - b.since >= delay)
+            {
+                _bad[key] = (b.since, true, p.detail);
+                Raise(new AlertEvent(p.kind, p.name, false, p.detail, now));
+            }
+        }
+        foreach (var key in _bad.Keys.Where(k => !problems.ContainsKey(k)).ToList())
+        {
+            var b = _bad[key]; _bad.Remove(key);
+            if (!b.alerted) continue;
+            var name = key == "engine" ? "Wall engine" : key.StartsWith("src:") ? _store.Sources.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A source"
+                : _store.Screens.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A screen";
+            Raise(new AlertEvent(key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : "Screen", name, true, "Working again", now));
+        }
+    }
+
+    void Raise(AlertEvent e)
+    {
+        _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail}", e.Ok ? "OK" : "Warning");
+        lock (_queue) _queue.Add(e);
+    }
+
+    public async Task<string> Test(Actor who)
+    {
+        if (!Configured) return "Set an email address and mail server, or a webhook, first.";
+        lock (_queue) _queue.Add(new AlertEvent("Test", "Test alert", true, $"Sent by {who.Name} from the Wall Pro console", DateTime.UtcNow));
+        var r = await Flush(true);
+        _lastSend = DateTime.MinValue;  // a test never holds back a real alert
+        return r;
+    }
+
+    async Task<string> Flush(bool now)
+    {
+        List<AlertEvent> batch;
+        lock (_queue)
+        {
+            if (_queue.Count == 0) return "Nothing to send";
+            if (!now && DateTime.UtcNow - _lastSend < TimeSpan.FromMinutes(2)) return "Waiting";
+            batch = _queue.ToList(); _queue.Clear();
+        }
+        if (!Configured) return "Alerts are not set up";
+        _lastSend = DateTime.UtcNow;
+        var st = _store.Settings; var results = new List<string>();
+        var host = Environment.MachineName;
+        var bad = batch.Count(e => !e.Ok);
+        var subject = bad > 0 ? $"[Wall Pro {host}] {bad} problem{(bad == 1 ? "" : "s")}: {batch.First(e => !e.Ok).Name}" : $"[Wall Pro {host}] {batch[0].Name}: {batch[0].Detail}";
+        if (!string.IsNullOrWhiteSpace(st.AlertWebhook))
+        {
+            try
+            {
+                var body = JsonSerializer.Serialize(new { controller = host, @event = "wallpro.alert", text = subject, events = batch.Select(e => new { e.Kind, e.Name, ok = e.Ok, e.Detail, at = e.At.ToString("o") }) }, Json.Opts);
+                var r = await Http.PostAsync(st.AlertWebhook, new StringContent(body, Encoding.UTF8, "application/json"));
+                results.Add(r.IsSuccessStatusCode ? "webhook sent" : $"webhook answered {(int)r.StatusCode}");
+            }
+            catch (Exception e) { results.Add("webhook failed: " + e.Message); }
+        }
+        if (!string.IsNullOrWhiteSpace(st.SmtpHost) && !string.IsNullOrWhiteSpace(st.AlertTo))
+        {
+            try
+            {
+                var text = new StringBuilder();
+                text.AppendLine($"Hipersign Wall Pro on {host}:");
+                text.AppendLine();
+                foreach (var e in batch) text.AppendLine($"{e.At.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {(e.Ok ? "OK     " : "PROBLEM")}  {e.Name}: {e.Detail}");
+                text.AppendLine();
+                text.AppendLine("Open the console to see the wall and the event log.");
+                using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(st.AlertFrom) ? (string.IsNullOrWhiteSpace(st.SmtpUser) ? "wallpro@localhost" : st.SmtpUser) : st.AlertFrom, "Hipersign Wall Pro"), Subject = subject, Body = text.ToString() };
+                foreach (var to in st.AlertTo.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)) msg.To.Add(to);
+#pragma warning disable SYSLIB0014
+                using var smtp = new SmtpClient(st.SmtpHost, st.SmtpPort > 0 ? st.SmtpPort : 587) { EnableSsl = st.SmtpTls, Timeout = 15000 };
+#pragma warning restore SYSLIB0014
+                if (!string.IsNullOrWhiteSpace(st.SmtpUser)) smtp.Credentials = new NetworkCredential(st.SmtpUser, Secrets.Unprotect(st.SmtpSecret) ?? "");
+                await smtp.SendMailAsync(msg);
+                results.Add("email sent to " + st.AlertTo);
+            }
+            catch (Exception e) { results.Add("email failed: " + (e.InnerException?.Message ?? e.Message)); }
+        }
+        var summary = string.Join("; ", results);
+        if (results.Any(r => r.Contains("failed") || r.Contains("answered"))) _store.Log(Actor.System, "Alert", "Could not deliver alerts: " + summary, "Warning");
+        return summary;
+    }
+}

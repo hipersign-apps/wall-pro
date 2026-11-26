@@ -271,12 +271,15 @@ function renderProps() {
   const p = $('#props'); if (!p) return;
   const l = cur(), w = l.wins.find(x => x.id === U.sel);
   if (!w) {
-    p.innerHTML = `<h3>Layout</h3><div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label></div>
+    p.innerHTML = `<h3>Layout</h3><div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label>
+    <div class="g2"><label class="f"><span>Background</span><select id="pLb"${can(2) ? '' : ' disabled'}><option value="">Wall colour</option><option value="c"${l.bg ? ' selected' : ''}>Own colour</option></select></label><label class="f"><span>Colour</span><input type="color" id="pLc" value="${esc(l.bg || D.wall.bg)}"${can(2) && l.bg ? '' : ' disabled'}></label></div>
+    <label class="f"><span>Background picture</span><select id="pLi"${can(2) ? '' : ' disabled'}><option value="">None</option>${D.sources.filter(x => x.type === 'image').map(x => `<option value="${esc(x.id)}"${x.id === l.bgImage ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
     <div class="grp"><h4>Windows, top layer first</h4><div class="wl">${[...l.wins].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}<span class="muted" style="margin-left:auto">${Math.round(x.w)}×${Math.round(x.h)}</span></button>`; }).join('') || '<span class="muted">Empty. Drag a source onto the wall, or press + on a source.</span>'}</div></div>
     <div class="kbd"><b style="color:var(--ink)">Shortcuts</b><br>Drag to move, corners to resize. <kbd>Shift</kbd> while resizing keeps the shape.<br>Double-click fits a window to its display, again for the full wall.<br><kbd>Delete</kbd> removes · arrows nudge 10 px, with <kbd>Shift</kbd> 100 px · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</div>`;
     const ln = $('#pLn'), ld = $('#pLd');
-    const saveMeta = () => api('PUT', '/api/layouts/' + l.id, { name: ln.value.trim() || l.name, desc: ld.value, wins: l.wins }, { 'X-Change': encodeURIComponent('Renamed or described layout') }).catch(fail);
-    ln.onchange = saveMeta; ld.onchange = saveMeta;
+    const saveMeta = () => api('PUT', '/api/layouts/' + l.id, { name: ln.value.trim() || l.name, desc: ld.value, wins: l.wins, bg: $('#pLb').value ? $('#pLc').value : '', bgImage: $('#pLi').value || null }, { 'X-Change': encodeURIComponent('Changed layout details or background') }).catch(fail);
+    ln.onchange = saveMeta; ld.onchange = saveMeta; $('#pLc').onchange = saveMeta; $('#pLi').onchange = saveMeta;
+    $('#pLb').onchange = () => { $('#pLc').disabled = !$('#pLb').value; saveMeta(); };
     return;
   }
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
@@ -285,6 +288,7 @@ function renderProps() {
   <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
+  <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show caption</label><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div></div>
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop, % of source</h4><div class="g4">${['Left', 'Top', 'Right', 'Bottom'].map((lb, i) => `<label class="f"><span>${lb}</span><input type="number" min="0" max="40" step="1" id="pC${i}" value="${w.crop[i]}"></label>`).join('')}</div></div>
@@ -297,6 +301,7 @@ function renderProps() {
   $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
   [0, 1, 2, 3].forEach(i => $('#pC' + i).onchange = e => upd(() => w.crop[i] = Math.max(0, Math.min(40, +e.target.value || 0)), `Cropped ${winName(w)}`));
   $('#pFit').onchange = e => upd(() => w.fit = e.target.value, `Picture shape of ${winName(w)}: ${e.target.value}`);
+  $('#pRot').onchange = e => upd(() => w.rotate = +e.target.value, `Rotated ${winName(w)} ${e.target.value}°`);
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
@@ -381,7 +386,7 @@ function addWin(id, col, row) {
   }
   pushHist();
   const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
-  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100 };
+  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: [0, 0, 0, 0], aud: false, fit: 'stretch', opacity: 100, rotate: 0 };
   l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
   commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
@@ -442,6 +447,7 @@ const ACT = {
   },
   undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
   gridm: () => gridModal(),
+  altest: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/alerts/test'); toast(r.result); } catch (e) { fail(e); } el.disabled = false; },
   scrpow: async (id, el) => { try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1', ids: [id] }); toast(r.results.join(' · ')); } catch (e) { fail(e); } },
   scrall: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1' }); const bad = r.results.filter(x => x.startsWith('ERR')); toast(bad.length ? bad.join(' · ') : `All screens ${el.dataset.on === '1' ? 'on' : 'off'}`); } catch (e) { fail(e); } el.disabled = false; },
   scrref: async () => { try { await api('POST', '/api/screens/refresh'); toast('Power state checked'); } catch (e) { fail(e); } },
@@ -596,7 +602,7 @@ function renderDisplays(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div></div>
   <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3><div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f"><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
-  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
@@ -609,7 +615,7 @@ function renderDisplays(v) {
     const [dw, dh] = $('#dR').value.split('x').map(Number);
     try {
       await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: Math.max(0, Math.min(400, +$('#dB').value || 0)) });
-      if (can(3) && $('#dM').value !== D.settings.engineMode) await api('PUT', '/api/settings', { engineMode: $('#dM').value });
+      if (can(3) && ($('#dM').value !== D.settings.engineMode || +$('#dT').value !== D.settings.transitionMs)) await api('PUT', '/api/settings', { engineMode: $('#dM').value, transitionMs: +$('#dT').value || 0 });
       toast(`Wall updated: ${cols}×${rows} displays`);
     } catch (err) { fail(err); }
   };
@@ -751,9 +757,18 @@ function renderSystem(v) {
     <div class="g2"><label class="f"><span>Telnet port (0 = off)</span><input type="number" id="tp" value="${s.telnetPort}" min="0" max="65535"></label><label class="f"><span>Telnet password (optional)</span><input type="text" id="tw" value="${esc(s.telnetPassword || '')}" autocomplete="off"></label>
     <label class="f"><span>RS232 port (empty = off)</span><input type="text" id="sp" value="${esc(s.serialPort || '')}" placeholder="COM1"></label><label class="f"><span>Baud rate</span><select id="sb">${[9600, 19200, 38400, 57600, 115200].map(b => `<option${b === s.serialBaud ? ' selected' : ''}>${b}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn pri">Save</button><span class="muted">Port changes apply after the server restarts.</span></div></form>
-  <div class="panel card"><h3>Backup and restore</h3><p class="muted" style="margin:0">Sources, layouts, schedules, the wall and settings in one file. Users are not included.</p><div class="row"><a class="btn" href="/api/backup">Download backup</a><label class="btn" for="imp">Restore from file</label><input type="file" id="imp" accept=".json,application/json" hidden></div></div>` : ''}</div>`;
+  <div class="panel card"><h3>Backup and restore</h3><p class="muted" style="margin:0">Sources, layouts, schedules, the wall and settings in one file. Users are not included.</p><div class="row"><a class="btn" href="/api/backup">Download backup</a><label class="btn" for="imp">Restore from file</label><input type="file" id="imp" accept=".json,application/json" hidden></div></div>` : ''}</div>
+  ${adm && s.alerts ? (() => { const a = s.alerts; return `<form class="panel card" id="alf" style="margin-top:16px"><h3>Alerts</h3><p class="muted" style="margin:0">Email or a webhook (Teams, Slack, your helpdesk) when something on the wall stops working, and again when it is back.</p>
+  <div class="g2"><label class="f"><span>Send email to (comma between addresses)</span><input type="text" id="aTo" value="${esc(a.to)}" placeholder="support@hipersign.com"></label><label class="f"><span>Webhook address (optional)</span><input type="url" id="aWh" value="${esc(a.webhook)}" placeholder="https://…"></label>
+  <label class="f"><span>Mail server</span><input type="text" id="aH" value="${esc(a.smtpHost)}" placeholder="smtp.office365.com"></label><label class="f"><span>Port</span><input type="number" id="aP" value="${a.smtpPort || 587}"></label>
+  <label class="f"><span>Mail account</span><input type="text" id="aU" value="${esc(a.smtpUser)}" autocomplete="off"></label><label class="f"><span>Password${a.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="aW" autocomplete="new-password"></label>
+  <label class="f"><span>Sender address (optional)</span><input type="text" id="aF" value="${esc(a.from)}"></label><label class="f"><span>Alert after a problem lasts, seconds</span><input type="number" id="aD" min="10" max="3600" value="${a.delaySec}"></label></div>
+  <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label></div>
+  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}`;
   const f = $('#ctlf');
   if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
+  const alf = $('#alf');
+  if (alf) alf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/alerts', { to: $('#aTo').value, webhook: $('#aWh').value, smtpHost: $('#aH').value, smtpPort: +$('#aP').value, smtpUser: $('#aU').value, secret: $('#aW').value || null, from: $('#aF').value, delaySec: +$('#aD').value, smtpTls: $('#aT').checked, sources: $('#aS').checked, engine: $('#aE').checked, screens: $('#aC').checked }); toast('Alert settings saved'); } catch (err) { fail(err); } };
   const imp = $('#imp');
   if (imp) imp.onchange = async () => {
     const file = imp.files[0]; if (!file) return;

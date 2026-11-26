@@ -99,6 +99,8 @@ public class Win
     public string Fit { get; set; } = "stretch";
     /// <summary>0..100 %.</summary>
     public int Opacity { get; set; } = 100;
+    /// <summary>0.4: 0, 90, 180 or 270 degrees clockwise (portrait content on landscape displays, ceiling cameras).</summary>
+    public int Rotate { get; set; }
 }
 
 public class Layout
@@ -107,6 +109,9 @@ public class Layout
     public string Name { get; set; } = "";
     public string Desc { get; set; } = "";
     public List<Win> Wins { get; set; } = new();
+    /// <summary>0.4: background colour of this layout (#rrggbb; empty = the wall's) and an optional picture (an image source id).</summary>
+    public string Bg { get; set; } = "";
+    public string? BgImage { get; set; }
 }
 
 public class Schedule
@@ -168,7 +173,7 @@ public class Settings
     // ---------- meeting room ----------
     public string RoomName { get; set; } = "Meeting room";
     public string RoomWifi { get; set; } = "";
-    public string RoomMessage { get; set; } = "Share your screen from a laptop browser";
+    public string RoomMessage { get; set; } = "Share from a laptop, phone or tablet: scan the code or open the address";
     /// <summary>Change the wall by itself as presenters start and stop sharing.</summary>
     public bool RoomAuto { get; set; } = true;
     /// <summary>auto (by number of presenters), full, side, quad, camera.</summary>
@@ -187,6 +192,23 @@ public class Settings
     public bool RoomScreens { get; set; }
     /// <summary>0.4: minutes with nobody presenting before the screens switch off (0 = never).</summary>
     public int RoomSleepMin { get; set; }
+
+    // ---------- alerts (0.4) ----------
+    public string AlertTo { get; set; } = "";
+    public string SmtpHost { get; set; } = "";
+    public int SmtpPort { get; set; } = 587;
+    public bool SmtpTls { get; set; } = true;
+    public string SmtpUser { get; set; } = "";
+    public string? SmtpSecret { get; set; }
+    public string AlertFrom { get; set; } = "";
+    public string AlertWebhook { get; set; } = "";
+    /// <summary>A problem has to last this long before anyone is alerted (cameras often drop for a few seconds).</summary>
+    public int AlertDelaySec { get; set; } = 60;
+    public bool AlertSources { get; set; } = true;
+    public bool AlertEngine { get; set; } = true;
+    public bool AlertScreens { get; set; } = true;
+    /// <summary>0.4: cross-fade between layouts, milliseconds (0 = cut).</summary>
+    public int TransitionMs { get; set; } = 400;
 }
 
 public class LogEntry

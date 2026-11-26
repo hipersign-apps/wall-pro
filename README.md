@@ -2,7 +2,7 @@
 
 Video wall controller software for Hipersign V-Server controllers (HS-VSU UHD and HS-VSF FHD), replacing the
 white-labelled 4thewall Designer. Control server, web console and wall engine, built into one Windows installer
-by GitHub Actions. Current version: 0.3 (adds grids, soft KVM, PDF documents and meeting room sharing).
+by GitHub Actions. Current version: 0.4 (adds screen power control, phone and tablet sharing, room approval, alerts, backgrounds, fades and rotation).
 
 ## How it fits together
 
@@ -51,6 +51,12 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 - **0.3 meeting rooms:** wireless screen sharing from a laptop browser (no app, up to 4 presenters, a code that
   changes each meeting), welcome screen with QR code, automatic room layouts, tablet control page at
   `/room`, End meeting. Sharing uses HTTPS on port 8443 with a self-signed certificate (browsers warn once).
+- **0.4:** screen power over PJLink, Samsung MDC and LG (network or RS232) with Wake-on-LAN, from the console,
+  schedules, Telnet (`SCREENS ON|OFF`) and the meeting room; phones and tablets share their camera, photos,
+  videos or a PDF from any browser (phone browsers cannot share the whole screen); host approval of presenters;
+  a laptop-cable HDMI input that joins the room layout when a picture arrives; idle screen sleep; email and
+  webhook alerts when inputs, streams, the engine or screens fail and recover; layout background pictures,
+  cross-fades between layouts and window rotation.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
@@ -62,8 +68,8 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
-central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); AirPlay, Miracast and
-Google Cast; meeting calendars; display power control; audio level meters; smooth video inside web pages
+central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); full phone screen
+mirroring (AirPlay, Google Cast, Miracast or an app); meeting calendars; audio level meters; smooth video inside web pages
 (web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 

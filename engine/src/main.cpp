@@ -154,8 +154,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         for (json& m : link.drain()) {
             std::string type = m.value("type", "");
             if (type == "scene") {
-                scene = parseScene(m);
-                g_r.dropSourcesNotIn(scene);
+                Scene next = parseScene(m);
+                // A new layout cross-fades from the old one; the old sources stop when the fade ends.
+                if (next.transitionMs > 0 && next.layout != scene.layout && !scene.layout.empty()) g_r.beginFade(scene, next.transitionMs);
+                else g_r.dropSourcesNotIn(next);
+                scene = std::move(next);
                 applyMode(scene);
                 logLine("Layout: " + scene.layout + " (" + std::to_string(scene.windows.size()) + " windows)");
             } else if (type == "snapshot") {
