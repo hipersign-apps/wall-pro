@@ -16,9 +16,9 @@ OUT=$ROOT/dist/airplay
 WORK=$ROOT/build/uxplay
 
 rm -rf "$WORK" "$OUT"
-git clone -q "$UXPLAY_REPO" "$WORK/src"
+git -c core.autocrlf=false clone -q "$UXPLAY_REPO" "$WORK/src"
 git -C "$WORK/src" checkout -q "$UXPLAY_COMMIT"
-git -C "$WORK/src" apply "$ROOT/airplay/uxplay-wallpro.patch"
+git -C "$WORK/src" apply --whitespace=nowarn "$ROOT/airplay/uxplay-wallpro.patch"
 
 cmake -S "$WORK/src" -B "$WORK/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_MDNS=1
 ninja -C "$WORK/build"
