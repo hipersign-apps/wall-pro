@@ -23,8 +23,8 @@ const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts',
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
-try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [] }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, filter: U.filter })); } catch (e) { } };
+try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------

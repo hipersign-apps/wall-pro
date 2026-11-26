@@ -173,6 +173,7 @@ app.MapPost("/api/command", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a == null) return Deny(a);
     var line = b.TryGetProperty("cmd", out var x) ? x.GetString() ?? "" : "";
+    if (string.IsNullOrWhiteSpace(line)) return Results.BadRequest(new { error = "Send the command as {\"cmd\": \"...\"}, e.g. {\"cmd\": \"STATUS?\"}" });
     return Results.Ok(new { reply = cmds.Run(line, a) });
 });
 
