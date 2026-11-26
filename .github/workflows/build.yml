@@ -45,8 +45,10 @@ jobs:
       - name: Build the control server for the test
         run: dotnet build server/WallPro.Server.csproj -c Release
 
-      - name: Enable KVM for the emulator
+      - name: Enable KVM for the emulator (and make disk room for it)
         run: |
+          sudo rm -rf /usr/share/swift /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
+          df -h / | tail -1
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -63,6 +65,8 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          disk-size: 2048M
+          ram-size: 3072M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: python3 tools/android-e2e.py HipersignShare-test.apk
 
