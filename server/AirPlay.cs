@@ -135,11 +135,18 @@ public class AirPlay : BackgroundService
             }
         }
         catch { }
+        if (r != p.StandardOutput) return;   // stdout's reader reports the exit
+        try { p.WaitForExit(3000); } catch { }
         bool mine; lock (_lock) mine = _proc == p;
         if (mine && p.HasExited)
         {
             string last; lock (_lock) last = _recent.LastOrDefault(l => l.Contains("ERROR")) ?? _recent.LastOrDefault() ?? "";
-            Set("error", "The AirPlay receiver stopped" + (last.Length > 0 ? ": " + last : "") + ". Restarting.");
+            var code = (uint)p.ExitCode;
+            // 0xC0000135: a DLL is missing; 0xC0000005: crash.
+            var why = last.Length > 0 ? ": " + last : code == 0xC0000135 ? ": a file it needs is missing (reinstall Wall Pro)" : $" (exit code 0x{code:X8})";
+            Set("error", "The AirPlay receiver stopped" + why + ". Restarting.");
+            lock (_lock) { _recent.Enqueue($"exited with code 0x{code:X8}"); while (_recent.Count > 40) _recent.Dequeue(); }
+            _log.LogWarning("AirPlay helper exited with code 0x{Code:X8}", code);
             _room.AirPlayReset();
         }
     }

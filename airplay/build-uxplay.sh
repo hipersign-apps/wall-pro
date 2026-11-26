@@ -39,14 +39,23 @@ for p in $PLUGINS; do
   if [ -f "$f" ]; then cp "$f" "$OUT/lib/gstreamer-1.0/"; else echo "::warning::GStreamer plugin $p not found"; fi
 done
 
-# Every DLL these need, from the UCRT64 tree only (Windows' own DLLs stay out).
-copy_deps() {
-  ldd "$1" | awk '{print $3}' | grep -i '^/ucrt64/' | while read -r d; do
-    b=$(basename "$d")
-    if [ ! -f "$OUT/$b" ]; then cp "$d" "$OUT/"; copy_deps "$d"; fi
+# Every DLL these need, from the UCRT64 tree only (Windows' own DLLs stay out). Repeats until nothing new
+# turns up, so the DLLs' own dependencies come along too.
+ucrt_deps() { { ldd "$1" 2>/dev/null || true; } | awk '{print $3}' | { grep -i '^/ucrt64/' || true; }; }
+changed=1
+while [ "$changed" = 1 ]; do
+  changed=0
+  for f in "$OUT"/*.exe "$OUT"/*.dll "$OUT"/lib/gstreamer-1.0/*.dll; do
+    [ -f "$f" ] || continue
+    for d in $(ucrt_deps "$f"); do
+      b=$(basename "$d")
+      if [ ! -f "$OUT/$b" ]; then cp "$d" "$OUT/"; changed=1; fi
+    done
   done
-}
-for f in "$OUT"/*.exe "$OUT"/lib/gstreamer-1.0/*.dll; do copy_deps "$f"; done
+done
+echo "Bundled $(ls "$OUT"/*.dll | wc -l) DLLs"
+# Fails the step if the receiver cannot start (a missing DLL shows here, not on a customer's PC).
+"$OUT/uxplay.exe" -h > /dev/null 2>&1 || { echo "uxplay.exe -h failed with exit code $?"; exit 1; }
 
 # GPLv3: ship the exact source we built from, with our patch and build script.
 git -C "$WORK/src" archive --format=zip --prefix=UxPlay/ -o "$OUT/source/UxPlay-$UXPLAY_COMMIT.zip" "$UXPLAY_COMMIT"

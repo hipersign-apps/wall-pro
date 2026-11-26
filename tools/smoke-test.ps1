@@ -126,7 +126,8 @@ Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wal
 Write-Host "=== AirPlay receiver (0.5)"
 $room = Invoke-RestMethod "$base/api/room" -WebSession $s
 Write-Host ("AirPlay: installed={0} on={1} state={2}: {3}" -f $room.airplayInstalled, $room.airplay, $room.airplayStatus.state, $room.airplayStatus.detail)
-$room.airplayStatus.log | Select-Object -First 15 | ForEach-Object { Write-Host "  uxplay: $_" }
+$room.airplayStatus.log | Select-Object -First 25 | ForEach-Object { Write-Host "  uxplay: $_" }
+Get-Process uxplay -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  uxplay.exe running, pid $($_.Id), started $($_.StartTime)" }
 Get-NetTCPConnection -State Listen -LocalPort 7000, 7001, 7100 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  listening on TCP $($_.LocalPort) (pid $($_.OwningProcess))" }
 Get-NetUDPEndpoint -LocalPort 5353, 6000, 6001, 7011 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  UDP $($_.LocalAddress):$($_.LocalPort) (pid $($_.OwningProcess))" }
 # The phone's side cannot run here, so play the helper's part: H.264 RTP into the engine's AirPlay port.
