@@ -76,15 +76,23 @@ $st2.engine.status | Select-Object fps | Format-List | Out-String | Write-Host
 foreach ($x in $st2.engine.status.sources) { Write-Host ("{0,-10} {1,-12} {2}" -f $x.id, $x.state, $x.fmt) }
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-2.jpg
 
+Write-Host "=== This PC: monitor capture"
+$mon = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Monitor 1'; type = 'desktop'; addr = 'monitor:1' } | ConvertTo-Json)
+Invoke-WebRequest "$base/api/sources/$($mon.id)/picture?w=640" -WebSession $s | Out-Null
+Start-Sleep -Seconds 6
+$r = Invoke-WebRequest "$base/api/sources/$($mon.id)/picture?w=800" -WebSession $s -OutFile monitor-picture.jpg -PassThru
+Write-Host ("monitor picture: state={0} detail={1}" -f ($r.Headers['X-Source-State'] -join ''), [uri]::UnescapeDataString(($r.Headers['X-Source-Detail'] -join '')))
+$r = Invoke-WebRequest "$base/api/sources/$($desk.id)/picture?w=800" -WebSession $s -OutFile notepad-picture.jpg -PassThru
+Write-Host ("notepad picture: state={0} detail={1}" -f ($r.Headers['X-Source-State'] -join ''), [uri]::UnescapeDataString(($r.Headers['X-Source-Detail'] -join '')))
 Write-Host "=== PDF page turn, soft KVM"
 (Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"DOC NEXT Sample PDF"}').reply | Write-Host
 $r = Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=800" -WebSession $s -OutFile web-picture.jpg -PassThru
-Write-Host ("web picture: state={0} control={1} size={2}" -f $r.Headers['X-Source-State'], $r.Headers['X-Source-Control'], $r.Headers['X-Source-Size'])
+Write-Host ("web picture: state={0} control={1} size={2}" -f ($r.Headers['X-Source-State'] -join ''), ($r.Headers['X-Source-Control'] -join ''), ($r.Headers['X-Source-Size'] -join ''))
 $ev = @{ events = @(@{ k = 'move'; x = 0.5; y = 0.5 }, @{ k = 'wheel'; dy = 300; x = 0.5; y = 0.5 }) } | ConvertTo-Json -Depth 4
 (Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/input" -ContentType 'application/json' -WebSession $s -Body $ev).ok | ForEach-Object { Write-Host "web input accepted: $_" }
 if ($rdpOk) {
   $r = Invoke-WebRequest "$base/api/sources/$($rdp.id)/picture?w=800" -WebSession $s -OutFile rdp-picture.jpg -PassThru
-  Write-Host ("rdp picture: state={0} control={1}" -f $r.Headers['X-Source-State'], $r.Headers['X-Source-Control'])
+  Write-Host ("rdp picture: state={0} control={1}" -f ($r.Headers['X-Source-State'] -join ''), ($r.Headers['X-Source-Control'] -join ''))
   $ev = @{ events = @(@{ k = 'key'; code = 'MetaLeft'; key = 'Meta'; down = $true }, @{ k = 'key'; code = 'MetaLeft'; key = 'Meta'; down = $false }) } | ConvertTo-Json -Depth 4
   Invoke-RestMethod -Method Post "$base/api/sources/$($rdp.id)/input" -ContentType 'application/json' -WebSession $s -Body $ev | Out-Null
   Start-Sleep -Seconds 3

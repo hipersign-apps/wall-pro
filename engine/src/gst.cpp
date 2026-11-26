@@ -173,8 +173,9 @@ private:
             if (withAudio() && !noAudio_) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
             return p;
         }
-        if (def_.type == "desktop")
-            return capture_ + " ! d3d11download ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
+        if (def_.type == "desktop")  // two ways to get the picture out of the GPU; the second is tried if the first fails
+            return capture_ + (deskTry_ % 2 == 0 ? " ! d3d11download" : " ! d3d11convert ! video/x-raw(memory:D3D11Memory),format=BGRA ! d3d11download") +
+                   " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
@@ -203,6 +204,7 @@ private:
             bool triedAudio = withAudio() && !noAudio_;
             std::string why = play(uri);
             if (stop_) break;
+            if (def_.type == "desktop" && frameSeq() == before) ++deskTry_;
             // No picture at all while the sound branch was on: the audio output may be missing or busy
             // (no speakers on the controller, unplugged HDMI audio). Retry once without sound; if the
             // picture then plays, this source stays silent rather than going dark.
@@ -274,6 +276,8 @@ private:
                 GError* e = nullptr; char* dbg = nullptr;
                 a.parse_error(m, &e, &dbg);
                 why = e && e->message ? e->message : "stream error";
+                // GStreamer's own detail (which element, why) goes to the engine log for support.
+                if (dbg && *dbg) logLine(def_.name + ": " + why + " [" + std::string(dbg).substr(0, 400) + "]");
                 if (e) a.error_free(e);
                 if (dbg) a.gfree(dbg);
                 a.mini_unref(m);
@@ -297,6 +301,7 @@ private:
 
     SourceDef def_;
     std::string capture_;
+    int deskTry_ = 0;
     std::thread th_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> audioOn_{false};
