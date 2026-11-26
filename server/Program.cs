@@ -141,7 +141,9 @@ object StateFor(Actor a) => new
             delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens } : null
     },
     engine = EngineView(),
-    server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir }
+    server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
+        // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
+        lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList() }
 };
 
 static void Norm(Win w, Wall wall)

@@ -16,10 +16,34 @@ std::string g_forced;   // --mode from the command line
 std::ofstream g_log;
 std::mutex g_logMu;
 
+// Preview window only: F11 or a double-click fills the monitor the window is on, with no title bar; F11, Esc or a
+// double-click again brings the window back. (Span mode is always borderless across every monitor.)
+bool g_full = false;
+RECT g_saved{};
+void toggleFull(bool on) {
+    if (g_mode != "window" || on == g_full) return;
+    g_full = on;
+    if (on) {
+        GetWindowRect(g_hwnd, &g_saved);
+        MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+        SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowPos(g_hwnd, HWND_NOTOPMOST, g_saved.left, g_saved.top, g_saved.right - g_saved.left, g_saved.bottom - g_saved.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+    g_resize = true;
+}
+
 LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_SIZE: g_resize = true; return 0;
-    case WM_SETCURSOR: if (g_mode == "span" && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
+    case WM_SETCURSOR: if ((g_mode == "span" || g_full) && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
+    case WM_KEYDOWN:
+        if (w == VK_F11) { toggleFull(!g_full); return 0; }
+        if (w == VK_ESCAPE && g_full) { toggleFull(false); return 0; }
+        break;
+    case WM_LBUTTONDBLCLK: toggleFull(!g_full); return 0;
     case WM_CLOSE: g_quit = true; return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     case WM_ERASEBKGND: return 1;
@@ -35,6 +59,7 @@ void applyMode(const Scene& sc) {
         want = (monitors > 1 && monitors >= cells) ? "span" : "window";
     }
     if (want == g_mode) return;
+    g_full = false;
     g_mode = want;
     if (want == "span") {
         int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -120,7 +145,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     logLine("Wall Engine " WALL_ENGINE_VERSION " starting");
     timeBeginPeriod(1);
 
-    WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"HipersignWallEngine";
+    WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"HipersignWallEngine"; wc.style = CS_DBLCLKS;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     RegisterClassExW(&wc);
