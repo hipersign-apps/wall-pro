@@ -150,6 +150,8 @@ std::unique_ptr<LiveSource> makeRdpSource(const SourceDef& d);
 std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture);
 std::vector<std::string> listWindowTitles();
 std::unique_ptr<LiveSource> makeWindowGrabSource(const SourceDef& d);
+std::unique_ptr<LiveSource> makeWgcWindowSource(const SourceDef& d);   // "wgc:<title>" (miracast.cpp)
+std::unique_ptr<LiveSource> makeMiracastSource(const SourceDef& d);   // Wireless Display app window (miracast.cpp)
 HWND findWindowByTitle(const std::string& part);  // (id, name)
 std::string webStatus();
 bool gstAvailable();

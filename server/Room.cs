@@ -75,9 +75,37 @@ public class Room
             {
                 var list = _senders.Where(p => p?.Who != null).Select(p => p!.Who!).ToList();
                 if (_airplay != null) list.Add(_airplay);
+                if (_miracast != null) list.Add(_miracast);
                 return list.OrderBy(p => p.Slot).ToList();
             }
         }
+    }
+
+    // ---------- Miracast (Android, Windows laptops) ----------
+    // Windows' Wireless Display app receives the phone; the engine captures it as r-miracast and reports
+    // "playing" with "Connected: <name>" while someone projects. Miracast is "screen 9" in lists.
+    public const int MiracastSlot = 9;
+    Presenter? _miracast;
+    /// <summary>Set by the Miracast service: ends the projection (restarts the Wireless Display app).</summary>
+    public Action? KickMiracast;
+
+    void FollowMiracast()
+    {
+        var src = _store.Sources.FirstOrDefault(x => x.Id == "r-miracast");
+        var on = _store.Settings.RoomMiracast && src?.State == "playing";
+        var name = src?.Fmt is string f && f.Contains(": ") ? f[(f.IndexOf(": ") + 2)..].Trim() : "Miracast device";
+        if (name.Length == 0) name = "Miracast device";
+        bool changed = false;
+        lock (_lock)
+        {
+            if (on && (_miracast == null || _miracast.Name != name)) { _miracast = new Presenter(MiracastSlot, name, "Miracast", _miracast?.Since ?? DateTime.UtcNow); changed = true; }
+            else if (!on && _miracast != null) { _miracast = null; changed = true; }
+        }
+        if (!changed) return;
+        _store.Log(new Actor("share", name, Roles.Operator), "Room", on ? $"{name} started projecting with Miracast" : "Miracast projection ended");
+        _store.Touch("room");
+        if (on) Wake();
+        ApplyLayout();
     }
 
     // ---------- AirPlay (iPhone, iPad, Mac) ----------
@@ -244,6 +272,13 @@ public class Room
     // ---------- operator actions ----------
     public async Task Stop(int slot, Actor who, string reason = "The host stopped your share.")
     {
+        if (slot == MiracastSlot)
+        {
+            if (_miracast == null) return;
+            _store.Log(who, "Room", $"Stopped {_miracast.Name}'s Miracast projection");
+            KickMiracast?.Invoke();
+            return;
+        }
         if (slot == 0)
         {
             Presenter? ap; lock (_lock) ap = _airplay;
@@ -262,6 +297,7 @@ public class Room
     public async Task EndMeeting(Actor who)
     {
         for (int i = 0; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
+        await Stop(MiracastSlot, who);
         var s = _store.Settings;
         s.RoomCode = Store.NewCode();
         if (s.RoomLayout != "auto") s.RoomLayout = "auto";
@@ -297,6 +333,7 @@ public class Room
             if (wired) Wake();
             ApplyLayout();
         }
+        FollowMiracast();
         var busy = _wired || Presenters.Count > 0 || Waiting.Count > 0;
         if (busy) { _idleSince = DateTime.UtcNow; return; }
         if (st.RoomSleepMin > 0 && !_asleep && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
@@ -330,7 +367,7 @@ public class Room
     {
         var st = _store.Settings;
         if (!st.RoomAuto && !force) return;
-        var shares = Presenters.Select(p => p.Slot == 0 ? "r-airplay" : $"r-share{p.Slot}").ToList();
+        var shares = Presenters.Select(p => p.Slot == 0 ? "r-airplay" : p.Slot == MiracastSlot ? "r-miracast" : $"r-share{p.Slot}").ToList();
         if (_wired && st.RoomHdmi != null) shares.Insert(0, st.RoomHdmi);  // the cable comes first
         var W = (double)_store.Wall.Width; var H = (double)_store.Wall.Height;
         var wins = new List<Win>();

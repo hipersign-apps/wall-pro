@@ -30,10 +30,10 @@ public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
         Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle",
-        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome", AirPlay = "airplay";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome, AirPlay };
+        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome", AirPlay = "airplay", Miracast = "miracast";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome, AirPlay, Miracast };
     /// <summary>Built in for meeting rooms; created on start, never added or deleted by hand.</summary>
-    public static bool Room(string t) => t is Share or Welcome or AirPlay;
+    public static bool Room(string t) => t is Share or Welcome or AirPlay or Miracast;
     /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
     public static bool Generated(string t) => t is Pattern or Clock or Ticker;
     public static string Label(string t) => t switch
@@ -41,7 +41,7 @@ public static class SourceTypes
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
         Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
         Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document",
-        Share => "Wireless share", Welcome => "Welcome screen", AirPlay => "AirPlay", _ => t
+        Share => "Wireless share", Welcome => "Welcome screen", AirPlay => "AirPlay", Miracast => "Miracast", _ => t
     };
 }
 
@@ -196,6 +196,9 @@ public class Settings
     public bool RoomAirplay { get; set; } = true;
     /// <summary>AirPlay asks for the room's sharing code the first time a device connects in each meeting.</summary>
     public bool RoomAirplayCode { get; set; } = true;
+    /// <summary>Android phones and Windows laptops project with Miracast through Windows' Wireless Display app.
+    /// Off by default: it needs a Wi-Fi card with Wi-Fi Direct and the Wireless Display Windows feature.</summary>
+    public bool RoomMiracast { get; set; }
 
     // ---------- alerts (0.4) ----------
     public string AlertTo { get; set; } = "";

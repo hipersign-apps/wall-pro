@@ -53,6 +53,8 @@ public class Store
                 SaveSourceRaw(new Source { Id = $"r-share{i}", Name = $"Wireless share {i}", Type = SourceTypes.Share, Addr = i.ToString(), Fmt = "Laptop screen shared from a browser" });
         if (!Sources.Any(x => x.Id == "r-airplay"))
             SaveSourceRaw(new Source { Id = "r-airplay", Name = "AirPlay", Type = SourceTypes.AirPlay, Addr = AirPlayVideoPort.ToString(), Fmt = "iPhone, iPad or Mac screen mirroring" });
+        if (!Sources.Any(x => x.Id == "r-miracast"))
+            SaveSourceRaw(new Source { Id = "r-miracast", Name = "Miracast", Type = SourceTypes.Miracast, Addr = "Wireless Display", Fmt = "Android phone or Windows laptop (Wireless Display app)" });
         if (!Layouts.Any(l => l.Id == "L-room"))
         {
             var l = new Layout { Id = "L-room", Name = "Meeting room", Desc = "Changes by itself as presenters share", Wins = { new Win { Id = NewId("w"), Src = "r-welcome", X = 0, Y = 0, W = Wall.Width, H = Wall.Height, Z = 1, Cap = false } } };

@@ -170,6 +170,22 @@ if ($gl -and (Test-Path $gl)) {
   Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-7-airplay-still.jpg
 } else { Write-Host "MSYS2 gst-launch not found; skipping the AirPlay video test" }
 
+Write-Host "=== 0.6: window capture with Windows.Graphics.Capture, Miracast"
+$np2 = Start-Process notepad.exe -PassThru
+Start-Sleep -Seconds 2
+$wgcSrc = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Notepad (WGC)'; type = 'desktop'; addr = 'wgc:Notepad' } | ConvertTo-Json)
+Invoke-WebRequest "$base/api/sources/$($wgcSrc.id)/picture?w=640" -WebSession $s | Out-Null
+Start-Sleep -Seconds 5
+$r = Invoke-WebRequest "$base/api/sources/$($wgcSrc.id)/picture?w=800" -WebSession $s -OutFile notepad-wgc-picture.jpg -PassThru
+Write-Host ("notepad via WGC: state={0} detail={1}" -f ($r.Headers['X-Source-State'] -join ''), [uri]::UnescapeDataString(($r.Headers['X-Source-Detail'] -join '')))
+if ($np2) { Stop-Process -Id $np2.Id -Force -ErrorAction SilentlyContinue }
+Invoke-RestMethod -Method Put "$base/api/room" -ContentType 'application/json' -WebSession $s -Body '{"miracast":true}' | Out-Null
+Start-Sleep -Seconds 15
+$room = Invoke-RestMethod "$base/api/room" -WebSession $s
+Write-Host ("Miracast: name={0} state={1}: {2} | {3}" -f $room.miracastName, $room.miracastStatus.state, $room.miracastStatus.detail, $room.miracastStatus.wifi)
+$stM = Invoke-RestMethod "$base/api/state" -WebSession $s
+foreach ($x in $stM.engine.status.sources | Where-Object { $_.id -eq 'r-miracast' }) { Write-Host ("r-miracast  {0,-12} {1}" -f $x.state, $x.fmt) }
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

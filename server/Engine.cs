@@ -182,9 +182,18 @@ public class EngineLink : BackgroundService
             transition = _store.Settings.TransitionMs,
             audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).
-            watch = _store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs ? new[] { SrcDef(hs, false) } : Array.Empty<object>(),
+            watch = WatchList(),
             windows = wins
         };
+    }
+
+    /// <summary>Room sources the engine keeps running off the wall, to see when someone starts presenting.</summary>
+    List<object> WatchList()
+    {
+        var list = new List<object>();
+        if (_store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs) list.Add(SrcDef(hs, false));
+        if (_store.Settings.RoomMiracast && _store.Sources.FirstOrDefault(x => x.Id == "r-miracast") is Source ms) list.Add(SrcDef(ms, false));
+        return list;
     }
 
     object SrcDef(Source s, bool withItems) => new

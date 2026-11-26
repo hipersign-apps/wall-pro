@@ -8,7 +8,7 @@
 
 #define AppName "Hipersign Wall Pro"
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.6.0"
 #endif
 
 [Setup]
@@ -35,6 +35,7 @@ CloseApplications=force
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut to the web console on the desktop"
+Name: miracast; Description: "Set up Miracast for meeting rooms: add Windows' Wireless Display feature (needs internet and a Wi-Fi card; can take several minutes) and let phones project without a pop-up on this PC"; Flags: unchecked
 
 [Dirs]
 ; The server runs as the signed-in user, so it needs write access to its data folder.
@@ -61,6 +62,9 @@ Name: "{autodesktop}\Wall Pro console"; Filename: "http://localhost:8080/"; Icon
 
 [Registry]
 ; Start the control server at every logon. Video walls usually auto-login a dedicated Windows user.
+; Miracast: no "allow this device?" pop-up on the controller (nobody is there to click it) and no PIN.
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\MiracastReceiver"; ValueType: dword; ValueName: "ConsentToast"; ValueData: 0; Tasks: miracast
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\MiracastReceiver"; ValueType: dword; ValueName: "Primary Authorization Method"; ValueData: 1; Tasks: miracast
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "HipersignWallPro"; ValueData: """{app}\server\WallPro.Server.exe"""; Flags: uninsdeletevalue
 
 [Run]
@@ -75,6 +79,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""H
 ; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro AirPlay"" dir=in action=allow program=""{app}\airplay\uxplay.exe"" enable=yes"; Flags: runhidden
 #endif
+Filename: "{sys}\dism.exe"; Parameters: "/Online /Add-Capability /CapabilityName:App.WirelessDisplay.Connect~~~~0.0.1.0 /NoRestart"; StatusMsg: "Adding Windows' Wireless Display feature for Miracast (this can take several minutes)..."; Flags: runhidden waituntilterminated; Tasks: miracast
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
 Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
 

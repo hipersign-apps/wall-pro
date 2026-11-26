@@ -63,6 +63,8 @@ builder.Services.AddSingleton<ScreenControl>();
 builder.Services.AddHostedService<RoomTicker>();
 builder.Services.AddSingleton<AirPlay>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
+builder.Services.AddSingleton<Miracast>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Miracast>());
 builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -80,6 +82,7 @@ var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
 var screens = app.Services.GetRequiredService<ScreenControl>();
 var airplay = app.Services.GetRequiredService<AirPlay>();
+var miracast = app.Services.GetRequiredService<Miracast>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
@@ -319,7 +322,9 @@ object RoomView(bool full) => new
     auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null,
     airplay = store.Settings.RoomAirplay && airplay.Installed, airplayCode = store.Settings.RoomAirplayCode,
     airplayOn = full ? store.Settings.RoomAirplay : (bool?)null, airplayInstalled = airplay.Installed,
-    airplayStatus = full ? airplay.Status() : null
+    airplayStatus = full ? airplay.Status() : null,
+    miracast = store.Settings.RoomMiracast && Miracast.Supported, miracastName = Miracast.DeviceName,
+    miracastOn = full ? store.Settings.RoomMiracast : (bool?)null, miracastStatus = full ? miracast.Status() : null
 };
 bool RoomTokenOk(string? t) => t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(store.Settings.RoomToken));
 app.MapGet("/room/info", (HttpContext c, string? t) =>
@@ -346,6 +351,7 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
         if (b.TryGetProperty("screens", out var sc)) { s.RoomScreens = sc.GetBoolean(); what.Add("screen power"); }
         if (b.TryGetProperty("sleepMin", out var sm)) { s.RoomSleepMin = Math.Clamp(sm.GetInt32(), 0, 720); what.Add("idle sleep"); }
         if (b.TryGetProperty("airplay", out var apo)) { s.RoomAirplay = apo.GetBoolean(); what.Add(s.RoomAirplay ? "AirPlay on" : "AirPlay off"); }
+        if (b.TryGetProperty("miracast", out var mco)) { s.RoomMiracast = mco.GetBoolean(); what.Add(s.RoomMiracast ? "Miracast on" : "Miracast off"); }
         if (b.TryGetProperty("airplayCode", out var apc)) { s.RoomAirplayCode = apc.GetBoolean(); what.Add(s.RoomAirplayCode ? "AirPlay asks for the code" : "AirPlay without code"); }
     }
     store.SaveSettings(s);

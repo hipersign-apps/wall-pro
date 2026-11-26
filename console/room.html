@@ -65,7 +65,7 @@ function render() {
   $('wait').querySelectorAll('[data-w]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/approve', { id: b.dataset.w, ok: b.dataset.ok === '1' })));
   const p = R.presenters || [];
   if (R.wired) p.unshift({ slot: 'cable', name: 'Laptop cable' });
-  $('pres').innerHTML = p.length ? p.map(x => `<div class="pr"><b></b><i>${x.slot === 'cable' ? 'HDMI' : x.slot === 0 ? 'AirPlay' : 'Screen ' + x.slot}</i>${x.slot === 'cable' ? '' : `<button class="sm" data-s="${x.slot}">Stop</button>`}</div>`).join('') : '<span class="muted">Nobody is sharing. Visitors open the address on the room screen and type the code.</span>';
+  $('pres').innerHTML = p.length ? p.map(x => `<div class="pr"><b></b><i>${x.slot === 'cable' ? 'HDMI' : x.slot === 0 ? 'AirPlay' : x.slot === 9 ? 'Miracast' : 'Screen ' + x.slot}</i>${x.slot === 'cable' ? '' : `<button class="sm" data-s="${x.slot}">Stop</button>`}</div>`).join('') : '<span class="muted">Nobody is sharing. Visitors open the address on the room screen and type the code.</span>';
   p.forEach((x, i) => $('pres').querySelectorAll('.pr b')[i].textContent = x.name);
   $('pres').querySelectorAll('[data-s]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/stop', { slot: +b.dataset.s })));
 }

@@ -62,6 +62,11 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   Control Center → Screen Mirroring (no app, no Apple Bonjour install). The room name is the AirPlay name;
   the first time in each meeting a device types the room code; host approval and Stop work as for browser
   shares; one device mirrors at a time. Not certified by Apple.
+- **0.6 Miracast:** Android phones (Smart View, Cast, Screen mirroring) and Windows laptops (Windows key + K)
+  project to the room. Windows' own receiver, the Wireless Display app (an optional feature the installer can
+  add), runs behind the wall; the engine captures it with Windows.Graphics.Capture and shows who is connected.
+  Needs a Wi-Fi card with Wi-Fi Direct. Phones see the PC's Windows name. "This PC" windows can also be
+  captured with WGC (`wgc:<title>`), which includes video that PrintWindow misses.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
@@ -73,8 +78,7 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
-central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); full screen
-mirroring for Android phones (Miracast or an app; Google Cast only through a Google TV device on an HDMI input); meeting calendars; audio level meters; smooth video inside web pages
+central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); an Android sharing app for phones without Miracast (Pixel); Google Cast only through a Google TV device on an HDMI input; meeting calendars; audio level meters; smooth video inside web pages
 (web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 
