@@ -82,6 +82,7 @@ paths = {
     responses=ok("Alarm state", {"type": "object", "properties": {"ok": B(), "state": S(), "id": S()}}))},
 "/api/alarms/active/{id}/ack": {"post": op("Alarms", "Acknowledge an alarm", "Stops the blinking; the alarm stays on.", "Operator", parameters=idp)},
 "/api/alarms/active/{id}/clear": {"post": op("Alarms", "Clear an alarm", "The layout that was on the wall before comes back.", "Operator", parameters=idp)},
+"/api/hwcheck": {"get": op("Status", "Hardware check", "Rates this PC for Wall Pro: processor, memory, disk, graphics cards, outputs, hardware decoding, capture inputs, temperatures. Each item is ok, warn or fail with a fix.", "Any signed-in user")},
 "/api/wall": {"put": op("Walls", "Change a wall", "Size, display resolution, bezel, background and the controller outputs it uses (`monitors`, Windows display names such as \\\\.\\DISPLAY3). `id` = \"main\" or another wall's id. Windows scale with the wall.", "Editor",
     requestBody={"required": True, "content": {"application/json": {"schema": ref("Wall")}}}, responses=ok("The wall", ref("Wall")))},
 "/api/walls": {"post": op("Walls", "Add another wall", "A controller can drive several walls, each on its own outputs with its own layouts. A new wall starts with a display-numbers layout.", "Administrator",

@@ -79,6 +79,24 @@ std::vector<OutputGroup> outputGroups() {
 
 bool sameLuid(const LUID& a, const LUID& b) { return a.LowPart == b.LowPart && a.HighPart == b.HighPart; }
 
+// 0.8 hardware check: every graphics card with its memory and the monitors it drives.
+json adaptersJson() {
+    json a = json::array();
+    Com<IDXGIFactory1> fac;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(fac.put())))) return a;
+    Com<IDXGIAdapter1> ad;
+    for (UINT i = 0; fac->EnumAdapters1(i, ad.put()) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 d{}; ad->GetDesc1(&d);
+        int outs = 0; Com<IDXGIOutput> o;
+        for (UINT j = 0; ad->EnumOutputs(j, o.put()) != DXGI_ERROR_NOT_FOUND; ++j) { DXGI_OUTPUT_DESC od{}; o->GetDesc(&od); if (od.AttachedToDesktop) ++outs; }
+        LARGE_INTEGER ver{}; const bool hasVer = SUCCEEDED(ad->CheckInterfaceSupport(__uuidof(IDXGIDevice), &ver));
+        char vs[48] = ""; if (hasVer) snprintf(vs, sizeof vs, "%u.%u.%u.%u", HIWORD(ver.HighPart), LOWORD(ver.HighPart), HIWORD(ver.LowPart), LOWORD(ver.LowPart));
+        a.push_back({{"name", narrow(d.Description)}, {"vendor", d.VendorId}, {"vramMb", unsigned(d.DedicatedVideoMemory / 1048576)},
+                     {"software", (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0}, {"outputs", outs}, {"driver", vs}});
+    }
+    return a;
+}
+
 void destroyExtraWindows() {
     if (g_extra.empty()) return;
     g_r.setSurfaces(RECT{}, RECT{}, {});
@@ -290,7 +308,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
         double now = nowSeconds();
         if (needHello.exchange(false)) {
-            link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()}, {"rdp", GetFileAttributesW(L"WallRdp.exe") != INVALID_FILE_ATTRIBUTES}});
+            link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()},
+                       {"adapters", adaptersJson()}, {"elements", gstElements()}, {"rdp", GetFileAttributesW(L"WallRdp.exe") != INVALID_FILE_ATTRIBUTES}});
             lastDevices = 0; devices.clear(); devices.push_back("\x01");  // force a fresh device list
         }
         if (link.connected() && now - lastDevices > 30) {

@@ -168,6 +168,7 @@ std::unique_ptr<LiveSource> makeMiracastSource(const SourceDef& d);   // Wireles
 HWND findWindowByTitle(const std::string& part);  // (id, name)
 std::string webStatus();
 bool gstAvailable();
+json gstElements();
 std::string gstStatus();
 std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why);

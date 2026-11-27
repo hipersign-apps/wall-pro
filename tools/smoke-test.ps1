@@ -262,6 +262,12 @@ foreach ($fx in 0.1, 0.3, 0.45, 0.55, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8)
 Write-Host ("desktop {0}x{1}: {2} of {3} sample points show the wall (left and right halves drawn by separate devices)" -f $vs.Width, $vs.Height, $lit, $tot)
 $bmp.Dispose()
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
+Write-Host "=== 0.8: hardware check"
+$hc = Invoke-RestMethod "$base/api/hwcheck" -WebSession $s
+Write-Host "verdict: $($hc.verdict) - $($hc.summary)"
+$hc.items | ForEach-Object { Write-Host ("  [{0}] {1}: {2}" -f $_.result, $_.area, $_.detail) }
+if (-not ($hc.items | Where-Object { $_.area -eq 'Graphics card' })) { throw 'hardware check did not list a graphics card' }
+
 Write-Host "=== 0.8: several walls (the split desktop reports two outputs)"
 $outs = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status.outputs
 Write-Host ("outputs: " + (($outs | ForEach-Object { "$($_.name) $($_.x),$($_.y) $($_.w)x$($_.h)" }) -join ' | '))

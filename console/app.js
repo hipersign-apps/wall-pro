@@ -186,6 +186,8 @@ function renderNav() {
     `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`;
 }
 function go(p) {
+  // 0.8: the installer's last page opens #hwcheck to run the hardware check straight away.
+  if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
   const item = NAV.find(n => n[0] === p);
   if (!item || !can(item[2])) p = 'wall';
   U.page = p; U.sel = null;
@@ -593,6 +595,19 @@ const ACT = {
     async () => { const r = await api('POST', '/api/directory/test', { username: $('#dtU').value, password: $('#dtP').value }); $('#dtR').innerHTML = `<dl class="kv"><dt>Account</dt><dd>${esc(r.account)} (${esc(r.displayName)})</dd><dt>Directory groups</dt><dd>${r.groups.map(esc).join(', ') || 'None'}</dd><dt>Wall Pro access</dt><dd>${r.role ? `${esc(r.role)} through ${r.mapped.map(esc).join(', ')}` : '<b>None</b>: no group above is mapped, so this person cannot sign in.'}</dd></dl>`; return false; }, 'Try'),
   addlic: () => modal('Add licence key', `<p class="muted" style="margin:0">Paste the key Hipersign sent for this PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>).</p><label class="f"><span>Licence key</span><textarea id="lkK" rows="5" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>`,
     async () => { await api('POST', '/api/licence', { key: $('#lkK').value }); toast('Licence added'); await loadLicence(); }, 'Add key'),
+  hwcheck: async () => {
+    modal('Hardware check', '<p class="muted" id="hcBody" style="margin:0">Checking this PC…</p>', null);
+    let r; try { r = await api('GET', '/api/hwcheck'); } catch (e) { $('#hcBody').textContent = e.message; return; }
+    const ic = { ok: '✓', warn: '!', fail: '✕' };
+    $('#hcBody').outerHTML = `<div id="hcBody"><p class="hcv ${r.verdict}"><b>${ic[r.verdict]}</b> ${esc(r.summary)}</p>
+      <ul class="hcl">${r.items.map(i => `<li class="${i.result}"><b class="ic">${ic[i.result]}</b><div><b>${esc(i.area)}</b> <span>${esc(i.detail)}</span>${i.fix ? `<div class="muted small">${esc(i.fix)}</div>` : ''}</div></li>`).join('')}</ul>
+      <div class="row"><button type="button" class="btn" id="hcDl">Download report</button></div></div>`;
+    $('#hcDl').onclick = () => {
+      const txt = `Hipersign Wall Pro hardware check\n${r.machine} · ${r.os}\n${new Date(r.at).toLocaleString()}\n\n${r.summary}\n\n` +
+        r.items.map(i => `[${i.result.toUpperCase()}] ${i.area}: ${i.detail}${i.fix ? '\n        ' + i.fix : ''}`).join('\n') + '\n';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `wallpro-hardware-check-${r.machine}.txt`; a.click();
+    };
+  },
   restart: async () => { try { await api('POST', '/api/engine/restart'); toast('Restarting the wall engine…'); } catch (e) { fail(e); } },
   copy: (id, b) => copy(b.dataset.txt), apirun: (id, b) => runApi(b.dataset.txt),
   csv: () => { const rows = [['Time', 'User', 'Category', 'Event', 'Result'], ...LOGS.map(l => [l.t, l.user, l.cat, l.ev, l.res])]; download('wallpro-log.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n'), 'text/csv'); },
@@ -1025,7 +1040,7 @@ function engineCard() {
   const e = D.engine, st = e.status || {};
   return `<h3>Wall engine <span class="pill ${e.connected ? '' : 'bad'}">${e.connected ? 'Running' : 'Not connected'}</span></h3>
   <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${(st.surfaces || []).length > 1 ? `${st.surfaces.length} graphics cards, each drawing its own screens:<br>${st.surfaces.map(x => `${esc(x.adapter)} <span class="muted small">(${x.w}×${x.h})</span>`).join('<br>')}` : esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Web pages</dt><dd>${esc(st.web || '–')}</dd><dt>RDP</dt><dd>${e.connected ? (e.rdpHelper ? 'RDP helper installed' : 'RDP helper not installed') : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
-  ${can(2) ? `<div class="row"><button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button></div>` : ''}`;
+  <div class="row"><button class="btn" data-act="hwcheck">Hardware check</button>${can(2) ? `<button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button>` : ''}</div>`;
 }
 function renderSystem(v) {
   const s = D.settings, adm = can(3);

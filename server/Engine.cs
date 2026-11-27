@@ -31,6 +31,10 @@ public class EngineLink : BackgroundService
     public JsonNode? Windows { get; private set; }
     public bool RdpHelper { get; private set; }
     public string? GStreamer { get; private set; }
+    /// <summary>0.8 hardware check: graphics cards, GStreamer elements and capture devices the engine reported.</summary>
+    public JsonNode? Adapters { get; private set; }
+    public JsonNode? Elements { get; private set; }
+    public JsonNode? Devices { get; private set; }
     public DateTime? ConnectedAt { get; private set; }
     public event Action? StatusChanged;
     public event Action? HelloReceived;
@@ -95,6 +99,7 @@ public class EngineLink : BackgroundService
                 Version = (string?)msg["version"];
                 RdpHelper = (bool?)msg["rdp"] ?? false;
                 GStreamer = (string?)msg["gstreamer"];
+                Adapters = msg["adapters"]?.DeepClone(); Elements = msg["elements"]?.DeepClone();
                 HelloReceived?.Invoke();
                 break;
             case "status":
@@ -116,6 +121,7 @@ public class EngineLink : BackgroundService
                 StatusChanged?.Invoke();
                 break;
             case "devices":
+                Devices = msg["list"]?.DeepClone();
                 AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone(); Windows = msg["windows"]?.DeepClone();
                 StatusChanged?.Invoke();
                 // Capture devices the engine can see. New ones become HDMI sources automatically.

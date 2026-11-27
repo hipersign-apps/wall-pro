@@ -101,6 +101,9 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   alert. They put a layout on the wall (the previous one returns when cleared), outline sources in blinking red,
   switch screens on, run control commands and send the alert email/webhook/SNMP trap. Acknowledge, clear, clear
   after N seconds, priorities.
+- **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
+  memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
+  inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.
 - **0.8 Several walls:** one controller drives several walls, each on its own outputs (Displays page: Add another
   wall, tick its outputs; the main wall takes every output nobody else uses), with its own layouts, live view,
   snapshots and on-wall layout. A wall switcher sits in the top bar. Users and directory groups can be limited

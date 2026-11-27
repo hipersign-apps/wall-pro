@@ -1428,6 +1428,33 @@
     }
    }
   },
+  "/api/hwcheck": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Hardware check",
+    "description": "Rates this PC for Wall Pro: processor, memory, disk, graphics cards, outputs, hardware decoding, capture inputs, temperatures. Each item is ok, warn or fail with a fix.\n\nNeeds: **Any signed-in user**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/wall": {
    "put": {
     "tags": [

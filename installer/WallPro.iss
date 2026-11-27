@@ -85,7 +85,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""H
 #endif
 Filename: "{sys}\dism.exe"; Parameters: "/Online /Add-Capability /CapabilityName:App.WirelessDisplay.Connect~~~~0.0.1.0 /NoRestart"; StatusMsg: "Adding Windows' Wireless Display feature for Miracast (this can take several minutes)..."; Flags: runhidden waituntilterminated; Tasks: miracast
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
-Filename: "http://localhost:8080/"; Description: "Open the web console"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
+Filename: "http://localhost:8080/#hwcheck"; Description: "Open the web console and check this PC's hardware"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"

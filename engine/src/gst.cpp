@@ -47,6 +47,7 @@ struct Api {
     void (*error_free)(GError*) = nullptr;
     void (*gfree)(void*) = nullptr;
     void (*object_set)(void*, const char*, ...) = nullptr;
+    void* (*factory_find)(const char*) = nullptr;
 };
 
 Api& api() {
@@ -82,6 +83,7 @@ Api& api() {
         BIND(seek_simple, core, "gst_element_seek_simple"); BIND(try_pull, app, "gst_app_sink_try_pull_sample"); BIND(sample_buffer, core, "gst_sample_get_buffer");
         BIND(sample_caps, core, "gst_sample_get_caps"); BIND(caps_structure, core, "gst_caps_get_structure"); BIND(structure_int, core, "gst_structure_get_int");
         BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free"); BIND(object_set, gobj, "g_object_set");
+        BIND(factory_find, core, "gst_element_factory_find");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -347,6 +349,17 @@ private:
 }  // namespace
 
 bool gstAvailable() { return api().ok; }
+// 0.8 hardware check: which GStreamer elements this PC has (hardware decoders, capture routes).
+json gstElements() {
+    json o = json::object();
+    Api& a = api(); if (!a.ok) return o;
+    for (const char* n : {"d3d11h264dec", "d3d11h265dec", "nvh264dec", "nvh265dec", "qsvh264dec", "mfvideosrc", "dshowvideosrc", "decklinkvideosrc", "rtspsrc", "srtsrc", "d3d11screencapturesrc"}) {
+        void* f = a.factory_find(n);
+        o[n] = f != nullptr;
+        if (f) a.object_unref(f);
+    }
+    return o;
+}
 std::string gstStatus() { return api().why; }
 
 std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) { return std::make_unique<GstSource>(d); }

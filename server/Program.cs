@@ -412,6 +412,7 @@ app.MapGet("/api/health", (HttpContext c, Health health, Snmp snmp) =>
         hardware = health.Now, snmp = snmp.Status, licence = licence.Current().State
     });
 });
+app.MapGet("/api/hwcheck", (HttpContext c, Health health) => Who(c) == null ? Deny(null) : Results.Ok(HwCheck.Run(link, health, store)));
 app.MapPut("/api/snmp", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
