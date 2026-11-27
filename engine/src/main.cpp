@@ -10,7 +10,9 @@
 namespace {
 Renderer g_r;
 HWND g_hwnd = nullptr;
-bool g_resize = false, g_quit = false;
+bool g_resize = false, g_quit = false, g_displayChanged = false;
+std::vector<HWND> g_extra;   // 0.8: one window per extra graphics card in span mode
+HINSTANCE g_inst = nullptr;
 std::string g_mode;     // what the window currently is: span or window
 std::string g_forced;   // --mode from the command line
 std::ofstream g_log;
@@ -37,7 +39,8 @@ void toggleFull(bool on) {
 
 LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
-    case WM_SIZE: g_resize = true; return 0;
+    case WM_SIZE: if (h == g_hwnd) g_resize = true; return 0;
+    case WM_DISPLAYCHANGE: g_displayChanged = true; return 0;
     case WM_SETCURSOR: if ((g_mode == "span" || g_full) && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
     case WM_KEYDOWN:
         if (w == VK_F11) { toggleFull(!g_full); return 0; }
@@ -51,6 +54,79 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Monitors grouped by the graphics card that drives them (cards with no monitors are left out).
+std::vector<OutputGroup> outputGroups() {
+    std::vector<OutputGroup> gs;
+    Com<IDXGIFactory1> fac;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(fac.put())))) return gs;
+    Com<IDXGIAdapter1> ad;
+    for (UINT i = 0; fac->EnumAdapters1(i, ad.put()) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 d{}; ad->GetDesc1(&d);
+        if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+        OutputGroup g; g.luid = d.AdapterLuid; g.adapter = narrow(d.Description);
+        Com<IDXGIOutput> o;
+        for (UINT j = 0; ad->EnumOutputs(j, o.put()) != DXGI_ERROR_NOT_FOUND; ++j) {
+            DXGI_OUTPUT_DESC od{}; o->GetDesc(&od);
+            if (!od.AttachedToDesktop) continue;
+            RECT r = od.DesktopCoordinates;
+            if (g.monitors == 0) g.rect = r; else UnionRect(&g.rect, &g.rect, &r);
+            ++g.monitors;
+        }
+        if (g.monitors > 0) gs.push_back(g);
+    }
+    return gs;
+}
+
+bool sameLuid(const LUID& a, const LUID& b) { return a.LowPart == b.LowPart && a.HighPart == b.HighPart; }
+
+void destroyExtraWindows() {
+    if (g_extra.empty()) return;
+    g_r.setSurfaces(RECT{}, RECT{}, {});
+    for (HWND h : g_extra) DestroyWindow(h);
+    g_extra.clear();
+}
+
+// Span over every monitor. With monitors on more than one graphics card, each card gets a window over its own
+// monitors and draws them itself, instead of Windows copying the picture between cards every frame.
+// WALLPRO_ONE_SURFACE=1 turns this off; WALLPRO_SPLIT_TEST=1 splits one card's desktop in two (for testing).
+void spanWindows() {
+    destroyExtraWindows();
+    RECT wall{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0};
+    wall.right = wall.left + GetSystemMetrics(SM_CXVIRTUALSCREEN); wall.bottom = wall.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    auto groups = outputGroups();
+    char env[8] = "";
+    const bool one = GetEnvironmentVariableA("WALLPRO_ONE_SURFACE", env, sizeof env) && env[0] == '1';
+    if (GetEnvironmentVariableA("WALLPRO_SPLIT_TEST", env, sizeof env) && env[0] == '1' && groups.size() == 1) {
+        OutputGroup right = groups[0];
+        const LONG mid = (wall.left + wall.right) / 2;
+        groups[0].rect = RECT{wall.left, wall.top, mid, wall.bottom};
+        right.rect = RECT{mid, wall.top, wall.right, wall.bottom};
+        groups.push_back(right);
+    }
+    SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    if (one || groups.size() < 2) {
+        g_r.setSurfaces(wall, wall, {});
+        SetWindowPos(g_hwnd, HWND_TOPMOST, wall.left, wall.top, wall.right - wall.left, wall.bottom - wall.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        return;
+    }
+    // The primary window takes the monitors of the card the renderer runs on.
+    size_t pi = 0;
+    for (size_t i = 0; i < groups.size(); ++i) if (sameLuid(groups[i].luid, g_r.adapterLuid())) { pi = i; break; }
+    const RECT pr = groups[pi].rect;
+    SetWindowPos(g_hwnd, HWND_TOPMOST, pr.left, pr.top, pr.right - pr.left, pr.bottom - pr.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    std::vector<std::pair<HWND, OutputGroup>> extras;
+    for (size_t i = 0; i < groups.size(); ++i) {
+        if (i == pi) continue;
+        const RECT r = groups[i].rect;
+        HWND h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"HipersignWallEngine", L"Hipersign Wall Engine", WS_POPUP | WS_VISIBLE,
+                                 r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
+        if (!h) continue;
+        g_extra.push_back(h);
+        extras.emplace_back(h, groups[i]);
+    }
+    logLine("Graphics: " + g_r.setSurfaces(wall, pr, extras));
+}
+
 // span: one borderless window over every monitor (the real wall). window: a normal preview window.
 void applyMode(const Scene& sc) {
     std::string want = !g_forced.empty() ? g_forced : sc.mode;
@@ -62,11 +138,9 @@ void applyMode(const Scene& sc) {
     g_full = false;
     g_mode = want;
     if (want == "span") {
-        int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-        SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        spanWindows();
     } else {
+        destroyExtraWindows();
         RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
         int w = std::min(1280, int(wa.right - wa.left) - 80), h = w * 9 / 16 + 40;
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -145,6 +219,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     logLine("Wall Engine " WALL_ENGINE_VERSION " starting");
     timeBeginPeriod(1);
 
+    g_inst = inst;
     WNDCLASSEXW wc{}; wc.cbSize = sizeof wc; wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"HipersignWallEngine"; wc.style = CS_DBLCLKS;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
@@ -224,6 +299,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 link.send({{"type", "devices"}, {"list", list}, {"audioIn", ji}, {"audioOut", jo}, {"windows", wins}});
             }
         }
+        if (g_displayChanged) {   // monitors plugged in or out: rebuild the windows for the new arrangement
+            g_displayChanged = false;
+            if (g_mode == "span") { spanWindows(); g_resize = true; logLine("Displays changed"); }
+        }
         if (g_resize) { g_resize = false; g_r.resize(); }
         if (IsIconic(g_hwnd)) { Sleep(50); continue; }
         if (!g_r.frame(scene, link.connected(), fps)) {
@@ -236,7 +315,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             lastStatus = now;
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
-                       {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()}});
+                       {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()},
+                       {"surfaces", g_r.surfaces()}});
         }
     }
     logLine("Wall Engine stopping");

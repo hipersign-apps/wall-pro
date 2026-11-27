@@ -233,6 +233,7 @@ jobs:
           name: smoke-test
           path: |
             wall-snapshot*.jpg
+            wall-desktop*.png
             *-picture*.jpg
           if-no-files-found: ignore
 

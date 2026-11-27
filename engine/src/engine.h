@@ -34,7 +34,7 @@
 #include "../third_party/json.hpp"
 using json = nlohmann::json;
 
-#define WALL_ENGINE_VERSION "0.4.0"
+#define WALL_ENGINE_VERSION "0.8.1"
 
 // ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
 template <class T> class Com {
@@ -191,9 +191,23 @@ private:
 };
 
 // ---------- renderer ----------
+// 0.8: a group of monitors driven by one graphics card. With several cards, each draws its own monitors.
+struct OutputGroup {
+    LUID luid{};            // graphics card
+    std::string adapter;    // its name
+    RECT rect{};            // the group's monitors, in desktop coordinates
+    int monitors = 0;
+};
+
 class Renderer {
 public:
     bool init(HWND hwnd);
+    // Multiple graphics cards: the primary window covers `primary` (desktop coordinates) and each extra group
+    // gets its own window, device and swap chain. Every surface draws the same wall, shifted to its monitors.
+    // An empty list goes back to one window. Returns a short description for the log.
+    std::string setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras);
+    LUID adapterLuid() const { return luid_; }
+    json surfaces() const;
     void resize();
     // Draws the scene into the window and presents. Returns false if the device was lost.
     bool frame(const Scene& sc, bool linkUp, double fps);
@@ -217,7 +231,21 @@ private:
     int fadeMs_ = 0;
     bool fading_ = false;
     void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
-    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; };
+    // Per extra surface: the source's bitmap on that card and the frame it holds.
+    struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; };
+    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; };
+    struct Surface {
+        HWND hwnd = nullptr; RECT rect{}; std::string adapter; LUID luid{};
+        Com<ID3D11Device> dev; Com<IDXGISwapChain1> swap; Com<ID2D1Device> d2dev; Com<ID2D1DeviceContext> dc; Com<ID2D1Bitmap1> target;
+        Com<ID2D1SolidColorBrush> brush; std::map<std::string, Com<ID2D1Bitmap1>> images;
+    };
+    std::vector<std::unique_ptr<Surface>> extras_;
+    int cur_ = 0;                              // surface being drawn: 0 = primary, i = extras_[i-1]
+    D2D1_MATRIX_3X2_F base_ = D2D1::Matrix3x2F::Identity();   // shifts the wall onto the surface's monitors
+    D2D1_SIZE_F wallSize_{0, 0};               // whole wall in desktop pixels when there are extra surfaces
+    RECT primaryRect_{}, wallRect_{};
+    LUID luid_{};
+    bool drawSurface(Surface* s, const Scene& sc, bool linkUp);
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
     void drawDecor(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);  // label and border, always upright

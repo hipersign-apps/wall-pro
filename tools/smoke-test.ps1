@@ -233,6 +233,38 @@ Write-Host ("sdk: " + (@('wallpro.py', 'wallpro.js', 'WallProClient.cs', 'HIPERS
 $hc = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"HEALTH?"}'
 Write-Host $hc.reply
 
+Write-Host "=== 0.8: capture routes and multiple graphics cards (split test)"
+$gr = if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) { $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 } else { 'C:\Program Files\gstreamer\1.0\msvc_x86_64' }
+foreach ($pl in 'gstmediafoundation', 'gstdshowsrcwrapper', 'gstdecklink') {
+  $f = Join-Path $gr "lib\gstreamer-1.0\$pl.dll"; Write-Host ("plugin {0}: {1}" -f $pl, (Test-Path $f))
+}
+$gi = Join-Path $gr 'bin\gst-inspect-1.0.exe'
+foreach ($el in 'mfvideosrc', 'dshowvideosrc', 'decklinkvideosrc', 'decklinkaudiosrc') { & $gi --exists $el; Write-Host ("element {0}: {1}" -f $el, ($LASTEXITCODE -eq 0)) }
+Stop-Process -Name WallPro.Server, WallEngine -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 3
+$env:WALLPRO_SPLIT_TEST = '1'
+Start-Process dist/server/WallPro.Server.exe -WorkingDirectory dist/server
+Start-Sleep -Seconds 20
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}' -WebSession $s | Out-Null
+Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"engineMode":"span"}' | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-ident"}' | Out-Null
+Start-Sleep -Seconds 10
+$es = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status
+Write-Host ("engine mode {0}, fps {1}, surfaces: {2}" -f $es.mode, $es.fps, (($es.surfaces | ForEach-Object { "$($_.adapter) $($_.x),$($_.y) $($_.w)x$($_.h)" }) -join ' | '))
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size); $g.Dispose()
+$bmp.Save((Join-Path (Get-Location) 'wall-desktop-split.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$lit = 0; $tot = 0
+foreach ($fx in 0.1, 0.3, 0.45, 0.55, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8) { $c = $bmp.GetPixel([int]($vs.Width * $fx), [int]($vs.Height * $fy)); $tot++; if ($c.R + $c.G + $c.B -gt 60) { $lit++ } } }
+Write-Host ("desktop {0}x{1}: {2} of {3} sample points show the wall (left and right halves drawn by separate devices)" -f $vs.Width, $vs.Height, $lit, $tot)
+$bmp.Dispose()
+Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
+Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"engineMode":"auto"}' | Out-Null
+Remove-Item Env:WALLPRO_SPLIT_TEST
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

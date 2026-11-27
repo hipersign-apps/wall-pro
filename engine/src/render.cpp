@@ -49,7 +49,7 @@ bool Renderer::init(HWND hwnd) {
 
     Com<IDXGIDevice> dxdev; dev_.as(dxdev);
     Com<IDXGIAdapter> adapter; dxdev->GetAdapter(adapter.put());
-    DXGI_ADAPTER_DESC ad{}; adapter->GetDesc(&ad); adapter_ = narrow(ad.Description);
+    DXGI_ADAPTER_DESC ad{}; adapter->GetDesc(&ad); adapter_ = narrow(ad.Description); luid_ = ad.AdapterLuid;
     Com<IDXGIFactory2> fac; adapter->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(fac.put()));
     if (!fac) { logLine("DXGI 1.2 not available"); return false; }
 
@@ -117,10 +117,13 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
         }
     }
     if (!target_) return true;
+    cur_ = 0;
+    base_ = extras_.empty() ? D2D1::Matrix3x2F::Identity()
+                            : D2D1::Matrix3x2F::Translation(float(wallRect_.left - primaryRect_.left), float(wallRect_.top - primaryRect_.top));
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
-    D2D1_SIZE_F sz = target_->GetSize();
+    D2D1_SIZE_F sz = extras_.empty() ? target_->GetSize() : wallSize_;
     drawScene(dc_.get(), sc, sz, false);
     if (fading_) {
         const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
@@ -135,21 +138,106 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     }
     if (!linkUp) {  // small notice; the wall keeps showing the last layout
         dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+        sz = target_->GetSize();
         D2D1_RECT_F r = D2D1::RectF(sz.width - 330, sz.height - 44, sz.width - 12, sz.height - 12);
         brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.7f)); dc_->FillRectangle(r, brush_.get());
         drawText(dc_.get(), L"Reconnecting to control server…", r, 15, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
     HRESULT hr = dc_->EndDraw();
     if (hr == HRESULT(D2DERR_RECREATE_TARGET)) return false;
+    // The other graphics cards draw their monitors from the same frames (uploaded to each card).
+    for (size_t i = 0; i < extras_.size(); ++i) { cur_ = int(i) + 1; if (!drawSurface(extras_[i].get(), sc, linkUp)) { cur_ = 0; return false; } }
+    cur_ = 0; base_ = D2D1::Matrix3x2F::Identity();
+    for (auto& x : extras_) x->swap->Present(0, 0);   // composed by Windows, no tearing; only the primary waits for vsync
     hr = swap_->Present(1, 0);
     return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
+}
+
+bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
+    (void)linkUp;
+    if (!s->target) return true;
+    base_ = D2D1::Matrix3x2F::Translation(float(wallRect_.left - s->rect.left), float(wallRect_.top - s->rect.top));
+    // Draw with this card's brush and pictures (the drawing code uses the members).
+    std::swap(brush_, s->brush); std::swap(images_, s->images);
+    s->dc->BeginDraw();
+    s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    s->dc->Clear(D2D1::ColorF(0, 0, 0, 1));
+    drawScene(s->dc.get(), sc, wallSize_, false);
+    if (fading_) {
+        const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
+        if (t < 1.0) {
+            s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
+            s->dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
+            drawScene(s->dc.get(), fadeFrom_, wallSize_, false);
+            s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
+            s->dc->PopLayer();
+        }
+    }
+    HRESULT hr = s->dc->EndDraw();
+    std::swap(brush_, s->brush); std::swap(images_, s->images);
+    return hr != HRESULT(D2DERR_RECREATE_TARGET);
+}
+
+std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras) {
+    extras_.clear();
+    for (auto& [id, sl] : slots_) sl.xb.clear();
+    wallRect_ = wall; primaryRect_ = primary;
+    wallSize_ = D2D1::SizeF(float(wall.right - wall.left), float(wall.bottom - wall.top));
+    if (extras.empty()) return "one graphics surface";
+    Com<IDXGIFactory1> fac;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(fac.put())))) return "DXGI factory failed";
+    std::string desc = adapter_;
+    for (auto& [hwnd, g] : extras) {
+        auto s = std::make_unique<Surface>();
+        s->hwnd = hwnd; s->rect = g.rect; s->adapter = g.adapter; s->luid = g.luid;
+        Com<IDXGIAdapter1> ad;
+        for (UINT i = 0; fac->EnumAdapters1(i, ad.put()) != DXGI_ERROR_NOT_FOUND; ++i) {
+            DXGI_ADAPTER_DESC1 d{}; ad->GetDesc1(&d);
+            if (d.AdapterLuid.LowPart == g.luid.LowPart && d.AdapterLuid.HighPart == g.luid.HighPart) break;
+            ad.reset();
+        }
+        UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+        HRESULT hr = ad ? D3D11CreateDevice(ad.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, nullptr)
+                        : D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, nullptr);
+        if (FAILED(hr)) { logLine("Second graphics card: could not create a device on " + g.adapter); continue; }
+        Com<IDXGIDevice> dxdev; s->dev.as(dxdev);
+        Com<IDXGIAdapter> a2; dxdev->GetAdapter(a2.put());
+        Com<IDXGIFactory2> f2; a2->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(f2.put()));
+        DXGI_SWAP_CHAIN_DESC1 sd{};
+        sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+        if (!f2 || FAILED(f2->CreateSwapChainForHwnd(s->dev.get(), hwnd, &sd, nullptr, nullptr, s->swap.put()))) { logLine("Second graphics card: no swap chain"); continue; }
+        f2->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+        if (FAILED(d2f_->CreateDevice(dxdev.get(), s->d2dev.put())) || FAILED(s->d2dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, s->dc.put()))) continue;
+        s->dc->SetDpi(96, 96);
+        s->dc->CreateSolidColorBrush(kWhite, s->brush.put());
+        Com<IDXGISurface> surf;
+        if (FAILED(s->swap->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(surf.put())))) continue;
+        D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                                             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+        if (FAILED(s->dc->CreateBitmapFromDxgiSurface(surf.get(), &bp, s->target.put()))) continue;
+        s->dc->SetTarget(s->target.get());
+        desc += " + " + g.adapter;
+        extras_.push_back(std::move(s));
+    }
+    return std::to_string(extras_.size() + 1) + " graphics surfaces: " + desc;
+}
+
+json Renderer::surfaces() const {
+    json a = json::array();
+    auto add = [&](const std::string& n, const RECT& r) { a.push_back({{"adapter", n}, {"x", r.left}, {"y", r.top}, {"w", r.right - r.left}, {"h", r.bottom - r.top}}); };
+    if (extras_.empty()) { RECT r{}; if (hwnd_) GetWindowRect(hwnd_, &r); add(adapter_, r); return a; }
+    add(adapter_, primaryRect_);
+    for (auto& s : extras_) add(s->adapter, s->rect);
+    return a;
 }
 
 void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t, bool forSnapshot) {
     const float W = float(sc.width()), H = float(sc.height());
     const float s = std::min(t.width / W, t.height / H);
     const float ox = (t.width - W * s) / 2, oy = (t.height - H * s) / 2;
-    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy);
+    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy) * (forSnapshot ? D2D1::Matrix3x2F::Identity() : base_);
     dc->SetTransform(m);
     drawBackground(dc, sc, W, H);
     if (sc.bezel > 0 && (sc.cols > 1 || sc.rows > 1) && !forSnapshot) {
@@ -269,7 +357,7 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     if (it != slots_.end() && it->second.def == d) return it->second;
     Slot& sl = slots_[d.id];
     sl.live.reset();  // stops the old decoder first
-    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0;
+    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear();
     sl.def = d;
     sl.live = makeSource(d);
     return sl;
@@ -296,6 +384,22 @@ void Renderer::dropSourcesNotIn(const Scene& sc) {
 
 ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
     Slot& sl = slot(d);
+    if (cur_ > 0) {
+        // Another graphics card: upload the frame the primary pass fetched, once per new frame.
+        if (sl.xb.size() < extras_.size()) sl.xb.resize(extras_.size());
+        XBmp& x = sl.xb[size_t(cur_ - 1)];
+        if (x.seq != sl.frame.seq && !sl.frame.pixels.empty()) {
+            if (!x.bmp || x.w != sl.frame.w || x.h != sl.frame.h) {
+                x.bmp.reset();
+                D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+                dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, x.bmp.put());
+                x.w = sl.frame.w; x.h = sl.frame.h;
+            }
+            if (x.bmp) x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4));
+            x.seq = sl.frame.seq;
+        }
+        return x.bmp.get();
+    }
     if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) {
         if (!sl.bmp || sl.bw != sl.frame.w || sl.bh != sl.frame.h) {
             sl.bmp.reset();
@@ -304,7 +408,7 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
             sl.bw = sl.frame.w; sl.bh = sl.frame.h;
         }
         if (sl.bmp) sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4));
-        std::vector<uint8_t>().swap(sl.frame.pixels);  // keep only the sequence number
+        if (extras_.empty()) std::vector<uint8_t>().swap(sl.frame.pixels);  // keep only the sequence number (other cards still need the pixels)
     }
     return sl.bmp.get();
 }
@@ -591,6 +695,7 @@ std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& 
 std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw) {
     std::vector<uint8_t> jpeg;
     if (!dc_ || !wic_) return jpeg;
+    cur_ = 0;
     Com<ID2D1Bitmap1> off, cpu;
     auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
     D2D1_BITMAP_PROPERTIES1 p1 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);

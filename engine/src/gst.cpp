@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <mmdeviceapi.h>
+#include <dshow.h>
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 
@@ -146,8 +147,20 @@ private:
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
         const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         if (def_.type == "hdmi") {
-            std::string p = "mfvideosrc device-name=" + quote(uri) + " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
-            if (withAudio() && !noAudio_) p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
+            // Capture inputs: "decklink:N" (Blackmagic, through its own SDK), "dshow:<name>" (cards whose driver is
+            // DirectShow only), otherwise the Windows Media Foundation device name (Magewell, AVerMedia, USB...).
+            std::string p;
+            const bool deck = startsWith(uri, "decklink:");
+            if (deck) p = "decklinkvideosrc device-number=" + std::to_string(std::max(0, atoi(uri.c_str() + 9))) + " mode=auto connection=auto";
+            else if (startsWith(uri, "dshow:")) p = "dshowvideosrc device-name=" + quote(uri.substr(6));
+            else p = "mfvideosrc device-name=" + quote(uri);
+            p += " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
+            if (withAudio() && !noAudio_) {
+                if (deck && def_.audioDevice == "embedded")   // sound carried in the SDI/HDMI signal
+                    p += " decklinkaudiosrc device-number=" + std::to_string(std::max(0, atoi(uri.c_str() + 9))) + " ! queue max-size-time=200000000 leaky=downstream" + audioTail();
+                else if (def_.audioDevice != "embedded")
+                    p += " wasapi2src device=" + quote(def_.audioDevice) + " low-latency=true ! queue max-size-time=200000000 leaky=downstream" + audioTail();
+            }
             return p;
         }
         if (def_.type == "desktop")  // two ways to get the picture out of the GPU; the second is tried if the first fails
@@ -385,6 +398,31 @@ std::vector<std::string> listCaptureDevices() {
     }
     if (attr) attr->Release();
     MFShutdown();
+    // Cards that only have a DirectShow driver (Blackmagic DeckLink, some Datapath and Matrox models) are not
+    // seen by Media Foundation. DeckLink inputs are opened through Blackmagic's SDK ("decklink:N").
+    ICreateDevEnum* de = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_SystemDeviceEnum, nullptr, CLSCTX_INPROC_SERVER, IID_ICreateDevEnum, reinterpret_cast<void**>(&de)))) {
+        IEnumMoniker* em = nullptr;
+        if (de->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, &em, 0) == S_OK) {
+            IMoniker* mk = nullptr; int deck = 0;
+            while (em->Next(1, &mk, nullptr) == S_OK) {
+                IPropertyBag* bag = nullptr;
+                if (SUCCEEDED(mk->BindToStorage(nullptr, nullptr, IID_IPropertyBag, reinterpret_cast<void**>(&bag)))) {
+                    VARIANT v; VariantInit(&v);
+                    if (SUCCEEDED(bag->Read(L"FriendlyName", &v, nullptr)) && v.vt == VT_BSTR) {
+                        std::string n = narrow(v.bstrVal), low = n;
+                        for (auto& c : low) c = char(tolower((unsigned char)c));
+                        if (low.find("decklink") != std::string::npos) out.push_back("decklink:" + std::to_string(deck++));
+                        else if (std::find(out.begin(), out.end(), n) == out.end()) out.push_back("dshow:" + n);
+                    }
+                    VariantClear(&v); bag->Release();
+                }
+                mk->Release();
+            }
+            em->Release();
+        }
+        de->Release();
+    }
     return out;
 }
 

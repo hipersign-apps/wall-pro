@@ -121,7 +121,9 @@ public class EngineLink : BackgroundService
                         var name = (string?)d?["name"]; if (string.IsNullOrWhiteSpace(name)) continue;
                         if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && s.Addr == name)) continue;
                         var n = _store.Sources.Count(s => s.Type == SourceTypes.Hdmi) + 1;
-                        _store.SaveSource(new Source { Id = Store.NewId("h"), Name = $"Input {n}", Type = SourceTypes.Hdmi, Addr = name, Fmt = "Detected" });
+                        // Blackmagic DeckLink inputs come as "decklink:N"; their sound is in the signal.
+                        var deck = name.StartsWith("decklink:");
+                        _store.SaveSource(new Source { Id = Store.NewId("h"), Name = deck ? $"SDI {int.Parse(name[9..]) + 1}" : $"Input {n}", Type = SourceTypes.Hdmi, Addr = name, Fmt = "Detected", AudioDevice = deck ? "embedded" : null });
                         _store.Log(Actor.System, "Source", $"Found capture input \"{name}\"");
                     }
                 break;
