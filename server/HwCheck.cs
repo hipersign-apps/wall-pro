@@ -41,6 +41,7 @@ public static class HwCheck
                 hardwareGpus++; outputs += outs;
                 if (outs == 0 && ads.Any(x => x != null && ((int?)x["outputs"] ?? 0) > 0))
                 { Add("Graphics card", "ok", $"{a["name"]} ({vname}), no displays connected: available for video decoding"); continue; }
+                if (vendor == 0x1414) { Add("Graphics card", "fail", $"{a["name"]}: no graphics driver", "Install the graphics card's own driver (NVIDIA, AMD or Intel); Windows' basic driver cannot play video smoothly."); continue; }
                 var res = vram >= 2000 ? "ok" : vram >= 900 || vendor == 0x8086 ? "warn" : "fail";
                 Add("Graphics card", res, $"{a["name"]} ({vname}), {vram} MB, {outs} display(s), driver {a["driver"]}",
                     res == "ok" ? null : "A card with 2 GB or more of its own memory is recommended for 4K or many live windows.");
