@@ -32,6 +32,9 @@
    "name": "Sources"
   },
   {
+   "name": "Cameras"
+  },
+  {
    "name": "Meeting room"
   },
   {
@@ -992,6 +995,284 @@
     }
    }
   },
+  "/api/onvif/discover": {
+   "post": {
+    "tags": [
+     "Cameras"
+    ],
+    "summary": "Find ONVIF cameras",
+    "description": "Asks the network for ONVIF cameras (WS-Discovery, about 3 seconds).\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "Cameras that answered",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "hardware": {
+            "type": "string"
+           },
+           "ip": {
+            "type": "string"
+           },
+           "xaddr": {
+            "type": "string",
+            "description": "device service address"
+           },
+           "added": {
+            "type": "boolean"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/onvif/inspect": {
+   "post": {
+    "tags": [
+     "Cameras"
+    ],
+    "summary": "Sign in to a camera and list its streams",
+    "description": "\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "xaddr": {
+          "type": "string",
+          "description": "e.g. http://192.168.1.64/onvif/device_service"
+         },
+         "user": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "xaddr"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/onvif/add": {
+   "post": {
+    "tags": [
+     "Cameras"
+    ],
+    "summary": "Add a camera as a source",
+    "description": "Picks the given stream profile (or the first with a stream) and stores the sign-in for the stream and for pan/tilt/zoom.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "xaddr": {
+          "type": "string"
+         },
+         "user": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         },
+         "profile": {
+          "type": "string",
+          "description": "profile token from inspect"
+         },
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "xaddr"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The new source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Source"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}/ptz": {
+   "post": {
+    "tags": [
+     "Cameras"
+    ],
+    "summary": "Pan, tilt, zoom, presets",
+    "description": "`move` starts moving at the given speeds (-1 to 1) until `stop` (the server stops it after 10 s anyway); `preset` goes to a preset token; `save` stores the current position (Editor); `home` goes to the home position. Telnet: `PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT|STOP|HOME|PRESET <name>`.\n\nNeeds: **Operator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "action": {
+          "type": "string",
+          "enum": [
+           "move",
+           "stop",
+           "preset",
+           "save",
+           "home"
+          ]
+         },
+         "pan": {
+          "type": "number"
+         },
+         "tilt": {
+          "type": "number"
+         },
+         "zoom": {
+          "type": "number"
+         },
+         "preset": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "action"
+        ]
+       },
+       "example": {
+        "action": "move",
+        "pan": 0.5,
+        "tilt": 0,
+        "zoom": 0
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}/ptz/presets": {
+   "get": {
+    "tags": [
+     "Cameras"
+    ],
+    "summary": "List a camera's presets",
+    "description": "\n\nNeeds: **any signed-in user with access to the source**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/room": {
    "get": {
     "tags": [
@@ -1514,6 +1795,14 @@
      "fmt": {
       "type": "string",
       "description": "read only: e.g. 1920x1080@60"
+     },
+     "onvif": {
+      "type": "boolean",
+      "description": "read only: added from an ONVIF camera"
+     },
+     "ptz": {
+      "type": "boolean",
+      "description": "read only: the camera pans, tilts or zooms"
      }
     }
    },

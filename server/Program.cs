@@ -71,6 +71,7 @@ builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.AddSingleton<Health>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
+builder.Services.AddSingleton<Onvif>();
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -139,7 +140,7 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop,
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
 };
 
@@ -426,6 +427,81 @@ app.MapPost("/api/snmp/trap-test", async (HttpContext c, Snmp snmp) =>
     await snmp.Trap(new Alerts.AlertEvent("Test", "Test trap", true, $"Sent by {a.Name} from the Wall Pro console", DateTime.UtcNow));
     return Results.Ok(new { ok = true });
 });
+// ---------- ONVIF cameras (0.8): find, add, pan/tilt/zoom ----------
+app.MapPost("/api/onvif/discover", async (HttpContext c, Onvif onvif) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var found = await onvif.Discover();
+    var known = store.Sources.Where(s => s.Onvif != null).Select(s => Uri.TryCreate(s.Onvif, UriKind.Absolute, out var u) ? u.Host : "").ToHashSet();
+    return Results.Ok(found.Select(f => new { f.Address, f.Name, f.Hardware, f.Ip, xaddr = f.XAddrs.First(), added = known.Contains(f.Ip) }));
+});
+string? Str(JsonElement b, string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+app.MapPost("/api/onvif/inspect", async (HttpContext c, JsonElement b, Onvif onvif) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    try
+    {
+        var d = await onvif.Inspect(Str(b, "xaddr") ?? "", Str(b, "user"), Str(b, "password"));
+        return Results.Ok(new { d.Manufacturer, d.Model, d.Firmware, d.HasPtz, profiles = d.Profiles.Select(p => new { p.Token, p.Name, p.Width, p.Height, p.Encoding, p.Ptz, hasStream = p.StreamUri != null }) });
+    }
+    catch (Onvif.OnvifException e) { return Bad(e.Message); }
+});
+app.MapPost("/api/onvif/add", async (HttpContext c, JsonElement b, Onvif onvif) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var xaddr = Str(b, "xaddr") ?? ""; var user = Str(b, "user"); var pass = Str(b, "password");
+    Onvif.DeviceInfo d;
+    try { d = await onvif.Inspect(xaddr, user, pass); } catch (Onvif.OnvifException e) { return Bad(e.Message); }
+    var p = d.Profiles.FirstOrDefault(x => x.Token == Str(b, "profile")) ?? d.Profiles.FirstOrDefault(x => x.StreamUri != null);
+    if (p?.StreamUri == null) return Bad("The camera gave no stream address for that profile.");
+    // The sign-in goes to the stream separately, not inside the address.
+    var uri = new UriBuilder(p.StreamUri) { UserName = "", Password = "" }.Uri.ToString();
+    var name = Clean(Str(b, "name"), 80); if (name.Length == 0) name = $"{d.Manufacturer} {d.Model}".Trim();
+    var s = new Source { Name = name.Length > 0 ? name : "Camera", Type = SourceTypes.Stream, Addr = uri, User = user, Secret = pass,
+        Onvif = xaddr, OnvifProfile = p.Token, Ptz = p.Ptz, Transport = "TCP", LowLatency = true, Width = p.Width > 0 ? p.Width : 1920, Height = p.Height > 0 ? p.Height : 1080 };
+    var r = SaveSourceFrom(a, s, null);
+    store.Log(a, "Source", $"Added ONVIF camera {s.Name} ({d.Manufacturer} {d.Model}, {p.Name} {p.Width}x{p.Height}{(p.Ptz ? ", pan/tilt/zoom" : "")})");
+    return r;
+});
+async Task<IResult> PtzDo(Actor a, Source s, Onvif onvif, Func<string, string?, string?, string, Task<object?>> act)
+{
+    if (s.Onvif == null || s.OnvifProfile == null) return Bad("This source is not an ONVIF camera.");
+    if (!s.Ptz) return Bad("This camera does not pan, tilt or zoom.");
+    try { return Results.Ok(new { ok = true, result = await act(s.Onvif, s.User, Secrets.Unprotect(s.Secret), s.OnvifProfile) }); }
+    catch (Onvif.OnvifException e) { return Bad(e.Message); }
+}
+app.MapPost("/api/sources/{id}/ptz", async (HttpContext c, string id, JsonElement b, Onvif onvif) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    double D(string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+    var key = "ptz:" + id;
+    switch (Str(b, "action"))
+    {
+        case "move": return await PtzDo(a, s, onvif, async (x, u, p, prof) => { await onvif.Move(x, u, p, prof, D("pan"), D("tilt"), D("zoom"), key); return null; });
+        case "stop": return await PtzDo(a, s, onvif, async (x, u, p, prof) => { await onvif.Stop(x, u, p, prof, key); return null; });
+        case "home": return await PtzDo(a, s, onvif, async (x, u, p, prof) => { await onvif.Home(x, u, p, prof); return null; });
+        case "preset":
+            var tok = Str(b, "preset") ?? ""; if (tok.Length == 0) return Bad("Choose a preset.");
+            store.Log(a, "Source", $"{s.Name}: preset {tok}");
+            return await PtzDo(a, s, onvif, async (x, u, p, prof) => { await onvif.GotoPreset(x, u, p, prof, tok); return null; });
+        case "save":
+            if (a.Level < 2) return Deny(a);
+            var nm = Clean(Str(b, "name"), 40); if (nm.Length == 0) return Bad("Name the preset.");
+            store.Log(a, "Source", $"{s.Name}: saved preset {nm}");
+            return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.SavePreset(x, u, p, prof, nm, Str(b, "preset")));
+        default: return Bad("Unknown camera action.");
+    }
+});
+app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onvif onvif) =>
+{
+    var a = Who(c); if (a == null) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.Presets(x, u, p, prof));
+});
+
 // The control API, described for integrators (no sign-in needed to read the description).
 app.MapGet("/api/openapi.json", () => Results.File(Path.Combine(AppContext.BaseDirectory, "openapi.json"), "application/json"));
 
@@ -705,12 +781,15 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
         s.DefaultCrop = s.DefaultCrop == null ? old.DefaultCrop : NormCrop(s.DefaultCrop);
+        // ONVIF details come from "Find cameras", not from the edit form.
+        s.Onvif = old.Onvif; s.OnvifProfile = old.OnvifProfile; s.Ptz = old.Ptz;
     }
     else
     {
         if (s.Type == SourceTypes.Document) return Bad("Upload PDF documents with \"Upload video or image\".");
         if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in.");
         s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); s.Token = null;
+        if (s.Type != SourceTypes.Stream || s.Onvif is not { Length: > 0 } ov || !Uri.TryCreate(ov, UriKind.Absolute, out _)) { s.Onvif = null; s.OnvifProfile = null; s.Ptz = false; }
     }
     store.SaveSource(s); if (old == null) Grant(a, source: s.Id);
     store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");

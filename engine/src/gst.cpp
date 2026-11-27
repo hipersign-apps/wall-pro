@@ -177,7 +177,8 @@ private:
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
             std::string proto = def_.transport == "UDP" ? "udp" : "tcp";
-            return "rtspsrc location=" + quote(uri) + " latency=" + (def_.lowLatency ? "80" : "500") + " protocols=" + proto +
+            const std::string cred = def_.user.empty() ? "" : " user-id=" + quote(def_.user) + " user-pw=" + quote(def_.secret);
+            return "rtspsrc location=" + quote(uri) + cred + " latency=" + (def_.lowLatency ? "80" : "500") + " protocols=" + proto +
                    " drop-on-latency=true ! decodebin" + vtail + " sync=false";
         }
         bool http = startsWith(uri, "http");

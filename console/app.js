@@ -269,7 +269,7 @@ function renderPv() {
   const stl = stateLabel(s);
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
-    ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
+    ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
 function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Room', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
 function renderSrcList() {
@@ -345,7 +345,7 @@ function renderProps() {
   <label class="ck"><input type="checkbox" id="pBl"${w.blink ? ' checked' : ''}>Flash the border (alarm)</label></div>
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop and zoom</h4><div class="row"><span class="muted">${esc(cropText(w.crop))}</span><span class="sp"></span><button class="btn sm" data-act="cropwin">Crop and zoom…</button>${w.crop.some(v => v > 0) ? '<button class="btn sm" data-act="cropreset">Whole picture</button>' : ''}</div></div>
-  ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
+  ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${src(w.src)?.ptz && can(1) ? `<button class="btn" data-act="ptz" data-id="${esc(w.src)}">Move this camera</button>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
   ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
@@ -546,6 +546,8 @@ const ACT = {
   delsrc: id => { const s = src(id), n = D.layouts.reduce((a, l) => a + l.wins.filter(w => w.src === id).length, 0); modal('Delete ' + s.name + '?', `<p style="margin:0">${n ? `It is used in ${n} window${n > 1 ? 's' : ''}; those windows will be removed.` : 'It is not used in any layout.'}</p>`, () => api('DELETE', '/api/sources/' + id), 'Delete'); },
   pvsrc: id => { U.pv = id; go('wall'); },
   kvm: id => openKvm(id),
+  ptz: id => openPtz(id),
+  findcams: () => findCameras(),
   docpg: (id, el) => api('POST', `/api/sources/${id}/page`, el.dataset.p ? { page: +el.dataset.p } : { delta: +el.dataset.d }).catch(fail),
   adduser: () => userModal(), edituser: id => userModal(D.users.find(u => u.id === id)),
   deluser: id => { const u = D.users.find(x => x.id === id); modal('Delete ' + u.name + '?', `<p style="margin:0">${u.kind === 'directory' ? 'They can sign in again with their directory account while they are in a mapped group. To keep them out, switch the account off instead.' : 'The account is removed. The event log keeps what they did.'}</p>`, async () => { await api('DELETE', '/api/users/' + encodeURIComponent(id)); toast('User deleted'); }, 'Delete'); },
@@ -580,9 +582,9 @@ document.addEventListener('keydown', e => {
 // ---------- sources ----------
 function renderSources(v) {
   const ed = can(2);
-  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome', 'airplay', 'miracast'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
+  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome', 'airplay', 'miracast'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
   const hd = D.sources.filter(s => s.type === 'hdmi');
-  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
+  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
   <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC.</p>`;
@@ -1124,6 +1126,92 @@ async function pictureLoop() {
     } catch (e) { await new Promise(res => setTimeout(res, 1000)); }
     const dt = performance.now() - t0; if (dt < 110) await new Promise(res => setTimeout(res, 110 - dt));  // about 8 pictures a second
   }
+}
+// ---------- ONVIF cameras: find and add; pan, tilt, zoom and presets ----------
+async function findCameras() {
+  modal('Find cameras', `<p class="muted" style="margin:0">Looking for ONVIF cameras on this network (Axis, Hikvision, Dahua, Hanwha, Bosch, Uniview, Sony and most others)…</p><div id="fcL" class="fclist"><div class="spin"></div></div>
+    <details><summary>Camera on another network? Type its address</summary><div class="row" style="margin-top:8px"><input type="text" id="fcA" placeholder="192.168.10.64 or http://192.168.10.64/onvif/device_service" style="flex:1"><button type="button" class="btn" id="fcGo">Next</button></div></details>`, null, 'Close');
+  const go = addr => { const x = /^https?:/i.test(addr) ? addr : `http://${addr}/onvif/device_service`; addCamera({ xaddr: x, name: '', hardware: '', ip: addr }); };
+  $('#fcGo').onclick = () => { const v = $('#fcA').value.trim(); if (v) go(v); };
+  let list = [];
+  try { list = await api('POST', '/api/onvif/discover'); } catch (e) { if ($('#fcL')) $('#fcL').innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (!$('#fcL')) return;
+  $('#fcL').innerHTML = list.length ? `<table class="stack"><thead><tr><th>Camera</th><th>Model</th><th>Address</th><th></th></tr></thead><tbody>${list.map((c, i) => `<tr><td><b>${esc(c.name || 'Camera')}</b></td><td>${esc(c.hardware)}</td><td class="addr">${esc(c.ip)}</td><td class="acts">${c.added ? '<span class="pill">Added</span> ' : ''}<button type="button" class="btn sm" data-fc="${i}">${c.added ? 'Add again' : 'Add'}</button></td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted" style="margin:0">No cameras answered. Check that ONVIF is switched on in the camera, and that the camera is on the same network; or type its address below.</p>';
+  $$('[data-fc]').forEach(b => b.onclick = () => addCamera(list[+b.dataset.fc]));
+}
+function addCamera(c) {
+  let info = null;
+  modal('Add camera' + (c.name ? ': ' + c.name : ''), `<div class="g2"><label class="f"><span>Camera user name</span><input type="text" id="acU" value="admin" autocomplete="off"></label><label class="f"><span>Password</span><input type="password" id="acP" autocomplete="new-password"></label></div>
+    <div class="row"><button type="button" class="btn" id="acChk">Sign in to the camera</button><span class="muted" id="acMsg" style="font-size:12.5px">The camera's own user (often an ONVIF user set in its web page).</span></div><div id="acInfo"></div>`,
+    async () => {
+      if (!info) throw new Error('Sign in to the camera first.');
+      const r = await api('POST', '/api/onvif/add', { xaddr: c.xaddr, user: $('#acU').value, password: $('#acP').value, profile: $('#acPr').value, name: $('#acN').value });
+      toast('Camera added: ' + r.name); U.pv = r.id;
+    }, 'Add camera');
+  $('#acChk').onclick = async () => {
+    $('#acMsg').textContent = 'Signing in…';
+    try {
+      info = await api('POST', '/api/onvif/inspect', { xaddr: c.xaddr, user: $('#acU').value, password: $('#acP').value });
+      $('#acMsg').textContent = `${info.manufacturer} ${info.model}${info.hasPtz ? ' · pans, tilts and zooms' : ''}`;
+      const best = info.profiles.find(p => p.hasStream && p.width <= 1920) || info.profiles.find(p => p.hasStream) || info.profiles[0];
+      $('#acInfo').innerHTML = `<div class="g2"><label class="f"><span>Stream</span><select id="acPr">${info.profiles.map(p => `<option value="${esc(p.token)}"${p === best ? ' selected' : ''}${p.hasStream ? '' : ' disabled'}>${esc(p.name)} · ${p.width}×${p.height} ${esc(p.encoding)}</option>`).join('')}</select></label>
+        <label class="f"><span>Name on the wall</span><input type="text" id="acN" value="${esc(c.name || [info.manufacturer, info.model].join(' ').trim())}" maxlength="80"></label></div>
+        <p class="muted" style="margin:0;font-size:12.5px">A 1080p stream is enough for most windows; 4K streams use much more of the graphics card.</p>`;
+    } catch (e) { info = null; $('#acMsg').textContent = e.message; $('#acInfo').innerHTML = ''; }
+  };
+}
+const PTZ = { open: false, id: null, timer: null, speed: 0.5, moving: false };
+async function openPtz(id) {
+  const s = src(id); if (!s) return;
+  closePtz();
+  const root = document.createElement('div'); root.className = 'kvm'; root.id = 'ptz';
+  root.innerHTML = `<div class="kvmbar"><span class="tile sm" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><b>${esc(s.name)}</b><span class="muted">Hold an arrow to move. Arrow keys and + / − work too.</span><button class="btn sm pri" id="ptzClose">Close</button></div>
+    <div class="ptzwrap"><div class="kvmstage"><img id="ptzImg" alt="Camera picture"><div class="kvmmsg" id="ptzWait">Waiting for the camera picture…</div></div>
+    <div class="ptzside panel"><div class="ptzpad" role="group" aria-label="Pan and tilt">
+      <button class="btn" data-mv="0,1" aria-label="Up" style="grid-area:u">▲</button><button class="btn" data-mv="-1,0" aria-label="Left" style="grid-area:l">◀</button>
+      <button class="btn" id="ptzHome" style="grid-area:c" title="Home position">⌂</button><button class="btn" data-mv="1,0" aria-label="Right" style="grid-area:r">▶</button><button class="btn" data-mv="0,-1" aria-label="Down" style="grid-area:d">▼</button></div>
+      <div class="row ptzzoom"><button class="btn" data-zm="-1" aria-label="Zoom out">−</button><span>Zoom</span><button class="btn" data-zm="1" aria-label="Zoom in">+</button></div>
+      <label class="f"><span>Speed</span><input type="range" id="ptzSp" min="0.1" max="1" step="0.1" value="${PTZ.speed}"></label>
+      <h4 style="margin:6px 0 0">Presets</h4><div id="ptzPre" class="ptzpre"><span class="muted">Loading…</span></div>
+      ${can(2) ? '<div class="row"><input type="text" id="ptzNm" placeholder="Name this position" maxlength="40" style="flex:1"><button class="btn sm" id="ptzSave">Save</button></div>' : ''}
+      <p class="muted" id="ptzMsg" style="margin:0;font-size:12.5px"></p></div></div>`;
+  document.body.append(root);
+  Object.assign(PTZ, { open: true, id, moving: false });
+  const msg = t => { const m = $('#ptzMsg'); if (m) m.textContent = t || ''; };
+  const send = async b => { try { await api('POST', `/api/sources/${encodeURIComponent(id)}/ptz`, b); msg(''); } catch (e) { msg(e.message); } };
+  const move = (p, t, z) => { PTZ.moving = true; send({ action: 'move', pan: p * PTZ.speed, tilt: t * PTZ.speed, zoom: z * PTZ.speed }); };
+  const stop = () => { if (!PTZ.moving) return; PTZ.moving = false; send({ action: 'stop' }); };
+  $$('#ptz [data-mv]').forEach(b => { b.onpointerdown = e => { e.preventDefault(); const [p, t] = b.dataset.mv.split(',').map(Number); move(p, t, 0); }; b.onpointerup = b.onpointerleave = stop; });
+  $$('#ptz [data-zm]').forEach(b => { b.onpointerdown = e => { e.preventDefault(); move(0, 0, +b.dataset.zm); }; b.onpointerup = b.onpointerleave = stop; });
+  $('#ptzHome').onclick = () => send({ action: 'home' });
+  $('#ptzSp').oninput = e => PTZ.speed = +e.target.value;
+  $('#ptzClose').onclick = closePtz;
+  const keys = { ArrowUp: [0, 1, 0], ArrowDown: [0, -1, 0], ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], '+': [0, 0, 1], '=': [0, 0, 1], '-': [0, 0, -1] };
+  PTZ.key = e => {
+    if (!PTZ.open || /input|textarea|select/i.test(document.activeElement?.tagName || '')) return;
+    if (e.key === 'Escape' && e.type === 'keydown') return closePtz();
+    const k = keys[e.key]; if (!k) return; e.preventDefault();
+    if (e.type === 'keydown' && !e.repeat) move(...k); else if (e.type === 'keyup') stop();
+  };
+  window.addEventListener('keydown', PTZ.key, true); window.addEventListener('keyup', PTZ.key, true);
+  const loadPre = async () => {
+    try {
+      const r = await api('GET', `/api/sources/${encodeURIComponent(id)}/ptz/presets`);
+      $('#ptzPre').innerHTML = (r.result || []).map(p => `<button class="btn sm" data-pre="${esc(p.token)}">${esc(p.name)}</button>`).join('') || '<span class="muted">No presets yet.</span>';
+      $$('#ptz [data-pre]').forEach(b => b.onclick = () => send({ action: 'preset', preset: b.dataset.pre }));
+    } catch (e) { $('#ptzPre').innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+  };
+  loadPre();
+  if ($('#ptzSave')) $('#ptzSave').onclick = async () => { const n = $('#ptzNm').value.trim(); if (!n) return msg('Type a name first.'); await send({ action: 'save', name: n }); $('#ptzNm').value = ''; toast('Preset saved'); loadPre(); };
+  const pic = () => { if (!PTZ.open) return; const i = new Image(); i.onload = () => { const el = $('#ptzImg'); if (el) { el.src = i.src; $('#ptzWait')?.remove(); } PTZ.timer = setTimeout(pic, 300); }; i.onerror = () => { PTZ.timer = setTimeout(pic, 1500); }; i.src = `/api/sources/${encodeURIComponent(id)}/picture?w=960&t=${Date.now()}`; };
+  pic();
+}
+function closePtz() {
+  if (!PTZ.open) return;
+  if (PTZ.moving) api('POST', `/api/sources/${encodeURIComponent(PTZ.id)}/ptz`, { action: 'stop' }).catch(() => { });
+  PTZ.open = false; clearTimeout(PTZ.timer); $('#ptz')?.remove();
+  window.removeEventListener('keydown', PTZ.key, true); window.removeEventListener('keyup', PTZ.key, true);
 }
 function closeKvm() {
   if (!KVM.open) return;

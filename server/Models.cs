@@ -62,6 +62,10 @@ public class Source
     public int Zoom { get; set; } = 100;
     public string? User { get; set; }
     public string? Secret { get; set; }
+    /// <summary>0.8 ONVIF cameras: the device service address, the media profile, and whether it pans, tilts or zooms.</summary>
+    public string? Onvif { get; set; }
+    public string? OnvifProfile { get; set; }
+    public bool Ptz { get; set; }
     /// <summary>Web, VNC and RDP: the resolution the remote screen or page is rendered at.</summary>
     public int Width { get; set; } = 1920;
     public int Height { get; set; } = 1080;

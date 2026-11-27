@@ -18,12 +18,15 @@ public class Commands
     readonly Room _room;
     readonly ScreenControl _screens;
     readonly Health _health;
-    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; }
+    readonly Onvif _onvif;
+    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health, Onvif onvif) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; _onvif = onvif; }
 
     public const string Help =
         "Commands (case does not matter):\n" +
         "  STATUS?                          engine, wall and layout state\n" +
         "  HEALTH?                          OK / WARNING / CRITICAL, problems, processor, memory, graphics card\n" +
+        "  PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT [speed 0.1-1]   move an ONVIF camera until STOP\n" +
+        "  PTZ <source> STOP | HOME | PRESET <name or number>\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -59,6 +62,43 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "PTZ":
+            {
+                if (args.Count < 2) return "ERR Usage: PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT|STOP|HOME|PRESET <n>";
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase) || x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{args[0]}\"";
+                if (s.Onvif == null || s.OnvifProfile == null || !s.Ptz) return "ERR NotPtz";
+                var pass = Secrets.Unprotect(s.Secret);
+                var sp = args.Count > 2 && double.TryParse(args[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 0.05, 1) : 0.5;
+                var key = "ptz:" + s.Id;
+                try
+                {
+                    switch (args[1].ToUpperInvariant())
+                    {
+                        case "LEFT": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, -sp, 0, 0, key).GetAwaiter().GetResult(); break;
+                        case "RIGHT": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, sp, 0, 0, key).GetAwaiter().GetResult(); break;
+                        case "UP": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, 0, sp, 0, key).GetAwaiter().GetResult(); break;
+                        case "DOWN": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, 0, -sp, 0, key).GetAwaiter().GetResult(); break;
+                        case "IN": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, 0, 0, sp, key).GetAwaiter().GetResult(); break;
+                        case "OUT": _onvif.Move(s.Onvif, s.User, pass, s.OnvifProfile, 0, 0, -sp, key).GetAwaiter().GetResult(); break;
+                        case "STOP": _onvif.Stop(s.Onvif, s.User, pass, s.OnvifProfile, key).GetAwaiter().GetResult(); break;
+                        case "HOME": _onvif.Home(s.Onvif, s.User, pass, s.OnvifProfile).GetAwaiter().GetResult(); break;
+                        case "PRESET":
+                        {
+                            var want = string.Join(' ', args.Skip(2));
+                            var list = _onvif.Presets(s.Onvif, s.User, pass, s.OnvifProfile).GetAwaiter().GetResult();
+                            var p = list.FirstOrDefault(x => x.Name.Equals(want, StringComparison.OrdinalIgnoreCase)) ?? list.FirstOrDefault(x => x.Token == want)
+                                    ?? (int.TryParse(want, out var n) && n >= 1 && n <= list.Count ? list[n - 1] : null);
+                            if (p == null) return $"ERR PresetNotFound \"{want}\"";
+                            _onvif.GotoPreset(s.Onvif, s.User, pass, s.OnvifProfile, p.Token).GetAwaiter().GetResult();
+                            return $"OK PTZ {s.Name} PRESET {p.Name}";
+                        }
+                        default: return "ERR Usage: PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT|STOP|HOME|PRESET <n>";
+                    }
+                }
+                catch (Onvif.OnvifException e) { return "ERR " + e.Message; }
+                return $"OK PTZ {s.Name} {args[1].ToUpperInvariant()}";
+            }
             case "HEALTH":
             {
                 var h = _health.Now; var p = Alerts.Active;

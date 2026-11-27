@@ -265,6 +265,22 @@ Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Gra
 Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"engineMode":"auto"}' | Out-Null
 Remove-Item Env:WALLPRO_SPLIT_TEST
 
+Write-Host "=== 0.8: ONVIF camera discovery and pan/tilt/zoom (simulated camera)"
+$mock = Start-Process python -ArgumentList 'tools/onvif-mock.py', '--port', '8099' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 3
+$cams = Invoke-RestMethod -Method Post "$base/api/onvif/discover" -WebSession $s
+Write-Host ("discovered: " + (($cams | ForEach-Object { "$($_.name) ($($_.hardware)) $($_.xaddr)" }) -join '; '))
+$xa = if ($cams) { $cams[0].xaddr } else { 'http://127.0.0.1:8099/onvif/device_service' }
+try { Invoke-RestMethod -Method Post "$base/api/onvif/inspect" -ContentType 'application/json' -WebSession $s -Body (@{ xaddr = $xa; user = 'admin'; password = 'wrong' } | ConvertTo-Json) | Out-Null; Write-Host 'wrong password accepted?!' }
+catch { Write-Host "wrong password refused: OK" }
+$cam = Invoke-RestMethod -Method Post "$base/api/onvif/add" -ContentType 'application/json' -WebSession $s -Body (@{ xaddr = $xa; user = 'admin'; password = 'cam123'; profile = 'sub'; name = 'Smoke PTZ' } | ConvertTo-Json)
+Write-Host ("added {0}: {1} ptz={2}" -f $cam.name, $cam.addr, $cam.ptz)
+Invoke-RestMethod -Method Post "$base/api/sources/$($cam.id)/ptz" -ContentType 'application/json' -WebSession $s -Body '{"action":"move","pan":0.4,"tilt":0.2}' | Out-Null
+$st = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera moving: pan {0} tilt {1}" -f $st.moving.pan, $st.moving.tilt)
+$r = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"PTZ \"Smoke PTZ\" PRESET Stage"}'; Write-Host $r.reply
+$st = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera calls: " + ($st.calls -join ','))
+Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

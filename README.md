@@ -92,6 +92,10 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   set up automatically when a wall spans several cards; `WALLPRO_ONE_SURFACE=1` turns it off). Capture inputs:
   Media Foundation devices (Magewell, AVerMedia, USB), DirectShow-only cards (`dshow:<name>`), and Blackmagic
   DeckLink SDI/HDMI (`decklink:N`, with sound from the signal).
+- **0.8 ONVIF cameras:** Sources → Find cameras (WS-Discovery) or by address; sign in, pick a stream profile, add.
+  Pan/tilt/zoom cameras get a control screen (hold arrows or arrow keys, zoom, speed, home, presets, save preset),
+  `POST /api/sources/{id}/ptz` and Telnet `PTZ <source> LEFT|...|PRESET <name>`. Moves stop by themselves after
+  10 s. `tools/onvif-mock.py` is a pretend PTZ camera for tests.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.
