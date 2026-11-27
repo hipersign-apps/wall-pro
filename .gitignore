@@ -8,3 +8,6 @@ server/data/
 .vs/
 *.user
 *.suo
+connect-app/RoomConnect/bin/
+connect-app/RoomConnect/obj/
+connect-app/Output/

@@ -97,6 +97,32 @@ jobs:
           cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64
           cmake --build build/engine --config Release
 
+      - name: Build Hipersign Room Connect (laptop app + virtual camera)
+        id: connect
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cmake -S connect-app/vcam -B build/vcam -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE -ne 0) { throw "camera configure failed" }
+          cmake --build build/vcam --config Release
+          if ($LASTEXITCODE -ne 0) { throw "camera build failed" }
+          New-Item -ItemType Directory -Force dist/connect | Out-Null
+          Copy-Item build/vcam/Release/HipersignRoomCamera.dll dist/connect/
+          dotnet publish connect-app/RoomConnect/RoomConnect.csproj -c Release -r win-x64 --self-contained true -p:Version=0.9.$env:GITHUB_RUN_NUMBER -o dist/connect/app
+          if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
+          Copy-Item build/vcam/Release/HipersignRoomCamera.dll dist/connect/app/
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=0.9.$env:GITHUB_RUN_NUMBER" connect-app/RoomConnect.iss
+          if ($LASTEXITCODE -ne 0) { throw "Room Connect installer failed" }
+          New-Item -ItemType Directory -Force dist/connect-setup | Out-Null
+          Copy-Item connect-app/Output/*.exe dist/connect-setup/HipersignRoomConnect-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        if: steps.connect.outcome == 'success'
+        with:
+          name: HipersignRoomConnect-Setup
+          path: connect-app/Output/*.exe
+
       - name: Cache vcpkg packages (FreeRDP for the RDP helper)
         uses: actions/cache@v4
         with:
@@ -219,6 +245,7 @@ jobs:
           if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }
           if (Test-Path dist/airplay/uxplay.exe) { $defs += "/DWithAirPlay" }
           if (Test-Path dist/android/HipersignShare.apk) { $defs += "/DWithShareApp" }
+          if (Test-Path dist/connect-setup/HipersignRoomConnect-Setup.exe) { $defs += "/DWithRoomConnect" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @defs installer/WallPro.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 

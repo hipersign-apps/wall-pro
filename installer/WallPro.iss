@@ -49,6 +49,10 @@ Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef WithShareApp
 Source: "..\dist\android\HipersignShare.apk"; DestDir: "{app}\android"; Flags: ignoreversion
 #endif
+#ifdef WithRoomConnect
+; 0.9: laptops download Hipersign Room Connect from the room itself (/app/room-connect.exe, linked from /connect).
+Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\connect"; Flags: ignoreversion
+#endif
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
 #endif

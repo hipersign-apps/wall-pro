@@ -121,8 +121,9 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   (camera and microphone with echo cancellation; the laptop's meeting sound plays from the same window so the echo
   canceller hears it). The laptop opens `https://<controller>:8443/connect` (Hipersign Room Connect), types the room
   code, sees the room camera and microphone level and can send its sound to the room; one laptop at a time; End
-  meeting or Disconnect (console, panel) ends it. Still to come: the Windows app that makes the room camera and
-  microphone selectable in Teams/Zoom/Meet/Webex (virtual camera on Windows 11; the microphone needs a signed driver).
+  meeting or Disconnect (console, panel) ends it. **Hipersign Room Connect** (`connect-app/`, Windows app, downloadable
+  from the room) adds "Hipersign Room Camera" (Windows 11 virtual camera) for Teams/Zoom/Meet/Webex and sends the
+  laptop's meeting sound to the room; the room microphone needs a signed audio driver (next).
 - **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
   memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
   inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.

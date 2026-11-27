@@ -1,0 +1,169 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Hipersign.RoomConnect;
+
+public sealed class MainForm : Form
+{
+    readonly AppSettings _set = AppSettings.Load();
+    readonly ComboBox _addr = new() { Width = 230, Font = new Font("Segoe UI", 11f) };
+    readonly Button _open = new() { Text = "Open room", AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Padding = new Padding(10, 3, 10, 3) };
+    readonly CheckBox _mute = new() { Text = "Play the meeting only in the room (mute this laptop)", AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
+    readonly Label _cam = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
+    readonly Label _mic = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), Text = "Room microphone: arrives with the Hipersign audio driver (next update). Until then, your meeting app uses this laptop's microphone." };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    readonly NotifyIcon _tray = new() { Text = "Hipersign Room Connect", Visible = true };
+    readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
+    readonly FrameBridge _frames = new();
+    readonly SoundBridge _sound;
+    CoreWebView2SharedBuffer? _fbuf;
+    string? _host;
+    bool _joined, _camWanted, _quitting;
+
+    public MainForm(string? startAddress)
+    {
+        Text = "Hipersign Room Connect";
+        Width = 1180; Height = 820; MinimumSize = new Size(760, 560);
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); _tray.Icon = Icon; } catch { }
+        _sound = new SoundBridge(OnSound);
+        _mute.Checked = _set.MuteLaptop;
+
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 54, Padding = new Padding(14, 10, 14, 6), BackColor = Color.FromArgb(15, 20, 32), WrapContents = false };
+        var lbl = new Label { Text = "Room address", ForeColor = Color.FromArgb(200, 208, 222), AutoSize = true, Font = new Font("Segoe UI", 10f), Padding = new Padding(0, 6, 4, 0) };
+        _mute.ForeColor = Color.FromArgb(200, 208, 222); _mute.Padding = new Padding(16, 6, 0, 0);
+        bar.Controls.AddRange(new Control[] { lbl, _addr, _open, _mute });
+        var foot = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(12, 6, 12, 4), BackColor = Color.FromArgb(240, 243, 248), WrapContents = false };
+        foot.Controls.AddRange(new Control[] { _cam, new Label { Text = "  ·  ", AutoSize = true }, _mic });
+        Controls.Add(_web); Controls.Add(foot); Controls.Add(bar);
+
+        foreach (var r in _set.Recent) _addr.Items.Add(r);
+        _addr.Text = startAddress ?? _set.Recent.FirstOrDefault() ?? "";
+        _open.Click += (_, _) => OpenRoom();
+        _addr.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenRoom(); } };
+        _mute.CheckedChanged += (_, _) => { _set.MuteLaptop = _mute.Checked; _set.Save(); if (_joined) _sound.Start(_mute.Checked); };
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Show", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
+        menu.Items.Add("Quit", null, (_, _) => { _quitting = true; Close(); });
+        _tray.ContextMenuStrip = menu;
+        _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
+
+        _tick.Tick += (_, _) => Tick();
+        Load += async (_, _) => await Init();
+    }
+
+    async Task Init()
+    {
+        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hipersign", "RoomConnect", "WebView2");
+        var env = await CoreWebView2Environment.CreateAsync(null, data);
+        await _web.EnsureCoreWebView2Async(env);
+        var cw = _web.CoreWebView2;
+        cw.Settings.AreDevToolsEnabled = false;
+        cw.Settings.IsStatusBarEnabled = false;
+        cw.Settings.AreDefaultContextMenusEnabled = false;
+        // The room's certificate is its own (self-signed): trust it for the address typed here, remember it, and
+        // warn if that address later shows a different one.
+        cw.ServerCertificateErrorDetected += (_, e) =>
+        {
+            var uri = new Uri(e.RequestUri);
+            if (!string.Equals(uri.Host, _host, StringComparison.OrdinalIgnoreCase)) { e.Action = CoreWebView2ServerCertificateErrorAction.Cancel; return; }
+            var thumb = e.ServerCertificate.ToX509Certificate2().Thumbprint;
+            if (_set.Pins.TryGetValue(uri.Host, out var pinned) && pinned != thumb &&
+                MessageBox.Show(this, $"The room at {uri.Host} shows a different security certificate than last time.\n\nThis is expected after Wall Pro was reinstalled. Otherwise, another device may be pretending to be the room.\n\nConnect anyway?",
+                    "Hipersign Room Connect", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            { e.Action = CoreWebView2ServerCertificateErrorAction.Cancel; return; }
+            _set.Pins[uri.Host] = thumb; _set.Save();
+            e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+        };
+        cw.NavigationCompleted += (_, e) =>
+        {
+            if (!e.IsSuccess) { ShowStart($"Could not open the room at {_host} ({e.WebErrorStatus}). Check the address and that this laptop is on the room's network."); return; }
+            // Room camera frames come back through this buffer (up to 1920x1080 in 32-bit colour).
+            _fbuf?.Dispose();
+            _fbuf = env.CreateSharedBuffer((ulong)(1920 * 1080 * 4));
+            cw.PostSharedBufferToScript(_fbuf, CoreWebView2SharedBufferAccess.ReadWrite, "{\"type\":\"framebuffer\"}");
+        };
+        cw.WebMessageReceived += (_, e) => OnPage(e.WebMessageAsJson);
+        cw.NewWindowRequested += (_, e) => e.Handled = true;
+
+        _cam.Text = VirtualCamera.Start() ? "Room camera: \"Hipersign Room Camera\" is ready to choose in your meeting app" : "Room camera: " + VirtualCamera.Problem;
+        _tick.Start();
+        if (!string.IsNullOrWhiteSpace(_addr.Text)) OpenRoom(); else ShowStart(null);
+    }
+
+    void ShowStart(string? problem)
+    {
+        var p = problem == null ? "" : $"<p class=e>{System.Net.WebUtility.HtmlEncode(problem)}</p>";
+        _web.NavigateToString($@"<!doctype html><meta charset=utf-8><style>body{{margin:0;font:16px 'Segoe UI',sans-serif;background:#f4f6fa;color:#141a26;display:grid;place-items:center;height:100vh}}
+            .c{{max-width:560px;background:#fff;border:1px solid #e3e7ee;border-radius:14px;padding:28px}}h1{{margin:0 0 10px;font-size:22px}}p{{color:#667085;line-height:1.5}}.e{{color:#dc2626}}</style>
+            <div class=c><h1>Use a meeting room's camera and speakers</h1><p>Type the room's address above, as shown on the room screen (for example <b>192.168.1.50</b>), then press <b>Open room</b> and type the room code.</p>
+            <p>In Teams, Zoom, Meet or Webex choose the camera <b>Hipersign Room Camera</b>. Your meeting sound plays in the room.</p>{p}</div>");
+    }
+
+    void OpenRoom()
+    {
+        var a = _addr.Text.Trim();
+        if (a.Length == 0) { ShowStart("Type the room's address first."); return; }
+        if (Uri.TryCreate(a.Contains("://") ? a : "https://" + a, UriKind.Absolute, out var u)) a = u.Host;
+        _host = a;
+        _set.Recent.Remove(a); _set.Recent.Insert(0, a); if (_set.Recent.Count > 8) _set.Recent.RemoveAt(8); _set.Save();
+        _addr.Items.Clear(); foreach (var r in _set.Recent) _addr.Items.Add(r); _addr.Text = a;
+        _web.CoreWebView2?.Navigate($"https://{a}:8443/connect?app=1");
+    }
+
+    void OnPage(string json)
+    {
+        JsonNode? m; try { m = JsonNode.Parse(json); } catch { return; }
+        switch ((string?)m?["type"])
+        {
+            case "joined":
+                _joined = true; Text = $"Hipersign Room Connect · {(string?)m!["room"]}";
+                _tray.ShowBalloonTip(3000, "Connected to " + (string?)m["room"], "Choose \"Hipersign Room Camera\" in your meeting app. Your meeting sound plays in the room.", ToolTipIcon.Info);
+                _sound.Start(_mute.Checked);
+                break;
+            case "ended":
+                _joined = false; Text = "Hipersign Room Connect"; _sound.Stop();
+                break;
+            case "frame":
+                unsafe
+                {
+                    if (_fbuf == null) break;
+                    int w = (int?)m!["w"] ?? 0, h = (int?)m["h"] ?? 0, len = (int?)m["len"] ?? 0;
+                    if (len > 0 && (ulong)len <= _fbuf.Size) _frames.Write((byte*)_fbuf.Buffer, len, w, h, (string?)m["fmt"] ?? "");
+                }
+                _web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"ack\"}");
+                break;
+        }
+    }
+
+    // 20 ms chunks of the laptop's sound, to the page (which sends them to the room).
+    void OnSound(float[] data, int channels, int rate)
+    {
+        var bytes = new byte[data.Length * 4]; Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
+        var msg = $"{{\"type\":\"pcm\",\"sr\":{rate},\"ch\":{channels},\"d\":\"{Convert.ToBase64String(bytes)}\"}}";
+        try { BeginInvoke(() => { if (_joined) _web.CoreWebView2?.PostWebMessageAsJson(msg); }); } catch { }
+    }
+
+    void Tick()
+    {
+        // Frames only flow while a meeting app has the room camera open.
+        var want = _joined && _frames.InUse;
+        if (want != _camWanted) { _camWanted = want; _web.CoreWebView2?.PostWebMessageAsJson($"{{\"type\":\"camera\",\"on\":{(want ? "true" : "false")}}}"); }
+        if (VirtualCamera.Problem == null) _cam.Text = want ? "Room camera: in use by your meeting app" : "Room camera: \"Hipersign Room Camera\" is ready to choose in your meeting app";
+        if (_sound.Problem != null) _mic.Text = _sound.Problem;
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_quitting && e.CloseReason == CloseReason.UserClosing && _joined)
+        {
+            var r = MessageBox.Show(this, "Disconnect from the room and quit?\n\nChoose No to keep the room connected in the background.", "Hipersign Room Connect", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.No) { e.Cancel = true; Hide(); return; }
+            if (r == DialogResult.Cancel) { e.Cancel = true; return; }
+        }
+        _tick.Stop(); _sound.Dispose(); _frames.Dispose(); VirtualCamera.Stop(); _tray.Visible = false;
+        base.OnFormClosing(e);
+    }
+}

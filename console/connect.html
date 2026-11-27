@@ -36,6 +36,7 @@ video{width:100%;aspect-ratio:16/9;background:#0b0e14;border-radius:12px;display
     <p class="muted" style="margin:0">Type the code shown on the room screen. Your meeting app then uses the room's camera and microphone, and you hear the meeting through the room speakers.</p>
     <div class="row"><label>Your name<input id="name" maxlength="40" autocomplete="name" placeholder="Priya"></label><label>Room code<input id="code" inputmode="numeric" maxlength="6" autocomplete="off"></label><button class="pri" id="go">Connect</button></div>
     <div class="note bad" id="err" hidden></div>
+    <p class="muted small" style="margin:0" id="dl0"></p>
   </section>
 
   <section id="on" hidden style="display:grid;gap:18px">
@@ -47,7 +48,7 @@ video{width:100%;aspect-ratio:16/9;background:#0b0e14;border-radius:12px;display
         <div><div class="muted small" style="margin-bottom:6px">Room microphone</div><div class="meter"><div id="mic"></div></div></div>
         <div><div class="muted small" style="margin-bottom:6px">Your meeting sound on the room speakers</div><div class="meter"><div id="spk"></div></div></div>
         <div id="sndBox"><button id="snd">Send this computer's sound to the room</button><p class="muted small" style="margin:8px 0 0">In the window that opens, choose <b>Entire screen</b> and tick <b>Also share system audio</b>.</p></div>
-        <div class="note" id="app">In this browser you can check the picture and sound. To pick <b>Hipersign Room Camera</b> and <b>Hipersign Room Microphone</b> in Teams, Zoom, Meet or Webex, use the Hipersign Room Connect app for Windows.</div>
+        <div class="note" id="app">In this browser you can check the picture and sound. To pick <b>Hipersign Room Camera</b> in Teams, Zoom, Meet or Webex, use the Hipersign Room Connect app for Windows<span id="dl"></span>.</div>
         <div class="note warn" id="prob" hidden></div>
         <button class="bad" id="bye">Disconnect</button>
         <span class="muted small" id="stat"></span>
@@ -63,7 +64,82 @@ const host = window.chrome && window.chrome.webview ? window.chrome.webview : nu
 let ws = null, pc = null, meters = 0, statT = 0, sound = null, stopping = false;
 try { $('name').value = localStorage.getItem('wp.connectName') || ''; } catch (e) { }
 if (q.get('code')) $('code').value = q.get('code');
-if (host) { $('app').hidden = true; $('sndBox').hidden = true; }
+if (host) { $('app').hidden = true; $('sndBox').hidden = true; appHooks(); }
+else fetch('/app/room-connect/info').then(r => r.json()).then(i => {
+  if (!i.available || !/Windows/.test(navigator.userAgent)) return;
+  const mb = Math.round(i.size / 1048576);
+  $('dl').innerHTML = `: <a href="/app/room-connect.exe" download>download it from this room</a> (${mb} MB)`;
+  $('dl0').innerHTML = `Using Teams, Zoom, Meet or Webex on this laptop? <a href="/app/room-connect.exe" download>Download Hipersign Room Connect</a> (${mb} MB, Windows) so they can use the room camera.`;
+}).catch(() => {});
+
+// ---------- inside the Hipersign Room Connect app ----------
+// Room camera frames go to the app (which feeds "Hipersign Room Camera") through a shared buffer, one at a time,
+// only while a meeting app has the camera open. The app sends the laptop's sound here in 20 ms chunks, played into
+// the call to the room by an AudioWorklet.
+let fbuf = null, camOn = false, waitAck = false, ackAt = 0, pumping = null, pcmNode = null, pcmCtx = null;
+function appHooks() {
+  host.addEventListener('sharedbufferreceived', e => { try { const a = JSON.parse(e.additionalData || '{}'); if (a.type === 'framebuffer') fbuf = e.getBuffer(); } catch (x) { } });
+  host.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'ack') waitAck = false;
+    else if (m.type === 'camera') { camOn = !!m.on; pump(); }
+    else if (m.type === 'pcm') pcm(m);
+  });
+}
+function pump() {
+  const v = $('cam').srcObject && $('cam').srcObject.getVideoTracks()[0];
+  if (!camOn || !v || !window.MediaStreamTrackProcessor || pumping === v) return;
+  pumping = v;
+  const rd = new MediaStreamTrackProcessor({ track: v }).readable.getReader();
+  (async () => {
+    while (pumping === v) {
+      const { value: f, done } = await rd.read();
+      if (done) break;
+      try {
+        if (!camOn || !fbuf || (waitAck && Date.now() - ackAt < 500)) continue;
+        const rect = f.visibleRect, w = rect.width & ~1, h = rect.height & ~1;
+        const r = { x: rect.x, y: rect.y, width: w, height: h }, size = f.allocationSize({ rect: r });
+        if (size > fbuf.byteLength || !f.format) continue;
+        await f.copyTo(new Uint8Array(fbuf, 0, size), { rect: r });
+        waitAck = true; ackAt = Date.now();
+        host.postMessage({ type: 'frame', w, h, fmt: f.format, len: size });
+      } finally { f.close(); }
+    }
+    try { rd.releaseLock(); } catch (e) { }
+    if (pumping === v) pumping = null;
+  })();
+}
+const PCM_WORKLET = `class P extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.o = 0; this.port.onmessage = e => { this.q.push(e.data); if (this.q.length > 40) this.q.splice(0, this.q.length - 8); }; }
+  process(i, outs) { const out = outs[0], n = out[0].length;
+    for (let k = 0; k < n; k++) {
+      if (!this.q.length) { for (const c of out) c[k] = 0; continue; }
+      const b = this.q[0], ch = b.ch;
+      for (let c = 0; c < out.length; c++) out[c][k] = b.d[this.o * ch + Math.min(c, ch - 1)];
+      if (++this.o >= b.d.length / ch) { this.q.shift(); this.o = 0; }
+    }
+    return true; } }
+registerProcessor('hipersign-pcm', P);`;
+async function pcm(m) {
+  if (!pc) return;
+  if (!pcmCtx || pcmCtx.sampleRate !== m.sr) {
+    if (pcmNode === 'starting') return;
+    pcmNode = 'starting';
+    try { pcmCtx && pcmCtx.close(); } catch (e) { }
+    pcmCtx = new AudioContext({ sampleRate: m.sr });
+    await pcmCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' })));
+    const node = new AudioWorkletNode(pcmCtx, 'hipersign-pcm', { outputChannelCount: [2] });
+    const dest = pcmCtx.createMediaStreamDestination(); node.connect(dest);
+    window.setMeetingSound(dest.stream.getAudioTracks()[0]);
+    pcmNode = node;
+    return;
+  }
+  if (typeof pcmNode !== 'object' || !pcmNode) return;
+  const bin = atob(m.d), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const d = new Float32Array(u8.buffer);
+  pcmNode.port.postMessage({ ch: m.ch, d }, [d.buffer]);
+}
 
 function fail(t) { $('err').textContent = t; $('err').hidden = !t; }
 function show(on) { $('join').hidden = on; $('on').hidden = !on; }
@@ -96,7 +172,7 @@ async function answer(sdp) {
   const inbound = new MediaStream();
   pc.ontrack = e => {
     inbound.addTrack(e.track);
-    if (e.track.kind === 'video') { $('cam').srcObject = new MediaStream([e.track]); }
+    if (e.track.kind === 'video') { $('cam').srcObject = new MediaStream([e.track]); if (host) { pumping = null; pump(); } }
     if (e.track.kind === 'audio') meter(new MediaStream([e.track]), $('mic'));
     tellHost({ type: 'track', kind: e.track.kind });
   };
@@ -146,7 +222,8 @@ async function stats() {
   window.roomStats = { connection: pc.connectionState, width: v?.frameWidth || 0, height: v?.frameHeight || 0, fps: v?.framesPerSecond || 0, videoBytes: v?.bytesReceived || 0 };
 }
 function end() {
-  clearInterval(statT);
+  clearInterval(statT); pumping = null;
+  if (pcmCtx) { try { pcmCtx.close(); } catch (e) { } pcmCtx = null; pcmNode = null; }
   if (pc) { pc.close(); pc = null; }
   if (sound) { sound.getTracks().forEach(t => t.stop()); sound = null; }
   $('cam').srcObject = null; $('snd').disabled = false; $('snd').textContent = 'Send this computer\'s sound to the room'; $('prob').hidden = true;

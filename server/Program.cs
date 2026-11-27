@@ -896,6 +896,9 @@ app.MapPost("/api/room/buttons/{id}", async (HttpContext c, string id, Devices d
 });
 // The Hipersign Share Android app, installed with Wall Pro ({app}\android), served to phones from the share page.
 var apkPath = app.Configuration["SharePath"] ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignShare.apk"));
+var connectSetup = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignRoomConnect-Setup.exe"));
+app.MapGet("/app/room-connect.exe", () => File.Exists(connectSetup) ? Results.File(connectSetup, "application/octet-stream", "HipersignRoomConnect-Setup.exe") : Results.NotFound());
+app.MapGet("/app/room-connect/info", () => Results.Ok(new { available = File.Exists(connectSetup), size = File.Exists(connectSetup) ? new FileInfo(connectSetup).Length : 0 }));
 app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath), size = File.Exists(apkPath) ? new FileInfo(apkPath).Length : 0 }));
 app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")
