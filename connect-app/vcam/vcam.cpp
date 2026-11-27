@@ -11,6 +11,7 @@
 #include <mferror.h>
 #include <ks.h>
 #include <ksmedia.h>
+#include <devicetopology.h>   // IKsControl (the Windows SDK declares it here as well as in ksproxy.h)
 #include <new>
 #include <atomic>
 #include <vector>
@@ -30,6 +31,7 @@
 
 static HMODULE g_module;
 static std::atomic<long> g_objects{0}, g_locks{0};
+static const IID kIID_IKsControl = {0x28f54685, 0x06fd, 0x11d2, {0xb2, 0x7a, 0x00, 0xa0, 0xc9, 0x22, 0x31, 0x96}};
 static const CLSID CLSID_HrcCamera = {0x98fb5781, 0xb349, 0x417d, {0x90, 0x77, 0xe6, 0xd6, 0x49, 0x9b, 0x02, 0xec}};
 
 template <class T> static void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
@@ -138,7 +140,7 @@ public:
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         if (riid == IID_IUnknown || riid == __uuidof(IMFMediaEventGenerator) || riid == __uuidof(IMFMediaStream) || riid == __uuidof(IMFMediaStream2)) *ppv = static_cast<IMFMediaStream2*>(this);
-        else if (riid == __uuidof(IKsControl)) *ppv = static_cast<IKsControl*>(this);
+        else if (riid == kIID_IKsControl) *ppv = static_cast<IKsControl*>(this);
         else { *ppv = nullptr; return E_NOINTERFACE; }
         AddRef(); return S_OK;
     }
@@ -269,7 +271,7 @@ public:
         if (!ppv) return E_POINTER;
         if (riid == IID_IUnknown || riid == __uuidof(IMFMediaEventGenerator) || riid == __uuidof(IMFMediaSource) || riid == __uuidof(IMFMediaSourceEx)) *ppv = static_cast<IMFMediaSourceEx*>(this);
         else if (riid == __uuidof(IMFGetService)) *ppv = static_cast<IMFGetService*>(this);
-        else if (riid == __uuidof(IKsControl)) *ppv = static_cast<IKsControl*>(this);
+        else if (riid == kIID_IKsControl) *ppv = static_cast<IKsControl*>(this);
         else if (riid == __uuidof(IMFSampleAllocatorControl)) *ppv = static_cast<IMFSampleAllocatorControl*>(this);
         else { *ppv = nullptr; return E_NOINTERFACE; }
         AddRef(); return S_OK;
