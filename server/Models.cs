@@ -64,6 +64,8 @@ public class Source
     public string? Backup { get; set; }
     public string Transport { get; set; } = "TCP";
     public bool LowLatency { get; set; } = true;
+    /// <summary>Videos: play again from the start when they end (false = stop on the last picture).</summary>
+    public bool Loop { get; set; } = true;
     public int ReconnectSec { get; set; } = 5;
     public int Reload { get; set; }
     public int Zoom { get; set; } = 100;

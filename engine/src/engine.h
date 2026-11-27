@@ -64,13 +64,14 @@ struct SourceDef {
     std::string audioDevice;        // HDMI inputs: Windows audio capture endpoint id, if mapped
     std::string audioOut;           // where this source's sound plays (render endpoint id, empty = default)
     bool lowLatency = true;
+    bool loop = true;               // videos: play again when they end (false = hold the last picture)
     int reconnectSec = 5, reload = 0, zoom = 100, width = 1920, height = 1080;
     std::string color = "#ffffff", bg = "#101522";  // clock and ticker
     int speed = 160, interval = 10;                 // ticker pixels per second; cycle seconds per source
     std::vector<SourceDef> items;                   // source cycle: the sources shown in turn
     bool operator==(const SourceDef& o) const {
         return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport &&
-               lowLatency == o.lowLatency && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut &&
+               lowLatency == o.lowLatency && loop == o.loop && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut &&
                reload == o.reload && zoom == o.zoom && width == o.width && height == o.height &&
                color == o.color && bg == o.bg && speed == o.speed && interval == o.interval && items == o.items;
     }

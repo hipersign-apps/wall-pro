@@ -2603,6 +2603,48 @@
           }
         }
       }
+    },
+    "/api/sources/{id}/playback": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "Videos: play again from the start, pause or play",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "restart",
+                      "pause",
+                      "play"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

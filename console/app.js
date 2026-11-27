@@ -34,7 +34,7 @@ const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centr
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
 try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid })); } catch (e) { } };
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, thumbs: U.thumbs })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------
@@ -250,22 +250,67 @@ function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
   return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
 }
-const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
-const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
+const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', paused: 'Paused', ended: 'Finished', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
+const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || s.state === 'paused' || s.state === 'ended' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
+// ---------- 1.0 live previews in the source list ----------
+// Each visible source's icon becomes a small live picture, refreshed every few seconds. The server limits how many
+// sources that are not on a wall may be started for this (12), so a big controller is not made to decode everything.
+const THUMBS = {};          // id -> object URL of the latest picture
+let thumbBusy = false;
+function thumbTile(s) {
+  const u = U.thumbs !== false && THUMBS[s.id];
+  return `<span class="tile lt${u ? ' has' : ''}" data-th="${esc(s.id)}" style="background:${TCOL[s.type]}">${u ? `<img src="${u}" alt="">` : ''}<b>${TSHORT[s.type]}</b></span>`;
+}
+async function thumbTick() {
+  if (thumbBusy || U.thumbs === false || U.page !== 'wall' || document.hidden || !D || !D.engine || !D.engine.connected) return;
+  const box = $('#srclist'); if (!box) return;
+  const r0 = box.getBoundingClientRect();
+  const ids = $$('#srclist [data-th]').filter(el => { const r = el.getBoundingClientRect(); return r.bottom > r0.top - 40 && r.top < r0.bottom + 40; }).map(el => el.dataset.th);
+  thumbBusy = true;
+  try {
+    const q = ids.slice();
+    await Promise.all([0, 1, 2].map(async () => {
+      for (let id; (id = q.shift());) {
+        try {
+          const res = await fetch(`/api/sources/${encodeURIComponent(id)}/picture?w=160&thumb=1`, { credentials: 'same-origin', cache: 'no-store' });
+          if (res.status !== 200 || !(res.headers.get('content-type') || '').startsWith('image/')) continue;
+          const url = URL.createObjectURL(await res.blob()), old = THUMBS[id]; THUMBS[id] = url;
+          $$(`#srclist [data-th="${CSS.escape(id)}"]`).forEach(t => { let im = t.querySelector('img'); if (!im) { im = document.createElement('img'); im.alt = ''; t.prepend(im); } im.src = url; t.classList.add('has'); });
+          if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
+        } catch (e) { }
+      }
+    }));
+  } finally { thumbBusy = false; }
+}
+setInterval(thumbTick, 4000);
+// The bigger live picture in the source preview box, every 1.5 s while the Wall page is open.
+let pvBusy = false;
+async function pvTick() {
+  const im = $('#pvImg'); if (!im || pvBusy || document.hidden || !D.engine.connected) return;
+  pvBusy = true; const id = U.pv;
+  try {
+    const res = await fetch(`/api/sources/${encodeURIComponent(id)}/picture?w=480`, { credentials: 'same-origin', cache: 'no-store' });
+    if (res.status === 200 && U.pv === id && $('#pvImg')) { const u = URL.createObjectURL(await res.blob()), o = im.dataset.u; im.src = u; im.dataset.u = u; im.parentElement.classList.add('has'); if (o) setTimeout(() => URL.revokeObjectURL(o), 2000); }
+  } catch (e) { } finally { pvBusy = false; }
+}
+setInterval(pvTick, 1500);
+
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
-  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="si"><b>${esc(s.name)}</b><span>${esc(sub)}</span></div>${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
+  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(sub)}</span></div>${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
 }
 function renderWall(v) {
   v.innerHTML = `<div class="wallpage">
   <section class="panel srcpanel" aria-label="Sources"><div class="pv" id="pv"></div>
-    <div class="srchead"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources"><div class="chips" id="chips"></div></div>
+    <div class="srchead"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources" style="flex:1;min-width:0"><label class="ck small" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn"${U.thumbs === false ? '' : ' checked'}>Live</label></div><div class="chips" id="chips"></div></div>
     <div class="srclist" id="srclist"></div></section>
   <section class="center"><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
     <div class="stage" id="stage"><div class="wall" id="vw"></div></div><div class="strip" id="strip"></div></section>
   <section class="panel props" id="props" aria-label="Properties"></section></div>`;
   renderPv(); renderChips(); renderSrcList(); refreshWall();
+  $('#thOn').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSrcList(); if (U.thumbs) thumbTick(); };
+  setTimeout(thumbTick, 300);
   $('#srcq').oninput = renderSrcList;
   stageRO = new ResizeObserver(fitWall); stageRO.observe($('#stage')); fitWall();
   const wl = $('#vw');
@@ -304,7 +349,10 @@ function renderPv() {
   const s = src(U.pv) || D.sources[0]; if (!s) { $('#pv').innerHTML = '<p class="muted" style="margin:0">No sources yet.</p>'; return; }
   U.pv = s.id;
   const stl = stateLabel(s);
+  const keep = $('#pvImg') && $('#pvImg').dataset.id === s.id ? $('#pvImg').dataset.u : (THUMBS[s.id] || '');
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
+    <div class="pvpic${keep ? ' has' : ''}"><img id="pvImg" data-id="${esc(s.id)}"${keep ? ` src="${keep}" data-u="${keep}"` : ''} alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
+    ${s.type === 'media' && can(1) ? `<div class="row vctl"><button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
@@ -654,6 +702,7 @@ const ACT = {
   newkey: () => modal('Make a new API key?', '<p style="margin:0">Control systems using the old key stop working until you give them the new one.</p>', async () => { await api('PUT', '/api/settings', { newApiKey: true }); toast('New API key made'); }, 'Make new key'),
   pw: () => changePassword(false)
 };
+document.addEventListener('click', async e => { const v = e.target.closest('[data-vid]'); if (!v) return; try { await api('POST', `/api/sources/${encodeURIComponent(v.dataset.id)}/playback`, { action: v.dataset.vid }); toast('Video: ' + v.getAttribute('aria-label')); } catch (err) { fail(err); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) { e.preventDefault(); f(b.dataset.id, b, e); } });
 function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => toast('Copy was blocked by the browser', 'err')); }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
@@ -708,6 +757,9 @@ function srcFields(t, s = {}) {
   if (t === 'clock') return `<div class="g2"><label class="f"><span>Shows</span><select id="fCs">${[['time', 'Time'], ['seconds', 'Time with seconds'], ['datetime', 'Time and date'], ['date', 'Date']].map(([k, l]) => `<option value="${k}"${(s.addr || 'time') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><span></span>${colours(s)}</div><span class="muted" style="font-size:12.5px">Uses the controller's clock and time zone.</span>`;
   if (t === 'ticker') return `<label class="f"><span>Text</span><textarea id="fA" rows="3" placeholder="Welcome to Hipersign · Safety first · Visitors please sign in at reception">${v('addr')}</textarea></label><div class="g2"><label class="f"><span>Speed, pixels per second</span><input type="number" id="fSp" min="20" max="2000" value="${s.speed ?? 160}"></label><span></span>${colours(s)}</div>`;
   if (t === 'cycle') { const items = s.items || []; const opts = D.sources.filter(x => x.type !== 'cycle' && x.id !== s.id); return `<label class="f"><span>Seconds per source</span><input type="number" id="fIv" min="3" max="3600" value="${s.interval ?? 10}"></label><div class="glist" id="fIt">${opts.map(x => `<label class="ck"><input type="checkbox" data-cy="${esc(x.id)}"${items.includes(x.id) ? ' checked' : ''}><span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>${esc(x.name)}</label>`).join('')}</div><span class="muted" style="font-size:12.5px">One window shows these sources in turn. All of them keep running, so each switch is instant.</span>`; }
+  if (t === 'media') return `<p class="muted" style="margin:0">${esc(s.fmt || 'Video')}. You can rename it.</p>
+    <label class="f"><span>When the video ends</span><select id="fLp"><option value="1"${s.loop === false ? '' : ' selected'}>Play it again from the start (loop)</option><option value="0"${s.loop === false ? ' selected' : ''}>Stop and keep showing the last picture</option></select></label>
+    <span class="muted small">Restart, pause and play it any time from the source preview on the Wall page, or with VIDEO &lt;name&gt; RESTART over Telnet/RS232.</span>`;
   if (t === 'pattern' || FILES.includes(t)) return `<p class="muted" style="margin:0">${esc(s.typeLabel || '')}${s.fmt ? ' · ' + esc(s.fmt) : ''}. You can rename it.</p>`;
   if (t === 'stream') return `<label class="f"><span>Stream address</span><input type="text" id="fA" value="${v('addr')}" placeholder="rtsp://user:pass@10.20.1.40:554/main"></label><label class="f"><span>Backup address, used if the main stream fails</span><input type="text" id="fB" value="${v('backup')}" placeholder="rtsp://10.20.1.40:554/sub"></label><div class="g2"><label class="f"><span>Transport</span><select id="fTr"><option${s.transport === 'UDP' ? '' : ' selected'}>TCP</option><option${s.transport === 'UDP' ? ' selected' : ''}>UDP</option></select></label><label class="f"><span>Reconnect after, seconds</span><input type="number" id="fTo" value="${s.reconnectSec ?? 5}" min="1"></label></div><label class="ck"><input type="checkbox" id="fLl"${s.lowLatency === false ? '' : ' checked'}>Low latency (less buffering)</label>`;
   if (t === 'web') return `<label class="f"><span>Web address</span><input type="url" id="fA" value="${v('addr')}" placeholder="https://dashboard.example.com"></label><div class="g2">${resSel(s)}<label class="f"><span>Zoom, %</span><input type="number" id="fZm" value="${s.zoom ?? 100}" min="25" max="400"></label><label class="f"><span>Reload every, seconds (0 = off)</span><input type="number" id="fRe" value="${s.reload ?? 0}" min="0"></label></div><span class="muted" style="font-size:12.5px">The page is drawn at this resolution, then scaled into its window on the wall.</span>`;
@@ -720,7 +772,7 @@ function srcModal(s) {
   modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)'], ['desktop', 'This PC: an application window or monitor']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
     const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : ($('#fDg').checked ? 'wgc:' : 'window:') + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
-      color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
+      color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, loop: $('#fLp') ? $('#fLp').value === '1' : (s ? s.loop !== false : true), reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');

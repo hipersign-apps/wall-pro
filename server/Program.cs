@@ -152,7 +152,7 @@ static string Clean(string? s, int max = 200) => (s ?? "").Trim() is var t && t.
 
 object SourceView(Source s) => new
 {
-    s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.ReconnectSec,
+    s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
@@ -1146,11 +1146,25 @@ app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     : Results.NotFound());
 
 // ---------- soft KVM ----------
-app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w) =>
+// Live thumbnails in the source list start sources that are not on a wall; at most this many at a time,
+// so a controller with dozens of streams is not made to decode them all.
+var thumbUse = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>();
+const int MaxThumbsOffWall = 12;
+app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w, int? thumb) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
+    if (thumb == 1)
+    {
+        var onWall = store.Walls.Select(x => store.OnWallLayoutOf(x.Id)).Where(l => l != null).SelectMany(l => l!.Wins).Any(x => x.Src == id);
+        if (!onWall)
+        {
+            foreach (var k in thumbUse.Where(k => DateTime.UtcNow - k.Value > TimeSpan.FromSeconds(15)).Select(k => k.Key).ToList()) thumbUse.TryRemove(k, out _);
+            if (!thumbUse.ContainsKey(id) && thumbUse.Count >= MaxThumbsOffWall) { c.Response.Headers["X-Source-State"] = "skipped"; return Results.NoContent(); }
+            thumbUse[id] = DateTime.UtcNow;
+        }
+    }
     var p = await link.SourceSnapshot(s, w ?? 1280);
     if (p == null) return Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
     c.Response.Headers["X-Source-State"] = p.State;
@@ -1159,6 +1173,18 @@ app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w)
     c.Response.Headers["X-Source-Size"] = $"{p.W}x{p.H}";
     c.Response.Headers.CacheControl = "no-store";
     return p.Jpeg is { Length: > 0 } ? Results.File(p.Jpeg, "image/jpeg") : Results.NoContent();
+});
+// Videos: play again from the start, pause, play.
+app.MapPost("/api/sources/{id}/playback", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    if (s.Type != SourceTypes.Media) return Bad("Only videos can be restarted or paused.");
+    var act = Str(b, "action"); if (act is not ("restart" or "pause" or "play")) return Bad("Use restart, pause or play.");
+    store.Log(a, "Control", $"Video {s.Name}: {act}");
+    using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new[] { new { k = act } }));
+    return link.Input(s, doc.RootElement.Clone()) ? Results.Ok(new { ok = true }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
 });
 var kvmLogged = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>();
 app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b) =>

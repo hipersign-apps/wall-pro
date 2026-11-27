@@ -253,7 +253,7 @@ public class EngineLink : BackgroundService
 
     object SrcDef(Source s, bool withItems) => new
     {
-        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.ReconnectSec, s.Reload, s.Zoom,
+        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom,
         s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice,
         s.Color, s.Bg, s.Speed, s.Interval,
         // A source cycle carries the sources it shows, so the engine can keep them all running.

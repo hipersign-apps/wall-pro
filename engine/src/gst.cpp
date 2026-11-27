@@ -18,7 +18,7 @@ typedef void GstElement; typedef void GstBus; typedef void GstMessage; typedef v
 typedef void GstBuffer; typedef void GstCaps; typedef void GstStructure;
 struct GError { uint32_t domain; int code; char* message; };
 struct GstMapInfo { void* memory; int flags; uint8_t* data; size_t size; size_t maxsize; void* user_data[4]; void* reserved[4]; };
-enum { GST_STATE_NULL = 1, GST_STATE_PLAYING = 4 };
+enum { GST_STATE_NULL = 1, GST_STATE_PAUSED = 3, GST_STATE_PLAYING = 4 };
 enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1 };
 enum { GST_MAP_READ = 1 };
 enum { GST_FORMAT_TIME = 3 };
@@ -246,7 +246,9 @@ private:
         // A still desktop sends no new frames, and nor does a phone whose screen is not changing (AirPlay).
         bool live = def_.type != "media" && def_.type != "desktop" && def_.type != "airplay";
         if (def_.type == "airplay") set("nosignal", "Waiting for an iPhone, iPad or Mac (AirPlay)");
+        bool paused = false, ended = false;
         while (!stop_) {
+            if ((paused || ended) && !hasCmd()) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
             if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
                 GstCaps* caps = a.sample_caps(smp);
                 GstStructure* st = caps ? a.caps_structure(caps, 0) : nullptr;
@@ -294,9 +296,19 @@ private:
                 a.mini_unref(m);
                 break;
             }
+            // Video controls from the console: play again, pause, play.
+            if (std::string c = takeCmd(); !c.empty()) {
+                if (c == "restart") { a.set_state(pipe, GST_STATE_PLAYING); a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0); paused = false; ended = false; set("playing", detail()); }
+                else if (c == "pause" && !ended) { a.set_state(pipe, GST_STATE_PAUSED); paused = true; set("paused", "Paused"); }
+                else if (c == "play") {
+                    if (ended) a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0);
+                    a.set_state(pipe, GST_STATE_PLAYING); paused = false; ended = false; set("playing", detail());
+                }
+            }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_EOS)) {
                 a.mini_unref(m);
-                if (!live) { a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0); continue; }  // loop files
+                if (!live && def_.loop) { a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0); continue; }  // loop files
+                if (!live) { ended = true; set("ended", "Finished (showing the last picture)"); continue; }   // play once: hold the last frame
                 why = "stream ended"; break;
             }
             // A live source that stops sending frames for 10 s is treated as lost.
@@ -327,6 +339,18 @@ private:
     int deskTry_ = 0;
     std::thread th_;
     std::atomic<bool> stop_{false};
+    // 1.0 video controls
+    std::mutex cmdMu_; std::string cmd_;
+    std::string takeCmd() { std::lock_guard<std::mutex> g(cmdMu_); std::string c; c.swap(cmd_); return c; }
+    bool hasCmd() { std::lock_guard<std::mutex> g(cmdMu_); return !cmd_.empty(); }
+public:
+    bool controllable() const override { return def_.type == "media"; }
+    void input(const json& ev) override {
+        if (def_.type != "media") return;
+        std::string k = ev.value("k", "");
+        if (k == "restart" || k == "pause" || k == "play") { std::lock_guard<std::mutex> g(cmdMu_); cmd_ = k; }
+    }
+private:
     std::atomic<bool> audioOn_{false};
     std::atomic<bool> noAudio_{false};
     uint64_t frameSeq() const { std::lock_guard<std::mutex> g(mu_); return frame_.seq; }

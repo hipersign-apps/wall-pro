@@ -372,6 +372,12 @@ Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-N
 Start-Sleep -Seconds 2
 Write-Host ("after clear the wall shows {0}" -f (Invoke-RestMethod "$base/api/status" -WebSession $s).layout)
 
+Write-Host "=== 1.0: video loop setting, restart/pause/play, live previews"
+Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $false } | ConvertTo-Json) | Out-Null
+foreach ($act in 'pause', 'play', 'restart') { $r = Invoke-RestMethod -Method Post "$base/api/sources/$($video.id)/playback" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json); Write-Host "video ${act}: $($r.ok)" }
+Invoke-WebRequest "$base/api/sources/$($video.id)/picture?w=160&thumb=1" -WebSession $s -OutFile wall-snapshot-13-video-thumb.jpg
+Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $true } | ConvertTo-Json) | Out-Null
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

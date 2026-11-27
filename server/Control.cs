@@ -28,6 +28,7 @@ public class Commands
         "  HEALTH?                          OK / WARNING / CRITICAL, problems, processor, memory, graphics card\n" +
         "  PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT [speed 0.1-1]   move an ONVIF camera until STOP\n" +
         "  PTZ <source> STOP | HOME | PRESET <name or number>\n" +
+        "  VIDEO <source> RESTART|PAUSE|PLAY    play a video again from the start, pause it or play on\n" +
         "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
@@ -80,6 +81,18 @@ public class Commands
             {
                 var now = _sp.GetRequiredService<Alarms>().Now;
                 return now.Count == 0 ? "ALARMS 0" : "ALARMS " + now.Count + "\r\n" + string.Join("\r\n", now.Select(x => $"ALARM \"{x.Name}\" {(x.Acked ? "ACKED" : "NEW")} since={x.Since:HH:mm:ss}Z {x.Reason}"));
+            }
+            case "VIDEO":
+            {
+                if (args.Count < 2) return "ERR Usage: VIDEO <source> RESTART|PAUSE|PLAY";
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase) || x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{args[0]}\"";
+                if (s.Type != SourceTypes.Media) return "ERR NotVideo";
+                var act = args[1].ToLowerInvariant(); if (act is not ("restart" or "pause" or "play")) return "ERR Usage: VIDEO <source> RESTART|PAUSE|PLAY";
+                using var doc = System.Text.Json.JsonDocument.Parse($"[{{\"k\":\"{act}\"}}]");
+                if (!_link.Input(s, doc.RootElement.Clone())) return "ERR EngineNotConnected";
+                _store.Log(who, "Control", $"Video {s.Name}: {act}");
+                return $"OK VIDEO {s.Name} {act.ToUpperInvariant()}";
             }
             case "PTZ":
             {

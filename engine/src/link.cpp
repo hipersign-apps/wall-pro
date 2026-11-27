@@ -79,6 +79,7 @@ static SourceDef parseSource(const json& sj, const std::string& audioOut) {
     d.uri = str(sj, "uri"); d.backup = str(sj, "backup");
     auto t = str(sj, "transport"); if (!t.empty()) d.transport = t;
     d.lowLatency = sj.value("lowLatency", true);
+    d.loop = sj.value("loop", true);
     d.reconnectSec = std::max(1, int(num(sj, "reconnectSec", 5)));
     d.user = str(sj, "user"); d.secret = str(sj, "secret"); d.audioDevice = str(sj, "audioDevice");
     d.reload = std::max(0, int(num(sj, "reload", 0))); d.zoom = std::max(25, int(num(sj, "zoom", 100)));
