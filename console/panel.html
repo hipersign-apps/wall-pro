@@ -1,0 +1,465 @@
+<!doctype html>
+<!-- 0.9 Touch panel: the room's own control screen for a tablet or touch display on the table or by the door.
+     Paired once from the console (no password on the tablet); runs sharing, layouts, camera, sound, screens,
+     lights and blinds. Designed for a landscape 10" tablet, works on phones and large touch screens. -->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#07090d">
+<title>Room panel · Hipersign</title>
+<script src="/vendor/qrcode/qrcode.js"></script>
+<style>
+[hidden]{display:none !important}
+:root{color-scheme:dark;--bg:#07090d;--p1:#10141c;--p2:#171c27;--p3:#1f2633;--line:#252d3b;--ink:#eef1f6;--mute:#8d97a9;
+  --acc:#4775ff;--acc2:#2f5bea;--ok:#2fb37a;--warn:#f0a020;--bad:#e5484d;--r:18px}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:17px/1.35 Inter,"Segoe UI",system-ui,-apple-system,sans-serif;
+  -webkit-tap-highlight-color:transparent;overflow:hidden;touch-action:manipulation}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+svg{flex:none}
+.ic{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* shell */
+#app{display:grid;grid-template-columns:112px 1fr;grid-template-rows:76px 1fr;height:100vh;height:100dvh;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{grid-column:1/3;display:flex;align-items:center;gap:16px;padding:0 24px 0 28px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:24px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:var(--p2);font-size:15px;font-weight:600;white-space:nowrap}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--ok)}.pill.busy i{background:var(--warn)}.pill.off i{background:var(--bad)}
+.sp{flex:1}
+#clock{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.iconbtn{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:var(--p1);border:1px solid var(--line)}
+.iconbtn:active{background:var(--p3)}
+nav{display:flex;flex-direction:column;gap:6px;padding:14px 12px;border-right:1px solid var(--line);overflow:auto}
+nav button{display:grid;justify-items:center;gap:6px;padding:14px 4px;border-radius:16px;color:var(--mute);font-size:13.5px;font-weight:600}
+nav button .ic{width:30px;height:30px}
+nav button.on{background:var(--p2);color:var(--ink)}nav button.on .ic{color:var(--acc)}
+nav button:active{background:var(--p3)}
+main{overflow:auto;padding:24px 28px 28px;-webkit-overflow-scrolling:touch}
+.page{display:grid;gap:20px;align-content:start;max-width:1320px}
+.cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:start}
+.card{background:var(--p1);border:1px solid var(--line);border-radius:var(--r);padding:22px;display:grid;gap:16px}
+.card h2{margin:0;font-size:14px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.09em}
+.muted{color:var(--mute)}.small{font-size:14.5px}
+
+/* buttons */
+.big{display:flex;align-items:center;justify-content:center;gap:10px;min-height:68px;padding:0 22px;border-radius:16px;background:var(--p2);
+  border:1px solid var(--line);font-weight:650;font-size:17px;transition:transform .08s,background .15s}
+.big:active{transform:scale(.97);background:var(--p3)}
+.big.pri{background:var(--acc);border-color:var(--acc);color:#fff}.big.pri:active{background:var(--acc2)}
+.big.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.big.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.big.okflash{background:var(--ok)!important;border-color:var(--ok)!important;color:#fff}
+.big.badflash{background:var(--bad)!important;border-color:var(--bad)!important;color:#fff}
+.big:disabled{opacity:.45}
+.sm{min-height:50px;padding:0 18px;font-size:15.5px;border-radius:13px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+
+/* home: share */
+.join{display:grid;grid-template-columns:1fr auto;gap:22px;align-items:center}
+.code{font-size:64px;font-weight:700;letter-spacing:.16em;font-variant-numeric:tabular-nums;line-height:1}
+.addr{font-size:18px;font-weight:600;word-break:break-all;-webkit-user-select:text;user-select:text}
+#qr{width:150px;height:150px;border-radius:12px;background:#fff;padding:9px;display:grid;place-items:center}
+#qr svg,#qr img{width:100%;height:100%}
+.ways{display:flex;flex-wrap:wrap;gap:8px}.way{padding:7px 12px;border-radius:10px;background:var(--p2);font-size:14.5px}
+.way b{font-weight:650}
+.pr{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--p2)}
+.pr .av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--p3);font-weight:700;font-size:18px;flex:none}
+.pr .t{flex:1;min-width:0}.pr .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pr .t span{font-size:14px;color:var(--mute)}
+.pr.wait{background:#2a2412;border:1px solid #5a4716}
+.empty{padding:20px;border-radius:14px;border:1.5px dashed var(--line);color:var(--mute);text-align:center}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+
+/* layouts */
+.preview{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.preview img{width:100%;height:100%;object-fit:contain;display:block}.preview img:not([src]){display:none}
+.preview em{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-style:normal}
+.preview span{position:absolute;left:12px;top:10px;padding:4px 10px;border-radius:8px;background:#000a;font-size:13px;font-weight:600}
+.lay{display:grid;justify-items:center;gap:10px;padding:18px 10px 16px;border-radius:16px;background:var(--p2);border:2px solid transparent;font-weight:600;font-size:15.5px}
+.lay svg{width:88px;height:54px;color:var(--mute)}
+.lay.on{border-color:var(--acc);background:#182447}.lay.on svg{color:var(--acc)}
+.lay:active{transform:scale(.97)}
+
+/* camera */
+.cam{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+.pad{display:grid;grid-template-columns:repeat(3,96px);grid-template-rows:repeat(3,96px);gap:10px}
+.pad button{border-radius:22px;background:var(--p2);border:1px solid var(--line);display:grid;place-items:center}
+.pad button .ic{width:38px;height:38px}
+.pad button.held{background:var(--acc);border-color:var(--acc);color:#fff}
+.pad .c{border-radius:50%;margin:10px}
+.zoom{display:grid;gap:10px;grid-template-columns:96px 96px}
+.zoom button{height:96px;border-radius:22px;background:var(--p2);border:1px solid var(--line);font-size:34px;font-weight:300}
+.zoom button.held{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:56px;background:none;margin:0}
+input[type=range]{--f:calc(20px + (100% - 40px) * var(--v,.5))}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--acc) var(--f),var(--p3) var(--f))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:40px;height:40px;margin-top:-14px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0008}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:var(--p3)}
+input[type=range]::-moz-range-progress{height:12px;border-radius:6px;background:var(--acc)}
+input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radius:50%;background:#fff}
+
+/* sound */
+.vol{display:grid;grid-template-columns:84px 1fr 84px;gap:16px;align-items:center}
+.vol button{height:84px;border-radius:20px;background:var(--p2);border:1px solid var(--line);font-size:34px;font-weight:300}
+.volnum{font-size:72px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;text-align:center}
+
+/* room controls */
+.groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
+.gh{display:flex;align-items:center;gap:10px}.gh .ic{color:var(--acc)}
+
+/* overlays */
+.sheet{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:20;padding:20px}
+.sheet .card{width:min(520px,100%);background:var(--p1)}
+.pin{display:flex;gap:12px;justify-content:center}
+.pin i{width:20px;height:20px;border-radius:50%;border:2px solid var(--mute)}.pin i.f{background:var(--ink);border-color:var(--ink)}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.keys button{height:72px;border-radius:16px;background:var(--p2);font-size:28px;font-weight:500}
+.keys button:active{background:var(--p3)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(calc(100% + 60px));transition:transform .25s,visibility .25s;visibility:hidden;z-index:30;
+  background:var(--p3);border:1px solid var(--line);padding:14px 22px;border-radius:14px;font-weight:600;max-width:80vw;box-shadow:0 10px 30px #0009}
+#toast.show{transform:translateX(-50%) translateY(0);visibility:visible}#toast.bad{background:#4a1416;border-color:#7a2226}
+#net{position:fixed;top:0;left:0;right:0;z-index:40;background:var(--warn);color:#1a1300;text-align:center;font-weight:650;padding:8px}
+
+/* idle and pairing */
+#idle{position:fixed;inset:0;z-index:25;background:radial-gradient(ellipse at 30% 20%,#141c30 0%,#07090d 65%);display:grid;place-items:center;text-align:center;cursor:pointer}
+#idle .t{font-size:clamp(90px,16vw,190px);font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+#idle .d{font-size:26px;color:var(--mute);margin-top:12px}
+#idle .r{font-size:38px;font-weight:650;margin-top:52px}
+#idle .h{margin-top:20px;color:var(--mute);font-size:18px;animation:breathe 3s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.35}}
+#pair{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#132042 0%,#07090d 60%)}
+#pair .box{max-width:640px;text-align:center;display:grid;gap:22px;justify-items:center}
+#pair .brand{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);font-weight:650}
+#pair h1{margin:0;font-size:34px;font-weight:650}
+#pairCode{display:flex;gap:10px}
+#pairCode b{width:72px;height:96px;display:grid;place-items:center;border-radius:16px;background:var(--p1);border:1px solid var(--line);font-size:54px;font-weight:650;font-variant-numeric:tabular-nums}
+#pair ol{text-align:left;margin:0;padding-left:22px;color:var(--mute);line-height:1.7;font-size:17px}#pair ol b{color:var(--ink)}
+
+@media (max-width:900px),(orientation:portrait){
+  #app{grid-template-columns:1fr;grid-template-rows:64px 1fr auto}
+  header{grid-column:1;padding:0 14px;gap:10px}header h1{font-size:20px}#clock{font-size:18px;white-space:nowrap}
+  .pill{padding:6px 10px;font-size:13px}.iconbtn{width:44px;height:44px}
+  nav{grid-row:3;flex-direction:row;border-right:0;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
+  nav button{padding:8px 6px;flex:1;font-size:12px}nav button .ic{width:26px;height:26px}
+  main{padding:16px}.cols{grid-template-columns:1fr}.code{font-size:48px}#qr{width:120px;height:120px}
+  .cam{grid-template-columns:1fr;justify-items:center}.pad{grid-template-columns:repeat(3,80px);grid-template-rows:repeat(3,80px)}
+  #pairCode b{width:48px;height:68px;font-size:38px}
+}
+</style></head>
+<body>
+<div id="net" hidden>Reconnecting to the room controller…</div>
+
+<!-- pairing -->
+<div id="pair" hidden><div class="box">
+  <div class="brand">Hipersign Wall Pro</div>
+  <h1>Pair this touch panel</h1>
+  <div id="pairCode" aria-label="Pairing code"></div>
+  <ol><li>On a computer, open the web console at <b id="pairHost"></b></li>
+      <li>Go to <b>Meeting room → Touch panels → Pair a panel</b></li>
+      <li>Type the six digits above and give the panel a name</li></ol>
+  <p class="muted small" id="pairNote">The code changes every 15 minutes. Nothing needs to be typed on this tablet.</p>
+</div></div>
+
+<div id="app" hidden>
+  <header>
+    <h1 id="room">Meeting room</h1><span class="pill" id="state"><i></i><span>Free</span></span>
+    <span class="sp"></span><span id="clock">--:--</span>
+    <button class="iconbtn" id="gear" aria-label="Panel settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+
+<div id="idle" hidden><div><div class="t" id="idleT">--:--</div><div class="d" id="idleD"></div><div class="r" id="idleR"></div><div class="h">Touch the screen to start</div></div></div>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KEY = 'wp.panelKey';
+let key = null; try { key = localStorage.getItem(KEY); } catch (e) { }
+let R = null, page = 'home', lastTouch = Date.now(), endArmed = 0, presets = null, ptzSpeed = 0.5, netFails = 0, pollT = 0, unlocked = false;
+
+const IC = {
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+  layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h9"/>',
+  camera: '<path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/>',
+  room: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+  sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  power: '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  end: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11a4 4 0 0 0 4-4V5"/>',
+  up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
+  homecam: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+  Lights: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+  Blinds: '<path d="M4 3h16M5 3v12M19 3v12"/><path d="M5 7h14M5 11h14M5 15h14"/><path d="M12 15v4"/><circle cx="12" cy="20" r="1"/>',
+  Display: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  Climate: '<path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/>',
+  Other: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>'
+};
+const ic = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
+const LAYS = [['auto', 'Automatic', '<rect x="3" y="3" width="82" height="48" rx="5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-dasharray="8 6"/><path d="M36 27h16M44 19v16" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>'],
+  ['full', 'Full screen', '<rect x="3" y="3" width="82" height="48" rx="5" fill="currentColor"/>'],
+  ['side', 'Side by side', '<rect x="3" y="3" width="40" height="48" rx="5" fill="currentColor"/><rect x="45" y="3" width="40" height="48" rx="5" fill="currentColor"/>'],
+  ['quad', 'Four at once', '<rect x="3" y="3" width="40" height="23" rx="4" fill="currentColor"/><rect x="45" y="3" width="40" height="23" rx="4" fill="currentColor"/><rect x="3" y="28" width="40" height="23" rx="4" fill="currentColor"/><rect x="45" y="28" width="40" height="23" rx="4" fill="currentColor"/>'],
+  ['camera', 'With camera', '<rect x="3" y="3" width="82" height="48" rx="5" fill="currentColor" opacity=".45"/><rect x="55" y="31" width="27" height="17" rx="3" fill="currentColor"/>']];
+
+// ---------- talking to the controller ----------
+async function api(m, u, b) {
+  const h = { 'X-Panel-Key': key || '' }; if (b) h['Content-Type'] = 'application/json';
+  let r;
+  try { r = await fetch(u, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined, cache: 'no-store' }); }
+  catch (e) { netDown(); throw e; }
+  netUp();
+  if (r.status === 401) { forget(); throw new Error('unpaired'); }
+  const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function netDown() { if (++netFails >= 2) $('net').hidden = false; }
+function netUp() { netFails = 0; $('net').hidden = true; }
+function toast(t, bad) { const e = $('toast'); e.textContent = t; e.className = 'show' + (bad ? ' bad' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = bad ? 'bad' : '', 2600); }
+function forget() { key = null; try { localStorage.removeItem(KEY); } catch (e) { } clearInterval(pollT); pollT = 0; $('app').hidden = true; $('idle').hidden = true; startPairing(); }
+
+// ---------- pairing ----------
+let pairId = null, pairT = 0, pairStarted = 0;
+async function startPairing() {
+  $('pair').hidden = false; $('pairHost').textContent = location.protocol + '//' + location.host;
+  clearInterval(pairT);
+  try {
+    const r = await fetch('/panel/pair', { method: 'POST' });
+    if (!r.ok) { $('pairNote').textContent = r.status === 429 ? 'Too many panels are waiting to pair. Try again in a few minutes.' : 'The controller did not answer. Retrying…'; setTimeout(startPairing, 15000); return; }
+    const j = await r.json(); pairId = j.id; pairStarted = Date.now();
+    $('pairCode').innerHTML = j.code.split('').map(d => `<b>${d}</b>`).join('');
+  } catch (e) { $('pairNote').textContent = 'Cannot reach the room controller. Check the network; retrying…'; setTimeout(startPairing, 8000); return; }
+  pairT = setInterval(async () => {
+    if (Date.now() - pairStarted > 14 * 60000) { clearInterval(pairT); startPairing(); return; }
+    try {
+      const r = await fetch('/panel/pair/' + pairId, { cache: 'no-store' });
+      if (r.status === 404) { clearInterval(pairT); startPairing(); return; }
+      const j = await r.json();
+      if (j.state === 'paired') { clearInterval(pairT); key = j.key; try { localStorage.setItem(KEY, key); } catch (e) { } $('pair').hidden = true; start(); toast('Paired as ' + j.name); }
+    } catch (e) { }
+  }, 2000);
+}
+
+// ---------- main ----------
+const pages = () => [['home', 'Home'], ['layout', 'Layout'], ...(R?.cameraInfo ? [['camera', 'Camera']] : []), ...(R?.buttons?.length ? [['room', 'Room']] : []), ['sound', 'Sound']];
+function renderNav() {
+  const ps = pages(); if (!ps.some(p => p[0] === page)) page = 'home';
+  $('nav').innerHTML = ps.map(([k, l]) => `<button data-p="${k}" class="${k === page ? 'on' : ''}">${ic(k)}<span>${l}</span></button>`).join('');
+  $('nav').querySelectorAll('[data-p]').forEach(b => b.onclick = () => { page = b.dataset.p; renderNav(); render(true); });
+}
+function renderTop() {
+  $('room').textContent = R.name || 'Meeting room';
+  const n = (R.presenters || []).length + (R.wired ? 1 : 0), w = (R.waiting || []).length;
+  const st = $('state'); st.className = 'pill' + (n || w ? ' busy' : '');
+  st.querySelector('span').textContent = w ? `${w} waiting to share` : n ? `${n} sharing` : 'Free';
+  $('gear').hidden = !R.panelPin;
+}
+let lastSig = '';
+function render(force) {
+  if (!R) return;
+  renderTop();
+  // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
+  const sig = JSON.stringify([page, R.code, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera]);
+  if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
+  lastSig = sig;
+  ({ home: pHome, layout: pLayout, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
+}
+async function poll() {
+  try { R = await api('GET', '/api/room'); renderNav(); render(); if ((R.waiting || []).length) wake(); } catch (e) { }
+}
+async function act(f, okMsg) { try { const r = await f(); if (r && r.code) { R = r; render(true); } if (okMsg) toast(okMsg); return r; } catch (e) { if (e.message !== 'unpaired') toast(e.message, true); } }
+
+function pHome(m) {
+  const p = (R.presenters || []).slice(), w = R.waiting || [];
+  if (R.wired) p.unshift({ slot: 'cable', name: 'Laptop cable' });
+  const via = x => x.slot === 'cable' ? 'HDMI cable' : x.slot === 0 ? 'AirPlay' : x.slot === 9 ? 'Miracast' : 'Screen ' + x.slot;
+  const url = (R.urls || [])[0] || '';
+  // The first lights and blinds buttons, so the usual "lights for presenting" is one tap from Home.
+  const quick = ['Lights', 'Blinds'].flatMap(g => (R.buttons || []).filter(b => b.group === g)).slice(0, 6);
+  m.innerHTML = `<div class="page"><div class="cols">
+    <section class="card"><h2>Share to this room</h2>
+      <div class="join"><div style="display:grid;gap:12px;min-width:0"><div class="muted">Room code</div><div class="code">${esc(R.code)}</div>
+        <div class="muted small">On a laptop or phone, open</div><div class="addr">${esc(url.replace(/^https:\/\//, '') || 'the share address')}</div></div>
+        <div id="qr" ${url ? '' : 'hidden'}></div></div>
+      <div class="ways">${R.airplay ? `<span class="way"><b>iPhone, iPad, Mac:</b> Screen Mirroring → ${esc(R.name)}</span>` : ''}${R.miracast ? `<span class="way"><b>Windows, Android:</b> Cast → ${esc(R.miracastName || R.name)}</span>` : ''}<span class="way"><b>Laptop cable:</b> plug in HDMI</span></div>
+    </section>
+    <section class="card"><h2>${w.length ? 'Waiting to share' : 'Sharing now'}</h2>
+      ${w.map(x => `<div class="pr wait"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${esc(x.from || 'wants to share')}</span></div>
+        <button class="big sm pri" data-ok="1" data-w="${esc(x.id)}">Let in</button><button class="big sm" data-ok="0" data-w="${esc(x.id)}">Decline</button></div>`).join('')}
+      ${w.length && p.length ? '<h2 style="margin-top:6px">Sharing now</h2>' : ''}
+      ${p.length ? p.map(x => `<div class="pr"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${via(x)}</span></div>${x.slot === 'cable' ? '' : `<button class="big sm" data-s="${x.slot}">${ic('stop')}Stop</button>`}</div>`).join('')
+        : w.length ? '' : '<div class="empty">Nobody is sharing yet.<br>Visitors type the room code to share their screen.</div>'}
+    </section></div>
+    <div class="quick">
+      ${R.screenCount ? `<button class="big" data-scr="1">${ic('power')}Screens on</button><button class="big" data-scr="0">${ic('power')}Screens off</button>` : ''}
+      <button class="big${R.mute ? ' on' : ''}" id="qMute">${ic(R.mute ? 'mute' : 'sound')}${R.mute ? 'Sound off' : 'Mute'}</button>
+      <button class="big bad" id="qEnd">${ic('end')}<span>End meeting</span></button>
+    </div>
+    ${quick.length ? `<section class="card"><h2>Quick controls</h2><div class="grid">${quick.map(b => `<button class="big" data-b="${esc(b.id)}">${ic(b.group)}${esc(b.label)}</button>`).join('')}</div></section>` : ''}</div>`;
+  wireButtons(m);
+  if (url && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(url + '?code=' + encodeURIComponent(R.code)); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { } }
+  m.querySelectorAll('[data-w]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/approve', { id: b.dataset.w, ok: b.dataset.ok === '1' })));
+  m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/stop', { slot: +b.dataset.s }), 'Stopped'));
+  m.querySelectorAll('[data-scr]').forEach(b => b.onclick = async () => { const on = b.dataset.scr === '1'; b.disabled = true; const r = await act(() => api('POST', '/api/screens/power', { on })); b.disabled = false; if (r) flash(b, (r.results || []).every(x => x.ok !== false)); });
+  $('qMute').onclick = () => setAudio({ mute: !R.mute });
+  $('qEnd').onclick = () => {
+    const b = $('qEnd');
+    if (Date.now() - endArmed > 4000) { endArmed = Date.now(); b.querySelector('span').textContent = 'Tap again to end'; setTimeout(() => { if (Date.now() - endArmed >= 4000 && b.isConnected) b.querySelector('span').textContent = 'End meeting'; }, 4100); return; }
+    endArmed = 0; act(() => api('POST', '/api/room/end'), 'Meeting ended');
+  };
+}
+
+let prevT = 0;
+function pLayout(m) {
+  m.innerHTML = `<div class="page"><div class="cols">
+    <section class="card"><h2>On the screen now</h2><div class="preview"><em id="prevNo">Waiting for a picture…</em><img id="prev" alt="What the room screen shows"><span>Live</span></div></section>
+    <section class="card"><h2>Screen layout</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${LAYS.filter(l => l[0] !== 'camera' || R.camera).map(([k, l, svg]) => `<button class="lay${R.layout === k ? ' on' : ''}" data-l="${k}"><svg viewBox="0 0 88 54">${svg}</svg>${l}</button>`).join('')}</div>
+      <p class="muted small" style="margin:0">Automatic picks full screen, side by side or four at once from the number of people sharing.</p></section></div></div>`;
+  m.querySelectorAll('[data-l]').forEach(b => b.onclick = () => act(() => api('PUT', '/api/room', { layout: b.dataset.l })));
+  refreshPreview();
+}
+async function refreshPreview() {
+  clearTimeout(prevT);
+  const img = $('prev'); if (!img || page !== 'layout') return;
+  try {
+    const r = await fetch('/api/engine/snapshot?w=960&wall=main&t=' + Date.now(), { headers: { 'X-Panel-Key': key || '' } });
+    if (r.status === 200) { $('prevNo').hidden = true; const u = URL.createObjectURL(await r.blob()); const old = img.src; img.src = u; if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 1000); }
+  } catch (e) { }
+  prevT = setTimeout(refreshPreview, 3000);
+}
+
+function pCamera(m) {
+  const c = R.cameraInfo;
+  m.innerHTML = `<div class="page"><section class="card"><div class="row"><h2 style="flex:1">${esc(c.name)}</h2>
+      <button class="big sm${R.layout === 'camera' ? ' on' : ''}" id="camShow">${ic('camera')}${R.layout === 'camera' ? 'Camera is on screen' : 'Show camera on screen'}</button></div>
+    ${c.ptz ? `<div class="cam"><div class="pad">
+        <span></span><button data-mv="0,1" aria-label="Up">${ic('up')}</button><span></span>
+        <button data-mv="-1,0" aria-label="Left">${ic('left')}</button><button class="c" id="camHome" aria-label="Home position">${ic('homecam')}</button><button data-mv="1,0" aria-label="Right">${ic('right')}</button>
+        <span></span><button data-mv="0,-1" aria-label="Down">${ic('down')}</button><span></span></div>
+      <div style="display:grid;gap:18px"><div class="zoom"><button data-zm="-1" aria-label="Zoom out">−</button><button data-zm="1" aria-label="Zoom in">+</button></div>
+        <label style="display:grid;gap:4px"><span class="muted small">Speed</span><input type="range" id="spd" min="10" max="100" step="10" value="${Math.round(ptzSpeed * 100)}"></label></div></div>`
+      : '<p class="muted" style="margin:0">This camera does not pan, tilt or zoom.</p>'}
+    </section>
+    ${c.ptz ? `<section class="card"><h2>Positions</h2><div class="grid" id="presets"><span class="muted">Loading…</span></div></section>` : ''}</div>`;
+  $('camShow').onclick = () => act(() => api('PUT', '/api/room', { layout: R.layout === 'camera' ? 'auto' : 'camera' }));
+  if (!c.ptz) return;
+  const spd = $('spd'); const sv = () => spd.style.setProperty('--v', (spd.value - 10) / 90); sv();
+  spd.oninput = () => { ptzSpeed = spd.value / 100; sv(); };
+  const hold = (b, f) => {
+    const go = e => { e.preventDefault(); b.classList.add('held'); b.setPointerCapture?.(e.pointerId); f(); };
+    const stop = () => { if (!b.classList.contains('held')) return; b.classList.remove('held'); api('POST', `/api/sources/${c.id}/ptz`, { action: 'stop' }).catch(() => {}); };
+    b.addEventListener('pointerdown', go); b.addEventListener('pointerup', stop); b.addEventListener('pointercancel', stop); b.addEventListener('lostpointercapture', stop);
+  };
+  m.querySelectorAll('[data-mv]').forEach(b => { const [x, y] = b.dataset.mv.split(',').map(Number); hold(b, () => api('POST', `/api/sources/${c.id}/ptz`, { action: 'move', pan: x * ptzSpeed, tilt: y * ptzSpeed, zoom: 0 }).catch(e => toast(e.message, true))); });
+  m.querySelectorAll('[data-zm]').forEach(b => hold(b, () => api('POST', `/api/sources/${c.id}/ptz`, { action: 'move', pan: 0, tilt: 0, zoom: +b.dataset.zm * ptzSpeed }).catch(e => toast(e.message, true))));
+  $('camHome').onclick = () => act(() => api('POST', `/api/sources/${c.id}/ptz`, { action: 'home' }));
+  const showPresets = () => {
+    const g = $('presets'); if (!g) return;
+    g.innerHTML = presets && presets.length ? presets.map(p => `<button class="big" data-pre="${esc(p.token)}">${esc(p.name)}</button>`).join('') : '<span class="muted">No saved positions. Save them from the web console (Sources → camera → control).</span>';
+    g.querySelectorAll('[data-pre]').forEach(b => b.onclick = async () => { const r = await act(() => api('POST', `/api/sources/${c.id}/ptz`, { action: 'preset', preset: b.dataset.pre })); if (r) flash(b, true); });
+  };
+  if (presets) showPresets();
+  api('GET', `/api/sources/${c.id}/ptz/presets`).then(r => { presets = r.result || []; showPresets(); }).catch(e => { const g = $('presets'); if (g) g.innerHTML = `<span class="muted">${esc(e.message)}</span>`; });
+}
+
+function pRoom(m) {
+  const order = ['Lights', 'Blinds', 'Display', 'Climate', 'Other'], by = {};
+  (R.buttons || []).forEach(b => (by[b.group] = by[b.group] || []).push(b));
+  m.innerHTML = `<div class="page"><div class="groups">${order.filter(g => by[g]).map(g => `<section class="card"><div class="gh">${ic(g)}<h2>${g === 'Other' ? 'More' : g}</h2></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${by[g].map(b => `<button class="big" data-b="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></section>`).join('')}</div></div>`;
+  wireButtons(m);
+}
+function wireButtons(m) {
+  m.querySelectorAll('[data-b]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await api('POST', '/api/room/buttons/' + b.dataset.b); flash(b, r.ok); if (!r.ok) toast('The equipment did not answer', true); }
+    catch (e) { flash(b, false); if (e.message !== 'unpaired') toast(e.message, true); }
+    b.disabled = false;
+  });
+}
+
+function pSound(m) {
+  m.innerHTML = `<div class="page"><section class="card" style="max-width:820px"><h2>Room sound</h2>
+    <div class="volnum" id="vn">${R.volume}</div>
+    <div class="vol"><button id="vDn" aria-label="Quieter">−</button><input type="range" id="vR" min="0" max="100" step="1" value="${R.volume}" aria-label="Volume"><button id="vUp" aria-label="Louder">+</button></div>
+    <button class="big${R.mute ? ' on' : ''}" id="vMute" style="min-height:76px">${ic(R.mute ? 'mute' : 'sound')}${R.mute ? 'Sound is off: tap to turn on' : 'Mute the room'}</button>
+  </section></div>`;
+  const r = $('vR'); let t; const paint = () => { r.style.setProperty('--v', r.value / 100); $('vn').textContent = r.value; };
+  paint();
+  r.oninput = () => { paint(); r._busy = Date.now(); clearTimeout(t); t = setTimeout(() => setAudio({ volume: +r.value }, true), 120); };
+  const step = d => { r.value = Math.max(0, Math.min(100, +r.value + d)); paint(); r._busy = Date.now(); clearTimeout(t); t = setTimeout(() => setAudio({ volume: +r.value }, true), 120); };
+  $('vDn').onclick = () => step(-5); $('vUp').onclick = () => step(5);
+  $('vMute').onclick = () => setAudio({ mute: !R.mute });
+}
+function syncVol() { const r = $('vR'); if (!r || Date.now() - (r._busy || 0) < 2500) return; if (+r.value !== R.volume) { r.value = R.volume; r.style.setProperty('--v', r.value / 100); $('vn').textContent = r.value; } }
+async function setAudio(b, quiet) {
+  try { await api('PUT', '/api/audio', b); if ('mute' in b) R.mute = b.mute; if ('volume' in b) R.volume = b.volume; if (!quiet) render(true); }
+  catch (e) { if (e.message !== 'unpaired') toast(e.message, true); }
+}
+function flash(b, ok) { b.classList.add(ok ? 'okflash' : 'badflash'); setTimeout(() => b.classList.remove('okflash', 'badflash'), 900); }
+
+// ---------- clock, idle screen ----------
+function tick() {
+  const d = new Date(), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('clock').textContent = t; $('idleT').textContent = t;
+  $('idleD').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  if (R) $('idleR').textContent = R.name || '';
+  const busy = R && ((R.presenters || []).length || (R.waiting || []).length || R.wired);
+  if (!$('app').hidden && $('idle').hidden && !busy && Date.now() - lastTouch > 120000 && !document.querySelector('.sheet')) { $('idle').hidden = false; page = 'home'; renderNav(); render(true); }
+}
+function wake() { lastTouch = Date.now(); $('idle').hidden = true; }
+$('idle').onclick = wake;
+addEventListener('pointerdown', () => { lastTouch = Date.now(); }, { capture: true });
+// A tablet on the wall goes full screen at the first touch (browsers only allow it after a touch).
+let fsTried = false;
+addEventListener('pointerdown', () => { if (fsTried || !matchMedia('(pointer: coarse)').matches) return; fsTried = true; document.documentElement.requestFullscreen?.().catch(() => {}); }, { capture: true });
+
+// ---------- settings behind the PIN ----------
+$('gear').onclick = () => {
+  if (unlocked) return settings();
+  let pin = '';
+  const sh = document.createElement('div'); sh.className = 'sheet';
+  sh.innerHTML = `<div class="card"><h2>Panel settings</h2><p class="muted" style="margin:0">Type the PIN set in the web console.</p><div class="pin" id="pinD"></div>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '←'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
+    <div class="row"><button class="big sm" id="pinX" style="flex:1">Cancel</button><button class="big sm pri" id="pinOk" style="flex:1">Open</button></div></div>`;
+  document.body.appendChild(sh);
+  const show = () => sh.querySelector('#pinD').innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'f' : ''}"></i>`).join('');
+  show();
+  sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; pin = k === 'C' ? '' : k === '←' ? pin.slice(0, -1) : (pin + k).slice(0, 8); show(); });
+  sh.querySelector('#pinX').onclick = () => sh.remove();
+  sh.querySelector('#pinOk').onclick = async () => {
+    try { await api('POST', '/api/panel/pin', { pin }); sh.remove(); unlocked = true; setTimeout(() => unlocked = false, 120000); settings(); }
+    catch (e) { pin = ''; show(); toast(e.message === 'unpaired' ? 'This panel is no longer paired' : 'Wrong PIN', true); }
+  };
+};
+async function settings() {
+  let me = {}; try { me = await api('GET', '/api/panel/me'); } catch (e) { }
+  const sh = document.createElement('div'); sh.className = 'sheet';
+  sh.innerHTML = `<div class="card"><h2>Panel settings</h2>
+    <div><div class="muted small">This panel</div><div style="font-size:20px;font-weight:650">${esc(me.name || '')}</div></div>
+    <div><div class="muted small">Room controller</div><div>${esc(location.host)}</div></div>
+    <button class="big" id="sFs">Full screen</button><button class="big" id="sRe">Reload the panel</button>
+    <button class="big bad" id="sUn">Unpair this panel</button><button class="big sm" id="sX">Close</button></div>`;
+  document.body.appendChild(sh);
+  sh.querySelector('#sX').onclick = () => sh.remove();
+  sh.querySelector('#sFs').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => toast('This browser does not allow full screen', true)); sh.remove(); };
+  sh.querySelector('#sRe').onclick = () => location.reload();
+  sh.querySelector('#sUn').onclick = async () => { if (sh.querySelector('#sUn').dataset.armed !== '1') { sh.querySelector('#sUn').dataset.armed = '1'; sh.querySelector('#sUn').textContent = 'Tap again to unpair'; return; } try { await api('DELETE', '/api/panel/me'); } catch (e) { } sh.remove(); forget(); };
+}
+
+async function start() {
+  $('app').hidden = false; lastTouch = Date.now();
+  await poll(); tick();
+  clearInterval(pollT); pollT = setInterval(poll, 1500);
+}
+setInterval(tick, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && key) poll(); });
+if (key) start(); else startPairing();
+</script></body></html>

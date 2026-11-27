@@ -101,6 +101,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   alert. They put a layout on the wall (the previous one returns when cleared), outline sources in blinking red,
   switch screens on, run control commands and send the alert email/webhook/SNMP trap. Acknowledge, clear, clear
   after N seconds, priorities.
+- **0.9 Touch panel:** open `http://<controller>:8080/panel` on a tablet or touch screen, then pair it in the console
+  (Meeting room → Touch panels → Pair a panel, six-digit code; no password typed on the tablet). Home (room code, QR,
+  presenters with Let in / Stop, screens, mute, End meeting, quick lights/blinds), Layout (live picture of the room
+  screen, layouts), Camera (hold-to-move pan/tilt/zoom, positions, show on screen), Room (lights, blinds, display,
+  climate buttons), Sound. Clock screen after 2 idle minutes; settings behind a PIN. **Room controls** send TCP, UDP,
+  serial (RS232), HTTP, Wake-on-LAN or Wall Pro commands, in steps with waits, with a Test button per step.
+  A panel acts as an operator limited to the room (its camera, no wall layouts).
 - **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
   memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
   inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.

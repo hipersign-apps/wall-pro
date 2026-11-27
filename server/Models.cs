@@ -136,6 +136,43 @@ public class Layout
     public string? BgImage { get; set; }
 }
 
+/// <summary>0.9: a touch panel (tablet or touch screen) paired to this room; it signs in with its own key.</summary>
+public class Panel
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>SHA-256 of the panel's key (the key itself lives only on the panel).</summary>
+    public string KeyHash { get; set; } = "";
+    public DateTime Created { get; set; } = DateTime.UtcNow;
+    public DateTime? LastSeen { get; set; }
+    public string? Ip { get; set; }
+}
+
+/// <summary>0.9: a button on the touch panel (lights, blinds, projector screen...) that sends commands to room equipment.</summary>
+public class RoomButton
+{
+    public string Id { get; set; } = "";
+    /// <summary>Lights, Blinds, Display, Climate or Other: the panel groups buttons by this.</summary>
+    public string Group { get; set; } = "Other";
+    public string Label { get; set; } = "";
+    public List<DeviceAction> Actions { get; set; } = new();
+}
+
+/// <summary>0.9: one thing a room button does.</summary>
+public class DeviceAction
+{
+    /// <summary>tcp, udp, serial, http, wol or command (a Wall Pro control command).</summary>
+    public string Kind { get; set; } = "tcp";
+    /// <summary>host:port (tcp/udp), COM port (serial), URL (http), MAC address (wol).</summary>
+    public string Target { get; set; } = "";
+    /// <summary>Text to send; \r \n \t \xHH escapes for tcp/udp/serial. Body for http. The command for command.</summary>
+    public string Data { get; set; } = "";
+    public string Method { get; set; } = "GET";
+    public int Baud { get; set; } = 9600;
+    /// <summary>Wait before this step (0-10000 ms), for sequences such as "screen down, then projector on".</summary>
+    public int DelayMs { get; set; }
+}
+
 /// <summary>0.8: an alarm rule: what starts it and what it does (see Alarms.cs).</summary>
 public class AlarmRule
 {
@@ -255,6 +292,9 @@ public class Settings
     public string RoomCode { get; set; } = "";
     /// <summary>Lets only the engine's own pages (welcome screen, share receivers) read room details.</summary>
     public string RoomToken { get; set; } = "";
+    /// <summary>0.9 touch panel: PIN (SHA-256) that opens the panel's settings; empty = settings closed on panels.</summary>
+    public string PanelPinHash { get; set; } = "";
+    public List<RoomButton> RoomButtons { get; set; } = new();
     /// <summary>0.4: the host approves each presenter before their screen appears.</summary>
     public bool RoomApprove { get; set; }
     /// <summary>0.4: an HDMI input for a laptop cable; its picture joins the room layout as soon as a signal arrives.</summary>
@@ -345,6 +385,8 @@ public record Actor(string Id, string Name, string Role)
     public bool CanWall(string? id) => Level >= 3 || WallIds == null || WallIds.Contains(string.IsNullOrEmpty(id) ? "main" : id);
     /// <summary>0.8: signed in, but two-step sign-in must be set up before anything else.</summary>
     public bool Needs2fa { get; init; }
+    /// <summary>0.9: a paired touch panel.</summary>
+    public bool IsPanel { get; init; }
     public bool CanSource(string id) => Level >= 3 || Srcs == null || Srcs.Contains(id);
     public bool CanLayout(string id) => Level >= 3 || Lays == null || Lays.Contains(id);
     public bool Restricted => Level < 3 && (Srcs != null || Lays != null || WallIds != null);

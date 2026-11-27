@@ -262,6 +262,32 @@ foreach ($fx in 0.1, 0.3, 0.45, 0.55, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8)
 Write-Host ("desktop {0}x{1}: {2} of {3} sample points show the wall (left and right halves drawn by separate devices)" -f $vs.Width, $vs.Height, $lit, $tot)
 $bmp.Dispose()
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
+Write-Host "=== 0.9: touch panel"
+$pair = Invoke-RestMethod -Method Post "$base/panel/pair"
+Write-Host "panel shows code $($pair.code)"
+Invoke-RestMethod -Method Post "$base/api/panels" -ContentType 'application/json' -WebSession $s -Body (@{ code = $pair.code; name = 'CI tablet' } | ConvertTo-Json) | Out-Null
+$pk = (Invoke-RestMethod "$base/panel/pair/$($pair.id)").key
+if (-not $pk) { throw 'panel did not receive its key' }
+$ph = @{ 'X-Panel-Key' = $pk }
+$room = Invoke-RestMethod "$base/api/room" -Headers $ph
+Write-Host "panel sees room '$($room.name)', volume $($room.volume)"
+Invoke-RestMethod -Method Put "$base/api/room" -ContentType 'application/json' -WebSession $s -Body '{"panelPin":"2468"}' | Out-Null
+$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 4999); $listener.Start()
+$btns = @(@{ group = 'Lights'; label = 'All on'; actions = @(@{ kind = 'tcp'; target = '127.0.0.1:4999'; data = 'LIGHTS ON\r' }, @{ kind = 'command'; data = 'STATUS' }) })
+Invoke-RestMethod -Method Put "$base/api/room/buttons" -ContentType 'application/json' -WebSession $s -Body (@{ buttons = $btns } | ConvertTo-Json -Depth 5) | Out-Null
+$bid = (Invoke-RestMethod "$base/api/room" -Headers $ph).buttons[0].id
+$press = Start-Job { param($u, $k) Invoke-RestMethod -Method Post $u -Headers @{ 'X-Panel-Key' = $k } } -ArgumentList "$base/api/room/buttons/$bid", $pk
+$acc = $listener.AcceptTcpClientAsync(); if (-not $acc.Wait(20000)) { $listener.Stop(); throw 'room button never connected' }
+$cl = $acc.Result; $buf = New-Object byte[] 64; $n = $cl.GetStream().Read($buf, 0, 64); $cl.Close(); $listener.Stop()
+$got = [System.Text.Encoding]::ASCII.GetString($buf, 0, $n)
+Write-Host "lighting controller received: $($got.Replace("`r", '\r'))"
+if ($got -ne "LIGHTS ON`r") { throw 'room button did not send the command' }
+$r = $press | Wait-Job | Receive-Job; Write-Host "button result: ok=$($r.ok) $($r.results -join ' | ')"
+try { Invoke-RestMethod -Method Post "$base/api/panel/pin" -Headers $ph -ContentType 'application/json' -Body '{"pin":"1111"}' | Out-Null; throw 'wrong PIN accepted' } catch { if ($_.Exception.Message -eq 'wrong PIN accepted') { throw } }
+Invoke-RestMethod -Method Post "$base/api/panel/pin" -Headers $ph -ContentType 'application/json' -Body '{"pin":"2468"}' | Out-Null
+try { Invoke-RestMethod -Method Post "$base/api/recall" -Headers $ph -ContentType 'application/json' -Body '{"id":"L-ident"}' | Out-Null; throw 'panel recalled a wall layout' } catch { if ($_.Exception.Message -eq 'panel recalled a wall layout') { throw } }
+Write-Host 'panel: room view, button, PIN and limits OK'
+
 Write-Host "=== 0.8: hardware check"
 $hc = Invoke-RestMethod "$base/api/hwcheck" -WebSession $s
 Write-Host "verdict: $($hc.verdict) - $($hc.summary)"

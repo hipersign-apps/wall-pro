@@ -73,6 +73,8 @@ builder.Services.AddSingleton<Health>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
 builder.Services.AddSingleton<Onvif>();
 builder.Services.AddSingleton<Alarms>();
+builder.Services.AddSingleton<Panels>();
+builder.Services.AddSingleton<Devices>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
@@ -610,8 +612,14 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 });
 
 // ---------- meeting room ----------
-object RoomView(bool full) => new
+object RoomView(bool full, bool edit = false) => new
 {
+    volume = full ? store.Settings.MasterVolume : (int?)null, mute = full ? store.Settings.MasterMute : (bool?)null,
+    cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
+        ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
+    screenCount = full ? store.Screens.Count : (int?)null,
+    buttons = full ? store.Settings.RoomButtons.Select(x => new { x.Id, x.Group, x.Label, actions = edit ? x.Actions : null }) : null,
+    panelPin = full ? store.Settings.PanelPinHash.Length > 0 : (bool?)null,
     name = store.Settings.RoomName, wifi = store.Settings.RoomWifi, message = store.Settings.RoomMessage, code = store.Settings.RoomCode,
     urls = Room.HttpsPort > 0 ? Room.LanAddresses().Select(ip => $"https://{ip}:{Room.HttpsPort}/share").ToList() : new List<string>(),
     presenters = room.Presenters.Select(p => new { p.Slot, p.Name, from = full ? p.From : null, since = p.Since.ToString("o") }),
@@ -632,7 +640,7 @@ app.MapGet("/room/info", (HttpContext c, string? t) =>
     c.Response.Headers.CacheControl = "no-store";
     return Results.Ok(RoomView(false));
 });
-app.MapGet("/api/room", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(RoomView(true)) : Deny(Who(c)));
+app.MapGet("/api/room", (HttpContext c) => Who(c) is { Level: >= 1 } a ? Results.Ok(RoomView(true, a.Level >= 2)) : Deny(Who(c)));
 app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
@@ -652,6 +660,12 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
         if (b.TryGetProperty("airplay", out var apo)) { s.RoomAirplay = apo.GetBoolean(); what.Add(s.RoomAirplay ? "AirPlay on" : "AirPlay off"); }
         if (b.TryGetProperty("miracast", out var mco)) { s.RoomMiracast = mco.GetBoolean(); what.Add(s.RoomMiracast ? "Miracast on" : "Miracast off"); }
         if (b.TryGetProperty("airplayCode", out var apc)) { s.RoomAirplayCode = apc.GetBoolean(); what.Add(s.RoomAirplayCode ? "AirPlay asks for the code" : "AirPlay without code"); }
+        if (b.TryGetProperty("panelPin", out var pp) && pp.ValueKind == JsonValueKind.String)
+        {
+            var pin = new string((pp.GetString() ?? "").Where(char.IsDigit).ToArray());
+            if (pin.Length is > 0 and < 4) return Bad("Use a PIN of 4 to 8 digits.");
+            s.PanelPinHash = pin.Length == 0 ? "" : Panels.Hash("pin:" + pin[..Math.Min(8, pin.Length)]); what.Add(pin.Length == 0 ? "panel PIN removed" : "panel PIN");
+        }
     }
     store.SaveSettings(s);
     if (what.Count > 0) store.Log(a, "Room", "Room settings: " + string.Join(", ", what));
@@ -691,6 +705,99 @@ app.MapGet("/share", (HttpContext c) => !c.Request.IsHttps && Room.HttpsPort > 0
     ? Results.Redirect($"https://{c.Request.Host.Host}:{Room.HttpsPort}/share{c.Request.QueryString}")
     : Results.File(Path.Combine(consoleDir, "share.html"), "text/html"));
 app.MapGet("/room", () => Results.File(Path.Combine(consoleDir, "room.html"), "text/html"));
+
+// ---------- 0.9 touch panels and room controls ----------
+app.MapGet("/panel", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "panel.html"), "text/html"); });
+app.MapPost("/panel/pair", (HttpContext c, Panels panels) =>
+{
+    var r = panels.Start(Ip(c));
+    return r == null ? Results.StatusCode(429) : Results.Ok(new { id = r.Value.id, code = r.Value.code });
+});
+app.MapGet("/panel/pair/{id}", (HttpContext c, string id, Panels panels) => { c.Response.Headers.CacheControl = "no-store"; return panels.Poll(id) is object o ? Results.Ok(o) : Results.NotFound(); });
+app.MapGet("/api/panels", (HttpContext c) => Who(c) is { Level: >= 2 }
+    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
+    : Deny(Who(c)));
+app.MapPost("/api/panels", (HttpContext c, JsonElement b, Panels panels) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var name = Clean(Str(b, "name"), 60); if (name.Length == 0) name = "Touch panel " + (store.Panels.Count + 1);
+    var p = panels.Approve(Str(b, "code") ?? "", name, a);
+    return p == null ? Bad("No panel is showing that code. Open /panel on the tablet and type the six digits it shows.") : Results.Ok(new { p.Id, p.Name });
+});
+app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var p = store.Panels.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    var name = Clean(Str(b, "name"), 60); if (name.Length == 0) return Bad("Name the panel.");
+    p.Name = name; store.SavePanel(p); return Results.Ok();
+});
+app.MapDelete("/api/panels/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var p = store.Panels.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    store.DeletePanel(id); store.Log(a, "Room", $"Removed touch panel {p.Name}"); return Results.Ok();
+});
+app.MapPost("/api/panel/pin", (HttpContext c, JsonElement b, Panels panels) =>
+{
+    var a = Who(c); if (a is not { IsPanel: true }) return Deny(a);
+    return panels.CheckPin(a.Id, Str(b, "pin") ?? "") ? Results.Ok(new { ok = true }) : Bad("Wrong PIN.");
+});
+app.MapGet("/api/panel/me", (HttpContext c) => Who(c) is { IsPanel: true } a ? Results.Ok(new { id = a.Id[6..], name = a.Name["Touch panel ".Length..] }) : Deny(Who(c)));
+app.MapDelete("/api/panel/me", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { IsPanel: true }) return Deny(a);
+    store.DeletePanel(a.Id[6..]); store.Log(a, "Room", "Touch panel unpaired itself"); return Results.Ok();
+});
+List<RoomButton>? ParseButtons(JsonElement arr, out string? err)
+{
+    err = null; var list = new List<RoomButton>();
+    if (arr.ValueKind != JsonValueKind.Array) { err = "Send a list of buttons."; return null; }
+    foreach (var x in arr.EnumerateArray().Take(60))
+    {
+        var rb = new RoomButton { Id = Str(x, "id") is string i && i.Length is > 0 and < 40 ? i : Store.NewId("rb"),
+            Group = Str(x, "group") is "Lights" or "Blinds" or "Display" or "Climate" or "Other" ? Str(x, "group")! : "Other",
+            Label = Clean(Str(x, "label"), 40) };
+        if (rb.Label.Length == 0) { err = "Every button needs a label."; return null; }
+        if (x.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array)
+            foreach (var y in acts.EnumerateArray().Take(12))
+            {
+                var da = new DeviceAction { Kind = Str(y, "kind") is "tcp" or "udp" or "serial" or "http" or "wol" or "command" ? Str(y, "kind")! : "tcp",
+                    Target = Clean(Str(y, "target"), 300), Data = (Str(y, "data") ?? "")[..Math.Min(2000, (Str(y, "data") ?? "").Length)],
+                    Method = Str(y, "method") is "POST" or "PUT" ? Str(y, "method")! : "GET",
+                    Baud = y.TryGetProperty("baud", out var bd) && bd.ValueKind == JsonValueKind.Number ? Math.Clamp(bd.GetInt32(), 300, 921600) : 9600,
+                    DelayMs = y.TryGetProperty("delayMs", out var dm) && dm.ValueKind == JsonValueKind.Number ? Math.Clamp(dm.GetInt32(), 0, 10000) : 0 };
+                if (da.Kind != "command" && da.Target.Length == 0) { err = $"\"{rb.Label}\": a step has no address."; return null; }
+                rb.Actions.Add(da);
+            }
+        if (rb.Actions.Count == 0) { err = $"\"{rb.Label}\" does nothing yet: add at least one step."; return null; }
+        list.Add(rb);
+    }
+    return list;
+}
+app.MapPut("/api/room/buttons", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var list = ParseButtons(b.ValueKind == JsonValueKind.Object && b.TryGetProperty("buttons", out var bb) ? bb : b, out var err);
+    if (list == null) return Bad(err!);
+    store.Settings.RoomButtons = list; store.SaveSettings(store.Settings);
+    store.Log(a, "Room", $"Room control buttons saved ({list.Count})");
+    return Results.Ok(RoomView(true, true));
+});
+app.MapPost("/api/room/buttons/test", async (HttpContext c, JsonElement b, Devices devices) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var list = ParseButtons(JsonDocument.Parse($"[{{\"label\":\"Test\",\"actions\":[{b.GetRawText()}]}}]").RootElement, out var err);
+    if (list == null) return Bad(err!);
+    try { return Results.Ok(new { result = await devices.Run(list[0].Actions[0], a) }); }
+    catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/room/buttons/{id}", async (HttpContext c, string id, Devices devices) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var btn = store.Settings.RoomButtons.FirstOrDefault(x => x.Id == id); if (btn == null) return Results.NotFound();
+    var res = await devices.Press(btn, a);
+    return Results.Ok(new { ok = !res.Any(r => r.StartsWith("failed")), results = res });
+});
 // The Hipersign Share Android app, installed with Wall Pro ({app}\android), served to phones from the share page.
 var apkPath = app.Configuration["SharePath"] ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignShare.apk"));
 app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath), size = File.Exists(apkPath) ? new FileInfo(apkPath).Length : 0 }));

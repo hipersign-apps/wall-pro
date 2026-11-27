@@ -195,6 +195,22 @@ public class Auth
                 };
             }
         }
+        // 0.9: a paired touch panel acts as an operator limited to the room: its camera, the main wall, no layouts.
+        var pk = ctx.Request.Headers["X-Panel-Key"].ToString();
+        if (!string.IsNullOrEmpty(pk))
+        {
+            var h = Panels.Hash(pk);
+            var p = _store.Panels.FirstOrDefault(x => CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(x.KeyHash), System.Text.Encoding.ASCII.GetBytes(h)));
+            if (p == null) return null;
+            if (p.LastSeen == null || DateTime.UtcNow - p.LastSeen > TimeSpan.FromMinutes(5))
+            { p.LastSeen = DateTime.UtcNow; p.Ip = ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString(); _store.SavePanel(p); }
+            var cam = _store.Settings.RoomCamera;
+            return new Actor("panel:" + p.Id, "Touch panel " + p.Name, Roles.Operator)
+            {
+                Srcs = cam == null ? new HashSet<string>() : new HashSet<string> { cam },
+                Lays = new HashSet<string>(), WallIds = new HashSet<string> { "main" }, IsPanel = true
+            };
+        }
         var key = ctx.Request.Headers["X-Api-Key"].ToString();
         if (!string.IsNullOrEmpty(key) && CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.UTF8.GetBytes(key), System.Text.Encoding.UTF8.GetBytes(_store.Settings.ApiKey)))

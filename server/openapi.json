@@ -1428,6 +1428,181 @@
     }
    }
   },
+  "/api/room/buttons": {
+   "put": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Save the room control buttons",
+    "description": "Buttons for the touch panel: `group` (Lights, Blinds, Display, Climate, Other), `label`, and `actions`, each with `kind` (tcp, udp, serial, http, wol, command), `target`, `data` (\\r \\n \\xHH escapes), `method`, `baud`, `delayMs`.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "example": {
+        "buttons": [
+         {
+          "group": "Lights",
+          "label": "All on",
+          "actions": [
+           {
+            "kind": "tcp",
+            "target": "192.168.1.60:23",
+            "data": "LIGHTS ON\\r"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/buttons/{id}": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Press a room control button",
+    "description": "Runs its steps in order; `results` has one line per step.\n\nNeeds: **Operator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/panels": {
+   "get": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Touch panels",
+    "description": "Paired panels with address and last seen.\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Pair a touch panel",
+    "description": "`code` = the six digits the panel shows at /panel, `name`.\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/panels/{id}": {
+   "delete": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Remove a touch panel",
+    "description": "It returns to its pairing screen.\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/hwcheck": {
    "get": {
     "tags": [

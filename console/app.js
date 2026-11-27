@@ -613,6 +613,18 @@ const ACT = {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `wallpro-hardware-check-${r.machine}.txt`; a.click();
     };
   },
+  panelpair: () => modal('Pair a touch panel', `<p class="muted" style="margin:0">On the tablet, open <b>/panel</b> on this controller's address. It shows a six-digit code.</p>
+    <label class="f"><span>Code shown on the panel</span><input type="text" id="ppC" inputmode="numeric" maxlength="7" autocomplete="off" style="font-size:22px;letter-spacing:.2em"></label>
+    <label class="f"><span>Name</span><input type="text" id="ppN" maxlength="60" placeholder="Boardroom table"></label>`,
+    async () => { const r = await api('POST', '/api/panels', { code: $('#ppC').value, name: $('#ppN').value }); toast(r.name + ' paired'); loadPanels(); }, 'Pair'),
+  panelren: (id, b) => modal('Rename panel', `<label class="f"><span>Name</span><input type="text" id="prN" maxlength="60" value="${esc(b.dataset.name)}"></label>`,
+    async () => { await api('PUT', '/api/panels/' + b.dataset.id, { name: $('#prN').value }); loadPanels(); }),
+  paneldel: (id, b) => modal('Remove ' + b.dataset.name + '?', '<p style="margin:0">The tablet goes back to its pairing screen and can be paired again.</p>',
+    async () => { await api('DELETE', '/api/panels/' + b.dataset.id); toast('Panel removed'); loadPanels(); }, 'Remove'),
+  rbadd: () => rbModal(null),
+  rbedit: (id) => rbModal(+id),
+  rbdel: (id) => { const bs = U.roomButtons.slice(), x = bs[+id]; modal('Delete ' + x.label + '?', '<p style="margin:0">The button disappears from the touch panels.</p>', async () => { bs.splice(+id, 1); await saveButtons(bs); }, 'Delete'); },
+  rbpress: async (id) => { try { const r = await api('POST', '/api/room/buttons/' + id); toast(r.ok ? 'Done: ' + r.results.join('; ') : r.results.join('; ')); } catch (e) { fail(e); } },
   restart: async () => { try { await api('POST', '/api/engine/restart'); toast('Restarting the wall engine…'); } catch (e) { fail(e); } },
   copy: (id, b) => copy(b.dataset.txt), apirun: (id, b) => runApi(b.dataset.txt),
   csv: () => { const rows = [['Time', 'User', 'Category', 'Event', 'Result'], ...LOGS.map(l => [l.t, l.user, l.cat, l.ev, l.res])]; download('wallpro-log.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n'), 'text/csv'); },
@@ -896,8 +908,87 @@ async function renderRoom(v) {
     <label class="f"><span>Switch the screens off after this many idle minutes (0 = never)</span><input type="number" id="rZ" min="0" max="720" value="${R.sleepMin || 0}"${ed ? '' : ' disabled'}></label>
     ${(D.screens || []).length ? '' : '<span class="muted" style="font-size:12.5px">Screen power needs the screens set up under Displays → Screen power.</span>'}
     ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
-  </form></div>`;
+  </form></div>
+  ${ed ? `<div class="two">
+  <div class="panel card"><h3>Touch panels</h3>
+    <p class="muted" style="margin:0">A tablet or touch screen in the room runs sharing, layouts, the camera, sound, screens, lights and blinds. On the tablet's browser open ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">${esc(u.replace(/\/$/, ''))}/panel</code>`).join('') || '<code class="k">http://&lt;this PC&gt;:8080/panel</code>'}, then pair it here with the code it shows.</p>
+    <div id="panelsT" class="scroll"><span class="muted">Loading…</span></div>
+    <div class="row"><button class="btn pri" data-act="panelpair">Pair a panel</button></div>
+    <form class="row" id="pinf" style="align-items:flex-end"><label class="f" style="flex:1;margin:0"><span>PIN for the panels' settings (4 to 8 digits${R.panelPin ? '; a PIN is set' : '; none set, so the settings button is hidden'})</span><input type="password" inputmode="numeric" id="pinV" maxlength="8" autocomplete="new-password" placeholder="${R.panelPin ? '••••' : 'e.g. 4321'}"></label><button class="btn">Set PIN</button>${R.panelPin ? '<button type="button" class="btn" id="pinRm">Remove</button>' : ''}</form>
+  </div>
+  <div class="panel card"><h3>Room controls</h3>
+    <p class="muted" style="margin:0">Buttons on the touch panel for lights, blinds, projector screens, air conditioning and anything else that takes a network, serial or web command.</p>
+    <div id="rbT">${roomButtonsTable(R.buttons || [])}</div>
+    <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
+  </div></div>` : ''}`;
+  U.roomButtons = R.buttons || [];
+  if (ed) {
+    loadPanels();
+    $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
+    const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
+  }
   const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+}
+
+// ---------- 0.9 touch panels and room controls ----------
+const RB_GROUPS = ['Lights', 'Blinds', 'Display', 'Climate', 'Other'];
+const RB_KINDS = { tcp: 'Network (TCP)', udp: 'Network (UDP)', serial: 'Serial port (RS232)', http: 'Web address (HTTP)', wol: 'Wake-on-LAN', command: 'Wall Pro command' };
+const rbStep = a => a.kind === 'command' ? `Command <code class="k">${esc(a.data)}</code>` : a.kind === 'wol' ? `Wake ${esc(a.target)}` : a.kind === 'http' ? `${esc(a.method)} ${esc(a.target)}` : `${RB_KINDS[a.kind]} ${esc(a.target)}${a.kind === 'serial' ? ' @' + a.baud : ''}: <code class="k">${esc(a.data)}</code>`;
+function roomButtonsTable(bs) {
+  if (!bs.length) return '<p class="muted" style="margin:0">No buttons yet.</p>';
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Group</th><th>Button</th><th>Does</th><th></th></tr></thead><tbody>${bs.map((b, i) => `<tr><td>${esc(b.group)}</td><td><b>${esc(b.label)}</b></td><td class="small">${(b.actions || []).map(a => (a.delayMs ? `<span class="muted">wait ${a.delayMs / 1000}s, </span>` : '') + rbStep(a)).join('<br>')}</td><td class="nowrap"><button class="btn sm" data-act="rbpress" data-id="${esc(b.id)}">Press</button><button class="btn sm" data-act="rbedit" data-id="${i}">Edit</button><button class="btn sm" data-act="rbdel" data-id="${i}">Delete</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+async function loadPanels() {
+  const t = $('#panelsT'); if (!t) return;
+  try {
+    const ps = await api('GET', '/api/panels');
+    const ago = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 6 ? 'online' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(d).toLocaleDateString(); };
+    t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Rename</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted" style="margin:0">No panels paired yet.</p>';
+  } catch (e) { t.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+}
+function rbStepRow(a, i) {
+  return `<div class="rbstep" data-i="${i}"><div class="g2"><label class="f"><span>Step ${i + 1}</span><select data-f="kind">${Object.entries(RB_KINDS).map(([k, l]) => `<option value="${k}"${a.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f" data-show="tcp udp serial http wol"><span data-lbl>Address</span><input type="text" data-f="target" value="${esc(a.target || '')}"></label></div>
+    <div class="g2"><label class="f" data-show="http"><span>Method</span><select data-f="method">${['GET', 'POST', 'PUT'].map(m => `<option${a.method === m ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
+    <label class="f" data-show="serial"><span>Speed (baud)</span><input type="number" data-f="baud" value="${a.baud || 9600}" min="300" max="921600"></label></div>
+    <label class="f" data-show="tcp udp serial http command"><span data-dlbl>Send</span><input type="text" data-f="data" value="${esc(a.data || '')}" spellcheck="false" style="font-family:ui-monospace,monospace"></label>
+    <div class="row"><label class="f" style="margin:0;width:170px"><span>Wait before (seconds)</span><input type="number" data-f="delay" value="${(a.delayMs || 0) / 1000}" min="0" max="10" step="0.5"></label><span class="sp"></span><span class="muted small" data-res></span><button type="button" class="btn sm" data-test>Test</button><button type="button" class="btn sm" data-rm>Remove step</button></div></div>`;
+}
+function rbModal(idx) {
+  const bs = U.roomButtons.slice(), b = idx == null ? { group: 'Lights', label: '', actions: [{ kind: 'tcp', target: '', data: '', method: 'GET', baud: 9600, delayMs: 0 }] } : JSON.parse(JSON.stringify(bs[idx]));
+  modal(idx == null ? 'Add room control button' : 'Edit ' + b.label, `<div class="g2"><label class="f"><span>Group on the panel</span><select id="rbG">${RB_GROUPS.map(g => `<option${b.group === g ? ' selected' : ''}>${g}</option>`).join('')}</select></label>
+    <label class="f"><span>Label on the button</span><input type="text" id="rbL" value="${esc(b.label)}" maxlength="40" placeholder="All lights on"></label></div>
+    <div id="rbSteps"></div><div class="row"><button type="button" class="btn sm" id="rbAddS">Add a step</button></div>
+    <p class="muted" style="margin:0;font-size:12.5px">Write control characters as \\r (carriage return), \\n (line feed) or \\xHH (any byte), as in the equipment's manual. For a web address with a password write http://user:password@host/…</p>`, async () => {
+      const nb = { id: b.id, group: $('#rbG').value, label: $('#rbL').value.trim(), actions: readSteps() };
+      if (idx == null) bs.push(nb); else bs[idx] = nb;
+      await saveButtons(bs);
+    });
+  const box = $('#rbSteps');
+  const draw = acts => {
+    box.innerHTML = acts.map(rbStepRow).join('');
+    box.querySelectorAll('.rbstep').forEach(st => {
+      const kind = st.querySelector('[data-f=kind]'), upd = () => {
+        st.querySelectorAll('[data-show]').forEach(e => e.hidden = !e.dataset.show.split(' ').includes(kind.value));
+        st.querySelector('[data-lbl]').textContent = { tcp: 'Address (host:port)', udp: 'Address (host:port)', serial: 'Port (COM3)', http: 'Web address', wol: 'MAC address' }[kind.value] || 'Address';
+        st.querySelector('[data-dlbl]').textContent = kind.value === 'command' ? 'Command (as on Telnet, e.g. SCREENS ON)' : kind.value === 'http' ? 'Body (for POST or PUT)' : 'Send';
+      };
+      kind.onchange = upd; upd();
+      st.querySelector('[data-rm]').onclick = () => { const a = readSteps(); a.splice(+st.dataset.i, 1); draw(a.length ? a : [{ kind: 'tcp', target: '', data: '' }]); };
+      st.querySelector('[data-test]').onclick = async () => {
+        const res = st.querySelector('[data-res]'); res.textContent = 'Sending…';
+        try { const r = await api('POST', '/api/room/buttons/test', { ...readSteps()[+st.dataset.i], delayMs: 0 }); res.textContent = r.result; } catch (e) { res.textContent = e.message; }
+      };
+    });
+  };
+  const readSteps = () => [...box.querySelectorAll('.rbstep')].map(st => { const v = n => st.querySelector(`[data-f=${n}]`).value; return { kind: v('kind'), target: v('target').trim(), data: v('data'), method: v('method'), baud: +v('baud') || 9600, delayMs: Math.round((+v('delay') || 0) * 1000) }; });
+  draw(b.actions);
+  $('#rbAddS').onclick = () => draw([...readSteps(), { kind: readSteps().slice(-1)[0]?.kind || 'tcp', target: readSteps().slice(-1)[0]?.target || '', data: '', method: 'GET', baud: 9600, delayMs: 0 }]);
+}
+async function saveButtons(bs) {
+  const r = await api('PUT', '/api/room/buttons', { buttons: bs });
+  U.roomButtons = r.buttons || []; const t = $('#rbT'); if (t) t.innerHTML = roomButtonsTable(U.roomButtons); toast('Room controls saved');
 }
 
 // ---------- audio ----------
