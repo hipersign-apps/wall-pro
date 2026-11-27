@@ -138,8 +138,10 @@ void applyMode(const Scene& sc) {
     g_full = false;
     g_mode = want;
     if (want == "span") {
+        g_r.setSpan(true);
         spanWindows();
     } else {
+        g_r.setSpan(false);
         destroyExtraWindows();
         RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
         int w = std::min(1280, int(wa.right - wa.left) - 80), h = w * 9 / 16 + 40;
@@ -166,6 +168,15 @@ json outputs() {
             {"w", mi.rcMonitor.right - mi.rcMonitor.left}, {"h", mi.rcMonitor.bottom - mi.rcMonitor.top}, {"primary", (mi.dwFlags & MONITORINFOF_PRIMARY) != 0}});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&a));
+    // Testing several walls on a one-screen machine: WALLPRO_SPLIT_TEST=1 reports its left and right halves as two outputs.
+    char env[8] = "";
+    if (a.size() == 1 && GetEnvironmentVariableA("WALLPRO_SPLIT_TEST", env, sizeof env) && env[0] == '1') {
+        json m = a[0]; const int w = m["w"].get<int>() / 2;
+        json l = m, r = m;
+        l["name"] = m["name"].get<std::string>() + "-L"; l["w"] = w;
+        r["name"] = m["name"].get<std::string>() + "-R"; r["x"] = m["x"].get<int>() + w; r["w"] = m["w"].get<int>() - w; r["primary"] = false;
+        a = json::array({l, r});
+    }
     return a;
 }
 
@@ -262,8 +273,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 applyMode(scene);
                 logLine("Layout: " + scene.layout + " (" + std::to_string(scene.windows.size()) + " windows)");
             } else if (type == "snapshot") {
-                auto jpg = g_r.snapshot(scene, m.value("width", 960));
-                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}});
+                auto jpg = g_r.snapshotWall(scene, m.value("wall", std::string()), m.value("width", 960));
+                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}});
             } else if (type == "input" && m.contains("src")) {
                 g_r.input(parseSourceDef(m["src"], scene.audioOut), m.value("events", json::array()));
             } else if (type == "srcsnap" && m.contains("src")) {

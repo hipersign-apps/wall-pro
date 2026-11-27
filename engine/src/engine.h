@@ -105,6 +105,12 @@ struct Scene {
     std::string audioOut;           // render endpoint id; empty = Windows default
     double width() const { return double(cols) * dw; }
     double height() const { return double(rows) * dh; }
+    // 0.8 several walls: where this wall sits on the desktop (desktop pixels; w = 0 means the whole desktop),
+    // and the other walls driven by the same engine, each with its own layout and region.
+    std::string wallId;
+    RECT region{0, 0, 0, 0};
+    std::vector<Scene> walls;
+    bool hasRegion() const { return region.right > region.left && region.bottom > region.top; }
 };
 Scene parseScene(const json& j);
 SourceDef parseSourceDef(const json& j, const std::string& audioOut);
@@ -207,6 +213,12 @@ public:
     // An empty list goes back to one window. Returns a short description for the log.
     std::string setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras);
     LUID adapterLuid() const { return luid_; }
+    void setSpan(bool on) { span_ = on; }
+    // Snapshot of one wall (its own layout, its own size); empty id = the main wall.
+    std::vector<uint8_t> snapshotWall(const Scene& sc, const std::string& wallId, int width) {
+        for (const Scene& w : sc.walls) if (w.wallId == wallId) return snapshot(w, width);
+        return snapshot(sc, width);
+    }
     json surfaces() const;
     void resize();
     // Draws the scene into the window and presents. Returns false if the device was lost.
@@ -246,6 +258,8 @@ private:
     RECT primaryRect_{}, wallRect_{};
     LUID luid_{};
     bool drawSurface(Surface* s, const Scene& sc, bool linkUp);
+    void drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz);
+    bool span_ = false;
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
     void drawDecor(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);  // label and border, always upright

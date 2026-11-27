@@ -210,14 +210,14 @@ public class Commands
                 return $"OK engine={(_link.Connected ? "running" : "stopped")} fps={fps} wall=\"{_store.Wall.Name}\" layout=\"{lay?.Name}\" windows={lay?.Wins.Count ?? 0}";
             }
             case "LAYOUTS":
-                return string.Join("\n", _store.Layouts.Where(l => who.CanLayout(l.Id)).Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(l.Id == _store.Settings.OnWall ? "  <- on wall" : "")}"));
+                return string.Join("\n", _store.Layouts.Where(l => who.CanLayout(l.Id) && who.CanWall(l.WallId)).Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(_store.ExtraWalls.Count > 0 ? $" [{_store.WallOf(l).Name}]" : "")}{(_store.IsOnAnyWall(l.Id) ? "  <- on wall" : "")}"));
             case "SOURCES":
                 return string.Join("\n", _store.Sources.Where(s => who.CanSource(s.Id)).Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
             case "RECALL":
             {
                 if (who.Level < 1) return "ERR NotAllowed";
                 var q = string.Join(' ', args);
-                var mine = _store.Layouts.Where(l => who.CanLayout(l.Id)).ToList();
+                var mine = _store.Layouts.Where(l => who.CanLayout(l.Id) && who.CanWall(l.WallId)).ToList();
                 var lay = int.TryParse(q, out var n) && n >= 1 && n <= mine.Count ? mine[n - 1]
                     : mine.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
                       ?? mine.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));

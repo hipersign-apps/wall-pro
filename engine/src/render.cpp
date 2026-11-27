@@ -96,6 +96,7 @@ void Renderer::applyAudio(const Scene& sc) {
     // A source plays sound when at least one of its windows has audio on and the master is not muted.
     std::map<std::string, bool> want;
     for (const WinDef& w : sc.windows) if (w.audio) want[shown(w).id] = true;
+    for (const Scene& x : sc.walls) for (const WinDef& w : x.windows) if (w.audio) want[shown(w).id] = true;
     const double level = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
     for (auto& [id, sl] : slots_)
         if (sl.live) sl.live->setAudio(!sc.masterMute && want.count(id) > 0, level);
@@ -111,6 +112,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
             if (now - it->second < 20) { ++it; continue; }
             bool onWall = false;
             for (auto& w : sc.windows) { if (w.src.id == it->first) onWall = true; for (auto& c : w.src.items) if (c.id == it->first) onWall = true; }
+            for (auto& x : sc.walls) for (auto& w : x.windows) if (w.src.id == it->first) onWall = true;
             for (auto& w : sc.watch) if (w.id == it->first) onWall = true;
             if (!onWall) slots_.erase(it->first);
             it = sideUse_.erase(it);
@@ -124,7 +126,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
     D2D1_SIZE_F sz = extras_.empty() ? target_->GetSize() : wallSize_;
-    drawScene(dc_.get(), sc, sz, false);
+    drawWalls(dc_.get(), sc, sz);
     if (fading_) {
         const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
         if (t >= 1.0) { fading_ = false; fadeFrom_ = Scene(); dropSourcesNotIn(sc); }
@@ -153,6 +155,26 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
 }
 
+// Several walls on one engine: each wall is drawn into its own part of the desktop. In the preview window (or
+// when no wall has a region) the main wall fills the target as before.
+void Renderer::drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz) {
+    if (!span_ || (!sc.hasRegion() && sc.walls.empty())) { drawScene(dc, sc, sz, false); return; }
+    const D2D1_MATRIX_3X2_F surf = base_;
+    auto one = [&](const Scene& w) {
+        RECT r = w.hasRegion() ? w.region : wallRect_;
+        const float x = float(r.left - wallRect_.left), y = float(r.top - wallRect_.top), rw = float(r.right - r.left), rh = float(r.bottom - r.top);
+        dc->SetTransform(surf);
+        dc->PushAxisAlignedClip(D2D1::RectF(x, y, x + rw, y + rh), D2D1_ANTIALIAS_MODE_ALIASED);
+        base_ = D2D1::Matrix3x2F::Translation(x, y) * surf;
+        drawScene(dc, w, D2D1::SizeF(rw, rh), false);
+        base_ = surf;
+        dc->SetTransform(surf);
+        dc->PopAxisAlignedClip();
+    };
+    one(sc);
+    for (const Scene& w : sc.walls) one(w);
+}
+
 bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
     (void)linkUp;
     if (!s->target) return true;
@@ -162,7 +184,7 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
     s->dc->BeginDraw();
     s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
     s->dc->Clear(D2D1::ColorF(0, 0, 0, 1));
-    drawScene(s->dc.get(), sc, wallSize_, false);
+    drawWalls(s->dc.get(), sc, wallSize_);
     if (fading_) {
         const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
         if (t < 1.0) {
@@ -363,7 +385,10 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     return sl;
 }
 
-void Renderer::dropSourcesNotIn(const Scene& sc) {
+void Renderer::dropSourcesNotIn(const Scene& scIn) {
+    // Every wall's windows count as in use.
+    Scene sc = scIn;
+    for (const Scene& w : scIn.walls) { sc.windows.insert(sc.windows.end(), w.windows.begin(), w.windows.end()); sc.watch.insert(sc.watch.end(), w.watch.begin(), w.watch.end()); }
     for (auto it = cycleState_.begin(); it != cycleState_.end();) {
         bool used = false;
         for (auto& w : sc.windows) if (w.src.id == it->first) used = true;

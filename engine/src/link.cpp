@@ -139,5 +139,17 @@ Scene parseScene(const json& j) {
         }
         std::stable_sort(s.windows.begin(), s.windows.end(), [](const WinDef& a, const WinDef& b) { return a.z < b.z; });
     }
+    s.wallId = str(j, "wallId");
+    if (auto r = j.find("region"); r != j.end() && r->is_object()) {
+        s.region.left = LONG(num(*r, "x")); s.region.top = LONG(num(*r, "y"));
+        s.region.right = s.region.left + LONG(num(*r, "w")); s.region.bottom = s.region.top + LONG(num(*r, "h"));
+    }
+    if (auto ws = j.find("walls"); ws != j.end() && ws->is_array())
+        for (const json& w : *ws) if (w.is_object() && s.walls.size() < 16) {
+            json sub = w; sub["audio"] = j.value("audio", json::object());   // one sound output for the whole engine
+            Scene x = parseScene(sub);
+            x.walls.clear();
+            if (x.hasRegion()) s.walls.push_back(std::move(x));
+        }
     return s;
 }

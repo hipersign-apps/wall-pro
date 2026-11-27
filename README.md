@@ -101,6 +101,10 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   alert. They put a layout on the wall (the previous one returns when cleared), outline sources in blinking red,
   switch screens on, run control commands and send the alert email/webhook/SNMP trap. Acknowledge, clear, clear
   after N seconds, priorities.
+- **0.8 Several walls:** one controller drives several walls, each on its own outputs (Displays page: Add another
+  wall, tick its outputs; the main wall takes every output nobody else uses), with its own layouts, live view,
+  snapshots and on-wall layout. A wall switcher sits in the top bar. Users and directory groups can be limited
+  to chosen walls. Recall, schedules, tours and alarms put a layout on its own wall.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.

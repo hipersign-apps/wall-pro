@@ -16,6 +16,15 @@ public class Store
     public string MediaDir { get; }
 
     public Wall Wall { get; private set; } = new();
+    /// <summary>0.8: other walls driven by this controller (the main wall is <see cref="Wall"/>).</summary>
+    public List<Wall> ExtraWalls { get; private set; } = new();
+    public IEnumerable<Wall> Walls => new[] { Wall }.Concat(ExtraWalls);
+    public Wall WallById(string? id) => string.IsNullOrEmpty(id) || id == "main" ? Wall : ExtraWalls.FirstOrDefault(w => w.Id == id) ?? Wall;
+    public Wall WallOf(Layout l) => WallById(l.WallId);
+    public string? OnWallOf(string? wallId) => string.IsNullOrEmpty(wallId) || wallId == "main" ? Settings.OnWall : ExtraWalls.FirstOrDefault(w => w.Id == wallId)?.OnWall;
+    public Layout? OnWallLayoutOf(string? wallId) { var id = OnWallOf(wallId); return Layouts.FirstOrDefault(l => l.Id == id) ?? Layouts.FirstOrDefault(l => SameWall(l.WallId, wallId)); }
+    public static bool SameWall(string? a, string? b) => (string.IsNullOrEmpty(a) ? "main" : a) == (string.IsNullOrEmpty(b) ? "main" : b);
+    public bool IsOnAnyWall(string layoutId) => Settings.OnWall == layoutId || ExtraWalls.Any(w => w.OnWall == layoutId);
     public Settings Settings { get; private set; } = new();
     public List<Source> Sources { get; private set; } = new();
     public List<Layout> Layouts { get; private set; } = new();
@@ -84,7 +93,10 @@ public class Store
             var kind = r.GetString(0); var json = r.GetString(2);
             switch (kind)
             {
-                case "wall": Wall = JsonSerializer.Deserialize<Wall>(json, Json.Opts)!; break;
+                case "wall":
+                    var wl = JsonSerializer.Deserialize<Wall>(json, Json.Opts)!;
+                    if (r.GetString(1) == "main") { wl.Id = "main"; Wall = wl; } else { wl.Id = r.GetString(1); ExtraWalls.Add(wl); }
+                    break;
                 case "settings": Settings = JsonSerializer.Deserialize<Settings>(json, Json.Opts)!; break;
                 case "source": Sources.Add(JsonSerializer.Deserialize<Source>(json, Json.Opts)!); break;
                 case "layout": Layouts.Add(JsonSerializer.Deserialize<Layout>(json, Json.Opts)!); break;
@@ -125,7 +137,25 @@ public class Store
     /// <summary>Tells listeners (consoles, the engine link) that something changed without saving anything.</summary>
     public void Touch(string what) => Done(what);
 
-    public void SaveWall(Wall w) { lock (_lock) { Wall = w; Put("wall", "main", w); } Done("wall"); }
+    public void SaveWall(Wall w)
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(w.Id) || w.Id == "main") { w.Id = "main"; Wall = w; Put("wall", "main", w); }
+            else { Upsert(ExtraWalls, w, x => x.Id); Put("wall", w.Id, w); }
+        }
+        Done("wall");
+    }
+    public void DeleteWall(string id)
+    {
+        if (id == "main") return;
+        lock (_lock)
+        {
+            ExtraWalls.RemoveAll(w => w.Id == id); Del("wall", id);
+            foreach (var l in Layouts.Where(l => l.WallId == id).ToList()) { Layouts.Remove(l); Del("layout", l.Id); foreach (var s in Schedules.Where(s => s.Lay == l.Id).ToList()) { Schedules.Remove(s); Del("schedule", s.Id); } }
+        }
+        Done("wall"); Done("layouts");
+    }
     /// <summary>A manual recall ends a running layout tour, so the operator's choice stays on the wall.</summary>
     public void StopTour(Actor who)
     {
@@ -134,7 +164,18 @@ public class Store
         Log(who, "Layout", "Layout tour stopped");
     }
     public void SaveSettings(Settings s) { lock (_lock) { Settings = s; Put("settings", "main", s); } Done("settings"); }
-    public void SetOnWall(string layoutId) { lock (_lock) { Settings.OnWall = layoutId; Put("settings", "main", Settings); } Done("onwall"); }
+    /// <summary>Puts a layout on its own wall (the main wall's choice lives in the settings, the others' on the wall).</summary>
+    public void SetOnWall(string layoutId)
+    {
+        lock (_lock)
+        {
+            var l = Layouts.FirstOrDefault(x => x.Id == layoutId);
+            var extra = l == null || string.IsNullOrEmpty(l.WallId) || l.WallId == "main" ? null : ExtraWalls.FirstOrDefault(w => w.Id == l.WallId);
+            if (extra != null) { extra.OnWall = layoutId; Put("wall", extra.Id, extra); }
+            else { Settings.OnWall = layoutId; Put("settings", "main", Settings); }
+        }
+        Done("onwall");
+    }
 
     public void SaveSource(Source s) { lock (_lock) { Upsert(Sources, s, x => x.Id); Put("source", s.Id, s); } Done("sources"); }
     public void DeleteSource(string id)
@@ -185,7 +226,7 @@ public class Store
         if (i >= 0) list[i] = item; else list.Add(item);
     }
 
-    public Layout? OnWallLayout => Layouts.FirstOrDefault(l => l.Id == Settings.OnWall) ?? Layouts.FirstOrDefault();
+    public Layout? OnWallLayout => Layouts.FirstOrDefault(l => l.Id == Settings.OnWall) ?? Layouts.FirstOrDefault(l => SameWall(l.WallId, "main"));
 
     // ---------- event log ----------
     public void Log(Actor who, string cat, string ev, string res = "OK")
@@ -219,13 +260,15 @@ public class Store
     }
 
     // ---------- backup ----------
-    public object Export() => new { version = 1, wall = Wall, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens, groups = Groups, alarms = AlarmRules };
+    public object Export() => new { version = 1, wall = Wall, walls = ExtraWalls, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens, groups = Groups, alarms = AlarmRules };
 
     public void Import(JsonElement doc)
     {
         lock (_lock)
         {
-            if (doc.TryGetProperty("wall", out var w)) { Wall = w.Deserialize<Wall>(Json.Opts)!; Put("wall", "main", Wall); }
+            if (doc.TryGetProperty("wall", out var w)) { Wall = w.Deserialize<Wall>(Json.Opts)!; Wall.Id = "main"; Put("wall", "main", Wall); }
+            if (doc.TryGetProperty("walls", out var ws))
+            { foreach (var x in ExtraWalls) Del("wall", x.Id); ExtraWalls = ws.Deserialize<List<Wall>>(Json.Opts)!; foreach (var x in ExtraWalls) Put("wall", x.Id, x); }
             if (doc.TryGetProperty("sources", out var s))
             { foreach (var x in Sources) Del("source", x.Id); Sources = s.Deserialize<List<Source>>(Json.Opts)!; foreach (var x in Sources) Put("source", x.Id, x); }
             if (doc.TryGetProperty("layouts", out var l))

@@ -15,7 +15,14 @@ public static class Json
 /// <summary>The video wall: a grid of identical displays.</summary>
 public class Wall
 {
+    /// <summary>0.8 several walls: "main" for the first wall; other walls get their own id.</summary>
+    public string Id { get; set; } = "main";
     public string Name { get; set; } = "Main wall";
+    /// <summary>0.8: the controller outputs (Windows display names such as \\.\DISPLAY5) this wall uses. Empty on the main
+    /// wall = every output not used by another wall.</summary>
+    public List<string> Monitors { get; set; } = new();
+    /// <summary>0.8: the layout on this wall (other walls; the main wall keeps it in Settings.OnWall).</summary>
+    public string? OnWall { get; set; }
     public int Cols { get; set; } = 2;
     public int Rows { get; set; } = 2;
     public int Dw { get; set; } = 1920;
@@ -119,6 +126,8 @@ public class Win
 public class Layout
 {
     public string Id { get; set; } = "";
+    /// <summary>0.8: the wall this layout is for (null = the main wall).</summary>
+    public string? WallId { get; set; }
     public string Name { get; set; } = "";
     public string Desc { get; set; } = "";
     public List<Win> Wins { get; set; } = new();
@@ -187,6 +196,8 @@ public class User
     /// <summary>0.8: sources and layouts this person may use (null = all). Administrators always have all.</summary>
     public List<string>? Sources { get; set; }
     public List<string>? Layouts { get; set; }
+    /// <summary>0.8: walls this person may control (null = all).</summary>
+    public List<string>? Walls { get; set; }
     /// <summary>0.8: "local" (password here) or "directory" (Active Directory / LDAP; rights from directory groups).</summary>
     public string Kind { get; set; } = "local";
     /// <summary>0.8: two-step sign-in (authenticator app): the protected secret, and whether it is switched on.</summary>
@@ -204,6 +215,7 @@ public class AccessGroup
     public string Role { get; set; } = Roles.Operator;
     public List<string>? Sources { get; set; }
     public List<string>? Layouts { get; set; }
+    public List<string>? Walls { get; set; }
 }
 
 public class Settings
@@ -329,11 +341,13 @@ public record Actor(string Id, string Name, string Role)
     /// <summary>0.8: sources and layouts this caller may use; null = all (administrators always all).</summary>
     public IReadOnlySet<string>? Srcs { get; init; }
     public IReadOnlySet<string>? Lays { get; init; }
+    public IReadOnlySet<string>? WallIds { get; init; }
+    public bool CanWall(string? id) => Level >= 3 || WallIds == null || WallIds.Contains(string.IsNullOrEmpty(id) ? "main" : id);
     /// <summary>0.8: signed in, but two-step sign-in must be set up before anything else.</summary>
     public bool Needs2fa { get; init; }
     public bool CanSource(string id) => Level >= 3 || Srcs == null || Srcs.Contains(id);
     public bool CanLayout(string id) => Level >= 3 || Lays == null || Lays.Contains(id);
-    public bool Restricted => Level < 3 && (Srcs != null || Lays != null);
+    public bool Restricted => Level < 3 && (Srcs != null || Lays != null || WallIds != null);
     public static readonly Actor System = new("system", "System", Roles.Admin);
 }
 

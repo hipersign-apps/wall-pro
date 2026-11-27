@@ -32,6 +32,9 @@
    "name": "Sources"
   },
   {
+   "name": "Walls"
+  },
+  {
    "name": "Cameras"
   },
   {
@@ -1425,6 +1428,127 @@
     }
    }
   },
+  "/api/wall": {
+   "put": {
+    "tags": [
+     "Walls"
+    ],
+    "summary": "Change a wall",
+    "description": "Size, display resolution, bezel, background and the controller outputs it uses (`monitors`, Windows display names such as \\\\.\\DISPLAY3). `id` = \"main\" or another wall's id. Windows scale with the wall.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Wall"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The wall",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Wall"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/walls": {
+   "post": {
+    "tags": [
+     "Walls"
+    ],
+    "summary": "Add another wall",
+    "description": "A controller can drive several walls, each on its own outputs with its own layouts. A new wall starts with a display-numbers layout.\n\nNeeds: **Administrator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Wall"
+       },
+       "example": {
+        "name": "Lobby wall",
+        "cols": 2,
+        "rows": 2,
+        "dw": 1920,
+        "dh": 1080,
+        "monitors": [
+         "\\\\.\\DISPLAY5"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The new wall",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Wall"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/walls/{id}": {
+   "delete": {
+    "tags": [
+     "Walls"
+    ],
+    "summary": "Delete a wall",
+    "description": "Its layouts and their schedules go too.\n\nNeeds: **Administrator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/room": {
    "get": {
     "tags": [
@@ -1847,6 +1971,51 @@
      }
     }
    },
+   "Wall": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "cols": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8
+     },
+     "rows": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8
+     },
+     "dw": {
+      "type": "integer",
+      "description": "display width, px"
+     },
+     "dh": {
+      "type": "integer",
+      "description": "display height, px"
+     },
+     "bezel": {
+      "type": "integer"
+     },
+     "bg": {
+      "type": "string"
+     },
+     "monitors": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "onWall": {
+      "type": "string",
+      "description": "read only: layout on this wall"
+     }
+    }
+   },
    "Layout": {
     "type": "object",
     "required": [
@@ -1855,6 +2024,10 @@
     "properties": {
      "id": {
       "type": "string"
+     },
+     "wallId": {
+      "type": "string",
+      "description": "wall id (empty = main wall)"
      },
      "name": {
       "type": "string"

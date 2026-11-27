@@ -108,11 +108,12 @@ public class Licence
     public Info Status()
     {
         var machine = MachineId();
-        var displays = Math.Max(1, _store.Wall.Cols * _store.Wall.Rows);
+        var displays = Math.Max(1, _store.Walls.Sum(w => w.Cols * w.Rows));
         var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
         if (key == null)
         {
-            var left = TrialDays - (int)Math.Floor((DateTime.UtcNow - TrialStart()).TotalDays);
+            var start = TrialStart();
+            var left = TrialDays - (int)Math.Floor(Math.Max(0, (DateTime.UtcNow - start).TotalDays));
             return left > 0
                 ? new Info("trial", $"Trial: {left} day{(left == 1 ? "" : "s")} left. Send the Machine ID to Hipersign for a licence key.", null, "trial", null, 0, null, left, machine, null)
                 : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",

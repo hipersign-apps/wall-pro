@@ -55,14 +55,17 @@ public class Alarms : BackgroundService
         {
             var cur = Now.FirstOrDefault(x => x.RuleId == rule.Id);
             if (cur != null) return cur;   // already on: one alarm per rule
-            a = new Active(Store.NewId("al"), rule.Id, rule.Name, reason, DateTime.UtcNow, _store.Settings.OnWall, false, null, rule.Priority);
+            var ruleWall = _store.Layouts.FirstOrDefault(l => l.Id == rule.Layout)?.WallId;
+            a = new Active(Store.NewId("al"), rule.Id, rule.Name, reason, DateTime.UtcNow, _store.OnWallOf(ruleWall), false, null, rule.Priority);
             Now = Now.Append(a).OrderByDescending(x => x.Priority).ThenBy(x => x.Since).ToList();
         }
         _store.Log(who, "Alarm", $"Alarm {rule.Name}: {reason}", "Warning");
         // The highest-priority alarm with a layout decides what is on the wall.
-        if (rule.Layout is { Length: > 0 } lid && _store.Layouts.Any(l => l.Id == lid) && Now.Where(x => x.Id != a.Id).All(x => x.Priority < rule.Priority || Rule(x)?.Layout is null or ""))
+        if (rule.Layout is { Length: > 0 } lid && _store.Layouts.FirstOrDefault(l => l.Id == lid) is Layout rlay
+            && Now.Where(x => x.Id != a.Id).All(x => x.Priority < rule.Priority || Rule(x)?.Layout is not string ol || ol.Length == 0
+                || !Store.SameWall(_store.Layouts.FirstOrDefault(l => l.Id == ol)?.WallId, rlay.WallId)))
         {
-            _store.StopTour(Actor.System);
+            if (Store.SameWall(rlay.WallId, "main")) _store.StopTour(Actor.System);
             _store.SetOnWall(lid);
         }
         var cmds = _sp.GetRequiredService<Commands>();
@@ -99,9 +102,10 @@ public class Alarms : BackgroundService
         }
         _store.Log(who, "Alarm", $"Alarm {a.Name} {how}", "OK");
         var rule = Rule(a);
-        if (rule?.Layout is { Length: > 0 } && _store.Settings.OnWall == rule.Layout)
+        var ruleWall = _store.Layouts.FirstOrDefault(l => l.Id == rule?.Layout)?.WallId;
+        if (rule?.Layout is { Length: > 0 } && _store.OnWallOf(ruleWall) == rule.Layout)
         {
-            var next = Now.FirstOrDefault(x => Rule(x)?.Layout is { Length: > 0 });
+            var next = Now.FirstOrDefault(x => Rule(x)?.Layout is { Length: > 0 } rl && Store.SameWall(_store.Layouts.FirstOrDefault(l => l.Id == rl)?.WallId, ruleWall));
             var back = next != null ? Rule(next)!.Layout! : a.PrevLayout;
             if (back != null && _store.Layouts.Any(l => l.Id == back)) _store.SetOnWall(back);
         }

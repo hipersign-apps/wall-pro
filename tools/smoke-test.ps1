@@ -262,6 +262,24 @@ foreach ($fx in 0.1, 0.3, 0.45, 0.55, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8)
 Write-Host ("desktop {0}x{1}: {2} of {3} sample points show the wall (left and right halves drawn by separate devices)" -f $vs.Width, $vs.Height, $lit, $tot)
 $bmp.Dispose()
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
+Write-Host "=== 0.8: several walls (the split desktop reports two outputs)"
+$outs = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status.outputs
+Write-Host ("outputs: " + (($outs | ForEach-Object { "$($_.name) $($_.x),$($_.y) $($_.w)x$($_.h)" }) -join ' | '))
+$left = ($outs | Where-Object { $_.name -like '*-L' }).name; $right = ($outs | Where-Object { $_.name -like '*-R' }).name
+Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body (@{ id = 'main'; name = 'Main wall'; cols = 2; rows = 2; dw = 1920; dh = 1080; bg = '#000000'; monitors = @($left) } | ConvertTo-Json) | Out-Null
+$w2 = Invoke-RestMethod -Method Post "$base/api/walls" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Lobby wall'; cols = 1; rows = 1; dw = 1920; dh = 1080; bg = '#000000'; monitors = @($right) } | ConvertTo-Json)
+$l2 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Lobby bars'; wallId = $w2.id; wins = @(@{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080 }) } | ConvertTo-Json -Depth 4)
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $l2.id } | ConvertTo-Json) | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-ident"}' | Out-Null
+Start-Sleep -Seconds 6
+$bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size); $g.Dispose()
+$bmp.Save((Join-Path (Get-Location) 'wall-desktop-two-walls.png'), [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+Invoke-WebRequest "$base/api/engine/snapshot?w=960&wall=$($w2.id)" -WebSession $s -OutFile wall-snapshot-11-lobby-wall.jpg
+$c = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"LAYOUT LIST"}'; Write-Host $c.reply
+Invoke-RestMethod -Method Delete "$base/api/walls/$($w2.id)" -WebSession $s | Out-Null
+Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body '{"id":"main","name":"Main wall","cols":2,"rows":2,"dw":1920,"dh":1080,"bg":"#000000","monitors":[]}' | Out-Null
+
 Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body '{"engineMode":"auto"}' | Out-Null
 Remove-Item Env:WALLPRO_SPLIT_TEST
 

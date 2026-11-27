@@ -19,9 +19,9 @@ public class EngineLink : BackgroundService
     readonly ILogger<EngineLink> _log;
     readonly object _wlock = new();
     StreamWriter? _writer;
-    TaskCompletionSource<byte[]?>? _snap;
-    DateTime _snapAt;
-    byte[]? _lastSnap;
+    // Wall snapshots, per wall: the request waiting, and the last picture with its time.
+    readonly Dictionary<string, (TaskCompletionSource<byte[]?>? wait, DateTime at, byte[]? pic)> _snaps = new();
+    string _outputsSig = "";
 
     public bool Connected => _writer != null;
     public string? Version { get; private set; }
@@ -99,6 +99,8 @@ public class EngineLink : BackgroundService
                 break;
             case "status":
                 Status = msg;
+                // Several walls are placed on the engine's outputs: when the outputs change, place them again.
+                if (_store.ExtraWalls.Count > 0 && msg["outputs"]?.ToJsonString() is string sig && sig != _outputsSig) { _outputsSig = sig; SendScene(); }
                 if (msg["sources"] is JsonArray arr)
                 {
                     var seen = new HashSet<string>();
@@ -130,13 +132,18 @@ public class EngineLink : BackgroundService
                     }
                 break;
             case "snapshot":
-                try
+            {
+                var wid = (string?)msg["wall"]; if (string.IsNullOrEmpty(wid)) wid = "main";
+                byte[]? b = null;
+                try { b = Convert.FromBase64String((string?)msg["jpeg"] ?? ""); } catch { }
+                lock (_snaps)
                 {
-                    var b = Convert.FromBase64String((string?)msg["jpeg"] ?? "");
-                    _lastSnap = b; _snapAt = DateTime.UtcNow; _snap?.TrySetResult(b);
+                    var cur = _snaps.GetValueOrDefault(wid);
+                    _snaps[wid] = (null, DateTime.UtcNow, b ?? cur.pic);
+                    cur.wait?.TrySetResult(b);
                 }
-                catch { _snap?.TrySetResult(null); }
                 break;
+            }
             case "srcsnap":
             {
                 var id = (string?)msg["id"] ?? "";
@@ -162,10 +169,22 @@ public class EngineLink : BackgroundService
         }
     }
 
-    /// <summary>Everything the engine needs to draw the layout that is on the wall.</summary>
+    /// <summary>Everything the engine needs to draw the layout on each wall.</summary>
     public object BuildScene()
     {
-        var wall = _store.Wall; var lay = _store.OnWallLayout;
+        var main = (Dictionary<string, object?>)WallScene(_store.Wall, true);
+        if (_store.ExtraWalls.Count > 0)
+        {
+            main["region"] = RegionOf(_store.Wall);
+            main["walls"] = _store.ExtraWalls.Select(w => { var d = (Dictionary<string, object?>)WallScene(w, false); d["region"] = RegionOf(w); return d; })
+                .Where(d => d["region"] != null).ToList();
+        }
+        return main;
+    }
+
+    object WallScene(Wall wall, bool isMain)
+    {
+        var lay = isMain ? _store.OnWallLayout : _store.OnWallLayoutOf(wall.Id);
         var wins = new List<object>();
         var hl = Highlight?.Invoke() ?? new();
         if (lay != null)
@@ -182,20 +201,21 @@ public class EngineLink : BackgroundService
                     src = SrcDef(s, true)
                 });
             }
-        return new
+        return new Dictionary<string, object?>
         {
-            type = "scene",
-            layout = lay?.Name,
-            mode = _store.Settings.EngineMode,
-            wall = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel },
-            background = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
-            transition = _store.Settings.TransitionMs,
-            watermark = Watermark?.Invoke(),
-            labels = new { size = _store.Settings.LabelSize, color = _store.Settings.LabelColor, bg = _store.Settings.LabelBg, bgOpacity = _store.Settings.LabelBgOpacity },
-            audio = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
+            ["type"] = "scene",
+            ["wallId"] = wall.Id,
+            ["layout"] = lay?.Name,
+            ["mode"] = _store.Settings.EngineMode,
+            ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel },
+            ["background"] = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
+            ["transition"] = _store.Settings.TransitionMs,
+            ["watermark"] = Watermark?.Invoke(),
+            ["labels"] = new { size = _store.Settings.LabelSize, color = _store.Settings.LabelColor, bg = _store.Settings.LabelBg, bgOpacity = _store.Settings.LabelBgOpacity },
+            ["audio"] = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).
-            watch = WatchList(),
-            windows = wins
+            ["watch"] = isMain ? WatchList() : new List<object>(),
+            ["windows"] = wins
         };
     }
 
@@ -259,19 +279,40 @@ public class EngineLink : BackgroundService
     /// <summary>Keyboard and mouse events for a VNC, RDP or web source.</summary>
     public bool Input(Source s, JsonElement events) => Send(new { type = "input", id = s.Id, src = SrcDef(s, true), events });
 
-    /// <summary>A small JPEG of what the wall shows right now. Cached for 700 ms so many consoles cost one frame.</summary>
-    public async Task<byte[]?> Snapshot(int width)
+    /// <summary>A small JPEG of what a wall shows right now. Cached for 700 ms so many consoles cost one frame.</summary>
+    public async Task<byte[]?> Snapshot(int width, string? wallId = null)
     {
-        if (_lastSnap != null && DateTime.UtcNow - _snapAt < TimeSpan.FromMilliseconds(700)) return _lastSnap;
-        var tcs = _snap;
-        if (tcs == null || tcs.Task.IsCompleted)
+        var wid = string.IsNullOrEmpty(wallId) ? "main" : wallId;
+        TaskCompletionSource<byte[]?> tcs;
+        lock (_snaps)
         {
-            tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _snap = tcs;
-            if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 1920) })) return null;
+            var cur = _snaps.GetValueOrDefault(wid);
+            if (cur.pic != null && DateTime.UtcNow - cur.at < TimeSpan.FromMilliseconds(700)) return cur.pic;
+            if (cur.wait != null && !cur.wait.Task.IsCompleted) tcs = cur.wait;
+            else
+            {
+                tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _snaps[wid] = (tcs, cur.at, cur.pic);
+                if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 1920), wall = wid == "main" ? "" : wid })) return null;
+            }
         }
         var done = await Task.WhenAny(tcs.Task, Task.Delay(1500));
-        return done == tcs.Task ? tcs.Task.Result : _lastSnap;
+        lock (_snaps) return done == tcs.Task ? tcs.Task.Result : _snaps.GetValueOrDefault(wid).pic;
+    }
+
+    /// <summary>Desktop rectangle of a wall from the engine's outputs (null = no outputs known, or none assigned).</summary>
+    object? RegionOf(Wall w)
+    {
+        if (Status?["outputs"] is not JsonArray outs || outs.Count == 0) return null;
+        var claimed = _store.ExtraWalls.SelectMany(x => x.Monitors).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mine = outs.Where(o => o != null && (w.Monitors.Count > 0
+            ? w.Monitors.Contains((string?)o["name"] ?? "", StringComparer.OrdinalIgnoreCase)
+            : w.Id == "main" && !claimed.Contains((string?)o["name"] ?? ""))).ToList();
+        if (mine.Count == 0) return null;
+        int L(JsonNode o, string k) => (int?)o[k] ?? 0;
+        var x0 = mine.Min(o => L(o!, "x")); var y0 = mine.Min(o => L(o!, "y"));
+        var x1 = mine.Max(o => L(o!, "x") + L(o!, "w")); var y1 = mine.Max(o => L(o!, "y") + L(o!, "h"));
+        return new { x = x0, y = y0, w = x1 - x0, h = y1 - y0 };
     }
 }
 

@@ -163,13 +163,14 @@ object StateFor(Actor a)
 {
     if (a.Needs2fa) return new { me = MeView(a) };
     // People with limited rights see their layouts, and their sources plus any other source those layouts show (locked).
-    var lays = store.Layouts.Where(l => a.CanLayout(l.Id)).ToList();
+    var lays = store.Layouts.Where(l => a.CanLayout(l.Id) && a.CanWall(l.WallId)).ToList();
     var shown = new HashSet<string>(lays.SelectMany(l => l.Wins.Select(w => w.Src)));
     var lic = licence.Current();
     return new
     {
     me = MeView(a),
     wall = store.Wall,
+    walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, onWall = store.OnWallOf(w.Id) }),
     onWall = store.Settings.OnWall,
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     layouts = lays,
@@ -182,7 +183,7 @@ object StateFor(Actor a)
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
-    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts }) : null,
+    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls }) : null,
     settings = new
     {
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
@@ -336,10 +337,11 @@ app.MapGet("/api/status", (HttpContext c) =>
 });
 app.MapGet("/api/logs", (HttpContext c, string? q, string? cat, int? limit) =>
     Who(c) == null ? Deny(null) : Results.Ok(store.Logs(q, cat, limit ?? 300)));
-app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w) =>
+app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =>
 {
-    if (Who(c) == null) return Deny(null);
-    var b = await link.Snapshot(w ?? 960);
+    var a = Who(c); if (a == null) return Deny(null);
+    if (!a.CanWall(wall)) return NoRight("wall");
+    var b = await link.Snapshot(w ?? 960, wall);
     return b == null ? Results.NoContent() : Results.File(b, "image/jpeg");
 });
 
@@ -731,8 +733,8 @@ app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
     var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
     var name = b.TryGetProperty("layout", out var n) ? n.GetString() : null;
     var lay = store.Layouts.FirstOrDefault(l => l.Id == id) ?? store.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
-    if (lay == null || !a.CanLayout(lay.Id)) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
-    store.StopTour(a);
+    if (lay == null || !a.CanLayout(lay.Id) || !a.CanWall(lay.WallId)) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
+    if (Store.SameWall(lay.WallId, "main")) store.StopTour(a);
     store.SetOnWall(lay.Id); store.Log(a, "Layout", $"Recalled {lay.Name}");
     return Results.Ok(new { ok = true, layout = lay.Name });
 });
@@ -767,7 +769,9 @@ app.MapPost("/api/layouts", (HttpContext c, Layout l) =>
     l.Id = Store.NewId("L"); l.Name = Clean(l.Name, 80); if (l.Name.Length == 0) return Bad("Give the layout a name.");
     l.Desc = Clean(l.Desc, 200); NormLayoutBg(l);
     if (l.Wins.Any(w => !a.CanSource(w.Src))) return NoRight("source");
-    foreach (var w in l.Wins) { w.Id = Store.NewId("w"); Norm(w, store.Wall); }
+    l.WallId = string.IsNullOrEmpty(l.WallId) || l.WallId == "main" ? null : store.ExtraWalls.Any(x => x.Id == l.WallId) ? l.WallId : null;
+    if (!a.CanWall(l.WallId)) return NoRight("wall");
+    foreach (var w in l.Wins) { w.Id = Store.NewId("w"); Norm(w, store.WallOf(l)); }
     store.SaveLayout(l); Grant(a, layout: l.Id); store.Log(a, "Layout", $"Created layout {l.Name}");
     return Results.Ok(l);
 });
@@ -778,9 +782,10 @@ app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
     if (!a.CanLayout(id)) return NoRight("layout");
     // Windows of sources this person may not use can stay where they are, but not be added or switched to.
     if ((l.Wins ?? new()).Any(w => !a.CanSource(w.Src) && !old.Wins.Any(o => o.Id == w.Id && o.Src == w.Src))) return NoRight("source");
-    var next = new Layout { Id = id, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage };
+    if (!a.CanWall(old.WallId)) return NoRight("wall");
+    var next = new Layout { Id = id, WallId = old.WallId, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage };
     if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); }
-    foreach (var w in next.Wins) Norm(w, store.Wall);
+    foreach (var w in next.Wins) Norm(w, store.WallOf(next));
     next.Wins.RemoveAll(w => store.Sources.All(s => s.Id != w.Src));
     store.SaveLayout(next);
     var msg = Uri.UnescapeDataString(c.Request.Headers["X-Change"].ToString());
@@ -792,7 +797,7 @@ app.MapDelete("/api/layouts/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
     if (!a.CanLayout(id)) return NoRight("layout");
-    if (store.Settings.OnWall == id) return Bad("Recall another layout before deleting the one on the wall.");
+    if (store.IsOnAnyWall(id)) return Bad("Recall another layout before deleting the one on the wall.");
     store.DeleteLayout(id); store.Log(a, "Layout", $"Deleted {l.Name}");
     return Results.Ok(new { ok = true });
 });
@@ -905,22 +910,50 @@ app.MapPost("/api/media", async (HttpContext c) =>
 });
 
 // ---------- wall, schedules, users, settings ----------
-app.MapPut("/api/wall", (HttpContext c, Wall w) =>
+// A wall: the main wall (id "main" or none) or another wall on this controller. A new id creates a wall.
+IResult SaveWallFrom(Actor a, Wall w, bool create)
 {
-    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     w.Cols = Math.Clamp(w.Cols, 1, 8); w.Rows = Math.Clamp(w.Rows, 1, 8);
-    if (!(w.Dw is 1920 or 3840 or 1280 or 2560) || !(w.Dh is 1080 or 2160 or 720 or 1440)) return Bad("Unsupported display resolution.");
-    w.Name = Clean(w.Name, 60); if (w.Name.Length == 0) w.Name = "Main wall";
+    if (!(w.Dw is 1920 or 3840 or 1280 or 2560 or 1080 or 2160) || !(w.Dh is 1080 or 2160 or 720 or 1440 or 1920 or 3840)) return Bad("Unsupported display resolution.");
+    w.Name = Clean(w.Name, 60);
     w.Bezel = Math.Clamp(w.Bezel, 0, 400);
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
-    var old = store.Wall; double kx = (double)w.Width / old.Width, ky = (double)w.Height / old.Height;
-    foreach (var l in store.Layouts.ToList())
+    w.Monitors = (w.Monitors ?? new()).Select(m => Clean(m, 64)).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToList();
+    if (create) { w.Id = Store.NewId("wl"); if (w.Name.Length == 0) w.Name = $"Wall {store.ExtraWalls.Count + 2}"; w.OnWall = null; }
+    else if (string.IsNullOrEmpty(w.Id) || w.Id == "main") { w.Id = "main"; if (w.Name.Length == 0) w.Name = "Main wall"; }
+    else if (store.ExtraWalls.All(x => x.Id != w.Id)) return Results.NotFound();
+    if (!a.CanWall(w.Id) && !create) return NoRight("wall");
+    // An output belongs to one wall only.
+    var taken = store.Walls.Where(x => x.Id != w.Id).SelectMany(x => x.Monitors).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    if (w.Monitors.FirstOrDefault(m => taken.Contains(m)) is string dup) return Bad($"{dup} already belongs to another wall.");
+    if (!create)
     {
-        foreach (var win in l.Wins) { win.X *= kx; win.Y *= ky; win.W *= kx; win.H *= ky; Norm(win, w); }
-        store.SaveLayout(l);
+        var old = store.WallById(w.Id); w.OnWall = old.OnWall;
+        double kx = (double)w.Width / old.Width, ky = (double)w.Height / old.Height;
+        foreach (var l in store.Layouts.Where(l => Store.SameWall(l.WallId, w.Id)).ToList())
+        {
+            foreach (var win in l.Wins) { win.X *= kx; win.Y *= ky; win.W *= kx; win.H *= ky; Norm(win, w); }
+            store.SaveLayout(l);
+        }
     }
-    store.SaveWall(w); store.Log(a, "Display", $"Wall set to {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}");
+    store.SaveWall(w);
+    if (create)
+    {   // Every new wall starts with a "Display numbers" layout so installers can check the wiring.
+        var l = new Layout { Id = Store.NewId("L"), Name = $"{w.Name}: display numbers", WallId = w.Id, Wins = { new Win { Id = Store.NewId("w"), Src = "p-id", X = 0, Y = 0, W = w.Width, H = w.Height, Z = 1, Cap = false } } };
+        store.SaveLayout(l); store.SetOnWall(l.Id); Grant(a, layout: l.Id);
+    }
+    store.Log(a, "Display", $"{(create ? "Added" : "Set")} {w.Name}: {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}{(w.Monitors.Count > 0 ? ", outputs " + string.Join(", ", w.Monitors) : "")}");
     return Results.Ok(w);
+}
+app.MapPut("/api/wall", (HttpContext c, Wall w) => Who(c) is { Level: >= 2 } a ? SaveWallFrom(a, w, false) : Deny(Who(c)));
+app.MapPost("/api/walls", (HttpContext c, Wall w) => Who(c) is { Level: >= 3 } a ? SaveWallFrom(a, w, true) : Deny(Who(c)));
+app.MapDelete("/api/walls/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var w = store.ExtraWalls.FirstOrDefault(x => x.Id == id); if (w == null) return id == "main" ? Bad("The main wall cannot be deleted.") : Results.NotFound();
+    var n = store.Layouts.Count(l => l.WallId == id);
+    store.DeleteWall(id); store.Log(a, "Display", $"Deleted {w.Name} and its {n} layout{(n == 1 ? "" : "s")}");
+    return Results.Ok(new { ok = true });
 });
 app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
 {
@@ -957,6 +990,7 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
         return Results.Ok(new { ok = true, id = u.Id });
     }
     u.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
+    u.Walls = Ids("walls", wid => store.Walls.Any(w => w.Id == wid));
     u.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
     u.Name = Clean(b.GetProperty("name").GetString(), 80);
     u.Username = Clean(b.GetProperty("username").GetString(), 40);
@@ -1005,6 +1039,7 @@ app.MapPost("/api/groups", (HttpContext c, JsonElement b) =>
     List<string>? Ids(string prop, Func<string, bool> exists) =>
         b.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").Where(exists).Distinct().ToList() : null;
     g.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
+    g.Walls = Ids("walls", wid => store.Walls.Any(w => w.Id == wid));
     g.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
     store.SaveGroup(g); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} directory group {g.Name} ({g.Role})");
     return Results.Ok(new { ok = true, id = g.Id });

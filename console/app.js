@@ -47,8 +47,23 @@ async function api(method, url, body, headers = {}) {
 const can = lvl => D && D.me.level >= lvl;
 const src = id => (D.allSources || D.sources).find(s => s.id === id);
 // Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
-const prep = d => { if (d && d.sources) { d.allSources = d.sources; d.sources = d.sources.filter(s => !s.locked); } return d; };
-const lay = id => D.layouts.find(l => l.id === id);
+const prep = d => {
+  if (d && d.sources) { d.allSources = d.allSources || d.sources; d.sources = d.allSources.filter(s => !s.locked); }
+  // 0.8 several walls: the console works on one wall at a time (the switcher in the top bar).
+  if (d && d.layouts) {
+    d.allLayouts = d.allLayouts || d.layouts;
+    const walls = d.walls || [];
+    if (walls.length) {
+      let saved = null; try { saved = localStorage.getItem('wp.wall'); } catch (e) { }
+      const w = walls.find(x => x.id === (U.wallId || saved)) || walls[0];
+      U.wallId = w.id; d.wall = w; d.onWall = w.onWall;
+      d.layouts = d.allLayouts.filter(l => (l.wallId || 'main') === w.id);
+    }
+  }
+  return d;
+};
+const wallOfLay = l => (D.walls || []).find(w => w.id === (l.wallId || 'main'));
+const lay = id => (D.allLayouts || D.layouts).find(l => l.id === id);
 const cur = () => lay(U.active) || lay(D.onWall) || D.layouts[0];
 const WW = () => D.wall.cols * D.wall.dw, HH = () => D.wall.rows * D.wall.dh;
 function toast(msg, kind) { const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
@@ -147,7 +162,12 @@ function connectWs() {
 
 // ---------- shell ----------
 function renderTop() {
-  $('#ver').textContent = 'v' + D.server.version; $('#machine').textContent = D.server.machine;
+  $('#ver').textContent = 'v' + D.server.version;
+  const ws = D.walls || [];
+  if (ws.length > 1) {
+    $('#machine').innerHTML = `<select id="wallSel" aria-label="Wall" class="wallsel">${ws.map(w => `<option value="${esc(w.id)}"${w.id === U.wallId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
+    $('#wallSel').onchange = e => setWall(e.target.value);
+  } else $('#machine').textContent = D.server.machine;
   $('#whoName').textContent = `${D.me.name} · ${D.me.role}`;
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   $('#stats').innerHTML = e.connected
@@ -266,7 +286,7 @@ function refreshSnap() {
   const w = Math.min(1280, Math.round(wl.clientWidth * (devicePixelRatio || 1)));
   const next = new Image(); next.className = 'snap'; next.alt = '';
   next.onload = () => { const old = $('img.snap', wl); if (old) old.replaceWith(next); else wl.prepend(next); };
-  next.src = `/api/engine/snapshot?w=${w}&t=${Date.now()}`;
+  next.src = `/api/engine/snapshot?w=${w}${U.wallId && U.wallId !== 'main' ? '&wall=' + encodeURIComponent(U.wallId) : ''}&t=${Date.now()}`;
 }
 function renderPv() {
   const s = src(U.pv) || D.sources[0]; if (!s) { $('#pv').innerHTML = '<p class="muted" style="margin:0">No sources yet.</p>'; return; }
@@ -531,26 +551,30 @@ const ACT = {
   fitwall: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'wall'); },
   z: id => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); const o = [...l.wins].sort((a, b) => a.z - b.z), i = o.indexOf(w); o.splice(i, 1); const ni = { front: o.length, back: 0, up: Math.min(o.length, i + 1), down: Math.max(0, i - 1) }[id]; o.splice(ni, 0, w); o.forEach((x, k) => x.z = k + 1); renderStage(); commit(`Layer of ${winName(w)}: ${id}`); },
   saveas: () => modal('Save layout as', `<label class="f"><span>Name</span><input type="text" id="mN" value="${esc(cur().name)} copy"></label><label class="f"><span>Description</span><input type="text" id="mD" value="${esc(cur().desc || '')}"></label>`, async () => {
-    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: $('#mD').value, wins: cur().wins });
+    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: $('#mD').value, wins: cur().wins, wallId: D.wall.id });
     D.layouts.push(l); U.active = l.id; U.pending = 0;
     if (U.live) { await api('POST', '/api/recall', { id: l.id }); D.onWall = l.id; }
     refreshWall(); toast('Saved ' + l.name);
   }),
   newlay: () => modal('New layout', `<label class="f"><span>Name</span><input type="text" id="mN" placeholder="Night shift"></label><label class="f"><span>Start from</span><select id="mT"><option value="empty">Empty wall</option><option value="copy">Copy of ${esc(cur().name)}</option></select></label>`, async () => {
-    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: '', wins: $('#mT').value === 'copy' ? cur().wins : [] });
+    const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: '', wins: $('#mT').value === 'copy' ? cur().wins : [], wallId: D.wall.id });
     D.layouts.push(l); U.active = l.id; U.sel = null; U.pending = 0;
     if (U.live) { await api('POST', '/api/recall', { id: l.id }); D.onWall = l.id; }
     if (U.page !== 'wall') go('wall'); else refreshWall();
   }, 'Create'),
   recall: async id => { try { await api('POST', '/api/recall', { id }); U.active = id; toast(lay(id).name + ' is on the wall'); } catch (e) { fail(e); } },
   editlay: id => { U.active = id; if (U.live && id !== D.onWall) { U.live = false; saveUi(); toast('Preview mode: edits stay off the wall until you press Take'); } go('wall'); },
-  duplay: async id => { const o = lay(id); try { await api('POST', '/api/layouts', { name: o.name + ' copy', desc: o.desc, wins: o.wins }); } catch (e) { fail(e); } },
+  duplay: async id => { const o = lay(id); try { await api('POST', '/api/layouts', { name: o.name + ' copy', desc: o.desc, wins: o.wins, wallId: o.wallId }); } catch (e) { fail(e); } },
   dellay: id => { const l = lay(id); modal('Delete ' + l.name + '?', `<p style="margin:0">This removes the layout and ${D.schedules.filter(s => s.lay === id).length} schedule(s) that use it.</p>`, () => api('DELETE', '/api/layouts/' + id), 'Delete'); },
   delsched: id => api('DELETE', '/api/schedules/' + id).catch(fail),
   addsrcm: () => srcModal(), editsrc: id => srcModal(src(id)),
   delsrc: id => { const s = src(id), n = D.layouts.reduce((a, l) => a + l.wins.filter(w => w.src === id).length, 0); modal('Delete ' + s.name + '?', `<p style="margin:0">${n ? `It is used in ${n} window${n > 1 ? 's' : ''}; those windows will be removed.` : 'It is not used in any layout.'}</p>`, () => api('DELETE', '/api/sources/' + id), 'Delete'); },
   pvsrc: id => { U.pv = id; go('wall'); },
   kvm: id => openKvm(id),
+  pickwall: id => setWall(id),
+  addwall: () => modal('Add another wall', `<p class="muted" style="margin:0">Another set of displays on this controller, with its own layouts. Pick its outputs on the Displays page afterwards.</p><div class="g2"><label class="f"><span>Name</span><input type="text" id="awN" maxlength="60" placeholder="Lobby wall"></label><label class="f"><span>Columns × rows</span><select id="awG">${['1x1', '2x1', '2x2', '3x2', '3x3', '4x2', '4x3', '4x4'].map(g => `<option${g === '2x2' ? ' selected' : ''}>${g.replace('x', '×')}</option>`).join('')}</select></label></div>`,
+    async () => { const [c, r] = $('#awG').value.split('×').map(Number); const w = await api('POST', '/api/walls', { name: $('#awN').value, cols: c, rows: r, dw: 1920, dh: 1080, bg: '#000000' }); toast('Wall added: ' + w.name); U.wallId = w.id; try { localStorage.setItem('wp.wall', w.id); } catch (e) { } }, 'Add wall'),
+  delwall: id => { const w = D.walls.find(x => x.id === id), n = (D.allLayouts || []).filter(l => l.wallId === id).length; modal('Delete ' + w.name + '?', `<p style="margin:0">Its ${n} layout${n === 1 ? '' : 's'} and their schedules are deleted too. The outputs go back to the main wall.</p>`, async () => { await api('DELETE', '/api/walls/' + encodeURIComponent(id)); U.wallId = 'main'; toast('Wall deleted'); }, 'Delete'); },
   newalarm: () => alarmModal(), editalarm: id => alarmModal((D.alarmRules || []).find(r => r.id === id)),
   delalarm: id => { const r = D.alarmRules.find(x => x.id === id); modal('Delete ' + r.name + '?', '<p style="margin:0">Systems that call this alarm by name will get "not found" afterwards.</p>', async () => { await api('DELETE', '/api/alarms/' + encodeURIComponent(id)); toast('Alarm rule deleted'); }, 'Delete'); },
   alarmtest: async id => { const r = D.alarmRules.find(x => x.id === id); try { await api('POST', '/api/alarm/' + encodeURIComponent(r.name) + '?reason=' + encodeURIComponent('Test from the console')); toast('Alarm started: ' + r.name); } catch (e) { fail(e); } },
@@ -764,10 +788,14 @@ function cropEditor(w) {
 function renderDisplays(v) {
   const d = D.wall; let cols = d.cols, rows = d.rows;
   const prev = () => { const n = cols * rows; return `<div class="dprev" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${Array.from({ length: n }, (_, i) => `<div class="${i >= 4 ? 'x' : ''}">Display ${i + 1}<br>${i < 4 ? 'GPU 1 output ' + (i + 1) : 'GPU 2 output ' + (i - 3)}</div>`).join('')}</div>${n > 4 ? `<div class="note warn">This wall needs ${n} outputs. One NVIDIA T1000 has 4, so displays 5 to ${n} need a second graphics card.</div>` : ''}`; };
-  v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div></div>
+  const walls = D.walls || [], outs = (D.engine.status || {}).outputs || [];
+  const owner = name => walls.find(w => w.id !== d.id && (w.monitors || []).some(m => m.toLowerCase() === name.toLowerCase()));
+  v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div>${can(3) ? `<div class="row"><button class="btn" data-act="addwall">Add another wall</button>${d.id !== 'main' ? `<button class="btn" data-act="delwall" data-id="${esc(d.id)}">Delete ${esc(d.name)}</button>` : ''}</div>` : ''}</div>
+  ${walls.length > 1 ? `<div class="tabs wallsw" role="tablist" style="margin-bottom:12px">${walls.map(w => `<button class="tab${w.id === d.id ? ' on' : ''}" data-act="pickwall" data-id="${esc(w.id)}">${esc(w.name)} <span class="muted">${w.cols}×${w.rows}</span></button>`).join('')}</div>` : ''}
   <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3><div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f"><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
   <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Window label size, pixels (0 = automatic)</span><input type="number" id="dLs" min="0" max="200" value="${D.settings.labelSize || 0}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Label text, background, background opacity %</span><span class="row" style="gap:6px"><input type="color" id="dLc" value="${esc(D.settings.labelColor || '#ffffff')}"${can(3) ? '' : ' disabled'} aria-label="Label text colour"><input type="color" id="dLb" value="${esc(D.settings.labelBg || '#000000')}"${can(3) ? '' : ' disabled'} aria-label="Label background colour"><input type="number" id="dLo" min="0" max="100" style="width:80px" value="${D.settings.labelBgOpacity ?? 66}"${can(3) ? '' : ' disabled'} aria-label="Label background opacity"></span></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  ${walls.length > 1 || (d.monitors || []).length ? `<div class="f"><span>Outputs this wall uses${d.id === 'main' ? ' (none ticked = every output not used by another wall)' : ''}</span><div class="monpick">${outs.length ? outs.map(m => { const o = owner(m.name); return `<label class="ck"><input type="checkbox" data-mon="${esc(m.name)}"${(d.monitors || []).some(x => x.toLowerCase() === m.name.toLowerCase()) ? ' checked' : ''}${o ? ' disabled' : ''}>${esc(m.name.replace(/^\\\\\.\\/, ''))} <span class="muted">${m.w}×${m.h} at ${m.x}, ${m.y}${o ? ' · ' + esc(o.name) : ''}</span></label>`; }).join('') : '<span class="muted">The engine is not connected, so outputs are unknown.</span>'}</div></div>` : ''}
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
@@ -779,7 +807,8 @@ function renderDisplays(v) {
     e.preventDefault();
     const [dw, dh] = $('#dR').value.split('x').map(Number);
     try {
-      await api('PUT', '/api/wall', { name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: Math.max(0, Math.min(400, +$('#dB').value || 0)) });
+      await api('PUT', '/api/wall', { id: d.id, name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: Math.max(0, Math.min(400, +$('#dB').value || 0)),
+        monitors: $$('[data-mon]').length ? $$('[data-mon]').filter(c => c.checked).map(c => c.dataset.mon) : (d.monitors || []) });
       if (can(3)) await api('PUT', '/api/settings', { engineMode: $('#dM').value, transitionMs: +$('#dT').value || 0, labelSize: Math.max(0, Math.min(200, +$('#dLs').value || 0)), labelColor: $('#dLc').value, labelBg: $('#dLb').value, labelBgOpacity: Math.max(0, Math.min(100, +$('#dLo').value || 0)) });
       toast(`Wall updated: ${cols}×${rows} displays`);
     } catch (err) { fail(err); }
@@ -893,7 +922,8 @@ function rightsPicker(id, label, items, sel) {
 }
 const wirePicker = id => $$(`[name=${id}m]`).forEach(r => r.onchange = () => $('#' + id).hidden = $(`[name=${id}m]:checked`).value === 'all');
 const pickerVal = id => $(`[name=${id}m]:checked`).value === 'all' ? null : $$(`#${id} [data-r]`).filter(c => c.checked).map(c => c.dataset.r);
-const rightsBlock = (p, s, l) => `<div class="rightsbox" id="${p}Rb"><h3 style="margin:0">What they may use</h3><p class="muted" style="margin:0;font-size:12.5px">Operators and editors see and control only these. A layout can still show other sources; they cannot add or control those.</p>${rightsPicker(p + 'S', 'Sources', D.sources, s)}${rightsPicker(p + 'L', 'Layouts', D.layouts, l)}</div>`;
+const rightsBlock = (p, s, l, wl) => `<div class="rightsbox" id="${p}Rb"><h3 style="margin:0">What they may use</h3><p class="muted" style="margin:0;font-size:12.5px">Operators and editors see and control only these. A layout can still show other sources; they cannot add or control those.</p>${(D.walls || []).length > 1 ? rightsPicker(p + 'W', 'Walls', D.walls, wl) : ''}${rightsPicker(p + 'S', 'Sources', D.sources, s)}${rightsPicker(p + 'L', 'Layouts', (D.allLayouts || D.layouts).map(x => ({ id: x.id, name: (D.walls || []).length > 1 ? `${wallOfLay(x)?.name || ''}: ${x.name}` : x.name })), l)}</div>`;
+const wallsVal = p => $('#' + p + 'W') ? pickerVal(p + 'W') : null;
 function renderUsers(v) {
   const sec = D.security || {}, me = D.me;
   v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change, rights decide which sources and layouts</p></div><div class="row">${me.kind === 'local' ? '<button class="btn" data-act="pw">Change my password</button>' : ''}<button class="btn" data-act="twostep">${me.totpOn ? 'Switch off my two-step sign-in' : 'Set up my two-step sign-in'}</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
@@ -927,21 +957,21 @@ function userModal(u) {
   const ed = !!u;
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
-    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL') }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u') }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
   wireRights('u');
 }
 function wireRights(p) {
-  wirePicker(p + 'S'); wirePicker(p + 'L');
+  wirePicker(p + 'S'); wirePicker(p + 'L'); if ($('#' + p + 'W')) wirePicker(p + 'W');
   const role = $('#' + p + 'R'), show = () => $('#' + p + 'Rb').hidden = role.value === 'Administrator' || role.value === 'API client';
   role.addEventListener('change', show); show();
 }
 function groupModal(g) {
   const ed = !!g;
   modal(ed ? 'Edit ' + g.name : 'Add directory group', `<div class="g2"><label class="f"><span>Group in the directory</span><input type="text" id="gD" value="${esc(g?.directory || '')}" placeholder="VideoWall Operators"></label><label class="f"><span>Name shown here (optional)</span><input type="text" id="gN" value="${esc(g?.name || '')}"></label></div>
-    <label class="f"><span>Role</span><select id="gR">${['Administrator', 'Editor', 'Operator'].map(r => `<option${(g?.role || 'Operator') === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label>${rightsBlock('g', g?.sources ?? null, g?.layouts ?? null)}
+    <label class="f"><span>Role</span><select id="gR">${['Administrator', 'Editor', 'Operator'].map(r => `<option${(g?.role || 'Operator') === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label>${rightsBlock('g', g?.sources ?? null, g?.layouts ?? null, g?.walls ?? null)}
     <p class="muted" style="margin:0;font-size:12.5px">Type the group's name as it appears in Active Directory, or its full distinguished name (CN=…,OU=…,DC=…). Groups inside groups count too.</p>`,
-    async () => { const adm = $('#gR').value === 'Administrator'; await api('POST', '/api/groups', { id: g?.id, directory: $('#gD').value, name: $('#gN').value, role: $('#gR').value, sources: adm ? null : pickerVal('gS'), layouts: adm ? null : pickerVal('gL') }); toast(ed ? 'Saved' : 'Group added'); }, ed ? 'Save' : 'Add group');
+    async () => { const adm = $('#gR').value === 'Administrator'; await api('POST', '/api/groups', { id: g?.id, directory: $('#gD').value, name: $('#gN').value, role: $('#gR').value, sources: adm ? null : pickerVal('gS'), layouts: adm ? null : pickerVal('gL'), walls: adm ? null : wallsVal('g') }); toast(ed ? 'Saved' : 'Group added'); }, ed ? 'Save' : 'Add group');
   wireRights('g');
 }
 
@@ -1171,7 +1201,7 @@ function alarmModal(r) {
     <label class="f"><span>Starts when</span><select id="arT">${Object.entries(TRIG).map(([k, l]) => `<option value="${k}"${r.trigger === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="f" id="arSw"><span>Source to watch</span><select id="arS"><option value="">Choose…</option>${sources.map(s => `<option value="${esc(s.id)}"${r.source === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <h3 style="margin:4px 0 0">What happens</h3>
-    <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${D.layouts.map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+    <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${(D.allLayouts || D.layouts).map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${(D.walls || []).length > 1 ? esc(wallOfLay(l)?.name || '') + ': ' : ''}${esc(l.name)}</option>`).join('')}</select></label>
     <div class="f rights"><span>Outline these sources in blinking red</span><div class="glist">${sources.map(s => `<label class="ck"><input type="checkbox" data-hl="${esc(s.id)}"${r.highlight?.includes(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('')}</div></div>
     <label class="f"><span>Control commands to run, one per line (optional)</span><textarea id="arC" rows="3" placeholder='PTZ "Gate camera" PRESET Gate&#10;AUDIO VOLUME 80'>${esc((r.commands || []).join('\n'))}</textarea></label>
     <div class="row" style="flex-wrap:wrap;gap:14px"><label class="ck"><input type="checkbox" id="arSo"${r.screensOn ? ' checked' : ''}>Switch the screens on</label><label class="ck"><input type="checkbox" id="arNo"${r.notify ? ' checked' : ''}>Send the alert email and webhook</label><label class="ck"><input type="checkbox" id="arOn"${r.on ? ' checked' : ''}>Rule switched on</label></div>
@@ -1274,6 +1304,11 @@ function closePtz() {
   if (PTZ.moving) api('POST', `/api/sources/${encodeURIComponent(PTZ.id)}/ptz`, { action: 'stop' }).catch(() => { });
   PTZ.open = false; clearTimeout(PTZ.timer); $('#ptz')?.remove();
   window.removeEventListener('keydown', PTZ.key, true); window.removeEventListener('keyup', PTZ.key, true);
+}
+function setWall(id) {
+  U.wallId = id; try { localStorage.setItem('wp.wall', id); } catch (e) { }
+  U.sel = null;
+  prep(D); U.active = D.onWall; renderTop(); renderNav(); render();
 }
 function closeKvm() {
   if (!KVM.open) return;
