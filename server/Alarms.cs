@@ -1,0 +1,143 @@
+using System.Collections.Concurrent;
+
+namespace WallPro;
+
+/// <summary>
+/// 0.8 alarm triggers. A rule says what starts it (an HTTP call from a fire panel, access control, a VMS or
+/// SCADA system; a Telnet/RS232 command; a camera or input losing its signal; any health alert) and what happens:
+/// put a layout on the wall, highlight sources with a blinking red border, switch the screens on, run control
+/// commands (PTZ presets, audio...) and send the usual email/webhook alert. An active alarm stays until it is
+/// cleared (by hand, by the system that raised it, when the signal comes back, or after a set time); then the
+/// layout that was on the wall before comes back. Operators acknowledge alarms to stop the blinking.
+/// </summary>
+public class Alarms : BackgroundService
+{
+    readonly Store _store;
+    readonly IServiceProvider _sp;
+    readonly ILogger<Alarms> _log;
+    readonly ConcurrentDictionary<string, string> _lastState = new();
+    readonly object _gate = new();
+    public List<Active> Now { get; private set; } = new();
+
+    public record Active(string Id, string RuleId, string Name, string Reason, DateTime Since, string? PrevLayout, bool Acked, string? AckedBy, int Priority);
+
+    public Alarms(Store store, IServiceProvider sp, ILogger<Alarms> log)
+    {
+        _store = store; _sp = sp; _log = log;
+        Alerts.Raised += e =>
+        {
+            if (e.Ok || e.Kind is "Test" or "Alarm") return;
+            foreach (var r in _store.AlarmRules.Where(r => r.On && r.Trigger == "alert")) Raise(r, $"{e.Name}: {e.Detail}", Actor.System);
+        };
+        EngineLink.Highlight = Highlighted;
+    }
+
+    /// <summary>Sources to outline for the wall: source id → blink (not yet acknowledged).</summary>
+    public Dictionary<string, bool> Highlighted()
+    {
+        var d = new Dictionary<string, bool>();
+        foreach (var a in Now)
+        {
+            var rule = _store.AlarmRules.FirstOrDefault(r => r.Id == a.RuleId); if (rule == null) continue;
+            foreach (var s in rule.Highlight) d[s] = d.GetValueOrDefault(s) || !a.Acked;
+        }
+        return d;
+    }
+
+    public AlarmRule? Find(string nameOrId) => _store.AlarmRules.FirstOrDefault(r => r.Id == nameOrId)
+        ?? _store.AlarmRules.FirstOrDefault(r => string.Equals(r.Name, nameOrId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Starts the rule's alarm (or refreshes it if it is already active). Returns the active alarm.</summary>
+    public Active Raise(AlarmRule rule, string reason, Actor who)
+    {
+        Active a;
+        lock (_gate)
+        {
+            var cur = Now.FirstOrDefault(x => x.RuleId == rule.Id);
+            if (cur != null) return cur;   // already on: one alarm per rule
+            a = new Active(Store.NewId("al"), rule.Id, rule.Name, reason, DateTime.UtcNow, _store.Settings.OnWall, false, null, rule.Priority);
+            Now = Now.Append(a).OrderByDescending(x => x.Priority).ThenBy(x => x.Since).ToList();
+        }
+        _store.Log(who, "Alarm", $"Alarm {rule.Name}: {reason}", "Warning");
+        // The highest-priority alarm with a layout decides what is on the wall.
+        if (rule.Layout is { Length: > 0 } lid && _store.Layouts.Any(l => l.Id == lid) && Now.Where(x => x.Id != a.Id).All(x => x.Priority < rule.Priority || Rule(x)?.Layout is null or ""))
+        {
+            _store.StopTour(Actor.System);
+            _store.SetOnWall(lid);
+        }
+        var cmds = _sp.GetRequiredService<Commands>();
+        if (rule.ScreensOn) Task.Run(() => { try { cmds.Run("SCREENS ON ALL", Actor.System); } catch { } });
+        foreach (var c in rule.Commands.Where(c => !string.IsNullOrWhiteSpace(c)))
+            Task.Run(() => { try { var r = cmds.Run(c, Actor.System); _log.LogInformation("Alarm {Name} ran {Cmd}: {Reply}", rule.Name, c, r); } catch (Exception e) { _log.LogWarning("Alarm command {Cmd}: {Msg}", c, e.Message); } });
+        if (rule.Notify) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", rule.Name, false, reason, DateTime.UtcNow));
+        _store.Touch("alarms");
+        return a;
+    }
+
+    AlarmRule? Rule(Active a) => _store.AlarmRules.FirstOrDefault(r => r.Id == a.RuleId);
+
+    public bool Ack(string id, Actor who)
+    {
+        lock (_gate)
+        {
+            var a = Now.FirstOrDefault(x => x.Id == id || x.RuleId == id); if (a == null || a.Acked) return a != null;
+            Now = Now.Select(x => x.Id == a.Id ? x with { Acked = true, AckedBy = who.Name } : x).ToList();
+        }
+        _store.Log(who, "Alarm", "Acknowledged alarm " + Now.First(x => x.Id == id || x.RuleId == id).Name);
+        _store.Touch("alarms");
+        return true;
+    }
+
+    /// <summary>Ends an alarm. The wall goes back to what was on it before, unless another alarm with a layout is still on.</summary>
+    public bool Clear(string id, Actor who, string how = "cleared")
+    {
+        Active? a;
+        lock (_gate)
+        {
+            a = Now.FirstOrDefault(x => x.Id == id || x.RuleId == id); if (a == null) return false;
+            Now = Now.Where(x => x.Id != a.Id).ToList();
+        }
+        _store.Log(who, "Alarm", $"Alarm {a.Name} {how}", "OK");
+        var rule = Rule(a);
+        if (rule?.Layout is { Length: > 0 } && _store.Settings.OnWall == rule.Layout)
+        {
+            var next = Now.FirstOrDefault(x => Rule(x)?.Layout is { Length: > 0 });
+            var back = next != null ? Rule(next)!.Layout! : a.PrevLayout;
+            if (back != null && _store.Layouts.Any(l => l.Id == back)) _store.SetOnWall(back);
+        }
+        if (rule is { Notify: true }) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", a.Name, true, how, DateTime.UtcNow));
+        _store.Touch("alarms");
+        return true;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        foreach (var s in _store.Sources) _lastState[s.Id] = s.State ?? "idle";
+        while (!ct.IsCancellationRequested)
+        {
+            await Task.Delay(1000, ct).ContinueWith(_ => { });
+            try
+            {
+                // Signal triggers: a source goes from playing to no signal / error, or back.
+                foreach (var s in _store.Sources)
+                {
+                    var now = s.State ?? "idle"; var before = _lastState.GetValueOrDefault(s.Id, now); _lastState[s.Id] = now;
+                    if (now == before) continue;
+                    var lost = before == "playing" && now is "nosignal" or "error";
+                    var back = now == "playing" && before is "nosignal" or "error" or "connecting";
+                    foreach (var r in _store.AlarmRules.Where(r => r.On && r.Source == s.Id))
+                    {
+                        if (r.Trigger == "signal-lost" && lost) Raise(r, $"{s.Name} lost its signal", Actor.System);
+                        if (r.Trigger == "signal-lost" && back && r.ClearOnBack) Clear(r.Id, Actor.System, $"cleared: {s.Name} is back");
+                        if (r.Trigger == "signal-back" && back) Raise(r, $"{s.Name} has a picture again", Actor.System);
+                    }
+                }
+                // Timed alarms clear themselves.
+                foreach (var a in Now.ToList())
+                    if (Rule(a) is { ClearAfterSec: > 0 } r && DateTime.UtcNow - a.Since > TimeSpan.FromSeconds(r.ClearAfterSec))
+                        Clear(a.Id, Actor.System, $"cleared after {r.ClearAfterSec} s");
+            }
+            catch (Exception e) { _log.LogDebug("Alarms: {Msg}", e.Message); }
+        }
+    }
+}

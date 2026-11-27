@@ -94,6 +94,9 @@ public class Alerts : BackgroundService
     static string Name(string key, Dictionary<string, (string kind, string name, string detail)> p) => p.TryGetValue(key, out var x) ? x.name : key;
     string HwName(string key) => key.StartsWith("hw:disk:") ? "Disk " + key[8..] : key.StartsWith("hw:gputemp") ? (_health.Now.Gpus.FirstOrDefault()?.Name ?? "Graphics card") : key == "hw:mem" ? "Memory" : "Processor";
 
+    /// <summary>Sends an event through the alert channels (email, webhook, SNMP trap) like a problem would.</summary>
+    public void Notify(AlertEvent e) => Raise(e);
+
     void Raise(AlertEvent e)
     {
         _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail}", e.Ok ? "OK" : "Warning");

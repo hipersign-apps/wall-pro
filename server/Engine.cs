@@ -37,11 +37,13 @@ public class EngineLink : BackgroundService
 
     /// <summary>0.8 licensing: small text shown on every display (null when licensed).</summary>
     public static Func<string?>? Watermark;
+    /// <summary>0.8 alarms: sources to outline in red (value = blink, i.e. not yet acknowledged).</summary>
+    public static Func<Dictionary<string, bool>>? Highlight;
 
     public EngineLink(Store store, ILogger<EngineLink> log)
     {
         _store = store; _log = log;
-        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "settings" or "all") SendScene(); };
+        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "settings" or "all" or "alarms") SendScene(); };
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -165,6 +167,7 @@ public class EngineLink : BackgroundService
     {
         var wall = _store.Wall; var lay = _store.OnWallLayout;
         var wins = new List<object>();
+        var hl = Highlight?.Invoke() ?? new();
         if (lay != null)
             foreach (var w in lay.Wins.OrderBy(w => w.Z))
             {
@@ -172,8 +175,10 @@ public class EngineLink : BackgroundService
                 if (s == null) continue;
                 wins.Add(new
                 {
-                    w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? (string.IsNullOrWhiteSpace(w.Label) ? s.Name : w.Label) : null, border = w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
-                    fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate, labelPos = w.LabelPos, borderW = w.BorderW, blink = w.Blink,
+                    w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? (string.IsNullOrWhiteSpace(w.Label) ? s.Name : w.Label) : null,
+                    border = hl.ContainsKey(s.Id) ? "#e5484d" : w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
+                    fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate, labelPos = w.LabelPos,
+                    borderW = hl.ContainsKey(s.Id) ? Math.Max(w.BorderW, 10) : w.BorderW, blink = hl.TryGetValue(s.Id, out var bl) ? bl : w.Blink,
                     src = SrcDef(s, true)
                 });
             }

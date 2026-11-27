@@ -35,6 +35,9 @@
    "name": "Cameras"
   },
   {
+   "name": "Alarms"
+  },
+  {
    "name": "Meeting room"
   },
   {
@@ -1243,6 +1246,155 @@
     ],
     "summary": "List a camera's presets",
     "description": "\n\nNeeds: **any signed-in user with access to the source**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/alarm/{name}": {
+   "post": {
+    "tags": [
+     "Alarms"
+    ],
+    "summary": "Start or clear an alarm",
+    "description": "For fire panels, access control, VMS and SCADA systems. The alarm rule (set up on the Alarms page) decides what happens: a layout, red outlines, screens on, commands, alert email/webhook. `?state=clear` ends it; `?reason=` is shown on the alarm. Systems that cannot set headers may pass the API key as `?key=`. GET works too. Telnet: `ALARM <name> [CLEAR]`, `ALARMS?`.\n\nNeeds: **Operator or the API key**.",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "alarm rule name or id"
+      }
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "on",
+        "clear"
+       ]
+      }
+     },
+     {
+      "name": "reason",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "API key, when headers cannot be set"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Alarm state",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "state": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/alarms/active/{id}/ack": {
+   "post": {
+    "tags": [
+     "Alarms"
+    ],
+    "summary": "Acknowledge an alarm",
+    "description": "Stops the blinking; the alarm stays on.\n\nNeeds: **Operator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/alarms/active/{id}/clear": {
+   "post": {
+    "tags": [
+     "Alarms"
+    ],
+    "summary": "Clear an alarm",
+    "description": "The layout that was on the wall before comes back.\n\nNeeds: **Operator**.",
     "parameters": [
      {
       "name": "id",

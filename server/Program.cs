@@ -72,6 +72,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.AddSingleton<Health>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
 builder.Services.AddSingleton<Onvif>();
+builder.Services.AddSingleton<Alarms>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -177,6 +179,8 @@ object StateFor(Actor a)
         dirSsl = store.Settings.DirSsl, dirDomain = store.Settings.DirDomain, dirBaseDn = store.Settings.DirBaseDn, dirBindUser = store.Settings.DirBindUser,
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
+    alarmRules = a.Level >= 2 ? store.AlarmRules : null,
+    alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
     users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts }) : null,
     settings = new
@@ -501,6 +505,56 @@ app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onv
     if (!a.CanSource(id)) return NoRight("source");
     return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.Presets(x, u, p, prof));
 });
+
+// ---------- alarms (0.8) ----------
+app.MapPost("/api/alarms", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var id = Str(b, "id");
+    var r = id == null ? new AlarmRule { Id = Store.NewId("ar") } : store.AlarmRules.FirstOrDefault(x => x.Id == id);
+    if (r == null) return Results.NotFound();
+    r.Name = Clean(Str(b, "name"), 80); if (r.Name.Length == 0) return Bad("Name the alarm.");
+    if (store.AlarmRules.Any(x => x.Id != r.Id && string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase))) return Bad("Another alarm has that name.");
+    r.Trigger = Str(b, "trigger") is "webhook" or "signal-lost" or "signal-back" or "alert" ? Str(b, "trigger")! : "webhook";
+    r.Source = Str(b, "source") is string sid && store.Sources.Any(s => s.Id == sid) ? sid : null;
+    if (r.Trigger is "signal-lost" or "signal-back" && r.Source == null) return Bad("Choose the source to watch.");
+    r.Layout = Str(b, "layout") is string lid && store.Layouts.Any(l => l.Id == lid) ? lid : null;
+    List<string> Arr(string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new();
+    r.Highlight = Arr("highlight").Where(sid => store.Sources.Any(s => s.Id == sid)).Distinct().Take(32).ToList();
+    r.Commands = Arr("commands").Select(x => Clean(x, 300)).Where(x => x.Length > 0).Take(16).ToList();
+    bool Bo(string n, bool d) => b.TryGetProperty(n, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : d;
+    r.On = Bo("on", true); r.ScreensOn = Bo("screensOn", true); r.Notify = Bo("notify", true); r.ClearOnBack = Bo("clearOnBack", true);
+    r.ClearAfterSec = b.TryGetProperty("clearAfterSec", out var ca) && ca.ValueKind == JsonValueKind.Number ? Math.Clamp(ca.GetInt32(), 0, 86400) : 0;
+    r.Priority = b.TryGetProperty("priority", out var pr) && pr.ValueKind == JsonValueKind.Number ? Math.Clamp(pr.GetInt32(), 1, 9) : 1;
+    store.SaveAlarm(r); store.Log(a, "Alarm", $"{(id == null ? "Added" : "Edited")} alarm rule {r.Name}");
+    return Results.Ok(new { ok = true, id = r.Id });
+});
+app.MapDelete("/api/alarms/{id}", (HttpContext c, string id, Alarms alarms) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var r = store.AlarmRules.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    alarms.Clear(id, a, "cleared (rule deleted)");
+    store.DeleteAlarm(id); store.Log(a, "Alarm", $"Deleted alarm rule {r.Name}");
+    return Results.Ok(new { ok = true });
+});
+// Start or clear an alarm by name: from the console (Test), a control system, or another system's HTTP call.
+// Fire panels, access control and VMS often cannot set headers, so the API key may also come as ?key=.
+app.MapMethods("/api/alarm/{name}", new[] { "GET", "POST" }, (HttpContext c, string name, Alarms alarms) =>
+{
+    var a = Who(c);
+    if (a == null && c.Request.Query["key"].ToString() is { Length: > 0 } k && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(k), System.Text.Encoding.UTF8.GetBytes(store.Settings.ApiKey))) a = new Actor("api", "API client", Roles.Api);
+    if (a is not { Level: >= 1 }) return Deny(a);
+    var rule = alarms.Find(name); if (rule == null) return Results.Json(new { error = $"No alarm named \"{name}\"." }, statusCode: 404);
+    var state = c.Request.Query["state"].ToString().ToLowerInvariant();
+    if (state is "clear" or "off" or "0" or "false") return Results.Ok(new { ok = alarms.Clear(rule.Id, a, $"cleared by {a.Name}"), state = "clear" });
+    if (!rule.On) return Bad("That alarm rule is switched off.");
+    var reason = c.Request.Query["reason"].ToString(); if (reason.Length == 0) reason = $"Raised by {a.Name}";
+    var x = alarms.Raise(rule, Clean(reason, 200), a);
+    return Results.Ok(new { ok = true, state = "on", id = x.Id });
+});
+app.MapPost("/api/alarms/active/{id}/ack", (HttpContext c, string id, Alarms alarms) => Who(c) is { Level: >= 1 } a ? (alarms.Ack(id, a) ? Results.Ok(new { ok = true }) : Results.NotFound()) : Deny(Who(c)));
+app.MapPost("/api/alarms/active/{id}/clear", (HttpContext c, string id, Alarms alarms) => Who(c) is { Level: >= 1 } a ? (alarms.Clear(id, a, $"cleared by {a.Name}") ? Results.Ok(new { ok = true }) : Results.NotFound()) : Deny(Who(c)));
 
 // The control API, described for integrators (no sign-in needed to read the description).
 app.MapGet("/api/openapi.json", () => Results.File(Path.Combine(AppContext.BaseDirectory, "openapi.json"), "application/json"));

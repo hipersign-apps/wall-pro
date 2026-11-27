@@ -127,6 +127,32 @@ public class Layout
     public string? BgImage { get; set; }
 }
 
+/// <summary>0.8: an alarm rule: what starts it and what it does (see Alarms.cs).</summary>
+public class AlarmRule
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool On { get; set; } = true;
+    /// <summary>webhook (HTTP call or ALARM command), signal-lost, signal-back, or alert (any health alert).</summary>
+    public string Trigger { get; set; } = "webhook";
+    /// <summary>Signal triggers: the source watched.</summary>
+    public string? Source { get; set; }
+    /// <summary>Layout put on the wall while the alarm is on (the previous one comes back after).</summary>
+    public string? Layout { get; set; }
+    /// <summary>Sources outlined in blinking red wherever they are on the wall.</summary>
+    public List<string> Highlight { get; set; } = new();
+    /// <summary>Control commands run when it starts (e.g. PTZ "Gate cam" PRESET Gate, AUDIO VOLUME 80).</summary>
+    public List<string> Commands { get; set; } = new();
+    public bool ScreensOn { get; set; } = true;
+    public bool Notify { get; set; } = true;
+    /// <summary>Ends by itself after this many seconds (0 = stays until cleared).</summary>
+    public int ClearAfterSec { get; set; }
+    /// <summary>Signal-lost alarms end when the picture comes back.</summary>
+    public bool ClearOnBack { get; set; } = true;
+    /// <summary>Higher wins the wall when several alarms are on.</summary>
+    public int Priority { get; set; } = 1;
+}
+
 public class Schedule
 {
     public string Id { get; set; } = "";

@@ -96,6 +96,11 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   Pan/tilt/zoom cameras get a control screen (hold arrows or arrow keys, zoom, speed, home, presets, save preset),
   `POST /api/sources/{id}/ptz` and Telnet `PTZ <source> LEFT|...|PRESET <name>`. Moves stop by themselves after
   10 s. `tools/onvif-mock.py` is a pretend PTZ camera for tests.
+- **0.8 Alarms:** rules started by an HTTP call (`/api/alarm/<name>?key=…[&state=clear]` for fire panels, access
+  control, VMS, SCADA), `ALARM <name>` over Telnet/RS232, a source losing or regaining its signal, or any health
+  alert. They put a layout on the wall (the previous one returns when cleared), outline sources in blinking red,
+  switch screens on, run control commands and send the alert email/webhook/SNMP trap. Acknowledge, clear, clear
+  after N seconds, priorities.
 - Layouts with live or preview editing, undo, recall; schedules that run on the controller.
 - Users with Administrator, Editor, Operator and API client roles; locked out after 5 wrong passwords.
   VNC and RDP passwords are encrypted with Windows DPAPI.

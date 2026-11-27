@@ -252,3 +252,12 @@ code.nowrap { white-space: nowrap; }
 @media (max-width: 760px) { .ptzwrap { grid-template-columns: 1fr; } }
 #ptz { background: #05070b; }
 #ptzImg:not([src]) { visibility: hidden; }
+
+/* 0.8 alarms */
+.alarmcard { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; margin-bottom: 12px; border-left: 4px solid #e5484d; }
+.alarmcard.new { background: rgba(229, 72, 77, .08); }
+a.alarmstat { text-decoration: none; }
+.alarmstat.blink { animation: alarmblink 1s steps(2, start) infinite; }
+@keyframes alarmblink { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .alarmstat.blink { animation: none; } }
+code.blk { display: block; white-space: pre-wrap; word-break: break-all; font-family: ui-monospace, monospace; font-size: 12.5px; padding: 10px 12px; border-radius: 8px; background: rgba(127,127,127,.12); }

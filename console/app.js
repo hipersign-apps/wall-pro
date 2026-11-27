@@ -22,10 +22,11 @@ const ICON = {
   system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
   audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
-  room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>'
+  room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>',
+  alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -152,6 +153,10 @@ function renderTop() {
   $('#stats').innerHTML = e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
+  if ((D.alarms || []).length) {
+    const a = D.alarms[0], n = D.alarms.length;
+    $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad alarmstat${D.alarms.some(x => !x.acked) ? ' blink' : ''}" href="#alarms" title="${esc(a.reason)}"><i></i>Alarm: ${esc(a.name)}${n > 1 ? ` +${n - 1}` : ''}</a>`);
+  }
   const lc = D.licence;
   if (lc && lc.state !== 'licensed' && (lc.state !== 'trial' || lc.daysLeft <= 7))
     $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
@@ -171,7 +176,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -546,6 +551,11 @@ const ACT = {
   delsrc: id => { const s = src(id), n = D.layouts.reduce((a, l) => a + l.wins.filter(w => w.src === id).length, 0); modal('Delete ' + s.name + '?', `<p style="margin:0">${n ? `It is used in ${n} window${n > 1 ? 's' : ''}; those windows will be removed.` : 'It is not used in any layout.'}</p>`, () => api('DELETE', '/api/sources/' + id), 'Delete'); },
   pvsrc: id => { U.pv = id; go('wall'); },
   kvm: id => openKvm(id),
+  newalarm: () => alarmModal(), editalarm: id => alarmModal((D.alarmRules || []).find(r => r.id === id)),
+  delalarm: id => { const r = D.alarmRules.find(x => x.id === id); modal('Delete ' + r.name + '?', '<p style="margin:0">Systems that call this alarm by name will get "not found" afterwards.</p>', async () => { await api('DELETE', '/api/alarms/' + encodeURIComponent(id)); toast('Alarm rule deleted'); }, 'Delete'); },
+  alarmtest: async id => { const r = D.alarmRules.find(x => x.id === id); try { await api('POST', '/api/alarm/' + encodeURIComponent(r.name) + '?reason=' + encodeURIComponent('Test from the console')); toast('Alarm started: ' + r.name); } catch (e) { fail(e); } },
+  alarmack: id => api('POST', `/api/alarms/active/${encodeURIComponent(id)}/ack`).catch(fail),
+  alarmclear: id => api('POST', `/api/alarms/active/${encodeURIComponent(id)}/clear`).then(() => toast('Alarm cleared')).catch(fail),
   ptz: id => openPtz(id),
   findcams: () => findCameras(),
   docpg: (id, el) => api('POST', `/api/sources/${id}/page`, el.dataset.p ? { page: +el.dataset.p } : { delta: +el.dataset.d }).catch(fail),
@@ -1127,6 +1137,58 @@ async function pictureLoop() {
     const dt = performance.now() - t0; if (dt < 110) await new Promise(res => setTimeout(res, 110 - dt));  // about 8 pictures a second
   }
 }
+// ---------- alarms ----------
+const TRIG = { webhook: 'HTTP call or ALARM command', 'signal-lost': 'A source loses its signal', 'signal-back': 'A source gets its signal back', alert: 'Any health alert' };
+function alarmWhat(r) {
+  const bits = [];
+  if (r.layout) bits.push('show ' + (lay(r.layout)?.name || 'a layout'));
+  if (r.highlight?.length) bits.push('outline ' + r.highlight.map(id => src(id)?.name || id).join(', '));
+  if (r.screensOn) bits.push('screens on');
+  if (r.commands?.length) bits.push(r.commands.length + ' command' + (r.commands.length > 1 ? 's' : ''));
+  if (r.notify) bits.push('alert email/webhook');
+  return bits.join(' · ') || 'Log only';
+}
+function renderAlarms(v) {
+  const ed = can(2), op = can(1), rules = D.alarmRules || [], act = D.alarms || [];
+  const host = location.origin;
+  v.innerHTML = `<div class="pghead"><div><h1>Alarms</h1><p>${act.length ? `${act.length} alarm${act.length > 1 ? 's' : ''} on now` : 'No alarms on now'} · ${rules.length} rule${rules.length === 1 ? '' : 's'}</p></div>${ed ? '<button class="btn pri" data-act="newalarm">Add alarm rule</button>' : ''}</div>
+  ${act.map(a => `<div class="panel alarmcard${a.acked ? '' : ' new'}"><div><b>${esc(a.name)}</b><span class="muted"> · since ${esc(fmtTime(a.since))}${a.acked ? ` · acknowledged by ${esc(a.ackedBy)}` : ''}</span><div>${esc(a.reason)}</div></div>
+    ${op ? `<div class="row">${a.acked ? '' : `<button class="btn" data-act="alarmack" data-id="${esc(a.id)}">Acknowledge</button>`}<button class="btn pri" data-act="alarmclear" data-id="${esc(a.id)}">Clear alarm</button></div>` : ''}</div>`).join('')}
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Alarm</th><th>Starts when</th><th>What happens</th><th>Ends</th><th></th></tr></thead><tbody>${rules.map(r => `<tr><td><b>${esc(r.name)}</b>${r.on ? '' : ' <span class="pill off">Off</span>'}${r.priority > 1 ? ` <span class="pill">Priority ${r.priority}</span>` : ''}</td>
+    <td>${esc(TRIG[r.trigger] || r.trigger)}${r.source ? ': ' + esc(src(r.source)?.name || '') : ''}</td><td>${esc(alarmWhat(r))}</td>
+    <td>${r.clearAfterSec ? `After ${r.clearAfterSec} s` : r.trigger === 'signal-lost' && r.clearOnBack ? 'When the signal is back' : 'When cleared'}</td>
+    <td class="acts">${op ? `<button class="btn sm" data-act="alarmtest" data-id="${esc(r.id)}">Test</button> ` : ''}${ed ? `<button class="btn sm" data-act="editalarm" data-id="${esc(r.id)}">Edit</button> <button class="btn sm" data-act="delalarm" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">No alarm rules yet.${ed ? ' Add one to switch the wall to a camera layout when a fire panel, access control, VMS or SCADA system calls Wall Pro, or when an input loses its picture.' : ''}</td></tr>`}</tbody></table></div>
+  <div class="panel card" style="margin-top:16px"><h3>Starting an alarm from another system</h3>
+  <p class="muted" style="margin:0">Most fire panels, access control, VMS (Milestone, Genetec, Hikvision) and SCADA systems can call a web address when an event happens. Use the alarm's name:</p>
+  <code class="blk">${esc(host)}/api/alarm/<b>Fire%20zone%203</b>?key=${can(3) ? esc(D.settings.apiKey) : '&lt;API key&gt;'}
+${esc(host)}/api/alarm/<b>Fire%20zone%203</b>?key=…&amp;state=clear</code>
+  <p class="muted" style="margin:0">Control systems over Telnet or RS232: <code class="k">ALARM Fire zone 3</code>, <code class="k">ALARM Fire zone 3 CLEAR</code>, <code class="k">ALARMS?</code>. An optional <code class="k">&amp;reason=…</code> shows on the alarm.</p></div>`;
+}
+function alarmModal(r) {
+  const ed = !!r; r = r || { trigger: 'webhook', screensOn: true, notify: true, clearOnBack: true, priority: 1, on: true, highlight: [], commands: [] };
+  const sources = D.sources.filter(s => !['share', 'welcome'].includes(s.type));
+  modal(ed ? 'Edit ' + r.name : 'Add alarm rule', `<div class="g2"><label class="f"><span>Name (used in the web address and commands)</span><input type="text" id="arN" value="${esc(r.name || '')}" maxlength="80" placeholder="Fire zone 3"></label>
+    <label class="f"><span>Starts when</span><select id="arT">${Object.entries(TRIG).map(([k, l]) => `<option value="${k}"${r.trigger === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <label class="f" id="arSw"><span>Source to watch</span><select id="arS"><option value="">Choose…</option>${sources.map(s => `<option value="${esc(s.id)}"${r.source === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <h3 style="margin:4px 0 0">What happens</h3>
+    <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${D.layouts.map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+    <div class="f rights"><span>Outline these sources in blinking red</span><div class="glist">${sources.map(s => `<label class="ck"><input type="checkbox" data-hl="${esc(s.id)}"${r.highlight?.includes(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('')}</div></div>
+    <label class="f"><span>Control commands to run, one per line (optional)</span><textarea id="arC" rows="3" placeholder='PTZ "Gate camera" PRESET Gate&#10;AUDIO VOLUME 80'>${esc((r.commands || []).join('\n'))}</textarea></label>
+    <div class="row" style="flex-wrap:wrap;gap:14px"><label class="ck"><input type="checkbox" id="arSo"${r.screensOn ? ' checked' : ''}>Switch the screens on</label><label class="ck"><input type="checkbox" id="arNo"${r.notify ? ' checked' : ''}>Send the alert email and webhook</label><label class="ck"><input type="checkbox" id="arOn"${r.on ? ' checked' : ''}>Rule switched on</label></div>
+    <h3 style="margin:4px 0 0">Ends</h3>
+    <div class="g2"><label class="f"><span>Clear by itself after, seconds (0 = when cleared)</span><input type="number" id="arCa" min="0" max="86400" value="${r.clearAfterSec || 0}"></label>
+    <label class="f"><span>Priority (higher takes the wall)</span><input type="number" id="arP" min="1" max="9" value="${r.priority || 1}"></label></div>
+    <label class="ck" id="arBw"><input type="checkbox" id="arB"${r.clearOnBack ? ' checked' : ''}>Clear when the signal comes back</label>`,
+    async () => {
+      await api('POST', '/api/alarms', { id: r.id, name: $('#arN').value, trigger: $('#arT').value, source: $('#arS').value || null, layout: $('#arL').value || null,
+        highlight: $$('[data-hl]').filter(c => c.checked).map(c => c.dataset.hl), commands: $('#arC').value.split('\n').map(x => x.trim()).filter(Boolean),
+        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked });
+      toast(ed ? 'Saved' : 'Alarm rule added');
+    }, ed ? 'Save' : 'Add rule');
+  const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !t.startsWith('signal'); $('#arBw').hidden = t !== 'signal-lost'; };
+  $('#arT').onchange = sync; sync();
+}
+
 // ---------- ONVIF cameras: find and add; pan, tilt, zoom and presets ----------
 async function findCameras() {
   modal('Find cameras', `<p class="muted" style="margin:0">Looking for ONVIF cameras on this network (Axis, Hikvision, Dahua, Hanwha, Bosch, Uniview, Sony and most others)…</p><div id="fcL" class="fclist"><div class="spin"></div></div>

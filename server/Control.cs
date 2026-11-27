@@ -19,7 +19,8 @@ public class Commands
     readonly ScreenControl _screens;
     readonly Health _health;
     readonly Onvif _onvif;
-    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health, Onvif onvif) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; _onvif = onvif; }
+    readonly IServiceProvider _sp;
+    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health, Onvif onvif, IServiceProvider sp) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; _onvif = onvif; _sp = sp; }
 
     public const string Help =
         "Commands (case does not matter):\n" +
@@ -27,6 +28,7 @@ public class Commands
         "  HEALTH?                          OK / WARNING / CRITICAL, problems, processor, memory, graphics card\n" +
         "  PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT [speed 0.1-1]   move an ONVIF camera until STOP\n" +
         "  PTZ <source> STOP | HOME | PRESET <name or number>\n" +
+        "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -62,6 +64,23 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "ALARM":
+            {
+                if (args.Count < 1) return "ERR Usage: ALARM <name> [CLEAR]";
+                var al = _sp.GetRequiredService<Alarms>();
+                var clear = args.Count > 1 && args[^1].Equals("CLEAR", StringComparison.OrdinalIgnoreCase);
+                var nm = string.Join(' ', clear ? args.Take(args.Count - 1) : args);
+                var r = al.Find(nm); if (r == null) return $"ERR AlarmNotFound \"{nm}\"";
+                if (clear) return al.Clear(r.Id, who, $"cleared by {who.Name}") ? $"OK ALARM {r.Name} CLEAR" : $"OK ALARM {r.Name} NOT ACTIVE";
+                if (!r.On) return "ERR AlarmOff";
+                al.Raise(r, $"Raised by {who.Name}", who);
+                return $"OK ALARM {r.Name} ON";
+            }
+            case "ALARMS":
+            {
+                var now = _sp.GetRequiredService<Alarms>().Now;
+                return now.Count == 0 ? "ALARMS 0" : "ALARMS " + now.Count + "\r\n" + string.Join("\r\n", now.Select(x => $"ALARM \"{x.Name}\" {(x.Acked ? "ACKED" : "NEW")} since={x.Since:HH:mm:ss}Z {x.Reason}"));
+            }
             case "PTZ":
             {
                 if (args.Count < 2) return "ERR Usage: PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT|STOP|HOME|PRESET <n>";

@@ -281,6 +281,21 @@ $r = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'applicatio
 $st = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera calls: " + ($st.calls -join ','))
 Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
 
+Write-Host "=== 0.8: alarm triggers"
+$key = (Invoke-RestMethod "$base/api/state" -WebSession $s).settings.apiKey
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-test"}' | Out-Null
+Invoke-RestMethod -Method Post "$base/api/alarms" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Fire zone 3'; trigger = 'webhook'; layout = 'L-test'; highlight = @('p-bars', 'p-grid'); commands = @('AUDIO VOLUME 70'); priority = 2 } | ConvertTo-Json) | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-ident"}' | Out-Null
+$r = Invoke-RestMethod -Method Post "$base/api/alarm/Fire%20zone%203?key=$key&reason=Smoke%20detector%20D12"
+Start-Sleep -Seconds 4
+$st = Invoke-RestMethod "$base/api/status" -WebSession $s
+Write-Host ("alarm {0}; wall shows {1}" -f $r.state, $st.layout)
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-10-alarm.jpg
+$t = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"ALARMS?"}'; Write-Host $t.reply
+Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-Null
+Start-Sleep -Seconds 2
+Write-Host ("after clear the wall shows {0}" -f (Invoke-RestMethod "$base/api/status" -WebSession $s).layout)
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
