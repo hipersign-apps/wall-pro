@@ -2549,6 +2549,60 @@
           }
         }
       }
+    },
+    "/api/room/signage": {
+      "put": {
+        "tags": [
+          "Meeting room"
+        ],
+        "summary": "Idle screen (signage): on/off, hours, days, corner card and playlist (editor or administrator)",
+        "description": "items: [{kind: source|web|text|info, src (uploaded image or video source id), url, title, text, secs}]. The room's GET /api/room returns the current settings and whether it is playing.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "afterMin": {
+                    "type": "integer"
+                  },
+                  "from": {
+                    "type": "string",
+                    "example": "07:00"
+                  },
+                  "to": {
+                    "type": "string",
+                    "example": "20:00"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "corner": {
+                    "type": "boolean"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

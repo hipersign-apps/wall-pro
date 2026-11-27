@@ -345,7 +345,8 @@ public class Room
         FollowMiracast();
         var busy = _wired || Presenters.Count > 0 || Waiting.Count > 0;
         if (busy) { _idleSince = DateTime.UtcNow; return; }
-        if (st.RoomSleepMin > 0 && !_asleep && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
+        // 1.0: the idle screen keeps the screens on during its hours.
+        if (st.RoomSleepMin > 0 && !_asleep && StayOn?.Invoke() != true && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
         {
             _asleep = true;
             _store.Log(Actor.System, "Room", $"Nobody presented for {st.RoomSleepMin} minutes: screens off");
@@ -364,6 +365,9 @@ public class Room
             _ = _screens.Power(true, Actor.System);
         }
     }
+
+    /// <summary>1.0: set at start: true while the idle screen should keep the screens on.</summary>
+    public Func<bool>? StayOn;
 
     /// <summary>0.9: someone is sharing, waiting or plugged in.</summary>
     public bool InUse => _wired || Presenters.Count > 0 || Waiting.Count > 0;
@@ -506,13 +510,14 @@ public static class Certs
 /// <summary>Runs the room's once-a-second checks (cable signal, idle sleep).</summary>
 public class RoomTicker : BackgroundService
 {
-    readonly Room _room;
-    public RoomTicker(Room room) => _room = room;
+    readonly Room _room; readonly Signage _sig;
+    public RoomTicker(Room room, Signage sig) { _room = room; _sig = sig; }
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             try { _room.Tick(); } catch { }
+            try { _sig.Tick(); } catch { }
             await Task.Delay(1000, ct).ContinueWith(_ => { });
         }
     }

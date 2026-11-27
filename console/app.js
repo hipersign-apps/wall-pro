@@ -149,6 +149,7 @@ async function reload(what) {
   renderTop();
   if (drag) return;
   if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources') { renderSrcList(); renderPv(); renderProps(); } } }
+  else if (U.page === 'room' && U.sgDirty) return;   // 1.0: don't lose an idle-screen playlist being edited
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
 function connectWs() {
@@ -199,7 +200,7 @@ function go(p) {
   if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
   const item = NAV.find(n => n[0] === p);
   if (!item || !navOk(item)) p = 'wall';
-  U.page = p; U.sel = null;
+  U.page = p; U.sel = null; U.sgDirty = false;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
 }
@@ -945,15 +946,66 @@ async function renderRoom(v) {
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
   <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
-  <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>`;
+  <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
+  <div class="panel card" id="sgCard"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || [];
-  renderCal(R.booking); wireByom(R.byom, ed);
+  renderCal(R.booking); wireByom(R.byom, ed); renderSg(R.signage, ed);
   if (ed) {
     loadPanels();
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
   const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { touchInk: $('#rTi').checked,  name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+}
+
+// ---------- 1.0 idle screen (signage) ----------
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SG_KIND = { source: 'Picture or video', web: 'Web page', text: 'Text', info: 'Sharing screen' };
+let SGL = null;   // playlist being edited
+function sgMedia() { return D.sources.filter(x => x.type === 'image' || x.type === 'media'); }
+const sgPlayable = src => /\.(mp4|webm|m4v|mov|png|jpe?g|gif|bmp)$/i.test(src.addr || '');
+function sgRow(it, i, ed) {
+  const med = sgMedia(), dis = ed ? '' : ' disabled';
+  const what = it.kind === 'source' ? `<select data-f="src"${dis}><option value="">Choose a picture or video…</option>${med.map(m => `<option value="${esc(m.id)}"${m.id === it.src ? ' selected' : ''}${sgPlayable(m) ? '' : ' disabled'}>${esc(m.name)}${m.type === 'media' ? ' (video)' : ''}${sgPlayable(m) ? '' : ' – cannot play here'}</option>`).join('')}</select>`
+    : it.kind === 'web' ? `<input type="url" data-f="url" value="${esc(it.url || '')}" placeholder="https://dashboard.company.com/today"${dis}>`
+    : it.kind === 'text' ? `<div class="g2" style="gap:6px"><input type="text" data-f="title" maxlength="80" value="${esc(it.title || '')}" placeholder="Title"${dis}><input type="text" data-f="text" maxlength="240" value="${esc(it.text || '')}" placeholder="One line of text"${dis}></div>`
+    : '<span class="muted small">The welcome screen with the sharing code and QR code</span>';
+  const vid = it.kind === 'source' && (med.find(m => m.id === it.src) || {}).type === 'media';
+  return `<tr data-i="${i}"><td class="nowrap muted">${i + 1}</td><td class="nowrap">${SG_KIND[it.kind]}</td><td style="width:100%">${what}</td>
+    <td class="nowrap"><input type="number" data-f="secs" min="0" max="3600" value="${it.secs}" style="width:74px"${dis}> <span class="muted small">s${vid ? ' (0 = whole video)' : ''}</span></td>
+    ${ed ? `<td class="acts"><button type="button" class="btn sm" data-sg="up"${i ? '' : ' disabled'} title="Earlier">↑</button><button type="button" class="btn sm" data-sg="down"${i < SGL.length - 1 ? '' : ' disabled'} title="Later">↓</button><button type="button" class="btn sm" data-sg="del" title="Remove">✕</button></td>` : ''}</tr>`;
+}
+function renderSg(S, ed) {
+  const b = $('#sgBody'); if (!b || !S) return;
+  SGL = (S.items || []).map(x => ({ ...x })); U.sgDirty = false;
+  b.innerHTML = `<p class="muted" style="margin:0">While nobody uses the room, the room screen plays your pictures, videos, web pages and messages. It stops the moment someone shares, plugs in, connects a laptop or draws, and before booked meetings (15 minutes ahead). Upload pictures and videos on the Sources page (MP4 or WebM videos; they play without sound).</p>
+    <div class="note${S.playing ? '' : ' muted'}" id="sgState">${S.playing ? '<b>Playing now</b> on the room screen' : 'Not playing: ' + esc(S.reason || '')}</div>
+    <label class="ck"><input type="checkbox" id="sgOn"${S.on ? ' checked' : ''}${ed ? '' : ' disabled'}>Play the idle screen</label>
+    <div class="g2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label class="f"><span>Start after this many idle minutes</span><input type="number" id="sgAfter" min="0" max="240" value="${S.afterMin}"${ed ? '' : ' disabled'}></label>
+      <label class="f"><span>From</span><input type="time" id="sgFrom" value="${esc(S.from)}"${ed ? '' : ' disabled'}></label><label class="f"><span>Until</span><input type="time" id="sgTo" value="${esc(S.to)}"${ed ? '' : ' disabled'}></label></div>
+    <div class="row">${DAYS.map((d, i) => `<label class="ck" style="margin-right:6px"><input type="checkbox" data-day="${i}"${S.days.includes(i) ? ' checked' : ''}${ed ? '' : ' disabled'}>${d}</label>`).join('')}</div>
+    <label class="ck"><input type="checkbox" id="sgCorner"${S.corner ? ' checked' : ''}${ed ? '' : ' disabled'}>Keep a small "Share to this screen" card with the code and QR code in the corner</label>
+    <div class="scroll"><table class="sgt"><thead><tr><th>#</th><th>Slide</th><th>Shows</th><th>Time</th>${ed ? '<th></th>' : ''}</tr></thead><tbody id="sgRows"></tbody></table></div>
+    ${ed ? `<div class="row">${Object.entries(SG_KIND).map(([k, l]) => `<button type="button" class="btn sm" data-sgadd="${k}">+ ${l}</button>`).join('')}<span class="sp"></span>
+      <a class="btn" href="/room-welcome.html?preview=1" target="_blank" rel="noopener">Preview</a><button class="btn pri" id="sgSave">Save</button></div>` : ''}
+    <p class="muted small" style="margin:0">During its hours the idle screen keeps the screens on (the idle switch-off above applies outside them). Some web sites refuse to be shown inside another page; dashboards and your own pages usually work.</p>`;
+  const draw = () => {
+    $('#sgRows').innerHTML = SGL.map((it, i) => sgRow(it, i, ed)).join('') || `<tr><td colspan="5" class="muted">No slides yet${ed ? ': add pictures, videos, web pages or text below.' : '.'}</td></tr>`;
+    $$('#sgRows [data-f]').forEach(el => el.onchange = el.oninput = () => { const it = SGL[+el.closest('tr').dataset.i]; it[el.dataset.f] = el.dataset.f === 'secs' ? +el.value : el.value; if (el.dataset.f === 'src') draw(); });
+    $$('#sgRows [data-sg]').forEach(bt => bt.onclick = () => { const i = +bt.closest('tr').dataset.i, a = bt.dataset.sg;
+      if (a === 'del') SGL.splice(i, 1); else { const j = a === 'up' ? i - 1 : i + 1; [SGL[i], SGL[j]] = [SGL[j], SGL[i]]; } draw(); });
+  };
+  draw();
+  if (!ed) return;
+  b.addEventListener('input', () => U.sgDirty = true); b.addEventListener('click', e => { if (e.target.closest('[data-sg],[data-sgadd]')) U.sgDirty = true; });
+  $$('[data-sgadd]').forEach(bt => bt.onclick = () => { const k = bt.dataset.sgadd; SGL.push({ id: '', kind: k, secs: k === 'web' ? 30 : k === 'source' ? 10 : 10 }); draw(); });
+  $('#sgSave').onclick = async () => {
+    try {
+      const r = await api('PUT', '/api/room/signage', { on: $('#sgOn').checked, afterMin: +$('#sgAfter').value, from: $('#sgFrom').value, to: $('#sgTo').value, corner: $('#sgCorner').checked,
+        days: $$('[data-day]').filter(x => x.checked).map(x => +x.dataset.day), items: SGL });
+      toast('Idle screen saved'); renderSg(r, ed);
+    } catch (e) { fail(e); }
+  };
 }
 
 // ---------- 0.9 bring your own meeting ----------
@@ -1406,7 +1458,7 @@ const fPct = x => x == null ? '' : Math.round(x) + '%';
 function devCard(d) {
   const s = d.status || {}, h = s.health || {}, r = s.room || {}, probs = d.online ? (s.problems || []) : ['Offline since ' + fAgo(d.lastSeen)], lic = s.licence || {};
   const hm = x => new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const roomLine = !s.room ? '' : r.byom ? `In use · ${esc(r.byom)} on the room camera` : r.inUse ? `In use · ${r.presenters} sharing${r.meeting ? ' · ' + esc(r.meeting.title) : ''}` : r.meeting ? `Booked now · ${esc(r.meeting.title)} until ${hm(r.meeting.end)}` : r.next ? `Free · next ${esc(r.next.title)} at ${hm(r.next.start)}` : 'Free';
+  const roomLine = !s.room ? '' : r.byom ? `In use · ${esc(r.byom)} on the room camera` : r.inUse ? `In use · ${r.presenters} sharing${r.meeting ? ' · ' + esc(r.meeting.title) : ''}` : r.meeting ? `Booked now · ${esc(r.meeting.title)} until ${hm(r.meeting.end)}` : r.signage ? 'Free · showing the idle screen' : r.next ? `Free · next ${esc(r.next.title)} at ${hm(r.next.start)}` : 'Free';
   const chips = [h.cpu != null ? `CPU ${fPct(h.cpu)}` : '', h.cpuTemp != null ? `${Math.round(h.cpuTemp)} °C` : '', h.gpuTemp != null ? `GPU ${Math.round(h.gpuTemp)} °C` : '', s.engine && s.engine.fps ? `${Math.round(s.engine.fps)} fps` : '',
     lic.daysLeft != null && lic.daysLeft <= 30 ? `<span class="dchip warn">Licence ${lic.daysLeft} days</span>` : '', lic.state === 'trial' ? '<span class="dchip warn">Trial</span>' : ''].filter(Boolean);
   const wall = (s.walls || [])[0];

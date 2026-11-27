@@ -310,3 +310,4 @@ svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
 .code-out{margin-top:6px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .bigcode{font:700 30px ui-monospace,monospace;letter-spacing:.14em;margin:2px 0}
 #ddCmd{flex-wrap:nowrap}#ddCmd .btn{width:auto;flex:none}
+.sgt td{vertical-align:middle}.sgt select,.sgt input[type=url],.sgt input[type=text]{width:100%}

@@ -79,6 +79,7 @@ builder.Services.AddSingleton<Booking>();
 builder.Services.AddHostedService<BookingTicker>();
 builder.Services.AddSingleton<Byom>();
 builder.Services.AddSingleton<Ink>();
+builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
@@ -104,6 +105,7 @@ var sup = app.Services.GetRequiredService<Supervisor>();
 var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
+{ var sgn = app.Services.GetRequiredService<Signage>(); room.StayOn = () => store.Settings.SignageOn && store.Settings.SignageItems.Count > 0 && sgn.InHours(DateTime.Now); }
 var screens = app.Services.GetRequiredService<ScreenControl>();
 var airplay = app.Services.GetRequiredService<AirPlay>();
 var miracast = app.Services.GetRequiredService<Miracast>();
@@ -622,6 +624,7 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 // ---------- meeting room ----------
 object RoomView(bool full, bool edit = false) => new
 {
+    signage = full ? (object)SignageAdmin() : app.Services.GetRequiredService<Signage>().View(store.Settings.RoomToken),
     booking = app.Services.GetRequiredService<Booking>().View(full),
     ink = app.Services.GetRequiredService<Ink>().Summary(), touchInk = full ? store.Settings.RoomTouchInk : (bool?)null,
     byom = full ? app.Services.GetRequiredService<Byom>().View() : (store.Settings.ByomOn ? new { on = true } : null),
@@ -645,6 +648,77 @@ object RoomView(bool full, bool edit = false) => new
     miracastOn = full ? store.Settings.RoomMiracast : (bool?)null, miracastStatus = full ? miracast.Status() : null
 };
 bool RoomTokenOk(string? t) => t != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(store.Settings.RoomToken));
+object SignageAdmin()
+{
+    var sg = app.Services.GetRequiredService<Signage>(); var s = store.Settings;
+    return new { on = s.SignageOn, afterMin = s.SignageAfterMin, from = s.SignageFrom, to = s.SignageTo, days = s.SignageDays, corner = s.SignageCorner,
+        items = s.SignageItems, playing = sg.Playing, reason = sg.Reason };
+}
+// 1.0 idle screen: the welcome page (room token) reads uploaded images and videos.
+app.MapGet("/room/media/{id}", (HttpContext c, string id, string? t) =>
+{
+    if (!RoomTokenOk(t)) return Results.NotFound();
+    var src = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media);
+    if (src == null) return Results.NotFound();
+    var path = Path.Combine(store.MediaDir, Path.GetFileName(src.Addr)); if (!File.Exists(path)) return Results.NotFound();
+    var ext = Path.GetExtension(path).ToLowerInvariant();
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    c.Response.Headers.CacheControl = "private, max-age=300";
+    return Results.File(path, type, enableRangeProcessing: true);
+});
+app.MapPut("/api/room/signage", (HttpContext c, JsonElement b, Signage sg) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) s.SignageOn = on.GetBoolean();
+    if (b.TryGetProperty("corner", out var co) && co.ValueKind is JsonValueKind.True or JsonValueKind.False) s.SignageCorner = co.GetBoolean();
+    if (b.TryGetProperty("afterMin", out var am) && am.TryGetInt32(out var ami)) s.SignageAfterMin = Math.Clamp(ami, 0, 240);
+    static bool Hm(string? x) => x != null && System.Text.RegularExpressions.Regex.IsMatch(x, "^([01]\\d|2[0-3]):[0-5]\\d$");
+    if (Str(b, "from") is string f) { if (!Hm(f)) return Bad("Use a time like 07:30."); s.SignageFrom = f; }
+    if (Str(b, "to") is string tt) { if (!Hm(tt)) return Bad("Use a time like 20:00."); s.SignageTo = tt; }
+    if (b.TryGetProperty("days", out var ds) && ds.ValueKind == JsonValueKind.Array)
+        s.SignageDays = ds.EnumerateArray().Where(x => x.TryGetInt32(out var d) && d is >= 0 and <= 6).Select(x => x.GetInt32()).Distinct().OrderBy(x => x).ToList();
+    if (b.TryGetProperty("items", out var its) && its.ValueKind == JsonValueKind.Array)
+    {
+        var list = new List<SignageItem>();
+        foreach (var e in its.EnumerateArray().Take(100))
+        {
+            var it = new SignageItem { Id = Clean(Str(e, "id"), 40) is { Length: > 0 } id ? id : Store.NewId("sg"), Kind = Str(e, "kind") ?? "source" };
+            it.Secs = e.TryGetProperty("secs", out var se) && se.TryGetInt32(out var sei) ? Math.Clamp(sei, 0, 3600) : 10;
+            switch (it.Kind)
+            {
+                case "source":
+                    var src = store.Sources.FirstOrDefault(x => x.Id == Str(e, "src") && x.Type is SourceTypes.Image or SourceTypes.Media);
+                    if (src == null) return Bad("Pick an uploaded image or video for each picture slide.");
+                    if (!Signage.Playable.Contains(Path.GetExtension(src.Addr).ToLowerInvariant())) return Bad($"{src.Name} cannot play on the idle screen: use MP4 (H.264) or WebM videos and PNG, JPG or GIF pictures.");
+                    it.Src = src.Id; if (src.Type == SourceTypes.Image && it.Secs == 0) it.Secs = 10; break;
+                case "web":
+                    var u = Str(e, "url")?.Trim() ?? "";
+                    if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return Bad("Web page slides need an address starting with http:// or https://.");
+                    it.Url = u[..Math.Min(500, u.Length)]; if (it.Secs == 0) it.Secs = 20; break;
+                case "text":
+                    it.Title = Clean(Str(e, "title"), 80); it.Text = Clean(Str(e, "text"), 240);
+                    if (it.Title.Length + it.Text.Length == 0) return Bad("A text slide needs a title or a line of text."); if (it.Secs == 0) it.Secs = 10; break;
+                case "info": if (it.Secs == 0) it.Secs = 10; break;
+                default: return Bad("Unknown slide type.");
+            }
+            list.Add(it);
+        }
+        s.SignageItems = list;
+    }
+    store.SaveSettings(s); sg.Poke(); sg.Tick();
+    store.Log(a, "Room", $"Idle screen {(s.SignageOn ? "on" : "off")}, {s.SignageItems.Count} slides, {s.SignageFrom}–{s.SignageTo}");
+    store.Touch("room");
+    return Results.Ok(SignageAdmin());
+});
+// The console's preview of the idle screen: the welcome page as if the room were idle.
+app.MapGet("/api/room/signage/preview", (HttpContext c, Signage sg) =>
+{
+    if (Who(c) is not { Level: >= 2 }) return Deny(Who(c));
+    var v = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(RoomView(false), Json.Opts))!.AsObject();
+    v["signage"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(sg.View(store.Settings.RoomToken, true), Json.Opts));
+    return Results.Ok(v);
+});
 app.MapGet("/room/info", (HttpContext c, string? t) =>
 {
     if (!RoomTokenOk(t)) return Results.NotFound();
@@ -1004,6 +1078,7 @@ async Task<IResult> Cal(HttpContext c, Func<Actor, Task> f)
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     try { await f(a); return Results.Ok(RoomView(true, a.Level >= 2)); }
     catch (CalendarException e) { return Bad(e.Message); }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return Bad("The calendar service cannot be reached: " + e.Message); }
 }
 int Mins(JsonElement b, int d) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty("minutes", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : d;
 app.MapPost("/api/room/book", (HttpContext c, JsonElement b, Booking bk) => Cal(c, a => bk.BookNow(Mins(b, 30), Str(b, "title"), a)));

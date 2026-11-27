@@ -150,6 +150,20 @@ public class Panel
     public string Mode { get; set; } = "table";
 }
 
+/// <summary>1.0: one slide of the idle screen (signage) played on the room screen while nobody uses the room.</summary>
+public class SignageItem
+{
+    public string Id { get; set; } = "";
+    /// <summary>source (an uploaded image or video), web (a page), text (a title and a line) or info (the sharing screen)</summary>
+    public string Kind { get; set; } = "source";
+    public string? Src { get; set; }
+    public string? Url { get; set; }
+    public string? Title { get; set; }
+    public string? Text { get; set; }
+    /// <summary>Seconds on screen; 0 for a video = until it ends.</summary>
+    public int Secs { get; set; } = 10;
+}
+
 /// <summary>0.9: a button on the touch panel (lights, blinds, projector screen...) that sends commands to room equipment.</summary>
 public class RoomButton
 {
@@ -297,6 +311,16 @@ public class Settings
     /// <summary>0.9 touch panel: PIN (SHA-256) that opens the panel's settings; empty = settings closed on panels.</summary>
     public string PanelPinHash { get; set; } = "";
     public List<RoomButton> RoomButtons { get; set; } = new();
+    /// <summary>1.0 idle screen (signage): plays the playlist on the room screen while the room is idle, within the hours.</summary>
+    public bool SignageOn { get; set; }
+    public int SignageAfterMin { get; set; } = 2;
+    public string SignageFrom { get; set; } = "07:00";
+    public string SignageTo { get; set; } = "20:00";
+    /// <summary>Days as 0 (Sunday) … 6 (Saturday).</summary>
+    public List<int> SignageDays { get; set; } = new() { 0, 1, 2, 3, 4, 5, 6 };
+    /// <summary>Keep a small "share to this screen" card with the code in a corner.</summary>
+    public bool SignageCorner { get; set; } = true;
+    public List<SignageItem> SignageItems { get; set; } = new();
     /// <summary>0.9 room booking: none, local (Wall Pro's own calendar), ms365, google or ics (published link, read-only).</summary>
     public string CalSource { get; set; } = "none";
     public string CalMsTenant { get; set; } = "";

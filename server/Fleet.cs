@@ -429,7 +429,7 @@ public class FleetAgent : BackgroundService
             walls = _store.Walls.Select(w => new { w.Name, layout = _store.Layouts.FirstOrDefault(l => l.Id == _store.OnWallOf(w.Id))?.Name, displays = w.Cols * w.Rows }),
             room = new
             {
-                name = S.RoomName, inUse = room.InUse || byom.LaptopName != null, presenters = room.Presenters.Count, waiting = room.Waiting.Count,
+                name = S.RoomName, inUse = room.InUse || byom.LaptopName != null, presenters = room.Presenters.Count, waiting = room.Waiting.Count, signage = _sp.GetRequiredService<Signage>().Playing,
                 byom = byom.LaptopName, meeting = cur == null ? null : new { title = bk.Title(cur), end = cur.End.ToString("o") },
                 next = next == null ? null : new { title = bk.Title(next), start = next.Start.ToString("o") }
             },

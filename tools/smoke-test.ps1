@@ -372,6 +372,20 @@ Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-N
 Start-Sleep -Seconds 2
 Write-Host ("after clear the wall shows {0}" -f (Invoke-RestMethod "$base/api/status" -WebSession $s).layout)
 
+Write-Host "=== 1.0: idle screen (signage)"
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)
+$g.DrawString('Idle screen test', (New-Object System.Drawing.Font 'Arial', 64), [System.Drawing.Brushes]::White, 80, 300); $bmp.Save("$PWD\sg-test.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$up = Invoke-RestMethod -Method Post "$base/api/media" -WebSession $s -Form @{ file = Get-Item "$PWD\sg-test.png"; name = 'Idle test picture' }
+$body = @{ on = $true; afterMin = 0; from = '00:00'; to = '23:59'; days = 0..6; items = @(@{ kind = 'source'; src = $up.id; secs = 5 }, @{ kind = 'text'; title = 'Welcome'; text = 'Smoke test'; secs = 5 }) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post "$base/api/room/end" -WebSession $s | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-room"}' | Out-Null
+$sg = Invoke-RestMethod -Method Put "$base/api/room/signage" -ContentType 'application/json' -WebSession $s -Body $body
+Write-Host ("idle screen: {0} ({1} slides)" -f $sg.reason, $sg.items.Count)
+Start-Sleep -Seconds 12
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-12-idle-screen.jpg
+Invoke-RestMethod -Method Put "$base/api/room/signage" -ContentType 'application/json' -WebSession $s -Body '{"on":false}' | Out-Null
+
 Write-Host "=== 1.0: central management (this server reports to itself)"
 Invoke-RestMethod -Method Put "$base/api/central" -ContentType 'application/json' -WebSession $s -Body '{"on":true,"name":"Smoke HQ"}' | Out-Null
 $code = Invoke-RestMethod -Method Post "$base/api/fleet/codes" -ContentType 'application/json' -WebSession $s -Body '{"site":"Smoke site"}'

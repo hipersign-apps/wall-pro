@@ -22,6 +22,25 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 #qr{background:#fff;border-radius:2vh;padding:1.6vh;line-height:0}#qr svg{width:24vh;height:24vh}
 .ap{font-size:2.2vh;color:#b8c3d9;max-width:34ch;line-height:1.4}.ap b{color:#eef1f6}
 .who{position:absolute;left:8vw;bottom:5vh;font-size:2.2vh;color:#9aa6bd}
+/* 1.0 idle screen (signage) */
+#sg{position:absolute;inset:0;background:#000;z-index:5;opacity:0;transition:opacity .8s;pointer-events:none}
+#sg.on{opacity:1}
+#sg .sl{position:absolute;inset:0;opacity:0;transition:opacity 1s;display:grid;place-items:center;overflow:hidden}
+#sg .sl.show{opacity:1}
+#sg .sl img,#sg .sl video{width:100%;height:100%;object-fit:contain;position:relative}
+#sg .sl .bgblur{position:absolute;inset:-5%;width:110%;height:110%;object-fit:cover;filter:blur(40px) brightness(.45)}
+#sg .sl iframe{width:100%;height:100%;border:0;background:#fff}
+#sg .txt{position:absolute;inset:0;display:grid;align-content:center;padding:0 10vw;gap:3vh;
+  background:radial-gradient(120% 140% at 85% 100%,#1b2a55 0%,#0b1020 55%,#05070b 100%)}
+#sg .txt h2{margin:0;font-size:9vh;line-height:1.05;font-weight:700;letter-spacing:-.02em;max-width:20ch}
+#sg .txt p{margin:0;font-size:4vh;color:#b8c3d9;max-width:36ch;line-height:1.3}
+#sgc{position:absolute;right:2.4vh;bottom:2.4vh;z-index:6;display:none;gap:1.6vh;align-items:center;background:#0b1020d9;
+  border:1px solid #ffffff26;border-radius:2vh;padding:1.4vh 1.8vh 1.4vh 1.4vh;backdrop-filter:blur(8px)}
+#sgc.on{display:flex}
+#sgc .q{background:#fff;border-radius:1vh;padding:.8vh;line-height:0}#sgc .q svg{width:11vh;height:11vh}
+#sgc .l{font-size:1.7vh;color:#9aa6bd;text-transform:uppercase;letter-spacing:.12em}
+#sgc .c{font-size:5vh;font-weight:700;letter-spacing:.1em;line-height:1.1;font-variant-numeric:tabular-nums}
+#sgc .t{font-size:1.9vh;color:#cfd7e6}
 </style></head>
 <body>
 <div class="brand"><i>▶</i>HIPERSIGN</div>
@@ -31,6 +50,8 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
   <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div><div class="ap" id="ap" hidden></div><div class="ap" id="mc" hidden></div></div>
 </div>
 <div class="who" id="who"></div>
+<div id="sg"><div class="sl" id="sgA"></div><div class="sl" id="sgB"></div></div>
+<div id="sgc"><div class="q" id="sgq"></div><div><div class="l">Share to this screen</div><div class="c" id="sgcode">----</div><div class="t" id="sgtime"></div></div></div>
 <script>
 'use strict';
 const t = new URLSearchParams(location.search).get('t');
@@ -43,7 +64,7 @@ function tick() {
 }
 async function load() {
   try {
-    const r = await fetch('/room/info?t=' + encodeURIComponent(t), { cache: 'no-store' });
+    const r = await fetch(new URLSearchParams(location.search).get('preview') === '1' ? '/api/room/signage/preview' : '/room/info?t=' + encodeURIComponent(t), { cache: 'no-store', credentials: 'same-origin' });
     if (r.ok) {
       const i = await r.json();
       $('name').textContent = i.name || 'Meeting room';
@@ -70,9 +91,55 @@ async function load() {
       $('qr').hidden = !full;
       const n = (i.presenters || []).length;
       $('who').textContent = n ? `${n} presenting` : '';
+      signage(i.signage, full, i.code);
     }
   } catch (e) { }
 }
+// ---------- 1.0 idle screen: plays the playlist while the room is idle ----------
+let SG = null, sgIdx = -1, sgTimer = 0, sgFront = 'sgA', sgQr = '';
+function signage(s, shareUrl, code) {
+  const play = !!(s && s.items && s.items.length);
+  if (!play) { if (SG) stopSg(); return; }
+  $('sgcode').textContent = code || '----';
+  if (shareUrl && shareUrl !== sgQr && window.qrcode) { const q = qrcode(0, 'M'); q.addData(shareUrl); q.make(); $('sgq').innerHTML = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); sgQr = shareUrl; }
+  const changed = !SG || SG.sig !== s.sig; SG = s;
+  if (changed) { sgIdx = -1; next(); }
+  $('sg').classList.add('on');
+}
+function stopSg() {
+  SG = null; clearTimeout(sgTimer); $('sg').classList.remove('on'); $('sgc').classList.remove('on');
+  ['sgA', 'sgB'].forEach(id => setTimeout(() => { if (!SG) $(id).innerHTML = ''; }, 900));
+}
+function next() {
+  clearTimeout(sgTimer); if (!SG) return;
+  sgIdx = (sgIdx + 1) % SG.items.length;
+  const it = SG.items[sgIdx], back = sgFront === 'sgA' ? 'sgB' : 'sgA', el = $(back);
+  const secs = Math.max(3, it.secs || 10) * 1000, done = () => { sgTimer = setTimeout(next, secs); };
+  $('sgc').classList.toggle('on', SG.corner && it.kind !== 'info');
+  el.innerHTML = '';
+  if (it.kind === 'info') {                       // the sharing screen underneath
+    $('sg').classList.remove('on'); $(sgFront).classList.remove('show');
+    sgTimer = setTimeout(() => { if (SG) { $('sg').classList.add('on'); next(); } }, secs); return;
+  }
+  $('sg').classList.add('on');
+  const show = () => { el.classList.add('show'); const f = $(sgFront); f.classList.remove('show'); const old = f; setTimeout(() => { if (!old.classList.contains('show')) { old.querySelectorAll('video').forEach(v => v.pause()); old.innerHTML = ''; } }, 1100); sgFront = back; };
+  if (it.kind === 'source' && it.video) {
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto'; v.src = it.media;
+    v.onended = () => next(); v.onerror = () => { sgTimer = setTimeout(next, 1000); };
+    v.oncanplay = () => { v.oncanplay = null; show(); if (it.secs) done(); }; el.appendChild(v); v.play().catch(() => { });
+    sgTimer = setTimeout(() => { if (!el.classList.contains('show')) next(); }, 15000);   // never stall on a broken file
+  } else if (it.kind === 'source') {
+    const im = new Image(); im.onload = () => { const b = im.cloneNode(); b.className = 'bgblur'; el.append(b, im); show(); done(); }; im.onerror = () => { sgTimer = setTimeout(next, 500); }; im.src = it.media;
+  } else if (it.kind === 'web') {
+    const f = document.createElement('iframe'); f.src = it.url; f.setAttribute('sandbox', 'allow-scripts allow-same-origin'); f.setAttribute('referrerpolicy', 'no-referrer'); el.appendChild(f);
+    setTimeout(show, 1500); sgTimer = setTimeout(next, secs + 1500);
+  } else {
+    const d = document.createElement('div'); d.className = 'txt'; const h = document.createElement('h2'); h.textContent = it.title || ''; const p = document.createElement('p'); p.textContent = it.text || '';
+    d.append(h, p); el.appendChild(d); show(); done();
+  }
+}
+setInterval(() => { $('sgtime').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }, 1000);
+
 tick(); setInterval(tick, 1000);
 load(); setInterval(load, 3000);
 </script></body></html>
