@@ -1,0 +1,175 @@
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text.Json.Nodes;
+
+namespace WallPro;
+
+/// <summary>
+/// 0.9 step 3, bring your own meeting: a laptop running Teams, Zoom, Meet or Webex uses the room's camera, microphone
+/// and speakers. The room side is byom-room.html, kept running by this class in a small off-screen Edge window on
+/// the controller: it opens the room camera and microphone (with echo cancellation) and plays the laptop's meeting
+/// sound on the room speakers, so the cancellation hears what the room hears. The laptop side is connect.html
+/// (inside the Hipersign Room Connect app): it receives the camera and microphone and sends the meeting sound back.
+/// Media goes peer to peer (WebRTC); only signalling passes through here:
+///   laptop → server: offer is never sent by the laptop; {type:"answer"|"ice"} relayed to the room page
+///   room   → server: {type:"devices", cams, mics, speakers}, {type:"offer"|"ice"} relayed to the laptop, {type:"live", ...}
+///   server → room:   {type:"laptop", name, cam, mic, speaker}, {type:"bye"}, {type:"config", cam, mic, speaker}
+///   server → laptop: {type:"joined", room}, {type:"ended", reason}
+/// </summary>
+public class Byom : BackgroundService
+{
+    readonly Store _store;
+    readonly Room _room;
+    readonly ILogger<Byom> _log;
+    readonly object _lock = new();
+    Room.Peer? _roomPage, _laptop;
+    string? _laptopName, _laptopFrom;
+    DateTime _since;
+    JsonNode? _devices, _live;
+    Process? _browser;
+    string? _browserProblem;
+
+    public Byom(Store store, Room room, ILogger<Byom> log) { _store = store; _room = room; _log = log; room.Ended += () => Disconnect("The meeting has ended. Thank you!"); }
+
+    Settings S => _store.Settings;
+    public bool RoomPageOnline { get { lock (_lock) return _roomPage != null; } }
+
+    public object View() { lock (_lock) return new
+    {
+        on = S.ByomOn, roomPage = _roomPage != null, browser = _browserProblem,
+        laptop = _laptop == null ? null : new { name = _laptopName, from = _laptopFrom, since = _since.ToString("o") },
+        devices = _devices, live = _live, camera = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker
+    }; }
+
+    object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker };
+
+    public async Task SettingsChanged()
+    {
+        Room.Peer? rp; lock (_lock) rp = _roomPage;
+        if (rp != null) await rp.Post(Config());
+        if (!S.ByomOn) await Disconnect("Bring your own meeting was switched off.");
+    }
+
+    public async Task Disconnect(string reason)
+    {
+        Room.Peer? lp, rp; lock (_lock) { lp = _laptop; rp = _roomPage; }
+        if (lp != null) { await lp.Post(new { type = "ended", reason }); try { await lp.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "ended", CancellationToken.None); } catch { } }
+        if (rp != null) await rp.Post(new { type = "bye" });
+    }
+
+    // ---------- the room page (off-screen Edge on the controller) ----------
+    public async Task ServeRoom(WebSocket ws, CancellationToken ct)
+    {
+        var me = new Room.Peer { Ws = ws };
+        Room.Peer? old, lp;
+        lock (_lock) { old = _roomPage; _roomPage = me; lp = _laptop; }
+        if (old != null) try { await old.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "replaced", CancellationToken.None); } catch { }
+        await me.Post(Config());
+        if (lp != null) await me.Post(new { type = "laptop", name = _laptopName });
+        _store.Touch("room");
+        try
+        {
+            await foreach (var msg in Room.Messages(ws, ct))
+            {
+                var t = Room.TypeOf(msg);
+                if (t is "offer" or "ice") { lock (_lock) lp = _laptop; if (lp != null) await lp.Relay(msg); }
+                else if (t == "devices") { lock (_lock) _devices = JsonNode.Parse(msg); _store.Touch("room"); }
+                else if (t == "live") { lock (_lock) _live = JsonNode.Parse(msg); }
+                else if (t == "problem") { var why = (string?)JsonNode.Parse(msg)?["text"]; _store.Log(Actor.System, "Room", "Bring your own meeting: " + why); lock (_lock) lp = _laptop; if (lp != null) await lp.Post(new { type = "problem", text = why }); }
+            }
+        }
+        finally { lock (_lock) if (_roomPage == me) { _roomPage = null; _live = null; } _store.Touch("room"); }
+    }
+
+    // ---------- the laptop (Hipersign Room Connect) ----------
+    public async Task ServeLaptop(WebSocket ws, string code, string name, string from, CancellationToken ct)
+    {
+        var me = new Room.Peer { Ws = ws };
+        if (!S.ByomOn) { await me.Post(new { type = "ended", reason = "This room does not offer its camera and microphone. Ask the administrator to switch on Bring your own meeting." }); return; }
+        if (_room.CheckCode(code, from) is string bad) { await me.Post(new { type = "ended", reason = bad }); return; }
+        name = string.IsNullOrWhiteSpace(name) ? "Laptop" : name.Trim()[..Math.Min(40, name.Trim().Length)];
+        Room.Peer? rp, old;
+        lock (_lock) { old = _laptop; rp = _roomPage; }
+        if (old != null && _laptopFrom != from)
+        { await me.Post(new { type = "ended", reason = $"{_laptopName} is using the room's camera and microphone. Ask them to disconnect first." }); return; }
+        if (old != null) try { await old.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "replaced", CancellationToken.None); } catch { }
+        if (rp == null) { await me.Post(new { type = "ended", reason = "The room's camera and microphone are not ready yet (the room media window is not running). Try again in a minute." }); return; }
+        lock (_lock) { _laptop = me; _laptopName = name; _laptopFrom = from; _since = DateTime.UtcNow; }
+        _store.Log(new Actor("byom", name, Roles.Operator), "Room", $"{name} is using the room's camera and microphone (from {from})");
+        _store.Touch("room");
+        _room.MeetingStarting();
+        await me.Post(new { type = "joined", room = S.RoomName });
+        await rp.Post(new { type = "laptop", name });
+        try
+        {
+            await foreach (var msg in Room.Messages(ws, ct))
+            {
+                var t = Room.TypeOf(msg);
+                if (t is "answer" or "ice") { lock (_lock) rp = _roomPage; if (rp != null) await rp.Relay(msg); }
+                else if (t == "restart") { lock (_lock) rp = _roomPage; if (rp != null) await rp.Post(new { type = "laptop", name }); }
+            }
+        }
+        finally
+        {
+            bool mine; lock (_lock) { mine = _laptop == me; if (mine) { _laptop = null; _laptopName = null; _laptopFrom = null; } rp = _roomPage; }
+            if (mine)
+            {
+                if (rp != null) await rp.Post(new { type = "bye" });
+                _store.Log(new Actor("byom", name, Roles.Operator), "Room", $"{name} stopped using the room's camera and microphone");
+                _store.Touch("room");
+            }
+        }
+    }
+
+    // ---------- keeps the room page running in Edge (Windows) ----------
+    static string? FindBrowser()
+    {
+        var env = Environment.GetEnvironmentVariable("WALLPRO_BYOM_BROWSER");
+        if (!string.IsNullOrEmpty(env)) return File.Exists(env) ? env : null;
+        if (!OperatingSystem.IsWindows()) return null;
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+        {
+            var p = Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe");
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        await Task.Delay(4000, ct).ContinueWith(_ => { });
+        var fails = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (!S.ByomOn) { Kill(); _browserProblem = null; }
+                else if (_browser == null || _browser.HasExited)
+                {
+                    var exe = FindBrowser();
+                    if (exe == null) _browserProblem = OperatingSystem.IsWindows() ? "Microsoft Edge is not installed; the room camera and microphone need it." : "The room media window runs on Windows only.";
+                    else
+                    {
+                        var profile = Path.Combine(_store.DataDir, "byom-browser");
+                        var url = $"http://127.0.0.1:{EngineLink.HttpPort}/byom-room.html?t={Uri.EscapeDataString(S.RoomToken)}";
+                        // Off-screen app window: real devices, sound to the chosen speaker, never on the wall. Permission
+                        // prompts are answered automatically (it only ever opens this local page).
+                        var args = $"--app=\"{url}\" --user-data-dir=\"{profile}\" --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required " +
+                                   "--window-position=-32000,-32000 --window-size=480,360 --no-first-run --no-default-browser-check --disable-features=Translate,msEdgeSidebarV2 " +
+                                   "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling " +
+                                   (Environment.GetEnvironmentVariable("WALLPRO_BYOM_BROWSER_ARGS") ?? "");
+                        _browser = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = false });
+                        _browserProblem = null;
+                        if (fails++ > 0) _store.Log(Actor.System, "Room", "Room media window restarted");
+                    }
+                }
+                else fails = 0;
+            }
+            catch (Exception e) { _browserProblem = "Could not start the room media window: " + e.Message; _log.LogWarning(e, "BYOM browser"); }
+            await Task.Delay(TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Max(1, fails))), ct).ContinueWith(_ => { });
+        }
+        Kill();
+    }
+
+    void Kill() { try { if (_browser != null && !_browser.HasExited) _browser.Kill(true); } catch { } _browser = null; }
+}

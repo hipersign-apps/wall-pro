@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- 0.9 bring your own meeting, room side. Runs in a small off-screen Edge window on the controller (started by the
+     server, server/Byom.cs). Opens the room camera and microphone (echo cancellation on) and sends them to the laptop;
+     plays the laptop's meeting sound on the room speakers from this same page, so the echo canceller hears it. -->
+<html lang="en"><head><meta charset="utf-8"><title>Hipersign room media</title>
+<style>body{margin:0;background:#07090d;color:#cfd6e4;font:13px/1.4 system-ui,sans-serif;padding:10px}video{width:100%;background:#000;border-radius:6px}b{color:#fff}</style></head>
+<body><div><b>Hipersign Wall Pro · room media</b> <span id="st">starting…</span></div><video id="v" muted playsinline autoplay></video><audio id="a" autoplay></audio>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), t = new URLSearchParams(location.search).get('t') || '';
+let ws = null, pc = null, stream = null, cfg = { cam: '', mic: '', speaker: '' }, laptop = null, devs = { cams: [], mics: [], speakers: [] }, liveT = 0;
+const say = s => { $('st').textContent = s; };
+const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+
+async function listDevices() {
+  try {
+    // Labels need one permission grant; the browser was started with automatic grants for this local page.
+    if (!devs.granted) { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true })); s.getTracks().forEach(x => x.stop()); devs.granted = true; }
+  } catch (e) { send({ type: 'problem', text: 'The room has no camera or microphone that Windows can open (' + e.name + ').' }); }
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const pick = k => all.filter(d => d.kind === k && d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => d.label || d.kind);
+  devs.cams = pick('videoinput'); devs.mics = pick('audioinput'); devs.speakers = pick('audiooutput');
+  devs.all = all;
+  send({ type: 'devices', cams: devs.cams, mics: devs.mics, speakers: devs.speakers });
+}
+const idOf = (kind, label) => { const d = (devs.all || []).find(x => x.kind === kind && x.label === label); return d ? d.deviceId : undefined; };
+
+async function open() {
+  const camId = cfg.cam ? idOf('videoinput', cfg.cam) : undefined, micId = cfg.mic ? idOf('audioinput', cfg.mic) : undefined;
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }; if (camId) v.deviceId = { exact: camId };
+  const a = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }; if (micId) a.deviceId = { exact: micId };
+  try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: a }); }
+  catch (e) {
+    send({ type: 'problem', text: (e.name === 'NotReadableError' ? 'The room camera is busy (is it also a source on the wall?). ' : 'Could not open the room camera: ' + e.name + '. ') + 'Sending the microphone only.' });
+    return await navigator.mediaDevices.getUserMedia({ audio: a });
+  }
+}
+
+async function start() {
+  stop();
+  try { stream = await open(); } catch (e) { send({ type: 'problem', text: 'Could not open the room microphone: ' + e.name }); return; }
+  $('v').srcObject = stream;
+  pc = new RTCPeerConnection();
+  for (const tr of stream.getTracks()) {
+    const s = pc.addTrack(tr, stream);
+    if (tr.kind === 'video') { tr.contentHint = 'motion'; const p = s.getParameters(); p.encodings = [{ maxBitrate: 4000000, maxFramerate: 30 }]; s.setParameters(p).catch(() => {}); }
+  }
+  if (!stream.getVideoTracks().length) pc.addTransceiver('video', { direction: 'inactive' });
+  pc.onicecandidate = e => { if (e.candidate) send({ type: 'ice', candidate: e.candidate }); };
+  pc.ontrack = e => {   // the laptop's meeting sound, played here so the echo canceller hears it
+    if (e.track.kind !== 'audio') return;
+    const el = $('a'); el.srcObject = new MediaStream([e.track]);
+    const sp = cfg.speaker ? idOf('audiooutput', cfg.speaker) : '';
+    if (el.setSinkId && sp) el.setSinkId(sp).catch(() => {});
+    el.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => { say(pc ? pc.connectionState + ' · ' + (laptop || '') : 'idle'); if (pc && pc.connectionState === 'failed') pc.restartIce?.(); };
+  const off = await pc.createOffer(); await pc.setLocalDescription(off);
+  send({ type: 'offer', sdp: pc.localDescription });
+  clearInterval(liveT); liveT = setInterval(live, 2000);
+}
+function stop() {
+  clearInterval(liveT);
+  if (pc) { pc.close(); pc = null; }
+  if (stream) { stream.getTracks().forEach(x => x.stop()); stream = null; }
+  $('v').srcObject = null; $('a').srcObject = null;
+}
+async function live() {
+  if (!pc) return;
+  const r = { type: 'live', state: pc.connectionState };
+  (await pc.getStats()).forEach(s => {
+    if (s.type === 'outbound-rtp' && s.kind === 'video') { r.w = s.frameWidth; r.h = s.frameHeight; r.fps = Math.round(s.framesPerSecond || 0); r.vbytes = s.bytesSent; }
+    if (s.type === 'outbound-rtp' && s.kind === 'audio') r.abytes = s.bytesSent;
+    if (s.type === 'inbound-rtp' && s.kind === 'audio') { r.inbytes = s.bytesReceived; }
+    if (s.type === 'media-source' && s.kind === 'audio' && s.audioLevel != null) r.mic = Math.round(s.audioLevel * 100);
+    if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null) r.rtt = Math.round(s.currentRoundTripTime * 1000);
+  });
+  const ar = (await pc.getStats(pc.getReceivers().find(x => x.track.kind === 'audio')?.track)); ar.forEach(s => { if (s.type === 'inbound-rtp' && s.audioLevel != null) r.speaker = Math.round(s.audioLevel * 100); });
+  send(r);
+}
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/byom?role=room&t=${encodeURIComponent(t)}`);
+  ws.onopen = () => { say('ready'); listDevices(); };
+  ws.onmessage = async e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'config') { const changed = m.cam !== cfg.cam || m.mic !== cfg.mic || m.speaker !== cfg.speaker; cfg = m; if (changed && laptop) start(); }
+    else if (m.type === 'laptop') { laptop = m.name; say('connecting to ' + m.name); await listDevices(); start(); }
+    else if (m.type === 'bye') { laptop = null; stop(); say('ready'); }
+    else if (m.type === 'answer' && pc) await pc.setRemoteDescription(m.sdp);
+    else if (m.type === 'ice' && pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => {});
+  };
+  ws.onclose = () => { stop(); say('reconnecting…'); setTimeout(connect, 2000); };
+}
+navigator.mediaDevices.addEventListener('devicechange', () => listDevices());
+connect();
+</script></body></html>

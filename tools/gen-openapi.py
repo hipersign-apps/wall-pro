@@ -88,6 +88,8 @@ paths = {
 "/api/room/checkin": {"post": op("Meeting room", "Check in", "Marks the current meeting (or one starting within 10 minutes) as attended, so it is not released.", "Operator")},
 "/api/room/calendar": {"get": op("Meeting room", "Room booking settings", "Which calendar and the booking options (secrets are never returned).", "Administrator"),
     "put": op("Meeting room", "Change room booking settings", "`source` none, local, ms365 (msTenant, msClient, msSecret, mailbox), google (googleKey JSON, googleId, googleUser), ics (ics URL); showTitles, allowBook, autoStart, autoEnd, checkInMin.", "Administrator")},
+"/api/room/byom": {"put": op("Meeting room", "Bring your own meeting settings", "`on`, and the room `camera`, `mic` and `speaker` by the names the room media window reports (empty = Windows default).", "Editor")},
+"/api/room/byom/disconnect": {"post": op("Meeting room", "Disconnect the laptop", "Stops the laptop using the room's camera and microphone.", "Operator")},
 "/api/room/buttons": {"put": op("Meeting room", "Save the room control buttons", "Buttons for the touch panel: `group` (Lights, Blinds, Display, Climate, Other), `label`, and `actions`, each with `kind` (tcp, udp, serial, http, wol, command), `target`, `data` (\\r \\n \\xHH escapes), `method`, `baud`, `delayMs`.", "Editor",
     requestBody={"required": True, "content": {"application/json": {"example": {"buttons": [{"group": "Lights", "label": "All on", "actions": [{"kind": "tcp", "target": "192.168.1.60:23", "data": "LIGHTS ON\\r"}]}]}}}})},
 "/api/room/buttons/{id}": {"post": op("Meeting room", "Press a room control button", "Runs its steps in order; `results` has one line per step.", "Operator", parameters=idp)},

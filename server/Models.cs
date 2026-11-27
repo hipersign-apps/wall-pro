@@ -316,6 +316,12 @@ public class Settings
     public int CalCheckInMin { get; set; }
     public bool CalAutoStart { get; set; } = true;
     public bool CalAutoEnd { get; set; } = true;
+    /// <summary>0.9 bring your own meeting: lend the room's camera, microphone and speakers to a laptop.</summary>
+    public bool ByomOn { get; set; }
+    /// <summary>Device labels as the room media window reports them; empty = the system default.</summary>
+    public string ByomCamera { get; set; } = "";
+    public string ByomMic { get; set; } = "";
+    public string ByomSpeaker { get; set; } = "";
     /// <summary>0.4: the host approves each presenter before their screen appears.</summary>
     public bool RoomApprove { get; set; }
     /// <summary>0.4: an HDMI input for a laptop cable; its picture joins the room layout as soon as a signal arrives.</summary>

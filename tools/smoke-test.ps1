@@ -301,6 +301,14 @@ if ($rv.booking.now) { throw 'room still booked after End now' }
 Write-Host 'booking: book, refuse double booking, extend, end now OK'
 Invoke-RestMethod -Method Put "$base/api/room/calendar" -ContentType 'application/json' -WebSession $s -Body '{"source":"none"}' | Out-Null
 
+Write-Host "=== 0.9: bring your own meeting (room media window in Edge)"
+Invoke-RestMethod -Method Put "$base/api/room/byom" -ContentType 'application/json' -WebSession $s -Body '{"on":true}' | Out-Null
+$bv = $null
+for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Seconds 2; $bv = (Invoke-RestMethod "$base/api/room" -WebSession $s).byom; if ($bv.roomPage) { break } }
+Write-Host "room media window online: $($bv.roomPage); browser note: $($bv.browser); cameras: $(($bv.devices.cams) -join ', '); microphones: $(($bv.devices.mics) -join ', '); speakers: $(($bv.devices.speakers) -join ', ')"
+if (-not $bv.roomPage) { Write-Warning 'room media window did not come online (Edge missing on this machine?)' }
+Invoke-RestMethod -Method Put "$base/api/room/byom" -ContentType 'application/json' -WebSession $s -Body '{"on":false}' | Out-Null
+
 Write-Host "=== 0.8: hardware check"
 $hc = Invoke-RestMethod "$base/api/hwcheck" -WebSession $s
 Write-Host "verdict: $($hc.verdict) - $($hc.summary)"

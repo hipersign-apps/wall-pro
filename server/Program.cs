@@ -77,6 +77,8 @@ builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
 builder.Services.AddHostedService<BookingTicker>();
+builder.Services.AddSingleton<Byom>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
@@ -617,6 +619,7 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 object RoomView(bool full, bool edit = false) => new
 {
     booking = app.Services.GetRequiredService<Booking>().View(full),
+    byom = full ? app.Services.GetRequiredService<Byom>().View() : (store.Settings.ByomOn ? new { on = true } : null),
     volume = full ? store.Settings.MasterVolume : (int?)null, mute = full ? store.Settings.MasterMute : (bool?)null,
     cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
         ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
@@ -689,6 +692,44 @@ app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
     await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : -1, a);
     return Results.Ok(RoomView(true));
 });
+// 0.9 bring your own meeting: the room media window (local, room token) and the laptop (room code).
+app.Map("/ws/byom", async (HttpContext c, Byom byom) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    var q = c.Request.Query;
+    if (q["role"] == "room")
+    {
+        if (!RoomTokenOk(q["t"]) || !System.Net.IPAddress.IsLoopback(c.Connection.RemoteIpAddress ?? System.Net.IPAddress.None)) { c.Response.StatusCode = 404; return; }
+        using var rws = await c.WebSockets.AcceptWebSocketAsync();
+        await byom.ServeRoom(rws, c.RequestAborted);
+        return;
+    }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await byom.ServeLaptop(ws, q["code"].ToString(), q["name"].ToString(), Ip(c), c.RequestAborted);
+});
+app.MapPut("/api/room/byom", async (HttpContext c, JsonElement b, Byom byom) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) s.ByomOn = on.GetBoolean();
+    if (Str(b, "camera") is string cam) s.ByomCamera = Clean(cam, 200);
+    if (Str(b, "mic") is string mic) s.ByomMic = Clean(mic, 200);
+    if (Str(b, "speaker") is string sp) s.ByomSpeaker = Clean(sp, 200);
+    store.SaveSettings(s);
+    store.Log(a, "Room", s.ByomOn ? $"Bring your own meeting on (camera {(s.ByomCamera.Length > 0 ? s.ByomCamera : "default")}, microphone {(s.ByomMic.Length > 0 ? s.ByomMic : "default")}, speaker {(s.ByomSpeaker.Length > 0 ? s.ByomSpeaker : "default")})" : "Bring your own meeting off");
+    await byom.SettingsChanged();
+    return Results.Ok(byom.View());
+});
+app.MapPost("/api/room/byom/disconnect", async (HttpContext c, Byom byom) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    await byom.Disconnect("The host disconnected the room's camera and microphone.");
+    store.Log(a, "Room", "Disconnected the laptop from the room's camera and microphone");
+    return Results.Ok(byom.View());
+});
+app.MapGet("/connect", (HttpContext c) => !c.Request.IsHttps && Room.HttpsPort > 0 && !System.Net.IPAddress.IsLoopback(c.Connection.LocalIpAddress ?? System.Net.IPAddress.Loopback)
+    ? Results.Redirect($"https://{c.Request.Host.Host}:{Room.HttpsPort}/connect{c.Request.QueryString}")
+    : Results.File(Path.Combine(consoleDir, "connect.html"), "text/html"));
 app.Map("/ws/share", async (HttpContext c) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }

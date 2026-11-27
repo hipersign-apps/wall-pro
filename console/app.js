@@ -623,6 +623,7 @@ const ACT = {
     async () => { await api('PUT', '/api/panels/' + b.dataset.id, { name: $('#prN').value, mode: $('#prM').value }); loadPanels(); }),
   paneldel: (id, b) => modal('Remove ' + b.dataset.name + '?', '<p style="margin:0">The tablet goes back to its pairing screen and can be paired again.</p>',
     async () => { await api('DELETE', '/api/panels/' + b.dataset.id); toast('Panel removed'); loadPanels(); }, 'Remove'),
+  byomoff: async () => { try { await api('POST', '/api/room/byom/disconnect'); toast('Laptop disconnected'); render(); } catch (e) { fail(e); } },
   calbook: async () => { try { await api('POST', '/api/room/book', { minutes: 30 }); toast('Booked for 30 minutes'); render(); } catch (e) { fail(e); } },
   calext: async () => { try { await api('POST', '/api/room/extend', { minutes: 15 }); toast('Extended by 15 minutes'); render(); } catch (e) { fail(e); } },
   calend: async () => { try { await api('POST', '/api/room/release'); toast('The room is free'); render(); } catch (e) { fail(e); } },
@@ -926,15 +927,35 @@ async function renderRoom(v) {
     <div id="rbT">${roomButtonsTable(R.buttons || [])}</div>
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
-  <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>`;
+  <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
+  <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>`;
   U.roomButtons = R.buttons || [];
-  renderCal(R.booking);
+  renderCal(R.booking); wireByom(R.byom, ed);
   if (ed) {
     loadPanels();
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
   const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+}
+
+// ---------- 0.9 bring your own meeting ----------
+function byomBody(b, ed) {
+  if (!b) return '';
+  const d = b.devices || { cams: [], mics: [], speakers: [] }, sel = (id, list, v) => `<select id="${id}"${ed ? '' : ' disabled'}><option value="">Windows default</option>${list.map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}${v && !list.includes(v) ? `<option selected>${esc(v)} (not found)</option>` : ''}</select>`;
+  const lv = b.live || {};
+  return `<p class="muted" style="margin:0">A laptop in a Teams, Zoom, Meet or Webex call uses the room's camera, microphone and speakers: the meeting sound plays in the room and the room microphone cancels its echo. The laptop opens ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">https://${esc(u.replace(/^https?:\/\//, '').replace(/:\d+\/?$/, ''))}:8443/connect</code>`).join('') || '<code class="k">/connect</code>'} (or the Hipersign Room Connect app) and types the room code.</p>
+    <label class="ck"><input type="checkbox" id="byOn"${b.on ? ' checked' : ''}${ed ? '' : ' disabled'}>Lend the room's camera, microphone and speakers to a laptop</label>
+    <div class="g2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label class="f"><span>Camera</span>${sel('byCam', d.cams || [], b.camera)}</label><label class="f"><span>Microphone</span>${sel('byMic', d.mics || [], b.mic)}</label><label class="f"><span>Speakers</span>${sel('bySpk', d.speakers || [], b.speaker)}</label></div>
+    ${!b.on ? '' : !b.roomPage ? `<div class="note warn">${esc(b.browser || 'The room media window is starting…')}</div>`
+      : b.laptop ? `<div class="note"><b>${esc(b.laptop.name)}</b> is using the room's camera and microphone (${esc(b.laptop.from)})${lv.w ? ` · camera ${lv.w}×${lv.h} at ${lv.fps} fps` : ''}${lv.rtt != null ? ` · ${lv.rtt} ms` : ''} <button class="btn sm" data-act="byomoff">Disconnect</button></div>`
+      : '<div class="note">Ready: no laptop connected.</div>'}
+    <p class="muted" style="margin:0;font-size:12.5px">A camera that is also a source on the wall may be busy; use the room camera in one place at a time. The devices list fills in once the room media window is running.</p>
+    ${ed ? '<div class="row"><button class="btn pri" id="bySave">Save</button></div>' : ''}`;
+}
+function wireByom(b, ed) {
+  const s = $('#bySave'); if (!s) return;
+  s.onclick = async () => { try { await api('PUT', '/api/room/byom', { on: $('#byOn').checked, camera: $('#byCam').value.replace(/ \(not found\)$/, ''), mic: $('#byMic').value.replace(/ \(not found\)$/, ''), speaker: $('#bySpk').value.replace(/ \(not found\)$/, '') }); toast('Saved'); render(); } catch (e) { fail(e); } };
 }
 
 // ---------- 0.9 room booking ----------

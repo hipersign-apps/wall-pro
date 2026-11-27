@@ -299,7 +299,7 @@ function render(force) {
   if (!R) return;
   renderTop();
   // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
-  const sig = JSON.stringify([page, R.code, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera]);
+  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
   ({ home: pHome, layout: pLayout, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
@@ -377,7 +377,8 @@ function renderDoor(force) {
 function pHome(m) {
   const p = (R.presenters || []).slice(), w = R.waiting || [];
   if (R.wired) p.unshift({ slot: 'cable', name: 'Laptop cable' });
-  const via = x => x.slot === 'cable' ? 'HDMI cable' : x.slot === 0 ? 'AirPlay' : x.slot === 9 ? 'Miracast' : 'Screen ' + x.slot;
+  if (R.byom && R.byom.laptop) p.push({ slot: 'byom', name: R.byom.laptop.name });
+  const via = x => x.slot === 'byom' ? 'Using the room camera and microphone' : x.slot === 'cable' ? 'HDMI cable' : x.slot === 0 ? 'AirPlay' : x.slot === 9 ? 'Miracast' : 'Screen ' + x.slot;
   const url = (R.urls || [])[0] || '';
   // The first lights and blinds buttons, so the usual "lights for presenting" is one tap from Home.
   const quick = ['Lights', 'Blinds'].flatMap(g => (R.buttons || []).filter(b => b.group === g)).slice(0, 6);
@@ -393,7 +394,7 @@ function pHome(m) {
       ${w.map(x => `<div class="pr wait"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${esc(x.from || 'wants to share')}</span></div>
         <button class="big sm pri" data-ok="1" data-w="${esc(x.id)}">Let in</button><button class="big sm" data-ok="0" data-w="${esc(x.id)}">Decline</button></div>`).join('')}
       ${w.length && p.length ? '<h2 style="margin-top:6px">Sharing now</h2>' : ''}
-      ${p.length ? p.map(x => `<div class="pr"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${via(x)}</span></div>${x.slot === 'cable' ? '' : `<button class="big sm" data-s="${x.slot}">${ic('stop')}Stop</button>`}</div>`).join('')
+      ${p.length ? p.map(x => `<div class="pr"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${via(x)}</span></div>${x.slot === 'cable' ? '' : x.slot === 'byom' ? `<button class="big sm" id="byomOff">${ic('stop')}Disconnect</button>` : `<button class="big sm" data-s="${x.slot}">${ic('stop')}Stop</button>`}</div>`).join('')
         : w.length ? '' : '<div class="empty">Nobody is sharing yet.<br>Visitors type the room code to share their screen.</div>'}
     </section></div>
     <div class="quick">
@@ -405,6 +406,7 @@ function pHome(m) {
   wireButtons(m); wireBooking(m);
   if (url && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(url + '?code=' + encodeURIComponent(R.code)); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { } }
   m.querySelectorAll('[data-w]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/approve', { id: b.dataset.w, ok: b.dataset.ok === '1' })));
+  const bo = $('byomOff'); if (bo) bo.onclick = () => act(() => api('POST', '/api/room/byom/disconnect'), 'Laptop disconnected');
   m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/stop', { slot: +b.dataset.s }), 'Stopped'));
   m.querySelectorAll('[data-scr]').forEach(b => b.onclick = async () => { const on = b.dataset.scr === '1'; b.disabled = true; const r = await act(() => api('POST', '/api/screens/power', { on })); b.disabled = false; if (r) flash(b, (r.results || []).every(x => x.ok !== false)); });
   $('qMute').onclick = () => setAudio({ mute: !R.mute });

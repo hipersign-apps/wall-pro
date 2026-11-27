@@ -116,6 +116,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   meeting (screens on, title on the welcome screen), resets when the last meeting ends, and gives the room back (decline
   or delete) when nobody checks in within the chosen minutes. Sharing counts as checking in. Private meetings show only
   the organiser. `tools/calendar-mock.py` pretends to be Microsoft 365, Google and an ICS calendar for tests.
+- **0.9 Bring your own meeting (first part):** Meeting room → Bring your own meeting lends the room's camera,
+  microphone and speakers to a laptop. The controller keeps `byom-room.html` running in a small off-screen Edge window
+  (camera and microphone with echo cancellation; the laptop's meeting sound plays from the same window so the echo
+  canceller hears it). The laptop opens `https://<controller>:8443/connect` (Hipersign Room Connect), types the room
+  code, sees the room camera and microphone level and can send its sound to the room; one laptop at a time; End
+  meeting or Disconnect (console, panel) ends it. Still to come: the Windows app that makes the room camera and
+  microphone selectable in Teams/Zoom/Meet/Webex (virtual camera on Windows 11; the microphone needs a signed driver).
 - **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
   memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
   inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.

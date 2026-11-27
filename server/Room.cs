@@ -43,7 +43,7 @@ public class Room
 
     public record Presenter(int Slot, string Name, string From, DateTime Since);
 
-    sealed class Peer
+    internal sealed class Peer
     {
         public required WebSocket Ws;
         public readonly SemaphoreSlim Send = new(1, 1);
@@ -184,18 +184,23 @@ public class Room
     }
 
     // ---------- presenters ----------
+    /// <summary>Checks a room code typed by a visitor; null when right, otherwise the reason. Ten wrong codes block that address for ten minutes.</summary>
+    public string? CheckCode(string code, string from)
+    {
+        if (_codeFails.TryGetValue(from, out var f) && f.fails >= 10 && DateTime.UtcNow - f.since < TimeSpan.FromMinutes(10)) return "Too many wrong codes. Wait ten minutes and try again.";
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes((code ?? "").Trim()), Encoding.UTF8.GetBytes(_store.Settings.RoomCode)))
+        {
+            _codeFails.AddOrUpdate(from, _ => (1, DateTime.UtcNow), (_, v) => DateTime.UtcNow - v.since > TimeSpan.FromMinutes(10) ? (1, DateTime.UtcNow) : (v.fails + 1, v.since));
+            return "That code is not right. Check the code on the screen.";
+        }
+        _codeFails.TryRemove(from, out _);
+        return null;
+    }
+
     public async Task ServeSender(WebSocket ws, string code, string name, string from, CancellationToken ct)
     {
         var me = new Peer { Ws = ws };
-        if (_codeFails.TryGetValue(from, out var f) && f.fails >= 10 && DateTime.UtcNow - f.since < TimeSpan.FromMinutes(10))
-        { await me.Post(new { type = "ended", reason = "Too many wrong codes. Wait ten minutes and try again." }); return; }
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(code.Trim()), Encoding.UTF8.GetBytes(_store.Settings.RoomCode)))
-        {
-            _codeFails.AddOrUpdate(from, _ => (1, DateTime.UtcNow), (_, v) => DateTime.UtcNow - v.since > TimeSpan.FromMinutes(10) ? (1, DateTime.UtcNow) : (v.fails + 1, v.since));
-            await me.Post(new { type = "ended", reason = "That code is not right. Check the code on the screen." });
-            return;
-        }
-        _codeFails.TryRemove(from, out _);
+        if (CheckCode(code, from) is string bad) { await me.Post(new { type = "ended", reason = bad }); return; }
         name = string.IsNullOrWhiteSpace(name) ? "Presenter" : name.Trim()[..Math.Min(40, name.Trim().Length)];
         if (_store.Settings.RoomApprove)
         {
@@ -294,8 +299,12 @@ public class Room
         try { await tx.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "stopped", CancellationToken.None); } catch { }
     }
 
+    /// <summary>0.9: End meeting also ends anything else tied to the meeting (the laptop using the room's camera).</summary>
+    public event Func<Task>? Ended;
+
     public async Task EndMeeting(Actor who)
     {
+        if (Ended != null) try { await Ended(); } catch { }
         for (int i = 0; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
         await Stop(MiracastSlot, who);
         var s = _store.Settings;
@@ -416,9 +425,9 @@ public class Room
     }
 
     // ---------- helpers ----------
-    static string TypeOf(string json) { try { return JsonNode.Parse(json)?["type"]?.GetValue<string>() ?? ""; } catch { return ""; } }
+    internal static string TypeOf(string json) { try { return JsonNode.Parse(json)?["type"]?.GetValue<string>() ?? ""; } catch { return ""; } }
 
-    static async IAsyncEnumerable<string> Messages(WebSocket ws, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    internal static async IAsyncEnumerable<string> Messages(WebSocket ws, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var buf = new byte[64 * 1024];
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)

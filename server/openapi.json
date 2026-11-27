@@ -1588,6 +1588,60 @@
     }
    }
   },
+  "/api/room/byom": {
+   "put": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Bring your own meeting settings",
+    "description": "`on`, and the room `camera`, `mic` and `speaker` by the names the room media window reports (empty = Windows default).\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/byom/disconnect": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Disconnect the laptop",
+    "description": "Stops the laptop using the room's camera and microphone.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/room/buttons": {
    "put": {
     "tags": [
