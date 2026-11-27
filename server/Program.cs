@@ -79,6 +79,9 @@ builder.Services.AddSingleton<Booking>();
 builder.Services.AddHostedService<BookingTicker>();
 builder.Services.AddSingleton<Byom>();
 builder.Services.AddSingleton<Ink>();
+builder.Services.AddSingleton<Fleet>();
+builder.Services.AddSingleton<FleetAgent>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
@@ -210,7 +213,7 @@ object StateFor(Actor a)
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
         // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
-        lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList() }
+        lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList(), centralOn = store.Settings.CentralOn }
     };
 }
 object LockedView(Source s) => new { s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.State, s.Fmt, locked = true, s.Items, Addr = "" };
@@ -695,6 +698,137 @@ app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
     await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : -1, a);
     return Results.Ok(RoomView(true));
 });
+// ---------- 1.0 central management ----------
+var enrolFails = new System.Collections.Concurrent.ConcurrentDictionary<string, (int n, DateTime since)>();
+app.MapPost("/fleet/enrol", (HttpContext c, JsonElement b, Fleet fleet) =>
+{
+    if (!store.Settings.CentralOn) return Results.NotFound();
+    var ip = Ip(c);
+    if (enrolFails.TryGetValue(ip, out var f) && f.n >= 10 && DateTime.UtcNow - f.since < TimeSpan.FromMinutes(10)) return Results.Json(new { error = "Too many wrong codes. Wait ten minutes." }, statusCode: 429);
+    var r = fleet.Enrol(Str(b, "code") ?? "", Str(b, "id") ?? "", Str(b, "name") ?? "", Str(b, "site") ?? "", Str(b, "version"), ip, Str(b, "console"));
+    if (r == null)
+    {
+        enrolFails.AddOrUpdate(ip, _ => (1, DateTime.UtcNow), (_, v) => DateTime.UtcNow - v.since > TimeSpan.FromMinutes(10) ? (1, DateTime.UtcNow) : (v.n + 1, v.since));
+        return Results.Json(new { error = "That code is not right or has expired. Make a new one on the central console's Sites page." }, statusCode: 403);
+    }
+    enrolFails.TryRemove(ip, out _);
+    return Results.Ok(new { device = r.Value.dev.Id, token = r.Value.token, central = store.Settings.ConsoleName ?? Environment.MachineName, site = r.Value.dev.Site });
+});
+app.Map("/ws/fleet", async (HttpContext c, Fleet fleet) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest || !store.Settings.CentralOn) { c.Response.StatusCode = 404; return; }
+    var dev = fleet.Check(c.Request.Headers["X-Fleet-Id"], c.Request.Headers["X-Fleet-Token"]);
+    if (dev == null) { c.Response.StatusCode = 401; return; }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await fleet.Serve(dev, ws, Ip(c), c.RequestAborted);
+});
+app.MapGet("/api/fleet", (HttpContext c, Fleet fleet) => Who(c) is { Level: >= 1 }
+    ? Results.Ok(new { on = store.Settings.CentralOn, name = store.Settings.ConsoleName ?? Environment.MachineName, devices = store.Devices.OrderBy(d => d.Site).ThenBy(d => d.Name).Select(fleet.View) })
+    : Deny(Who(c)));
+app.MapGet("/api/fleet/events", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var all = new List<object>();
+    foreach (var d in store.Devices) lock (d.Events) all.AddRange(d.Events.Take(100).Select(e => (object)new { at = e.At, level = e.Level, text = e.Text, device = d.Name, site = d.Site, id = d.Id }));
+    return Results.Ok(all.OrderByDescending(x => (DateTime)x.GetType().GetProperty("at")!.GetValue(x)!).Take(200));
+});
+app.MapGet("/api/fleet/{id}", (HttpContext c, string id, Fleet fleet) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var d = store.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound();
+    List<FleetEvent> ev; lock (d.Events) ev = d.Events.Take(60).ToList();
+    return Results.Ok(new { device = fleet.View(d), events = ev });
+});
+app.MapGet("/api/fleet/{id}/thumb", (HttpContext c, string id, Fleet fleet) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    c.Response.Headers.CacheControl = "no-store";
+    return fleet.Thumb(id) is byte[] t ? Results.File(t, "image/jpeg") : Results.NotFound();
+});
+app.MapPost("/api/fleet/{id}/cmd", async (HttpContext c, string id, JsonElement b, Fleet fleet) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var d = store.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound();
+    if (!fleet.IsOnline(id)) return Bad($"{d.Name} is offline.");
+    var cmd = Str(b, "cmd") ?? "";
+    if (cmd is not ("command" or "layouts" or "recall" or "thumb" or "restartengine" or "endmeeting" or "screens")) return Bad("Unknown command.");
+    var payload = new Dictionary<string, object?> { ["cmd"] = cmd, ["text"] = Str(b, "text"), ["id"] = Str(b, "id"),
+        ["on"] = b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False ? on.GetBoolean() : null };
+    var r = await fleet.Command(id, payload);
+    if (r == null) return Results.Json(new { error = $"{d.Name} did not answer." }, statusCode: 504);
+    if (cmd != "layouts" && cmd != "thumb") store.Log(a, "Sites", $"{d.Name}: {cmd}{(Str(b, "text") is string t ? " " + t : "")} → {(string?)r["text"] ?? ((bool?)r["ok"] == true ? "OK" : "failed")}");
+    return Results.Text(r.ToJsonString(), "application/json");
+});
+app.MapPut("/api/fleet/{id}", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var d = store.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound();
+    if (Clean(Str(b, "name"), 60) is { Length: > 0 } n) d.Name = n;
+    if (Clean(Str(b, "site"), 60) is { Length: > 0 } st) d.Site = st;
+    store.SaveDevice(d); return Results.Ok();
+});
+app.MapDelete("/api/fleet/{id}", (HttpContext c, string id, Fleet fleet) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var d = store.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound();
+    fleet.Remove(id); store.Log(a, "Sites", $"Removed controller {d.Name}"); return Results.Ok();
+});
+app.MapPost("/api/fleet/codes", (HttpContext c, JsonElement b, Fleet fleet) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!store.Settings.CentralOn) return Bad("Switch on the central console first.");
+    var (code, exp) = fleet.NewCode(Clean(Str(b, "site"), 60), a);
+    var lan = Room.LanAddresses().FirstOrDefault() ?? Environment.MachineName;
+    return Results.Ok(new { code, expires = exp.ToString("o"), address = Room.HttpsPort > 0 ? $"https://{lan}:{Room.HttpsPort}" : $"http://{lan}:{EngineLink.HttpPort}" });
+});
+app.MapGet("/api/fleet/usage", (HttpContext c, int? days, string? format) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var n = Math.Clamp(days ?? 30, 1, 400); var from = DateTime.Now.AddDays(-n + 1).ToString("yyyy-MM-dd");
+    // Working hours for utilisation: 9:00-18:00, Monday to Friday.
+    var workDays = Enumerable.Range(0, n).Select(i => DateTime.Now.Date.AddDays(-i)).Count(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+    var rows = store.Devices.Select(d =>
+    {
+        var u = store.Usage.Where(x => x.Device == d.Id && string.CompareOrdinal(x.Day, from) >= 0).ToList();
+        int min = u.Sum(x => x.Minutes), meet = u.Sum(x => x.Meetings);
+        return new { device = d.Id, d.Name, d.Site, minutes = min, hours = Math.Round(min / 60.0, 1), meetings = meet, avgMinutes = meet > 0 ? min / meet : 0,
+            shares = u.Sum(x => x.Shares), byom = u.Sum(x => x.Byom), bookedHours = Math.Round(u.Sum(x => x.Booked) / 60.0, 1), drawMinutes = u.Sum(x => x.Draw),
+            utilisation = workDays > 0 ? Math.Round(100.0 * min / (workDays * 9 * 60), 1) : 0, daily = u.OrderBy(x => x.Day).Select(x => new { x.Day, x.Minutes }) };
+    }).OrderByDescending(r => r.minutes).ToList();
+    if (format == "csv")
+    {
+        var sb = new System.Text.StringBuilder("Site,Controller,Meetings,Hours in use,Utilisation % (9-18 weekdays),Average meeting (min),Screen shares,Bring your own meeting,Hours booked,Minutes drawing\r\n");
+        string Q(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        foreach (var r in rows) sb.Append($"{Q(r.Site)},{Q(r.Name)},{r.meetings},{r.hours},{r.utilisation},{r.avgMinutes},{r.shares},{r.byom},{r.bookedHours},{r.drawMinutes}\r\n");
+        return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", $"room-usage-{n}-days.csv");
+    }
+    return Results.Ok(new { days = n, rows });
+});
+app.MapPut("/api/central", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) store.Settings.CentralOn = on.GetBoolean();
+    if (Clean(Str(b, "name"), 60) is { Length: > 0 } nm) store.Settings.ConsoleName = nm;
+    store.SaveSettings(store.Settings);
+    store.Log(a, "Sites", store.Settings.CentralOn ? "This server is now a central console" : "Central console switched off");
+    return Results.Ok();
+});
+object AgentView(FleetAgent ag) => new { joined = ag.Joined, connected = ag.Connected, since = ag.ConnectedSince?.ToString("o"), problem = ag.Problem,
+    url = store.Settings.CentralUrl, name = store.Settings.CentralName, site = store.Settings.CentralSite, pin = store.Settings.CentralPin,
+    centralOn = store.Settings.CentralOn, centralName = store.Settings.ConsoleName ?? Environment.MachineName };
+app.MapGet("/api/central", (HttpContext c, FleetAgent ag) => Who(c) is { Level: >= 2 } ? Results.Ok(AgentView(ag)) : Deny(Who(c)));
+app.MapPost("/api/central/join", async (HttpContext c, JsonElement b, FleetAgent ag) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    try { await ag.Join(Str(b, "url") ?? "", Str(b, "code") ?? "", Clean(Str(b, "site"), 60), a); await Task.Delay(1500); return Results.Ok(AgentView(ag)); }
+    catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/central/leave", (HttpContext c, FleetAgent ag) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    ag.Leave(a); return Results.Ok(AgentView(ag));
+});
+
 // 0.9 annotation and whiteboard: console users and paired panels draw as hosts, visitors with the room code.
 app.Map("/ws/ink", async (HttpContext c, Ink ink, Room room) =>
 {

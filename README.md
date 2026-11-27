@@ -124,6 +124,18 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   meeting or Disconnect (console, panel) ends it. **Hipersign Room Connect** (`connect-app/`, Windows app, downloadable
   from the room) adds "Hipersign Room Camera" (Windows 11 virtual camera) for Teams/Zoom/Meet/Webex and sends the
   laptop's meeting sound to the room; the room microphone needs a signed audio driver (next).
+- **1.0 Central management (Sites):** any Wall Pro server can be the central console (System → Central management →
+  "Use this server as the central console"). Press **Add a controller** on its Sites page for a one-time code (works
+  once, for two days); on each controller, System → Central management, type the central console's address and the
+  code. Controllers connect out over HTTPS 8443 (works through NAT and firewalls; nothing to open at the sites), pin
+  the central console's certificate, and reconnect on their own. The Sites page shows every controller by site with
+  its live picture, online state, health, problems, the room's meeting and next booking, and licence days; search,
+  site filter and "only those needing attention". Click a controller to open its console, put a layout on its wall,
+  turn screens on or off, end the meeting, restart the engine or send any control command, rename it, move it to
+  another site, or remove it. **Room use** reports meetings, hours in use, utilisation against working hours
+  (9:00–18:00, Monday to Friday), average meeting, screen shares, laptop calls on the room camera and hours booked per
+  room for 7, 30, 90 or 365 days, with a CSV download. **Events** lists what happened on every controller (offline,
+  online, problems and when they were solved). Problems and offline controllers also raise this server's alerts.
 - **0.9 Annotation and whiteboard:** `/draw` (touch panel Draw tab, console "Draw / whiteboard", "Draw on the room
   screen" links on the share and Room Connect pages for anyone with the room code). Pen, highlighter, line, arrow,
   rectangle, ellipse, text, eraser, 8 colours, 3 sizes, undo, clear; over the live room picture or a whiteboard;
@@ -148,8 +160,8 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 
 ## Not yet
 
-Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; multi-controller
-central manager; Magewell SDK low-latency capture (Windows Media Foundation for now); sound from the Android app; an iPhone app; Google Cast only through a Google TV device on an HDMI input; meeting calendars; audio level meters; smooth video inside web pages
+Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software
+updates from the central console; Magewell SDK low-latency capture (Windows Media Foundation for now); sound from the Android app; an iPhone app; Google Cast only through a Google TV device on an HDMI input; meeting calendars; audio level meters; smooth video inside web pages
 (web pages update as they repaint, which suits dashboards). Backups restored on another PC
 need VNC/RDP passwords re-entered (they are encrypted for the original machine).
 

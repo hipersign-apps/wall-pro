@@ -35,6 +35,9 @@ public class Store
     public List<AlarmRule> AlarmRules { get; private set; } = new();
     public List<Panel> Panels { get; private set; } = new();
     public List<LocalBooking> Bookings { get; private set; } = new();
+    public List<Device> Devices { get; private set; } = new();
+    public List<EnrolCode> EnrolCodes { get; private set; } = new();
+    public List<UsageDay> Usage { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -109,6 +112,9 @@ public class Store
                 case "alarm": AlarmRules.Add(JsonSerializer.Deserialize<AlarmRule>(json, Json.Opts)!); break;
                 case "panel": Panels.Add(JsonSerializer.Deserialize<Panel>(json, Json.Opts)!); break;
                 case "booking": Bookings.Add(JsonSerializer.Deserialize<LocalBooking>(json, Json.Opts)!); break;
+                case "device": Devices.Add(JsonSerializer.Deserialize<Device>(json, Json.Opts)!); break;
+                case "enrol": EnrolCodes.Add(JsonSerializer.Deserialize<EnrolCode>(json, Json.Opts)!); break;
+                case "usage": Usage.Add(JsonSerializer.Deserialize<UsageDay>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -221,6 +227,11 @@ public class Store
     public void DeleteUser(string id) { lock (_lock) { Users.RemoveAll(x => x.Id == id); Del("user", id); } Done("users"); }
     public void SaveGroup(AccessGroup g) { lock (_lock) { Upsert(Groups, g, x => x.Id); Put("group", g.Id, g); } Done("users"); }
     public void SaveAlarm(AlarmRule r) { lock (_lock) { Upsert(AlarmRules, r, x => x.Id); Put("alarm", r.Id, r); } Done("alarms"); }
+    public void SaveDevice(Device d) { lock (_lock) { Upsert(Devices, d, x => x.Id); Put("device", d.Id, d); } Done("fleet"); }
+    public void DeleteDevice(string id) { lock (_lock) { Devices.RemoveAll(x => x.Id == id); Del("device", id); foreach (var u in Usage.Where(u => u.Device == id).ToList()) { Usage.Remove(u); Del("usage", u.Id); } } Done("fleet"); }
+    public void SaveEnrolCode(EnrolCode c) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Expires < DateTime.UtcNow); Upsert(EnrolCodes, c, x => x.Id); Put("enrol", c.Id, c); } }
+    public void DeleteEnrolCode(string id) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Id == id); Del("enrol", id); } }
+    public void SaveUsage(UsageDay u) { lock (_lock) { Upsert(Usage, u, x => x.Id); Put("usage", u.Id, u); } }
     public void SavePanel(Panel p) { lock (_lock) { Upsert(Panels, p, x => x.Id); Put("panel", p.Id, p); } Done("panels"); }
     public void SaveBooking(LocalBooking b) { lock (_lock) { Upsert(Bookings, b, x => x.Id); Put("booking", b.Id, b); } Done("room"); }
     public void DeleteBooking(string id) { lock (_lock) { Bookings.RemoveAll(x => x.Id == id); Del("booking", id); } Done("room"); }

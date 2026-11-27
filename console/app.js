@@ -23,10 +23,13 @@ const ICON = {
   api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
   audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
   room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>',
-  alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'
+  alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
+// 1.0: the Sites page exists only on a central console.
+const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn));
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -155,6 +158,7 @@ function connectWs() {
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio' && !document.activeElement?.closest('#view')) renderAudio($('#view')); return; }
+    if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
   };
   ws.onclose = () => { ws = null; if (!$('#app').hidden) setTimeout(connectWs, 2000); };
@@ -187,14 +191,14 @@ function renderTop() {
     $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
 }
 function renderNav() {
-  $('#nav').innerHTML = NAV.filter(n => can(n[2])).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
+  $('#nav').innerHTML = NAV.filter(navOk).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
     `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`;
 }
 function go(p) {
   // 0.8: the installer's last page opens #hwcheck to run the hardware check straight away.
   if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
   const item = NAV.find(n => n[0] === p);
-  if (!item || !can(item[2])) p = 'wall';
+  if (!item || !navOk(item)) p = 'wall';
   U.page = p; U.sel = null;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
@@ -203,11 +207,11 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, sites: renderSites }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
-  r.innerHTML = `<div class="mask"><form class="modal" id="mform" novalidate><h2>${esc(title)}</h2>${body}<p class="err" id="merr"></p><div class="acts"><button type="button" class="btn" id="mcancel">Cancel</button>${ok ? `<button class="btn pri" id="mok">${esc(label)}</button>` : ''}</div></form></div>`;
+  r.innerHTML = `<div class="mask"><form class="modal" id="mform" novalidate><h2>${esc(title)}</h2>${body}<p class="err" id="merr"></p><div class="acts"><button type="button" class="btn" id="mcancel">${ok ? 'Cancel' : 'Close'}</button>${ok ? `<button class="btn pri" id="mok">${esc(label)}</button>` : ''}</div></form></div>`;
   const close = () => r.innerHTML = '';
   $('#mcancel').onclick = close;
   $('#mform').onsubmit = async e => {
@@ -627,6 +631,18 @@ const ACT = {
   calbook: async () => { try { await api('POST', '/api/room/book', { minutes: 30 }); toast('Booked for 30 minutes'); render(); } catch (e) { fail(e); } },
   calext: async () => { try { await api('POST', '/api/room/extend', { minutes: 15 }); toast('Extended by 15 minutes'); render(); } catch (e) { fail(e); } },
   calend: async () => { try { await api('POST', '/api/room/release'); toast('The room is free'); render(); } catch (e) { fail(e); } },
+  centralleave: () => modal('Leave the central console?', '<p style="margin:0">It stops reporting there. To join again you need a new code.</p>', async () => { await api('POST', '/api/central/leave'); toast('Left'); loadCentral(); }, 'Leave'),
+  siteadd: async () => {
+    const sites = [...new Set((FLEET ? FLEET.devices : []).map(d => d.site))];
+    modal('Add a controller', `<p class="muted" style="margin:0">Make a one-time code, then on the controller open <b>System → Central management</b> and type this console's address and the code. The code works once and for two days.</p>
+      <label class="f"><span>Site (optional)</span><input type="text" id="saS" list="saL" placeholder="Dubai office" maxlength="60"></label><datalist id="saL">${sites.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+      <div id="saOut"></div>`, async () => {
+        const r = await api('POST', '/api/fleet/codes', { site: $('#saS').value.trim() });
+        $('#saOut').innerHTML = `<div class="code-out"><div class="muted small">Address</div><code class="k">${esc(r.address)}</code><div class="muted small" style="margin-top:8px">Code</div><div class="bigcode">${esc(r.code)}</div><div class="muted small">Valid until ${new Date(r.expires).toLocaleString()}</div></div>`;
+        $('#mok').remove(); $('#mcancel').textContent = 'Done'; $('#saS').disabled = true;
+        return false;
+      }, 'Make a code');
+  },
   rbadd: () => rbModal(null),
   rbedit: (id) => rbModal(+id),
   rbdel: (id) => { const bs = U.roomButtons.slice(), x = bs[+id]; modal('Delete ' + x.label + '?', '<p style="margin:0">The button disappears from the touch panels.</p>', async () => { bs.splice(+id, 1); await saveButtons(bs); }, 'Delete'); },
@@ -1217,6 +1233,7 @@ function renderSystem(v) {
   <div class="panel card" id="engineCard">${engineCard()}</div>
   <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? `<div class="panel card" id="licCard">${licCard()}</div>` : ''}
+  ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
     <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
@@ -1241,7 +1258,7 @@ function renderSystem(v) {
   <label class="f"><span>Contact</span><input type="text" id="snK" value="${esc(n.contact)}" placeholder="it@customer.com"></label></div>
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
-  if (adm) loadLicence();
+  if (adm) loadCentral(); loadLicence();
   loadHealth(); clearInterval(snapTimer); snapTimer = setInterval(loadHealth, 10000);
   const snf = $('#snf');
   if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };
@@ -1350,6 +1367,145 @@ async function pictureLoop() {
     const dt = performance.now() - t0; if (dt < 110) await new Promise(res => setTimeout(res, 110 - dt));  // about 8 pictures a second
   }
 }
+// ---------- 1.0 central management ----------
+// On every controller (System page): join a central console, or be one.
+async function loadCentral() {
+  const box = $('#centralCard'); if (!box) return;
+  let c; try { c = await api('GET', '/api/central'); } catch (e) { box.innerHTML = `<h3>Central management</h3><span class="muted">${esc(e.message)}</span>`; return; }
+  const ago = d => d ? new Date(d).toLocaleString() : '';
+  box.innerHTML = `<h3>Central management</h3>
+    <p class="muted" style="margin:0">Manage and watch every Wall Pro controller and meeting room from one console, across sites.</p>
+    ${c.joined ? `<div class="note${c.connected ? '' : ' warn'}">${c.connected ? `Reporting to <b>${esc(c.name)}</b> since ${esc(ago(c.since))}` : `Not connected to <b>${esc(c.name)}</b>${c.problem ? ': ' + esc(c.problem) : ' (trying again)'}`}<br><span class="small">Site: ${esc(c.site || '')} · ${esc(c.url)}${c.pin ? ` · certificate ${esc(c.pin.slice(0, 16))}…` : ''}</span></div>
+      <div class="row"><button class="btn" data-act="centralleave">Leave the central console</button></div>`
+    : `<form id="cjf" style="display:grid;gap:10px"><div class="g2"><label class="f"><span>Central console address</span><input type="text" id="cjU" placeholder="192.168.10.5 or wallpro-hq.company.local"></label><label class="f"><span>Code (from its Sites page)</span><input type="text" id="cjC" placeholder="ABCD-2345" autocomplete="off" style="letter-spacing:.12em;text-transform:uppercase"></label></div>
+      <label class="f"><span>Site name (optional; the code may already set it)</span><input type="text" id="cjS" placeholder="Dubai office"></label>
+      <div class="row"><button class="btn pri">Join</button></div></form>`}
+    <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+    <label class="ck"><input type="checkbox" id="ccOn"${c.centralOn ? ' checked' : ''}><span>Use this server as the central console (adds the <b>Sites</b> page)</span></label>
+    <div class="row"><input type="text" id="ccName" value="${esc(c.centralName || '')}" placeholder="Name shown to controllers" style="flex:1"><button class="btn" id="ccSave">Save</button>${c.centralOn ? '<a class="btn" href="#sites">Open Sites</a>' : ''}</div>`;
+  const f = $('#cjf');
+  if (f) f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Joining…';
+    try { const r = await api('POST', '/api/central/join', { url: $('#cjU').value.trim(), code: $('#cjC').value.trim(), site: $('#cjS').value.trim() }); toast(r.connected ? 'Joined ' + r.name : 'Joined; connecting…'); } catch (err) { fail(err); } loadCentral(); };
+  $('#ccSave').onclick = async () => { try { await api('PUT', '/api/central', { on: $('#ccOn').checked, name: $('#ccName').value.trim() }); toast('Saved'); D = prep(await api('GET', '/api/state')); renderNav(); loadCentral(); } catch (e) { fail(e); } };
+}
+
+// On the central console: the Sites page.
+let FLEET = null, SITES = { tab: 'overview', site: '', q: '', problems: false, days: 30 }, sitesT = 0;
+function sitesSoon() { clearTimeout(sitesT); sitesT = setTimeout(() => { if (U.page === 'sites' && SITES.tab === 'overview' && !$('#modalRoot .mask')) sitesLoad(); }, 800); }
+async function sitesLoad() { try { FLEET = await api('GET', '/api/fleet'); } catch (e) { return; } if (U.page === 'sites') sitesDraw(); }
+function renderSites(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Sites</h1><p id="stSub">Loading…</p></div>
+    <div class="row">${can(3) ? '<button class="btn pri" data-act="siteadd">Add a controller</button>' : ''}</div></div>
+    <div class="tabs" id="stTabs">${[['overview', 'Controllers'], ['usage', 'Room use'], ['events', 'Events']].map(([k, l]) => `<button class="tab${SITES.tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div id="stBody"></div>`;
+  $$('#stTabs [data-tab]').forEach(b => b.onclick = () => { SITES.tab = b.dataset.tab; renderSites(v); });
+  if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else eventsLoad();
+}
+const fAgo = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const fPct = x => x == null ? '' : Math.round(x) + '%';
+function devCard(d) {
+  const s = d.status || {}, h = s.health || {}, r = s.room || {}, probs = d.online ? (s.problems || []) : ['Offline since ' + fAgo(d.lastSeen)], lic = s.licence || {};
+  const hm = x => new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const roomLine = !s.room ? '' : r.byom ? `In use · ${esc(r.byom)} on the room camera` : r.inUse ? `In use · ${r.presenters} sharing${r.meeting ? ' · ' + esc(r.meeting.title) : ''}` : r.meeting ? `Booked now · ${esc(r.meeting.title)} until ${hm(r.meeting.end)}` : r.next ? `Free · next ${esc(r.next.title)} at ${hm(r.next.start)}` : 'Free';
+  const chips = [h.cpu != null ? `CPU ${fPct(h.cpu)}` : '', h.cpuTemp != null ? `${Math.round(h.cpuTemp)} °C` : '', h.gpuTemp != null ? `GPU ${Math.round(h.gpuTemp)} °C` : '', s.engine && s.engine.fps ? `${Math.round(s.engine.fps)} fps` : '',
+    lic.daysLeft != null && lic.daysLeft <= 30 ? `<span class="dchip warn">Licence ${lic.daysLeft} days</span>` : '', lic.state === 'trial' ? '<span class="dchip warn">Trial</span>' : ''].filter(Boolean);
+  const wall = (s.walls || [])[0];
+  return `<article class="dev${probs.length ? ' bad' : ''}${d.online ? '' : ' off'}" data-dev="${esc(d.id)}">
+    <div class="dthumb">${d.thumb && d.online ? `<img src="/api/fleet/${encodeURIComponent(d.id)}/thumb?t=${Date.now() >> 14}" alt="">` : '<span>No picture</span>'}
+      <span class="dstate"><i></i>${d.online ? 'Online' : 'Offline'}</span>${wall && wall.layout ? `<span class="dlay">${esc(wall.layout)}</span>` : ''}</div>
+    <div class="dbody"><div class="dname">${esc(d.name)}</div>
+      <div class="muted small">${esc(d.version ? 'v' + d.version : '')}${d.ip ? ' · ' + esc(d.ip) : ''}${(s.walls || []).length > 1 ? ` · ${s.walls.length} walls` : ''}${s.panels ? ` · ${s.panels} panel${s.panels > 1 ? 's' : ''}` : ''}</div>
+      ${roomLine ? `<div class="droom">${roomLine}</div>` : ''}
+      ${chips.length ? `<div class="dchips">${chips.map(c => c.startsWith('<') ? c : `<span class="dchip">${c}</span>`).join('')}</div>` : ''}
+      ${probs.length ? `<ul class="dprob">${probs.slice(0, 2).map(p => `<li>${esc(p)}</li>`).join('')}${probs.length > 2 ? `<li>+${probs.length - 2} more</li>` : ''}</ul>` : ''}
+    </div></article>`;
+}
+function sitesDraw() {
+  const F = FLEET, body = $('#stBody'); if (!F || !body || SITES.tab !== 'overview') return;
+  const all = F.devices, online = all.filter(d => d.online), bad = all.filter(d => !d.online || (d.status && (d.status.problems || []).length));
+  const inUse = online.filter(d => d.status && d.status.room && (d.status.room.inUse || d.status.room.byom));
+  const sites = [...new Set(all.map(d => d.site))].sort();
+  $('#stSub').textContent = `${F.name} · ${all.length} controller${all.length === 1 ? '' : 's'} at ${sites.length} site${sites.length === 1 ? '' : 's'}`;
+  const list = all.filter(d => (!SITES.site || d.site === SITES.site) && (!SITES.problems || bad.includes(d)) && (!SITES.q || (d.name + ' ' + d.site + ' ' + (d.ip || '')).toLowerCase().includes(SITES.q.toLowerCase())));
+  const groups = [...new Set(list.map(d => d.site))].sort();
+  const focus = document.activeElement && document.activeElement.id === 'stQ';
+  body.innerHTML = `<div class="ftiles">
+      <div class="ftile"><b>${online.length}<small>/${all.length}</small></b><span>Controllers online</span></div>
+      <div class="ftile${bad.length ? ' bad' : ' ok'}"><b>${bad.length}</b><span>Need attention</span></div>
+      <div class="ftile"><b>${inUse.length}</b><span>Rooms in use now</span></div>
+      <div class="ftile"><b>${sites.length}</b><span>Sites</span></div></div>
+    <div class="row stfilter" style="margin:14px 0"><select id="stSite"><option value="">All sites</option>${sites.map(s => `<option${s === SITES.site ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      <input type="search" id="stQ" placeholder="Search controllers" value="${esc(SITES.q)}" style="flex:1;max-width:320px">
+      <label class="ck"><input type="checkbox" id="stP"${SITES.problems ? ' checked' : ''}>Only those needing attention</label></div>
+    ${all.length === 0 ? `<div class="empty-state"><h3>No controllers yet</h3><p class="muted">Press <b>Add a controller</b>, then on each controller open System → Central management and type this console's address and the code.</p></div>` :
+      groups.map(g => { const ds = list.filter(d => d.site === g); return `<section class="site"><h2>${esc(g)} <span class="muted small">${ds.filter(d => d.online).length}/${ds.length} online</span></h2><div class="devs">${ds.map(devCard).join('')}</div></section>`; }).join('') || '<p class="muted">No controllers match.</p>'}`;
+  $('#stSite').onchange = e => { SITES.site = e.target.value; sitesDraw(); };
+  $('#stP').onchange = e => { SITES.problems = e.target.checked; sitesDraw(); };
+  const q = $('#stQ'); q.oninput = e => { SITES.q = e.target.value; clearTimeout(q._t); q._t = setTimeout(sitesDraw, 250); };
+  if (focus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  $$('#stBody [data-dev]').forEach(c => c.onclick = () => devOpen(c.dataset.dev));
+}
+async function devOpen(id) {
+  let r; try { r = await api('GET', '/api/fleet/' + encodeURIComponent(id)); } catch (e) { return fail(e); }
+  const d = r.device, s = d.status || {}, h = s.health || {}, lic = s.licence || {}, ed = can(2), adm = can(3);
+  const row = (k, val) => val == null || val === '' ? '' : `<dt>${k}</dt><dd>${val}</dd>`;
+  modal(d.name, `<div class="devd">
+      <div class="dthumb big">${d.thumb && d.online ? `<img id="ddImg" src="/api/fleet/${encodeURIComponent(d.id)}/thumb?t=${Date.now()}" alt="">` : '<span>No picture</span>'}<span class="dstate"><i></i>${d.online ? 'Online' : 'Offline · ' + fAgo(d.lastSeen)}</span></div>
+      <dl class="kv">${row('Site', esc(d.site))}${row('Version', esc(d.version || ''))}${row('Address', esc(d.ip || ''))}${row('Engine', s.engine ? (s.engine.running ? `running, ${Math.round(s.engine.fps || 0)} fps` : 'not running') : '')}
+        ${row('Graphics', esc(s.engine && s.engine.gpu || ''))}${row('Processor', h.cpu != null ? `${fPct(h.cpu)}${h.cpuTemp != null ? ', ' + Math.round(h.cpuTemp) + ' °C' : ''}` : '')}${row('Memory', fPct(h.mem))}${row('Lowest free disk', fPct(h.disk))}
+        ${row('Walls', (s.walls || []).map(w => `${esc(w.name)}: ${esc(w.layout || '—')}`).join('<br>'))}${row('Room', s.room ? esc(s.room.name) : '')}
+        ${row('Licence', lic.state ? `${lic.edition && lic.edition !== lic.state ? esc(lic.edition) + ' · ' : ''}${esc(lic.state)}${lic.customer ? ' · ' + esc(lic.customer) : ''}${lic.daysLeft != null ? ` · ${lic.daysLeft} days left` : ''}` : '')}</dl>
+      ${(s.problems || []).length ? `<div class="note warn">${s.problems.map(esc).join('<br>')}</div>` : ''}
+      ${ed && d.online ? `<div class="row wrap">${d.console ? `<a class="btn" href="${esc(d.console)}" target="_blank" rel="noopener">Open its console</a>` : ''}
+        <select id="ddLay"><option value="">Put a layout on the wall…</option></select>
+        <button class="btn" data-dc="screens" data-on="1">Screens on</button><button class="btn" data-dc="screens" data-on="0">Screens off</button>
+        <button class="btn" data-dc="endmeeting">End meeting</button><button class="btn" data-dc="restartengine">Restart engine</button></div>
+        <form class="row" id="ddCmd"><input type="text" id="ddTxt" placeholder="Control command, e.g. STATUS or SCREENS ON" style="flex:1;font-family:ui-monospace,monospace"><button class="btn">Send</button></form>
+        <pre class="small" id="ddOut" hidden></pre>` : ''}
+      <h3 style="margin:6px 0 0">Recent events</h3>
+      <ul class="evl">${r.events.map(e => `<li class="${e.level}"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</li>`).join('') || '<li class="muted">None</li>'}</ul>
+      ${adm ? `<div class="row"><button class="btn" id="ddEdit">Rename or move</button><button class="btn" id="ddDel">Remove from the console</button></div>` : ''}
+    </div>`, null);
+  const out = t => { const o = $('#ddOut'); if (o) { o.hidden = false; o.textContent = t; } };
+  const cmd = async (b, label) => { try { const x = await api('POST', `/api/fleet/${encodeURIComponent(id)}/cmd`, b); out(x.text || (x.ok ? 'Done' : 'Failed')); toast(`${d.name}: ${label || x.text || 'done'}`); sitesLoad(); } catch (e) { out(e.message); fail(e); } };
+  $$('[data-dc]').forEach(b => b.onclick = () => cmd({ cmd: b.dataset.dc, on: b.dataset.on === '1' }, b.textContent));
+  const f = $('#ddCmd'); if (f) f.onsubmit = e => { e.preventDefault(); const t = $('#ddTxt').value.trim(); if (t) cmd({ cmd: 'command', text: t }); };
+  const ls = $('#ddLay');
+  if (ls) {
+    api('POST', `/api/fleet/${encodeURIComponent(id)}/cmd`, { cmd: 'layouts' }).then(x => {
+      ls.innerHTML = '<option value="">Put a layout on the wall…</option>' + (x.walls || []).map(w => `<optgroup label="${esc(w.name)}">${w.layouts.map(l => `<option value="${esc(l.id)}"${l.id === w.onWall ? ' disabled' : ''}>${esc(l.name)}${l.id === w.onWall ? ' (on the wall)' : ''}</option>`).join('')}</optgroup>`).join('');
+    }).catch(() => {});
+    ls.onchange = () => { if (ls.value) cmd({ cmd: 'recall', id: ls.value }, 'layout ' + ls.selectedOptions[0].textContent); };
+  }
+  const e1 = $('#ddEdit'); if (e1) e1.onclick = () => modal('Rename or move ' + d.name, `<label class="f"><span>Name</span><input type="text" id="deN" value="${esc(d.name)}" maxlength="60"></label><label class="f"><span>Site</span><input type="text" id="deS" value="${esc(d.site)}" maxlength="60" list="deSites"></label><datalist id="deSites">${[...new Set((FLEET ? FLEET.devices : []).map(x => x.site))].map(s => `<option value="${esc(s)}">`).join('')}</datalist>`,
+    async () => { await api('PUT', '/api/fleet/' + encodeURIComponent(id), { name: $('#deN').value, site: $('#deS').value }); sitesLoad(); });
+  const e2 = $('#ddDel'); if (e2) e2.onclick = () => modal('Remove ' + d.name + '?', '<p style="margin:0">It stops reporting here and forgets this console; its usage history here is deleted. To add it again, make a new code.</p>', async () => { await api('DELETE', '/api/fleet/' + encodeURIComponent(id)); toast('Removed'); sitesLoad(); }, 'Remove');
+  // Fresh picture while the window is open.
+  const it = setInterval(() => { const im = $('#ddImg'); if (!im) return clearInterval(it); im.src = `/api/fleet/${encodeURIComponent(id)}/thumb?t=${Date.now()}`; }, 15000);
+}
+async function usageLoad() {
+  const body = $('#stBody'); body.innerHTML = '<span class="muted">Loading…</span>';
+  let r; try { r = await api('GET', `/api/fleet/usage?days=${SITES.days}`); } catch (e) { body.innerHTML = esc(e.message); return; }
+  if (!FLEET) try { FLEET = await api('GET', '/api/fleet'); } catch (e) { }
+  $('#stSub').textContent = `${FLEET ? FLEET.name + ' · ' : ''}Room use over the last ${r.days} days`;
+  const tot = k => r.rows.reduce((a, x) => a + x[k], 0), maxU = Math.max(1, ...r.rows.map(x => x.utilisation));
+  const spark = daily => { const m = Math.max(60, ...daily.map(x => x.minutes)); return `<svg class="spark" viewBox="0 0 ${Math.max(1, daily.length) * 6} 24" preserveAspectRatio="none">${daily.map((x, i) => `<rect x="${i * 6}" y="${24 - x.minutes / m * 24}" width="4" height="${x.minutes / m * 24}"/>`).join('')}</svg>`; };
+  body.innerHTML = `<div class="row stfilter" style="margin:6px 0 14px"><select id="usD">${[7, 30, 90, 365].map(n => `<option value="${n}"${n === SITES.days ? ' selected' : ''}>Last ${n} days</option>`).join('')}</select>
+      <span class="muted small">Utilisation counts in-use time against working hours (9:00–18:00, Monday to Friday).</span><span class="sp"></span><a class="btn" href="/api/fleet/usage?days=${SITES.days}&format=csv">Download CSV</a></div>
+    <div class="ftiles"><div class="ftile"><b>${tot('meetings')}</b><span>Meetings</span></div><div class="ftile"><b>${Math.round(tot('minutes') / 60)}</b><span>Hours in use</span></div>
+      <div class="ftile"><b>${tot('shares')}</b><span>Screen shares</span></div><div class="ftile"><b>${tot('byom')}</b><span>Laptop calls on room camera</span></div></div>
+    <div class="scroll" style="margin-top:14px"><table class="usage"><thead><tr><th>Site</th><th>Controller</th><th>Meetings</th><th>Hours in use</th><th style="min-width:160px">Utilisation</th><th>Avg meeting</th><th>Shares</th><th>Room camera</th><th>Hours booked</th><th>Daily use</th></tr></thead>
+    <tbody>${r.rows.map(x => `<tr><td>${esc(x.site)}</td><td><b>${esc(x.name)}</b></td><td>${x.meetings}</td><td>${x.hours}</td>
+      <td><div class="ubar"><i style="width:${x.utilisation / maxU * 100}%"></i></div><span class="small">${x.utilisation}%</span></td><td>${x.avgMinutes ? x.avgMinutes + ' min' : '—'}</td><td>${x.shares}</td><td>${x.byom}</td><td>${x.bookedHours}</td><td>${spark(x.daily)}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No controllers yet.</td></tr>'}</tbody></table></div>`;
+  $('#usD').onchange = e => { SITES.days = +e.target.value; usageLoad(); };
+}
+async function eventsLoad() {
+  const body = $('#stBody'); body.innerHTML = '<span class="muted">Loading…</span>';
+  let r; try { r = await api('GET', '/api/fleet/events'); } catch (e) { body.innerHTML = esc(e.message); return; }
+  $('#stSub').textContent = 'Recent events from every controller';
+  body.innerHTML = `<ul class="evl big">${r.map(e => `<li class="${e.level}"><time>${new Date(e.at).toLocaleString()}</time><b>${esc(e.device)}</b> <span class="muted">${esc(e.site)}</span> · ${esc(e.text)}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>`;
+}
+
 // ---------- alarms ----------
 const TRIG = { webhook: 'HTTP call or ALARM command', 'signal-lost': 'A source loses its signal', 'signal-back': 'A source gets its signal back', alert: 'Any health alert' };
 function alarmWhat(r) {

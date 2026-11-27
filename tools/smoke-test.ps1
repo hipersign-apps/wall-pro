@@ -372,6 +372,25 @@ Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-N
 Start-Sleep -Seconds 2
 Write-Host ("after clear the wall shows {0}" -f (Invoke-RestMethod "$base/api/status" -WebSession $s).layout)
 
+Write-Host "=== 1.0: central management (this server reports to itself)"
+Invoke-RestMethod -Method Put "$base/api/central" -ContentType 'application/json' -WebSession $s -Body '{"on":true,"name":"Smoke HQ"}' | Out-Null
+$code = Invoke-RestMethod -Method Post "$base/api/fleet/codes" -ContentType 'application/json' -WebSession $s -Body '{"site":"Smoke site"}'
+Write-Host ("code {0} for {1}" -f $code.code, $code.address)
+$j = Invoke-RestMethod -Method Post "$base/api/central/join" -ContentType 'application/json' -WebSession $s -Body (@{ url = '127.0.0.1:8443'; code = $code.code } | ConvertTo-Json)
+Write-Host ("joined {0}, connected={1}, certificate pinned={2}" -f $j.name, $j.connected, [bool]$j.pin)
+try { Invoke-RestMethod -Method Post "https://127.0.0.1:8443/fleet/enrol" -SkipCertificateCheck -ContentType 'application/json' -Body (@{ code = $code.code; id = 'again-12345' } | ConvertTo-Json) | Out-Null; throw "a used code was accepted" } catch { if ($_.Exception.Message -like '*was accepted*') { throw }; Write-Host "used code refused: OK" }
+Start-Sleep -Seconds 20
+$f = Invoke-RestMethod "$base/api/fleet" -WebSession $s
+$d = $f.devices | Select-Object -First 1
+Write-Host ("Sites: {0} controller(s); {1} at {2}: online={3} engine={4} problems={5}" -f $f.devices.Count, $d.name, $d.site, $d.online, $d.status.engine.running, ($d.status.problems -join '; '))
+$r = Invoke-RestMethod -Method Post "$base/api/fleet/$($d.id)/cmd" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"command","text":"STATUS"}'; Write-Host ("remote command: " + $r.text)
+$r = Invoke-RestMethod -Method Post "$base/api/fleet/$($d.id)/cmd" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"recall","id":"L-ident"}'; Write-Host ("remote recall: " + $r.text)
+Invoke-WebRequest "$base/api/fleet/$($d.id)/thumb" -WebSession $s -OutFile wall-snapshot-11-central-thumb.jpg -ErrorAction SilentlyContinue
+Write-Host ("usage CSV: " + ((Invoke-WebRequest "$base/api/fleet/usage?days=7&format=csv" -WebSession $s).Content -split "`n")[0])
+Invoke-RestMethod -Method Post "$base/api/central/leave" -WebSession $s | Out-Null
+Invoke-RestMethod -Method Delete "$base/api/fleet/$($d.id)" -WebSession $s | Out-Null
+if (-not $d.online) { throw "The controller did not come online on the central console." }
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

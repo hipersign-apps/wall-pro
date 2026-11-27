@@ -279,3 +279,34 @@ code.blk { display: block; white-space: pre-wrap; word-break: break-all; font-fa
 .rbstep{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:grid;gap:6px}
 .rbstep [data-res]{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 td.small{font-size:12.5px}.nowrap{white-space:nowrap}
+
+/* 1.0 Sites (central management) */
+.ftiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.ftile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.ftile b{font-size:26px;font-weight:700;line-height:1.1}.ftile b small{font-size:15px;color:var(--muted);font-weight:500}
+.ftile span{color:var(--muted);font-size:13px}.ftile.bad b{color:var(--bad)}.ftile.ok b{color:var(--good)}
+.site{margin-top:18px}.site h2{font-size:15px;margin:0 0 10px;display:flex;gap:10px;align-items:baseline}
+.devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.dev{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.dev:hover{border-color:var(--acc);box-shadow:0 2px 10px rgba(0,0,0,.08)}.dev.bad{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}.dev.off .dthumb{filter:grayscale(1);opacity:.6}
+.dthumb{position:relative;aspect-ratio:16/9;background:#11161d;display:grid;place-items:center;color:#7b8794;font-size:12px}
+.dthumb img{width:100%;height:100%;object-fit:cover;display:block}.dthumb.big{border-radius:10px;overflow:hidden}
+.dstate{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:2px 9px 2px 7px;font-size:11.5px;display:flex;gap:6px;align-items:center}
+.dstate i{width:7px;height:7px;border-radius:50%;background:var(--good)}.dev.off .dstate i,.devd .dstate i{background:var(--good)}.dev.off .dstate i{background:#9aa4ae}
+.dlay{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:2px 8px;font-size:11.5px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbody{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px}.dname{font-weight:600}
+.droom{font-size:13px}.dchips{display:flex;flex-wrap:wrap;gap:5px}
+.dchip{border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11.5px;color:var(--muted)}.dchip.warn{border-color:transparent;background:color-mix(in srgb,var(--warn,#d98a00) 18%,transparent);color:var(--warn,#a86b00)}
+.dprob{margin:0;padding-left:16px;color:var(--bad);font-size:12.5px}
+.devd{display:flex;flex-direction:column;gap:12px}.modal:has(.devd){width:min(780px,100%)}.stfilter select{width:auto;min-width:180px}.devd select{width:auto;max-width:100%}.row.wrap{flex-wrap:wrap}
+.evl{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:13px}.evl.big{max-height:none}
+.evl li{padding:6px 0 6px 10px;border-bottom:1px solid var(--line);border-left:3px solid transparent}.evl li.warn{border-left-color:var(--warn,#d98a00)}.evl li.bad,.evl li.problem,.evl li.error{border-left-color:var(--bad)}.evl li.good,.evl li.ok{border-left-color:var(--good)}
+.evl time{color:var(--muted);font-size:12px;margin-right:10px}
+.empty-state{text-align:center;padding:40px 20px;border:1px dashed var(--line);border-radius:12px;margin-top:16px}
+table.usage{width:100%;border-collapse:collapse;font-size:13px}table.usage th,table.usage td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.usage th{color:var(--muted);font-weight:500;font-size:12px}
+.ubar{display:inline-block;width:110px;height:7px;border-radius:4px;background:var(--line);vertical-align:middle;margin-right:8px;overflow:hidden}.ubar i{display:block;height:100%;background:var(--acc)}
+svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
+.code-out{margin-top:6px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.bigcode{font:700 30px ui-monospace,monospace;letter-spacing:.14em;margin:2px 0}
+#ddCmd{flex-wrap:nowrap}#ddCmd .btn{width:auto;flex:none}

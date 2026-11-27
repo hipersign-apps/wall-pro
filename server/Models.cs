@@ -320,6 +320,18 @@ public class Settings
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }
+    /// <summary>1.0 central management: this server is the central console for other controllers (Sites page).</summary>
+    public bool CentralOn { get; set; }
+    /// <summary>1.0: the central console this controller reports to (https://host:8443), its token (protected), the
+    /// certificate seen when joining, this controller's id there, and names for display.</summary>
+    public string? CentralUrl { get; set; }
+    public string? CentralToken { get; set; }
+    public string? CentralPin { get; set; }
+    public string? CentralDevice { get; set; }
+    public string? CentralName { get; set; }
+    /// <summary>1.0: this server's own name when it is the central console.</summary>
+    public string? ConsoleName { get; set; }
+    public string? CentralSite { get; set; }
     /// <summary>Device labels as the room media window reports them; empty = the system default.</summary>
     public string ByomCamera { get; set; } = "";
     public string ByomMic { get; set; } = "";

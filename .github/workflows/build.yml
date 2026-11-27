@@ -187,7 +187,7 @@ jobs:
         shell: pwsh
         run: |
           # The server reports the same version as the installer (console header, SNMP, API).
-          $ver = "0.8.$env:GITHUB_RUN_NUMBER"
+          $ver = "0.9.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
           dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server -p:Version=$ver
 
@@ -239,7 +239,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $ver = "0.8.$env:GITHUB_RUN_NUMBER"
+          $ver = "0.9.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
           $defs = @("/DAppVersion=$ver")
           if (Test-Path deps/gstreamer-runtime.msi) { $defs += "/DWithGStreamer" }

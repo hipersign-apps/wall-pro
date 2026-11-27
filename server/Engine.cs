@@ -14,7 +14,7 @@ namespace WallPro;
 /// </summary>
 public class EngineLink : BackgroundService
 {
-    public const int Port = 5251;
+    public static readonly int Port = int.TryParse(Environment.GetEnvironmentVariable("WALLPRO_ENGINE_PORT"), out var ep) ? ep : 5251;   // env: tests with several servers
     readonly Store _store;
     readonly ILogger<EngineLink> _log;
     readonly object _wlock = new();
@@ -54,8 +54,19 @@ public class EngineLink : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        await Task.Yield();   // never hold up the web server's start
         var listener = new TcpListener(IPAddress.Loopback, Port);
-        listener.Start();
+        listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        // A previous copy still closing (or another program) may hold the port: keep the console up and keep trying.
+        for (var tries = 0; ; tries++)
+        {
+            try { listener.Start(); break; }
+            catch (SocketException e) when (!ct.IsCancellationRequested)
+            {
+                if (tries % 12 == 0) _log.LogWarning("Engine port 127.0.0.1:{Port} is busy ({Msg}); trying again", Port, e.Message);
+                try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { return; }
+            }
+        }
         _log.LogInformation("Waiting for the wall engine on 127.0.0.1:{Port}", Port);
         while (!ct.IsCancellationRequested)
         {

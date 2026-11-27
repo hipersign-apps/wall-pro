@@ -33,6 +33,8 @@ public class Byom : BackgroundService
 
     Settings S => _store.Settings;
     public bool RoomPageOnline { get { lock (_lock) return _roomPage != null; } }
+    /// <summary>1.0: the laptop using the room's camera and microphone, if any.</summary>
+    public string? LaptopName { get { lock (_lock) return _laptop == null ? null : _laptopName; } }
 
     public object View() { lock (_lock) return new
     {
