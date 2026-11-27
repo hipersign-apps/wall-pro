@@ -615,12 +615,17 @@ const ACT = {
   },
   panelpair: () => modal('Pair a touch panel', `<p class="muted" style="margin:0">On the tablet, open <b>/panel</b> on this controller's address. It shows a six-digit code.</p>
     <label class="f"><span>Code shown on the panel</span><input type="text" id="ppC" inputmode="numeric" maxlength="7" autocomplete="off" style="font-size:22px;letter-spacing:.2em"></label>
-    <label class="f"><span>Name</span><input type="text" id="ppN" maxlength="60" placeholder="Boardroom table"></label>`,
-    async () => { const r = await api('POST', '/api/panels', { code: $('#ppC').value, name: $('#ppN').value }); toast(r.name + ' paired'); loadPanels(); }, 'Pair'),
-  panelren: (id, b) => modal('Rename panel', `<label class="f"><span>Name</span><input type="text" id="prN" maxlength="60" value="${esc(b.dataset.name)}"></label>`,
-    async () => { await api('PUT', '/api/panels/' + b.dataset.id, { name: $('#prN').value }); loadPanels(); }),
+    <label class="f"><span>Name</span><input type="text" id="ppN" maxlength="60" placeholder="Boardroom table"></label>
+    <label class="f"><span>Where is it?</span><select id="ppM"><option value="table">In the room: full room control</option><option value="door">Outside the door: booking status and Book now</option></select></label>`,
+    async () => { const r = await api('POST', '/api/panels', { code: $('#ppC').value, name: $('#ppN').value, mode: $('#ppM').value }); toast(r.name + ' paired'); loadPanels(); }, 'Pair'),
+  panelren: (id, b) => modal('Edit panel', `<label class="f"><span>Name</span><input type="text" id="prN" maxlength="60" value="${esc(b.dataset.name)}"></label>
+    <label class="f"><span>Where is it?</span><select id="prM"><option value="table"${b.dataset.mode !== 'door' ? ' selected' : ''}>In the room: full room control</option><option value="door"${b.dataset.mode === 'door' ? ' selected' : ''}>Outside the door: booking status and Book now</option></select></label>`,
+    async () => { await api('PUT', '/api/panels/' + b.dataset.id, { name: $('#prN').value, mode: $('#prM').value }); loadPanels(); }),
   paneldel: (id, b) => modal('Remove ' + b.dataset.name + '?', '<p style="margin:0">The tablet goes back to its pairing screen and can be paired again.</p>',
     async () => { await api('DELETE', '/api/panels/' + b.dataset.id); toast('Panel removed'); loadPanels(); }, 'Remove'),
+  calbook: async () => { try { await api('POST', '/api/room/book', { minutes: 30 }); toast('Booked for 30 minutes'); render(); } catch (e) { fail(e); } },
+  calext: async () => { try { await api('POST', '/api/room/extend', { minutes: 15 }); toast('Extended by 15 minutes'); render(); } catch (e) { fail(e); } },
+  calend: async () => { try { await api('POST', '/api/room/release'); toast('The room is free'); render(); } catch (e) { fail(e); } },
   rbadd: () => rbModal(null),
   rbedit: (id) => rbModal(+id),
   rbdel: (id) => { const bs = U.roomButtons.slice(), x = bs[+id]; modal('Delete ' + x.label + '?', '<p style="margin:0">The button disappears from the touch panels.</p>', async () => { bs.splice(+id, 1); await saveButtons(bs); }, 'Delete'); },
@@ -920,14 +925,59 @@ async function renderRoom(v) {
     <p class="muted" style="margin:0">Buttons on the touch panel for lights, blinds, projector screens, air conditioning and anything else that takes a network, serial or web command.</p>
     <div id="rbT">${roomButtonsTable(R.buttons || [])}</div>
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
-  </div></div>` : ''}`;
+  </div></div>` : ''}
+  <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>`;
   U.roomButtons = R.buttons || [];
+  renderCal(R.booking);
   if (ed) {
     loadPanels();
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
   const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+}
+
+// ---------- 0.9 room booking ----------
+const CAL_SRC = { none: 'Off', local: 'Wall Pro calendar (book from the panels and here)', ms365: 'Microsoft 365 / Exchange Online room mailbox', google: 'Google Workspace room calendar', ics: 'Published calendar link (ICS, read-only)' };
+const hmL = s => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function calStatus(B) {
+  if (!B) return '<p class="muted" style="margin:0">Room booking is off.</p>';
+  const list = (B.today || []);
+  return `${B.error ? `<div class="note warn">${esc(B.error)}</div>` : `<div class="note">${B.now ? `In use until ${hmL(B.now.end)}: <b>${esc(B.now.title)}</b>` : B.next ? `Free until ${hmL(B.next.start)}` : 'Free for the rest of the day'}${B.checkInNeeded ? ' · waiting for check-in' : ''}</div>`}
+    ${list.length ? `<table><tbody>${list.map(m => `<tr><td class="nowrap muted">${hmL(m.start)}–${hmL(m.end)}</td><td><b>${esc(m.title)}</b>${m.organizer ? ` <span class="muted">${esc(m.organizer)}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">No meetings today.</p>'}
+    <div class="row">${B.now && B.writable ? '<button class="btn sm" data-act="calext">Extend 15 min</button><button class="btn sm" data-act="calend">End now</button>' : !B.now && B.canBook ? '<button class="btn sm" data-act="calbook">Book 30 min now</button>' : ''}</div>`;
+}
+async function renderCal(B) {
+  const body = $('#calBody'); if (!body) return;
+  if (!can(3)) { body.innerHTML = calStatus(B); return; }
+  let c; try { c = await api('GET', '/api/room/calendar'); } catch (e) { body.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  const sec = (id, html, on) => `<div data-cs="${id}"${on ? '' : ' hidden'} style="display:grid;gap:10px">${html}</div>`;
+  body.innerHTML = `<div class="two" style="gap:18px;align-items:start"><form id="calf" style="display:grid;gap:10px">
+    <label class="f"><span>Calendar</span><select id="cS">${Object.entries(CAL_SRC).map(([k, l]) => `<option value="${k}"${c.source === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${sec('ms365', `<div class="g2"><label class="f"><span>Tenant (domain or ID)</span><input type="text" id="cT" value="${esc(c.msTenant)}" placeholder="contoso.onmicrosoft.com"></label><label class="f"><span>Application (client) ID</span><input type="text" id="cC" value="${esc(c.msClient)}"></label></div>
+      <div class="g2"><label class="f"><span>Client secret${c.msSecretSet ? ' (saved; type to replace)' : ''}</span><input type="password" id="cK" autocomplete="new-password"></label><label class="f"><span>Room mailbox</span><input type="email" id="cM" value="${esc(c.mailbox)}" placeholder="boardroom@contoso.com"></label></div>
+      <p class="muted small" style="margin:0">In Microsoft Entra: App registrations → New registration → API permissions → Microsoft Graph → <b>Application</b> permission <b>Calendars.ReadWrite</b> → Grant admin consent → Certificates &amp; secrets → New client secret. To limit the app to room mailboxes, add an application access policy in Exchange Online.</p>`, c.source === 'ms365')}
+    ${sec('google', `<label class="f"><span>Service account key (JSON)${c.googleKeySet ? ' (saved; paste to replace)' : ''}</span><textarea id="cG" rows="3" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px" placeholder='{"type": "service_account", ...}'></textarea></label>
+      <div class="g2"><label class="f"><span>Room calendar ID</span><input type="text" id="cGi" value="${esc(c.googleId)}" placeholder="c_188...@resource.calendar.google.com"></label><label class="f"><span>Act as user (optional, domain-wide delegation)</span><input type="email" id="cGu" value="${esc(c.googleUser)}"></label></div>
+      <p class="muted small" style="margin:0">In Google Cloud: create a service account and a JSON key, enable the Calendar API, then share the room's calendar with the service account's email with "Make changes to events". The room calendar ID is in Google Calendar → room calendar → Settings → Integrate calendar.</p>`, c.source === 'google')}
+    ${sec('ics', `<label class="f"><span>Published calendar address${c.icsSet ? ' (saved; paste to replace)' : ''}</span><input type="url" id="cI" placeholder="https://outlook.office365.com/owa/calendar/…/calendar.ics"></label>
+      <p class="muted small" style="margin:0">Outlook: room calendar → Share → Publish → ICS link. Google: Settings → Secret address in iCal format. The panels show the meetings; booking and check-in need Microsoft 365, Google or the Wall Pro calendar.</p>`, c.source === 'ics')}
+    ${sec('opts', `<label class="ck"><input type="checkbox" id="cTi"${c.showTitles ? ' checked' : ''}>Show meeting titles (private meetings always show only the organiser)</label>
+      <label class="ck"><input type="checkbox" id="cB"${c.allowBook ? ' checked' : ''}>People can book the room from the panels</label>
+      <label class="ck"><input type="checkbox" id="cAs"${c.autoStart ? ' checked' : ''}>Get the room ready 2 minutes before each meeting (screens on, welcome screen)</label>
+      <label class="ck"><input type="checkbox" id="cAe"${c.autoEnd ? ' checked' : ''}>Reset the room when the last meeting ends (stop sharing, new code, screens off)</label>
+      <label class="f"><span>Give the room back if nobody checks in (on a panel, or by sharing) within</span><select id="cCi">${[0, 5, 10, 15, 20, 30].map(n => `<option value="${n}"${c.checkInMin === n ? ' selected' : ''}>${n ? n + ' minutes' : 'Never (no check-in)'}</option>`).join('')}</select></label>`, c.source !== 'none')}
+    <div class="row"><button class="btn pri">Save</button>${c.source !== 'none' ? '<button type="button" class="btn" id="cTest">Check the calendar</button>' : ''}</div></form>
+    <div id="calSt" style="display:grid;gap:10px">${calStatus(B)}</div></div>`;
+  $('#cS').onchange = () => { const v = $('#cS').value; $$('[data-cs]').forEach(e => e.hidden = !(e.dataset.cs === v || (e.dataset.cs === 'opts' && v !== 'none'))); };
+  $('#calf').onsubmit = async e => {
+    e.preventDefault();
+    const b = { source: $('#cS').value, showTitles: $('#cTi').checked, allowBook: $('#cB').checked, autoStart: $('#cAs').checked, autoEnd: $('#cAe').checked, checkInMin: +$('#cCi').value,
+      msTenant: $('#cT').value.trim(), msClient: $('#cC').value.trim(), msSecret: $('#cK').value, mailbox: $('#cM').value.trim(),
+      googleKey: $('#cG').value.trim(), googleId: $('#cGi').value.trim(), googleUser: $('#cGu').value.trim(), ics: $('#cI').value.trim() };
+    try { const r = await api('PUT', '/api/room/calendar', b); toast(r.status?.error ? 'Saved, but: ' + r.status.error : 'Room booking saved'); renderCal(r.status); } catch (err) { fail(err); }
+  };
+  const t = $('#cTest'); if (t) t.onclick = async () => { t.disabled = true; try { const r = await api('POST', '/api/room/calendar/test'); toast(r.ok ? `Calendar OK: ${r.count} meeting${r.count === 1 ? '' : 's'} today and tomorrow` : r.error); $('#calSt').innerHTML = calStatus(r.status); } catch (e) { fail(e); } t.disabled = false; };
 }
 
 // ---------- 0.9 touch panels and room controls ----------
@@ -943,7 +993,7 @@ async function loadPanels() {
   try {
     const ps = await api('GET', '/api/panels');
     const ago = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 6 ? 'online' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(d).toLocaleDateString(); };
-    t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Rename</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
+    t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b><br><span class="muted small">${p.mode === 'door' ? 'Door panel' : 'Room control'}</span></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-mode="${esc(p.mode)}">Edit</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="muted" style="margin:0">No panels paired yet.</p>';
   } catch (e) { t.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }

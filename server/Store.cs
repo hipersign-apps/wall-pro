@@ -34,6 +34,7 @@ public class Store
     public List<AccessGroup> Groups { get; private set; } = new();
     public List<AlarmRule> AlarmRules { get; private set; } = new();
     public List<Panel> Panels { get; private set; } = new();
+    public List<LocalBooking> Bookings { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -107,6 +108,7 @@ public class Store
                 case "group": Groups.Add(JsonSerializer.Deserialize<AccessGroup>(json, Json.Opts)!); break;
                 case "alarm": AlarmRules.Add(JsonSerializer.Deserialize<AlarmRule>(json, Json.Opts)!); break;
                 case "panel": Panels.Add(JsonSerializer.Deserialize<Panel>(json, Json.Opts)!); break;
+                case "booking": Bookings.Add(JsonSerializer.Deserialize<LocalBooking>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -220,6 +222,8 @@ public class Store
     public void SaveGroup(AccessGroup g) { lock (_lock) { Upsert(Groups, g, x => x.Id); Put("group", g.Id, g); } Done("users"); }
     public void SaveAlarm(AlarmRule r) { lock (_lock) { Upsert(AlarmRules, r, x => x.Id); Put("alarm", r.Id, r); } Done("alarms"); }
     public void SavePanel(Panel p) { lock (_lock) { Upsert(Panels, p, x => x.Id); Put("panel", p.Id, p); } Done("panels"); }
+    public void SaveBooking(LocalBooking b) { lock (_lock) { Upsert(Bookings, b, x => x.Id); Put("booking", b.Id, b); } Done("room"); }
+    public void DeleteBooking(string id) { lock (_lock) { Bookings.RemoveAll(x => x.Id == id); Del("booking", id); } Done("room"); }
     public void DeletePanel(string id) { lock (_lock) { Panels.RemoveAll(x => x.Id == id); Del("panel", id); } Done("panels"); }
     public void DeleteAlarm(string id) { lock (_lock) { AlarmRules.RemoveAll(x => x.Id == id); Del("alarm", id); } Done("alarms"); }
     public void DeleteGroup(string id) { lock (_lock) { Groups.RemoveAll(x => x.Id == id); Del("group", id); } Done("users"); }

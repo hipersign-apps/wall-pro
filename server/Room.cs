@@ -356,6 +356,18 @@ public class Room
         }
     }
 
+    /// <summary>0.9: someone is sharing, waiting or plugged in.</summary>
+    public bool InUse => _wired || Presenters.Count > 0 || Waiting.Count > 0;
+
+    /// <summary>0.9: a booked meeting is about to start: screens on (if the room switches them), welcome screen on the wall.</summary>
+    public void MeetingStarting()
+    {
+        _idleSince = DateTime.UtcNow;
+        if (_store.Screens.Count > 0 && (_asleep || _store.Settings.RoomScreens)) { _asleep = false; _ = _screens.Power(true, Actor.System); }
+        ApplyLayout();
+        _store.Touch("room");
+    }
+
     public void NewCode(Actor who)
     {
         _store.Settings.RoomCode = Store.NewCode(); _store.SaveSettings(_store.Settings);

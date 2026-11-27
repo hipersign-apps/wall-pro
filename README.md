@@ -108,6 +108,14 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   climate buttons), Sound. Clock screen after 2 idle minutes; settings behind a PIN. **Room controls** send TCP, UDP,
   serial (RS232), HTTP, Wake-on-LAN or Wall Pro commands, in steps with waits, with a Test button per step.
   A panel acts as an operator limited to the room (its camera, no wall layouts).
+- **0.9 Room booking:** Meeting room → Room booking connects the room's calendar: Microsoft 365 / Exchange Online
+  (Graph, application permission Calendars.ReadWrite, room mailbox), Google Workspace (service account key, room
+  calendar shared with it), a published ICS link (read-only) or Wall Pro's own calendar. Panels show In use / Free
+  until, today's meetings, Book now (15/30/60 min, never over the next meeting), Extend, End now and Check in; a panel
+  can be set as a **door panel** (big red/green/amber status outside the room). The room gets ready 2 minutes before a
+  meeting (screens on, title on the welcome screen), resets when the last meeting ends, and gives the room back (decline
+  or delete) when nobody checks in within the chosen minutes. Sharing counts as checking in. Private meetings show only
+  the organiser. `tools/calendar-mock.py` pretends to be Microsoft 365, Google and an ICS calendar for tests.
 - **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
   memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
   inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.

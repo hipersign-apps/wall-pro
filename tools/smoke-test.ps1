@@ -288,6 +288,19 @@ Invoke-RestMethod -Method Post "$base/api/panel/pin" -Headers $ph -ContentType '
 try { Invoke-RestMethod -Method Post "$base/api/recall" -Headers $ph -ContentType 'application/json' -Body '{"id":"L-ident"}' | Out-Null; throw 'panel recalled a wall layout' } catch { if ($_.Exception.Message -eq 'panel recalled a wall layout') { throw } }
 Write-Host 'panel: room view, button, PIN and limits OK'
 
+Write-Host "=== 0.9: room booking (Wall Pro calendar)"
+Invoke-RestMethod -Method Put "$base/api/room/calendar" -ContentType 'application/json' -WebSession $s -Body '{"source":"local","checkInMin":10}' | Out-Null
+$rv = Invoke-RestMethod -Method Post "$base/api/room/book" -Headers $ph -ContentType 'application/json' -Body '{"minutes":30,"title":"CI meeting"}'
+Write-Host "booked: $($rv.booking.now.title) until $($rv.booking.now.end)"
+if ($rv.booking.now.title -ne 'CI meeting') { throw 'booking did not appear' }
+try { Invoke-RestMethod -Method Post "$base/api/room/book" -Headers $ph -ContentType 'application/json' -Body '{"minutes":30}' | Out-Null; throw 'double booking accepted' } catch { if ($_.Exception.Message -eq 'double booking accepted') { throw } }
+$rv = Invoke-RestMethod -Method Post "$base/api/room/extend" -Headers $ph -ContentType 'application/json' -Body '{"minutes":15}'
+Write-Host "extended until $($rv.booking.now.end)"
+$rv = Invoke-RestMethod -Method Post "$base/api/room/release" -Headers $ph
+if ($rv.booking.now) { throw 'room still booked after End now' }
+Write-Host 'booking: book, refuse double booking, extend, end now OK'
+Invoke-RestMethod -Method Put "$base/api/room/calendar" -ContentType 'application/json' -WebSession $s -Body '{"source":"none"}' | Out-Null
+
 Write-Host "=== 0.8: hardware check"
 $hc = Invoke-RestMethod "$base/api/hwcheck" -WebSession $s
 Write-Host "verdict: $($hc.verdict) - $($hc.summary)"

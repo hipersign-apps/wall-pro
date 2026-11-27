@@ -146,6 +146,8 @@ public class Panel
     public DateTime Created { get; set; } = DateTime.UtcNow;
     public DateTime? LastSeen { get; set; }
     public string? Ip { get; set; }
+    /// <summary>0.9: "table" (full room control) or "door" (booking status outside the room).</summary>
+    public string Mode { get; set; } = "table";
 }
 
 /// <summary>0.9: a button on the touch panel (lights, blinds, projector screen...) that sends commands to room equipment.</summary>
@@ -295,6 +297,25 @@ public class Settings
     /// <summary>0.9 touch panel: PIN (SHA-256) that opens the panel's settings; empty = settings closed on panels.</summary>
     public string PanelPinHash { get; set; } = "";
     public List<RoomButton> RoomButtons { get; set; } = new();
+    /// <summary>0.9 room booking: none, local (Wall Pro's own calendar), ms365, google or ics (published link, read-only).</summary>
+    public string CalSource { get; set; } = "none";
+    public string CalMsTenant { get; set; } = "";
+    public string CalMsClient { get; set; } = "";
+    public string? CalMsSecret { get; set; }
+    /// <summary>The room's mailbox (Microsoft 365) address, e.g. boardroom@contoso.com.</summary>
+    public string CalMailbox { get; set; } = "";
+    /// <summary>Google service account key JSON (protected).</summary>
+    public string? CalGoogleKey { get; set; }
+    public string CalGoogleId { get; set; } = "";
+    /// <summary>Optional: the Workspace user the service account acts as (domain-wide delegation).</summary>
+    public string CalGoogleUser { get; set; } = "";
+    public string? CalIcsUrl { get; set; }
+    public bool CalShowTitles { get; set; } = true;
+    public bool CalAllowBook { get; set; } = true;
+    /// <summary>Minutes after the start to check in before the room is released; 0 = no check-in.</summary>
+    public int CalCheckInMin { get; set; }
+    public bool CalAutoStart { get; set; } = true;
+    public bool CalAutoEnd { get; set; } = true;
     /// <summary>0.4: the host approves each presenter before their screen appears.</summary>
     public bool RoomApprove { get; set; }
     /// <summary>0.4: an HDMI input for a laptop cable; its picture joins the room layout as soon as a signal arrives.</summary>

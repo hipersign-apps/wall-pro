@@ -108,6 +108,35 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
 .groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
 .gh{display:flex;align-items:center;gap:10px}.gh .ic{color:var(--acc)}
 
+/* booking */
+.bkst{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.bkst b{font-size:30px;font-weight:700}
+.bkst.free b{color:#3fd08f}.bkst.busy b{color:#ff6b6f}
+.mt{font-size:21px;font-weight:650;line-height:1.25}
+.ci{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;background:#2a2412;border:1px solid #5a4716}
+.ci span{flex:1}
+.agenda{display:grid;gap:6px}
+.ag{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:9px 12px;border-radius:11px;background:var(--p2);font-size:15.5px}
+.ag time{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}.ag.now{background:#182447;outline:2px solid var(--acc)}.ag.past{opacity:.45}
+.ag b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warnline{font-size:14px;color:var(--warn)}
+/* door panel */
+#door{position:fixed;inset:0;display:grid;grid-template-columns:1.35fr 1fr;background:var(--bg);z-index:5}
+#door .dl{padding:44px 48px;display:flex;flex-direction:column;gap:14px;transition:background .4s}
+#door.free .dl{background:linear-gradient(160deg,#0f4a31,#0a2a1d)}#door.busy .dl{background:linear-gradient(160deg,#5a1619,#2c0c0e)}#door.soon .dl{background:linear-gradient(160deg,#5a4110,#2b1f08)}
+#door .dn{font-size:30px;font-weight:650;opacity:.9}
+#door .ds{font-size:clamp(56px,8vw,96px);font-weight:750;letter-spacing:-.02em;line-height:1}
+#door .dm{font-size:30px;font-weight:650;line-height:1.2}
+#door .do{font-size:21px;opacity:.8}
+#door .dsp{flex:1}
+#door .dact{display:flex;gap:14px;flex-wrap:wrap}
+#door .dact .big{background:#ffffff1f;border-color:#ffffff33;color:#fff;min-height:84px;font-size:21px;padding:0 28px;flex:1}
+#door .dact .big.pri{background:#fff;color:#0a2a1d;border-color:#fff}
+#door .dr{padding:36px 34px;display:flex;flex-direction:column;gap:16px;border-left:1px solid var(--line);overflow:auto}
+#door .dclock{font-size:54px;font-weight:300;font-variant-numeric:tabular-nums;line-height:1}
+#door .dclock small{display:block;font-size:17px;color:var(--mute);margin-top:6px;font-weight:500}
+#door .dgear{position:absolute;top:18px;right:18px;opacity:.6}
+@media (max-width:900px),(orientation:portrait){#door{grid-template-columns:1fr;grid-template-rows:auto 1fr}#door .dl{padding:28px}#door .dr{border-left:0;border-top:1px solid var(--line)}}
+
 /* overlays */
 .sheet{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:20;padding:20px}
 .sheet .card{width:min(520px,100%);background:var(--p1)}
@@ -171,6 +200,7 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
   <main id="main"></main>
 </div>
 
+<div id="door" hidden></div>
 <div id="idle" hidden><div><div class="t" id="idleT">--:--</div><div class="d" id="idleD"></div><div class="r" id="idleR"></div><div class="h">Touch the screen to start</div></div></div>
 <div id="toast" role="status"></div>
 
@@ -180,6 +210,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KEY = 'wp.panelKey';
 let key = null; try { key = localStorage.getItem(KEY); } catch (e) { }
+let mode = 'table';
 let R = null, page = 'home', lastTouch = Date.now(), endArmed = 0, presets = null, ptzSpeed = 0.5, netFails = 0, pollT = 0, unlocked = false;
 
 const IC = {
@@ -258,7 +289,9 @@ function renderTop() {
   $('room').textContent = R.name || 'Meeting room';
   const n = (R.presenters || []).length + (R.wired ? 1 : 0), w = (R.waiting || []).length;
   const st = $('state'); st.className = 'pill' + (n || w ? ' busy' : '');
-  st.querySelector('span').textContent = w ? `${w} waiting to share` : n ? `${n} sharing` : 'Free';
+  const B = R.booking;
+  if (B && !w) { st.className = 'pill' + (B.now ? ' off' : ''); st.querySelector('span').textContent = B.now ? `In use until ${hm(B.now.end)}` : B.next ? `Free until ${hm(B.next.start)}` : 'Free'; }
+  else st.querySelector('span').textContent = w ? `${w} waiting to share` : n ? `${n} sharing` : 'Free';
   $('gear').hidden = !R.panelPin;
 }
 let lastSig = '';
@@ -272,9 +305,74 @@ function render(force) {
   ({ home: pHome, layout: pLayout, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
 }
 async function poll() {
-  try { R = await api('GET', '/api/room'); renderNav(); render(); if ((R.waiting || []).length) wake(); } catch (e) { }
+  try {
+    R = await api('GET', '/api/room');
+    if (mode === 'door') { $('app').hidden = true; $('door').hidden = false; renderDoor(); return; }
+    $('door').hidden = true; $('app').hidden = false;
+    renderNav(); render(); if ((R.waiting || []).length) wake();
+  } catch (e) { }
 }
 async function act(f, okMsg) { try { const r = await f(); if (r && r.code) { R = r; render(true); } if (okMsg) toast(okMsg); return r; } catch (e) { if (e.message !== 'unpaired') toast(e.message, true); } }
+
+// ---------- room booking ----------
+const hm = s => new Date(s).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const span = x => `${hm(x.start)}–${hm(x.end)}`;
+function bookMins() {
+  const B = R.booking, lim = B?.freeUntil ? (new Date(B.freeUntil) - Date.now()) / 60000 : 1e9;
+  return [15, 30, 60].filter(n => n <= lim + 0.5).map(n => ({ n, ok: true }));
+}
+// Check in up to 10 minutes before a meeting when the room asks for check-in.
+const earlyCheckIn = B => B.checkIn && !B.now && B.next && !B.next.checkedIn && new Date(B.next.start) - Date.now() < 10 * 60000;
+function agenda(B, max) {
+  const now = Date.now(), list = (B.today || []).filter(x => new Date(x.end) > now - 3600000).slice(0, max);
+  return list.length ? `<div class="agenda">${list.map(x => `<div class="ag${new Date(x.start) <= now && new Date(x.end) > now ? ' now' : new Date(x.end) <= now ? ' past' : ''}"><time>${span(x)}</time><b>${esc(x.title)}</b></div>`).join('')}</div>` : '<div class="muted">Nothing else booked today.</div>';
+}
+function bookCard() {
+  const B = R.booking, c = B.now, nx = B.next;
+  return `<section class="card"><h2>Room booking</h2>
+    ${c ? `<div class="bkst busy"><b>In use</b><span class="muted">until ${hm(c.end)}</span></div><div><div class="mt">${esc(c.title)}</div>${c.organizer ? `<div class="muted">${esc(c.organizer)}</div>` : ''}</div>`
+        : `<div class="bkst free"><b>Free</b><span class="muted">${nx ? 'until ' + hm(nx.start) : 'for the rest of the day'}</span></div>${nx ? `<div class="muted">Next: <b style="color:var(--ink)">${esc(nx.title)}</b> at ${hm(nx.start)}</div>` : ''}`}
+    ${earlyCheckIn(B) ? `<div class="ci"><span><b>${esc(B.next.title)}</b> starts at ${hm(B.next.start)}.</span><button class="big sm pri" data-bk="checkin">Check in</button></div>` : ''}
+    ${B.checkInNeeded ? `<div class="ci"><span>Check in by <b>${hm(B.checkInBy)}</b> or the room is given back.</span><button class="big sm pri" data-bk="checkin">Check in</button></div>` : ''}
+    <div class="row">${c && B.writable ? `<button class="big sm" data-bk="extend" data-n="15">+15 min</button><button class="big sm" data-bk="extend" data-n="30">+30 min</button>`
+        : !c && B.canBook ? bookMins().map(x => `<button class="big sm${x.n === 30 ? ' pri' : ''}" data-bk="book" data-n="${x.n}"${x.ok ? '' : ' disabled'}>Book ${x.n} min</button>`).join('') : ''}</div>
+    ${B.error ? `<div class="warnline">Calendar: ${esc(B.error)}</div>` : ''}
+    ${agenda(B, 5)}</section>`;
+}
+function wireBooking(m) {
+  m.querySelectorAll('[data-bk]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.bk, n = +b.dataset.n || 0;
+    const r = await act(() => api('POST', '/api/room/' + (k === 'book' ? 'book' : k === 'extend' ? 'extend' : k === 'end' ? 'release' : 'checkin'), n ? { minutes: n } : undefined),
+      k === 'book' ? `Booked for ${n} minutes` : k === 'extend' ? `Extended by ${n} minutes` : k === 'end' ? 'The room is free' : 'Checked in');
+    if (r) { R = r; render(true); }
+  });
+}
+let doorSig = '';
+function renderDoor(force) {
+  const d = $('door'), B = R.booking;
+  const sig = JSON.stringify([B, R.name, Math.floor(Date.now() / 30000)]);
+  if (!force && sig === doorSig) return; doorSig = sig;
+  if (!B) { d.className = 'free'; d.innerHTML = `<div class="dl"><div class="dn">${esc(R.name)}</div><div class="ds">Meeting room</div><div class="do">Room booking is not set up. An administrator can connect the room's calendar in the web console.</div></div><div class="dr"><div class="dclock" id="dclk"></div></div>`; return; }
+  const c = B.now, nx = B.next, soon = !c && nx && new Date(nx.start) - Date.now() < 10 * 60000;
+  d.className = B.checkInNeeded || soon ? 'soon' : c ? 'busy' : 'free';
+  d.innerHTML = `<div class="dl">
+      <div class="dn">${esc(R.name)}</div>
+      <div class="ds">${c ? (B.checkInNeeded ? 'Check in' : 'In use') : soon ? 'Starting soon' : 'Available'}</div>
+      ${c ? `<div class="dm">${esc(c.title)}</div><div class="do">${c.organizer ? esc(c.organizer) + ' · ' : ''}${span(c)}</div>`
+          : nx ? `<div class="do">${soon ? '' : 'Free until ' + hm(nx.start) + ' · '}Next: ${esc(nx.title)} at ${hm(nx.start)}</div>` : '<div class="do">Free for the rest of the day</div>'}
+      ${B.checkInNeeded ? `<div class="do">Check in by ${hm(B.checkInBy)} or the room is given back.</div>` : ''}
+      ${B.error ? `<div class="do" style="color:#ffd27a">Calendar: ${esc(B.error)}</div>` : ''}
+      <div class="dsp"></div>
+      <div class="dact">${B.checkInNeeded || earlyCheckIn(B) ? '<button class="big pri" data-bk="checkin">Check in</button>' : ''}
+        ${c && B.writable ? '<button class="big" data-bk="extend" data-n="15">Extend 15 min</button><button class="big" data-bk="end">End now</button>'
+          : !c && B.canBook ? bookMins().map(x => `<button class="big${x.n === 30 ? ' pri' : ''}" data-bk="book" data-n="${x.n}"${x.ok ? '' : ' disabled'}>Book ${x.n} min</button>`).join('') : ''}</div>
+    </div>
+    <div class="dr"><div class="dclock" id="dclk"></div><h2 class="muted" style="margin:6px 0 0;font-size:14px;letter-spacing:.09em;text-transform:uppercase">Today</h2>${agenda(B, 9)}</div>
+    <button class="iconbtn dgear" id="dgear" aria-label="Panel settings"${R.panelPin ? '' : ' hidden'}>${$('gear').innerHTML}</button>`;
+  wireBooking(d);
+  const g = $('dgear'); if (g) g.onclick = () => $('gear').onclick();
+  tick();
+}
 
 function pHome(m) {
   const p = (R.presenters || []).slice(), w = R.waiting || [];
@@ -290,6 +388,7 @@ function pHome(m) {
         <div id="qr" ${url ? '' : 'hidden'}></div></div>
       <div class="ways">${R.airplay ? `<span class="way"><b>iPhone, iPad, Mac:</b> Screen Mirroring → ${esc(R.name)}</span>` : ''}${R.miracast ? `<span class="way"><b>Windows, Android:</b> Cast → ${esc(R.miracastName || R.name)}</span>` : ''}<span class="way"><b>Laptop cable:</b> plug in HDMI</span></div>
     </section>
+    ${R.booking ? bookCard() + '</div>' + (p.length || w.length ? '<div class="cols" style="grid-template-columns:1fr">' : '<div hidden>') : ''}
     <section class="card"><h2>${w.length ? 'Waiting to share' : 'Sharing now'}</h2>
       ${w.map(x => `<div class="pr wait"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${esc(x.from || 'wants to share')}</span></div>
         <button class="big sm pri" data-ok="1" data-w="${esc(x.id)}">Let in</button><button class="big sm" data-ok="0" data-w="${esc(x.id)}">Decline</button></div>`).join('')}
@@ -303,7 +402,7 @@ function pHome(m) {
       <button class="big bad" id="qEnd">${ic('end')}<span>End meeting</span></button>
     </div>
     ${quick.length ? `<section class="card"><h2>Quick controls</h2><div class="grid">${quick.map(b => `<button class="big" data-b="${esc(b.id)}">${ic(b.group)}${esc(b.label)}</button>`).join('')}</div></section>` : ''}</div>`;
-  wireButtons(m);
+  wireButtons(m); wireBooking(m);
   if (url && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(url + '?code=' + encodeURIComponent(R.code)); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { } }
   m.querySelectorAll('[data-w]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/approve', { id: b.dataset.w, ok: b.dataset.ok === '1' })));
   m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => act(() => api('POST', '/api/room/stop', { slot: +b.dataset.s }), 'Stopped'));
@@ -312,7 +411,9 @@ function pHome(m) {
   $('qEnd').onclick = () => {
     const b = $('qEnd');
     if (Date.now() - endArmed > 4000) { endArmed = Date.now(); b.querySelector('span').textContent = 'Tap again to end'; setTimeout(() => { if (Date.now() - endArmed >= 4000 && b.isConnected) b.querySelector('span').textContent = 'End meeting'; }, 4100); return; }
-    endArmed = 0; act(() => api('POST', '/api/room/end'), 'Meeting ended');
+    endArmed = 0;
+    // With a booking, ending the meeting also gives the room back on the calendar.
+    const B = R.booking; act(() => api('POST', B && B.now && B.writable ? '/api/room/release' : '/api/room/end'), B && B.now && B.writable ? 'Meeting ended: the room is free' : 'Meeting ended');
   };
 }
 
@@ -410,7 +511,9 @@ function tick() {
   const d = new Date(), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $('clock').textContent = t; $('idleT').textContent = t;
   $('idleD').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-  if (R) $('idleR').textContent = R.name || '';
+  if (R) $('idleR').textContent = (R.name || '') + (R.booking ? (R.booking.now ? ` · in use until ${hm(R.booking.now.end)}` : R.booking.next ? ` · free until ${hm(R.booking.next.start)}` : ' · free') : '');
+  const dc = $('dclk'); if (dc) dc.innerHTML = `${t}<small>${esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }))}</small>`;
+  if (mode === 'door') return;
   const busy = R && ((R.presenters || []).length || (R.waiting || []).length || R.wired);
   if (!$('app').hidden && $('idle').hidden && !busy && Date.now() - lastTouch > 120000 && !document.querySelector('.sheet')) { $('idle').hidden = false; page = 'home'; renderNav(); render(true); }
 }
@@ -454,8 +557,10 @@ async function settings() {
   sh.querySelector('#sUn').onclick = async () => { if (sh.querySelector('#sUn').dataset.armed !== '1') { sh.querySelector('#sUn').dataset.armed = '1'; sh.querySelector('#sUn').textContent = 'Tap again to unpair'; return; } try { await api('DELETE', '/api/panel/me'); } catch (e) { } sh.remove(); forget(); };
 }
 
+async function loadMode() { try { const me = await api('GET', '/api/panel/me'); if (me.mode !== mode) { mode = me.mode || 'table'; doorSig = ''; lastSig = ''; } } catch (e) { } }
 async function start() {
-  $('app').hidden = false; lastTouch = Date.now();
+  await loadMode(); setInterval(loadMode, 60000);
+  if (mode !== 'door') $('app').hidden = false; lastTouch = Date.now();
   await poll(); tick();
   clearInterval(pollT); pollT = setInterval(poll, 1500);
 }

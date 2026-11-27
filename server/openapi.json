@@ -1428,6 +1428,166 @@
     }
    }
   },
+  "/api/room/book": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Book the room now",
+    "description": "`minutes` (5-240, default 30), optional `title`. Refused when the room is booked or the next meeting starts sooner. Needs a writable calendar (Microsoft 365, Google or Wall Pro).\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/extend": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Extend the current meeting",
+    "description": "`minutes` (default 15), as long as the next meeting does not start sooner.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/release": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "End the current meeting now",
+    "description": "Shortens the booking to now (frees the room in the calendar) and ends the meeting in the room.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/checkin": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Check in",
+    "description": "Marks the current meeting (or one starting within 10 minutes) as attended, so it is not released.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/calendar": {
+   "get": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Room booking settings",
+    "description": "Which calendar and the booking options (secrets are never returned).\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Change room booking settings",
+    "description": "`source` none, local, ms365 (msTenant, msClient, msSecret, mailbox), google (googleKey JSON, googleId, googleUser), ics (ics URL); showTitles, allowBook, autoStart, autoEnd, checkInMin.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/room/buttons": {
    "put": {
     "tags": [

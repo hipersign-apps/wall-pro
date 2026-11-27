@@ -75,6 +75,8 @@ builder.Services.AddSingleton<Onvif>();
 builder.Services.AddSingleton<Alarms>();
 builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
+builder.Services.AddSingleton<Booking>();
+builder.Services.AddHostedService<BookingTicker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
@@ -614,6 +616,7 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 // ---------- meeting room ----------
 object RoomView(bool full, bool edit = false) => new
 {
+    booking = app.Services.GetRequiredService<Booking>().View(full),
     volume = full ? store.Settings.MasterVolume : (int?)null, mute = full ? store.Settings.MasterMute : (bool?)null,
     cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
         ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
@@ -715,13 +718,14 @@ app.MapPost("/panel/pair", (HttpContext c, Panels panels) =>
 });
 app.MapGet("/panel/pair/{id}", (HttpContext c, string id, Panels panels) => { c.Response.Headers.CacheControl = "no-store"; return panels.Poll(id) is object o ? Results.Ok(o) : Results.NotFound(); });
 app.MapGet("/api/panels", (HttpContext c) => Who(c) is { Level: >= 2 }
-    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
+    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
     : Deny(Who(c)));
 app.MapPost("/api/panels", (HttpContext c, JsonElement b, Panels panels) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var name = Clean(Str(b, "name"), 60); if (name.Length == 0) name = "Touch panel " + (store.Panels.Count + 1);
     var p = panels.Approve(Str(b, "code") ?? "", name, a);
+    if (p != null && Str(b, "mode") == "door") { p.Mode = "door"; store.SavePanel(p); }
     return p == null ? Bad("No panel is showing that code. Open /panel on the tablet and type the six digits it shows.") : Results.Ok(new { p.Id, p.Name });
 });
 app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
@@ -729,7 +733,8 @@ app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var p = store.Panels.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     var name = Clean(Str(b, "name"), 60); if (name.Length == 0) return Bad("Name the panel.");
-    p.Name = name; store.SavePanel(p); return Results.Ok();
+    p.Name = name; if (Str(b, "mode") is "door" or "table") p.Mode = Str(b, "mode")!;
+    store.SavePanel(p); return Results.Ok();
 });
 app.MapDelete("/api/panels/{id}", (HttpContext c, string id) =>
 {
@@ -742,12 +747,62 @@ app.MapPost("/api/panel/pin", (HttpContext c, JsonElement b, Panels panels) =>
     var a = Who(c); if (a is not { IsPanel: true }) return Deny(a);
     return panels.CheckPin(a.Id, Str(b, "pin") ?? "") ? Results.Ok(new { ok = true }) : Bad("Wrong PIN.");
 });
-app.MapGet("/api/panel/me", (HttpContext c) => Who(c) is { IsPanel: true } a ? Results.Ok(new { id = a.Id[6..], name = a.Name["Touch panel ".Length..] }) : Deny(Who(c)));
+app.MapGet("/api/panel/me", (HttpContext c) => Who(c) is { IsPanel: true } a && store.Panels.FirstOrDefault(x => x.Id == a.Id[6..]) is Panel p ? Results.Ok(new { id = p.Id, name = p.Name, mode = p.Mode }) : Deny(Who(c)));
 app.MapDelete("/api/panel/me", (HttpContext c) =>
 {
     var a = Who(c); if (a is not { IsPanel: true }) return Deny(a);
     store.DeletePanel(a.Id[6..]); store.Log(a, "Room", "Touch panel unpaired itself"); return Results.Ok();
 });
+
+// ---------- 0.9 room booking ----------
+object CalView() { var s = store.Settings; return new { source = s.CalSource, msTenant = s.CalMsTenant, msClient = s.CalMsClient, msSecretSet = !string.IsNullOrEmpty(s.CalMsSecret),
+    mailbox = s.CalMailbox, googleKeySet = !string.IsNullOrEmpty(s.CalGoogleKey), googleId = s.CalGoogleId, googleUser = s.CalGoogleUser, icsSet = !string.IsNullOrEmpty(s.CalIcsUrl),
+    showTitles = s.CalShowTitles, allowBook = s.CalAllowBook, checkInMin = s.CalCheckInMin, autoStart = s.CalAutoStart, autoEnd = s.CalAutoEnd }; }
+app.MapGet("/api/room/calendar", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(CalView()) : Deny(Who(c)));
+app.MapPut("/api/room/calendar", async (HttpContext c, JsonElement b, Booking booking) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    bool Bo(string n, bool d) => b.TryGetProperty(n, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : d;
+    if (Str(b, "source") is string src) s.CalSource = src is "none" or "local" or "ms365" or "google" or "ics" ? src : "none";
+    if (Str(b, "msTenant") is string t) s.CalMsTenant = Clean(t, 100);
+    if (Str(b, "msClient") is string ci) s.CalMsClient = Clean(ci, 100);
+    if (Str(b, "msSecret") is string se && se.Length > 0) s.CalMsSecret = Secrets.Protect(se.Trim());
+    if (Str(b, "mailbox") is string mb) s.CalMailbox = Clean(mb, 200);
+    if (Str(b, "googleKey") is string gk && gk.Length > 0)
+    {
+        try { var k = JsonDocument.Parse(gk).RootElement; if (!k.TryGetProperty("private_key", out _) || !k.TryGetProperty("client_email", out _)) return Bad("That is not a service account key: it has no private_key or client_email."); }
+        catch { return Bad("Paste the whole service account key file (JSON)."); }
+        s.CalGoogleKey = Secrets.Protect(gk.Trim());
+    }
+    if (Str(b, "googleId") is string gi) s.CalGoogleId = Clean(gi, 300);
+    if (Str(b, "googleUser") is string gu) s.CalGoogleUser = Clean(gu, 200);
+    if (Str(b, "ics") is string ics && ics.Length > 0) s.CalIcsUrl = Secrets.Protect(ics.Trim());
+    s.CalShowTitles = Bo("showTitles", s.CalShowTitles); s.CalAllowBook = Bo("allowBook", s.CalAllowBook);
+    s.CalAutoStart = Bo("autoStart", s.CalAutoStart); s.CalAutoEnd = Bo("autoEnd", s.CalAutoEnd);
+    if (b.TryGetProperty("checkInMin", out var cm) && cm.ValueKind == JsonValueKind.Number) s.CalCheckInMin = Math.Clamp(cm.GetInt32(), 0, 60);
+    store.SaveSettings(s); booking.Reset();
+    store.Log(a, "Room", $"Room booking: {s.CalSource switch { "local" => "Wall Pro calendar", "ms365" => "Microsoft 365 " + s.CalMailbox, "google" => "Google " + s.CalGoogleId, "ics" => "published calendar link", _ => "off" }}");
+    await booking.Refresh();
+    return Results.Ok(new { settings = CalView(), status = booking.View(true) });
+});
+app.MapPost("/api/room/calendar/test", async (HttpContext c, Booking booking) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    await booking.Refresh();
+    return Results.Ok(new { ok = booking.Error == null, error = booking.Error, count = booking.Meetings.Count, status = booking.View(true) });
+});
+async Task<IResult> Cal(HttpContext c, Func<Actor, Task> f)
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    try { await f(a); return Results.Ok(RoomView(true, a.Level >= 2)); }
+    catch (CalendarException e) { return Bad(e.Message); }
+}
+int Mins(JsonElement b, int d) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty("minutes", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : d;
+app.MapPost("/api/room/book", (HttpContext c, JsonElement b, Booking bk) => Cal(c, a => bk.BookNow(Mins(b, 30), Str(b, "title"), a)));
+app.MapPost("/api/room/extend", (HttpContext c, JsonElement b, Booking bk) => Cal(c, a => bk.Extend(Mins(b, 15), a)));
+app.MapPost("/api/room/checkin", (HttpContext c, Booking bk) => Cal(c, a => { bk.CheckIn(a); return Task.CompletedTask; }));
+app.MapPost("/api/room/release", (HttpContext c, Booking bk) => Cal(c, a => bk.EndEarly(a)));
 List<RoomButton>? ParseButtons(JsonElement arr, out string? err)
 {
     err = null; var list = new List<RoomButton>();

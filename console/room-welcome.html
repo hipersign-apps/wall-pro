@@ -12,6 +12,8 @@ html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",Inter,syst
 .clock{position:absolute;right:8vw;top:4.4vh;text-align:right}.clock b{display:block;font-size:4.6vh;font-weight:600;font-variant-numeric:tabular-nums}.clock span{font-size:2vh;color:#9aa6bd}
 h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02em}
 .msg{margin-top:3vh;font-size:3.2vh;color:#b8c3d9;max-width:30ch}
+.mtg{margin-top:4vh;padding:2vh 2.4vh;border-left:.6vh solid #4775ff;background:#ffffff0d;border-radius:1vh;max-width:34ch}
+.mtg b{display:block;font-size:3.6vh;color:#eef1f6;line-height:1.2}.mtg span{font-size:2.4vh;color:#9aa6bd}
 .wifi{margin-top:5vh;font-size:2.4vh;color:#9aa6bd}.wifi b{color:#eef1f6}
 .share{background:#ffffff0f;border:1px solid #ffffff1f;border-radius:3vh;padding:4.5vh;display:grid;gap:2.6vh;justify-items:center;text-align:center;backdrop-filter:blur(6px)}
 .share .lbl{font-size:2.3vh;color:#9aa6bd;text-transform:uppercase;letter-spacing:.14em}
@@ -25,7 +27,7 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 <div class="brand"><i>▶</i>HIPERSIGN</div>
 <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
 <div class="wrap">
-  <div><h1 id="name">Meeting room</h1><div class="msg" id="msg"></div><div class="wifi" id="wifi" hidden></div></div>
+  <div><h1 id="name">Meeting room</h1><div class="msg" id="msg"></div><div class="mtg" id="mtg" hidden><b></b><span></span></div><div class="wifi" id="wifi" hidden></div></div>
   <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div><div class="ap" id="ap" hidden></div><div class="ap" id="mc" hidden></div></div>
 </div>
 <div class="who" id="who"></div>
@@ -46,6 +48,11 @@ async function load() {
       const i = await r.json();
       $('name').textContent = i.name || 'Meeting room';
       $('msg').textContent = i.message || '';
+      // 0.9: the booked meeting (now, or next within 15 minutes).
+      const B = i.booking, hm = s => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const m = B && (B.now || (B.next && new Date(B.next.start) - Date.now() < 15 * 60000 ? B.next : null));
+      $('mtg').hidden = !m;
+      if (m) { $('mtg').querySelector('b').textContent = m.title; $('mtg').querySelector('span').textContent = (m.organizer ? m.organizer + ' · ' : '') + hm(m.start) + '–' + hm(m.end); }
       $('wifi').hidden = !i.wifi; $('wifi').innerHTML = i.wifi ? 'Wi-Fi: <b></b>' : ''; if (i.wifi) $('wifi').querySelector('b').textContent = i.wifi;
       $('code').textContent = i.code || '----';
       $('ap').hidden = !i.airplay;
