@@ -158,7 +158,12 @@ jobs:
           path: HipersignShare-apk
 
       - name: Publish the control server (self-contained, no .NET install needed)
-        run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
+        shell: pwsh
+        run: |
+          # The server reports the same version as the installer (console header, SNMP, API).
+          $ver = "0.8.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
+          dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server -p:Version=$ver
 
       - name: Stage files
         shell: pwsh
