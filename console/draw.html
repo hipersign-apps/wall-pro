@@ -1,0 +1,278 @@
+<!doctype html>
+<!-- 0.9 annotation and whiteboard: draw over the room screen or on a whiteboard. Used inside the touch panel
+     (?k=<panel key>&embed=1), from the web console (?host=1), and by anyone in the meeting with the room code. -->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Draw · Hipersign</title>
+<script src="/vendor/qrcode/qrcode.js"></script>
+<style>
+[hidden]{display:none !important}
+:root{color-scheme:dark;--bg:#07090d;--p1:#10141c;--p2:#171c27;--p3:#232b3a;--line:#252d3b;--ink:#eef1f6;--mute:#8d97a9;--acc:#4775ff;--bad:#e5484d}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.35 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);height:100vh;height:100dvh;width:100vw}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);min-height:58px;min-width:0;overflow-x:auto}
+header h1{margin:0;font-size:18px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:99px;background:var(--p2);font-size:13.5px;font-weight:600;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 14px;border-radius:12px;background:var(--p2);border:1px solid var(--line);font-weight:600;white-space:nowrap}
+.btn:active{background:var(--p3)}.btn.on{background:var(--acc);border-color:var(--acc);color:#fff}.btn.sq{width:44px;padding:0}
+.btn:disabled{opacity:.4}
+.pages{display:flex;align-items:center;gap:4px}.pages b{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#stage{position:relative;overflow:hidden;display:grid;place-items:center;padding:10px}
+#board{position:relative;background:#000;border-radius:6px;box-shadow:0 0 0 1px var(--line);overflow:hidden}
+#board img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+#board canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);pointer-events:none;font-size:14px}
+footer{display:flex;align-items:center;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);overflow-x:auto}
+.grp{display:flex;align-items:center;gap:6px;padding-right:8px;margin-right:2px;border-right:1px solid var(--line)}
+.grp:last-child{border-right:0}
+.tool{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;color:var(--mute)}
+.tool.on{background:var(--p3);color:#fff;box-shadow:inset 0 0 0 2px var(--acc)}
+.sw{width:30px;height:30px;border-radius:50%;border:3px solid transparent;flex:none}
+.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+.wd{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}.wd i{display:block;border-radius:50%;background:currentColor}
+.wd.on{background:var(--p3)}
+#txt{position:absolute;z-index:3;min-width:180px;padding:6px 8px;border-radius:8px;border:2px solid var(--acc);background:#0b0e14ee;color:#fff;font:600 18px Inter,system-ui,sans-serif;outline:none;-webkit-user-select:text;user-select:text}
+.sheet{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:20;padding:16px}
+.card{background:var(--p1);border:1px solid var(--line);border-radius:16px;padding:22px;display:grid;gap:14px;width:min(440px,100%)}
+.card h2{margin:0;font-size:19px}.muted{color:var(--mute)}
+#qrBox{background:#fff;border-radius:12px;padding:12px;width:220px;height:220px;justify-self:center}#qrBox svg{width:100%;height:100%}
+input[type=text]{font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0b0e14;color:var(--ink);width:100%;-webkit-user-select:text;user-select:text}
+input#code{font-size:24px;letter-spacing:.3em;font-weight:650}
+.err{color:var(--bad);min-height:1.2em}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--p3);padding:10px 16px;border-radius:10px;font-weight:600;z-index:30;transition:opacity .2s;opacity:0;pointer-events:none}
+#toast.show{opacity:1}
+@media (max-width:700px){header h1,#people{display:none}header{gap:6px;padding:8px}.btn{padding:0 10px;min-height:42px}.btn.sq{width:40px}.hide-s{display:none}.tool{width:42px;height:42px}}
+</style></head>
+<body>
+<div id="app" hidden>
+  <header>
+    <h1 id="title">Draw</h1>
+    <span class="chip" id="people">1</span>
+    <span class="sp"></span>
+    <div class="pages"><button class="btn sq" id="prev" aria-label="Previous page"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b id="pg">1 / 1</b><button class="btn sq" id="next" aria-label="Next page"><svg class="ic" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button><button class="btn sq" id="newp" aria-label="New page"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <button class="btn" id="boardBtn"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21l4-4 4 4"/></svg><span class="hide-s">Whiteboard</span></button>
+    <button class="btn" id="lockBtn" hidden><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="hide-s">Only host</span></button>
+    <button class="btn" id="saveBtn"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="hide-s">Save</span></button>
+  </header>
+  <div id="stage"><div id="board"><img id="pic" alt=""><canvas id="cv"></canvas><div id="hint" hidden>Draw anywhere</div></div></div>
+  <footer>
+    <div class="grp" id="tools"></div>
+    <div class="grp" id="colors"></div>
+    <div class="grp" id="widths"></div>
+    <div class="grp"><button class="tool" id="undo" aria-label="Undo"><svg class="ic" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button><button class="tool" id="clear" aria-label="Clear page"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>
+  </footer>
+</div>
+
+<div class="sheet" id="join" hidden><form class="card" id="joinF">
+  <h2>Draw on the room screen</h2>
+  <p class="muted" style="margin:0">Type the code shown on the room screen.</p>
+  <input type="text" id="nm" placeholder="Your name" maxlength="30" autocomplete="name">
+  <input type="text" id="code" inputmode="numeric" maxlength="6" placeholder="Code" autocomplete="off">
+  <button class="btn on" style="min-height:50px">Start drawing</button><div class="err" id="jerr"></div>
+</form></div>
+<div class="sheet" id="saved" hidden><div class="card">
+  <h2 id="svT">Saved</h2><p class="muted" style="margin:0" id="svS">Scan to download on a phone, or open the link.</p>
+  <div id="qrBox"></div><a id="svA" class="btn on" style="text-decoration:none" target="_blank" rel="noopener">Download</a>
+  <button class="btn" id="svX">Close</button></div></div>
+<div class="sheet" id="saveMenu" hidden><div class="card">
+  <h2>Save the drawing</h2>
+  <button class="btn" data-save="jpg" style="min-height:54px">This page as a picture</button>
+  <button class="btn" data-save="pdf" style="min-height:54px">All pages as a PDF</button>
+  <button class="btn" id="smX">Cancel</button></div></div>
+<input id="txt" hidden>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
+const IC = {
+  pen: '<path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16z"/>', hl: '<path d="M9 15l-4 5h6l2-2"/><path d="M9 15l7-11 5 4-8 10z"/>',
+  line: '<path d="M5 19L19 5"/>', arrow: '<path d="M5 19L19 5M10 5h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>',
+  ellipse: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>', text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  eraser: '<path d="M8 20h12"/><path d="M5.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H8z"/>'
+};
+const TOOLS = [['pen', 'Pen'], ['hl', 'Highlighter'], ['line', 'Line'], ['arrow', 'Arrow'], ['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['text', 'Text'], ['eraser', 'Eraser']];
+const COLORS = ['#e5484d', '#f59e0b', '#16a34a', '#3d63f0', '#8b5cf6', '#ec4899', '#111827', '#ffffff'];
+const WIDTHS = [0.003, 0.006, 0.012], TEXTS = [0.03, 0.045, 0.07];
+let ws = null, S = { strokes: [], aspect: 16 / 9, you: {} }, strokes = new Map(), tool = 'pen', color = null, wi = 1, drawing = null, n = 0, picT = 0, flushT = 0, pending = [], clearArmed = 0;
+const embed = q.get('embed') === '1';
+
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2400); }
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+
+// ---------- connecting ----------
+function connect(code, name) {
+  const p = new URLSearchParams();
+  if (q.get('k')) p.set('k', q.get('k')); if (code) p.set('code', code); if (name) p.set('name', name);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/ink?${p}`);
+  ws.onmessage = e => onMsg(JSON.parse(e.data));
+  ws.onclose = () => { if (!$('app').hidden) { toast('Reconnecting…'); setTimeout(() => connect(code, name), 2000); } };
+}
+function onMsg(m) {
+  switch (m.type) {
+    case 'denied':
+      $('app').hidden = true; $('join').hidden = false; $('jerr').textContent = m.reason || ''; try { ws.onclose = null; ws.close(); } catch (e) { } return;
+    case 'state':
+      S = m; strokes = new Map(m.strokes.map(s => [s.id, s]));
+      if (!color) color = m.you.color;
+      $('join').hidden = true; $('app').hidden = false;
+      $('title').textContent = 'Draw · ' + (m.room || 'Meeting room');
+      $('pg').textContent = `${m.page} / ${m.pages}`; $('prev').disabled = m.page <= 1; $('next').disabled = m.page >= m.pages;
+      $('boardBtn').classList.toggle('on', m.board); $('lockBtn').hidden = !m.you.host; $('lockBtn').classList.toggle('on', m.locked);
+      people(m.people); layout(); bar(); redraw(); pic();
+      $('hint').hidden = !(m.you.canDraw && !m.strokes.length);
+      if (!m.you.canDraw) toast('The host has locked drawing. You can watch.');
+      break;
+    case 'people': people(m.people); break;
+    case 'add': strokes.set(m.stroke.id, m.stroke); redraw(); break;
+    case 'pts': { const s = strokes.get(m.id); if (s) { s.p = m.replace ? m.p : s.p.concat(m.p); redraw(); } break; }
+    case 'del': m.ids.forEach(i => strokes.delete(i)); redraw(); break;
+    case 'saved': showSaved(m); break;
+    case 'error': toast(m.text); break;
+  }
+}
+function people(k) { $('people').textContent = k === 1 ? '1 person' : k + ' people'; }
+
+// ---------- layout and drawing ----------
+const cv = $('cv'), cx = cv.getContext('2d');
+function layout() {
+  const st = $('stage'), W = st.clientWidth - 20, H = st.clientHeight - 20, a = S.aspect || 16 / 9;
+  let w = W, h = W / a; if (h > H) { h = H; w = H * a; }
+  const b = $('board'); b.style.width = Math.floor(w) + 'px'; b.style.height = Math.floor(h) + 'px';
+  const d = window.devicePixelRatio || 1; cv.width = Math.floor(w * d); cv.height = Math.floor(h * d);
+  b.style.background = S.board ? S.bg : '#000'; $('pic').hidden = !!S.board;
+  redraw();
+}
+function redraw() {
+  const W = cv.width, H = cv.height; cx.clearRect(0, 0, W, H);
+  for (const s of strokes.values()) paint(s, W, H);
+}
+function paint(s, W, H) {
+  const p = s.p || []; if (p.length < 2) return;
+  const X = i => p[i] * W, Y = i => p[i + 1] * H, w = Math.max(1, s.width * H);
+  cx.save(); cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = cx.fillStyle = s.color; cx.lineWidth = w;
+  if (s.tool === 'text') { cx.font = `600 ${Math.max(10, s.width * H)}px Inter, "Segoe UI", system-ui, sans-serif`; cx.textBaseline = 'top'; cx.fillText(s.text || '', X(0), Y(0)); cx.restore(); return; }
+  if (s.tool === 'hl') { cx.globalAlpha = 0.38; cx.lineWidth = w * 3; }
+  const ax = X(0), ay = Y(0), bx = X(p.length - 2), by = Y(p.length - 2);
+  cx.beginPath();
+  if (s.tool === 'line' || s.tool === 'arrow') {
+    cx.moveTo(ax, ay); cx.lineTo(bx, by);
+    if (s.tool === 'arrow') { const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy); if (L > 1) { const ux = dx / L, uy = dy / L, hl = Math.max(w * 4, Math.min(L * 0.35, w * 7));
+      cx.moveTo(bx, by); cx.lineTo(bx - hl * (ux * 0.866 - uy * 0.5), by - hl * (uy * 0.866 + ux * 0.5));
+      cx.moveTo(bx, by); cx.lineTo(bx - hl * (ux * 0.866 + uy * 0.5), by - hl * (uy * 0.866 - ux * 0.5)); } }
+  } else if (s.tool === 'rect') cx.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+  else if (s.tool === 'ellipse') cx.ellipse((ax + bx) / 2, (ay + by) / 2, Math.abs(bx - ax) / 2, Math.abs(by - ay) / 2, 0, 0, Math.PI * 2);
+  else if (p.length === 2) { cx.arc(ax, ay, cx.lineWidth / 2, 0, Math.PI * 2); cx.fill(); cx.restore(); return; }
+  else { cx.moveTo(ax, ay); for (let i = 2; i + 2 < p.length; i += 2) cx.quadraticCurveTo(X(i), Y(i), (X(i) + X(i + 2)) / 2, (Y(i) + Y(i + 2)) / 2); cx.lineTo(bx, by); }
+  cx.stroke(); cx.restore();
+}
+// The room picture without the drawing (the drawing is painted here), refreshed while nobody is drawing.
+async function pic() {
+  clearTimeout(picT);
+  if (!S.ticket || S.board) return;
+  if (!drawing) {
+    try {
+      const r = await fetch(`/ink/snap?t=${S.ticket}&w=${Math.min(1920, Math.round($('board').clientWidth * (window.devicePixelRatio || 1)))}`, { cache: 'no-store' });
+      if (r.status === 200) { const u = URL.createObjectURL(await r.blob()), im = $('pic'), old = im.src; im.src = u; if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 1000); }
+    } catch (e) { }
+  }
+  picT = setTimeout(pic, 2000);
+}
+
+// ---------- toolbar ----------
+function bar() {
+  $('tools').innerHTML = TOOLS.map(([k, l]) => `<button class="tool${tool === k ? ' on' : ''}" data-t="${k}" aria-label="${l}" title="${l}"><svg class="ic" viewBox="0 0 24 24">${IC[k]}</svg></button>`).join('');
+  $('colors').innerHTML = COLORS.map(c => `<button class="sw${c === color ? ' on' : ''}" data-c="${c}" style="background:${c}${c === '#ffffff' ? ';box-shadow:inset 0 0 0 1px #888' : ''}" aria-label="Colour ${c}"></button>`).join('');
+  $('widths').innerHTML = [0, 1, 2].map(i => `<button class="wd${wi === i ? ' on' : ''}" data-w="${i}" aria-label="${['Thin', 'Medium', 'Thick'][i]}"><i style="width:${[6, 11, 18][i]}px;height:${[6, 11, 18][i]}px;color:${color}"></i></button>`).join('');
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tool = b.dataset.t; bar(); hostScreen(); });
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; bar(); hostScreen(); });
+  document.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { wi = +b.dataset.w; bar(); hostScreen(); });
+  const can = S.you && S.you.canDraw;
+  document.querySelectorAll('footer button, #newp, #boardBtn').forEach(b => b.disabled = !can);
+}
+// The host's choice of tool is also what the room's touch screen draws with.
+function hostScreen() { if (S.you && S.you.host && tool !== 'text' && tool !== 'eraser') send({ op: 'screen', tool, color, width: WIDTHS[wi] }); }
+
+// ---------- pointer input ----------
+const pos = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 10000) / 10000, Math.round((e.clientY - r.top) / r.height * 10000) / 10000]; };
+cv.addEventListener('pointerdown', e => {
+  if (!S.you || !S.you.canDraw || drawing) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId); $('hint').hidden = true;
+  const p = pos(e);
+  if (tool === 'text') { askText(e, p); return; }
+  if (tool === 'eraser') { drawing = { erase: true, pid: e.pointerId, last: 0 }; send({ op: 'erase', p, r: 0.025 }); return; }
+  const id = 'l' + (++n), full = S.you.id + ':' + id;
+  const s = { id: full, tool, color, width: WIDTHS[wi], p: p.slice() };
+  strokes.set(full, s); drawing = { id, s, pid: e.pointerId, shape: ['line', 'arrow', 'rect', 'ellipse'].includes(tool), start: p };
+  send({ op: 'begin', id, tool, color, width: s.width, p }); redraw();
+});
+cv.addEventListener('pointermove', e => {
+  if (!drawing || e.pointerId !== drawing.pid) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  if (drawing.erase) { if (Date.now() - drawing.last > 40) { drawing.last = Date.now(); send({ op: 'erase', p: pos(e), r: 0.025 }); } return; }
+  if (drawing.shape) { drawing.s.p = drawing.start.concat(pos(e)); pending = drawing.s.p.slice(); drawing.replace = true; }
+  else for (const ev of evs) { const p = pos(ev), s = drawing.s.p; if (Math.abs(p[0] - s[s.length - 2]) + Math.abs(p[1] - s[s.length - 1]) < 0.0015) continue; s.push(p[0], p[1]); pending.push(p[0], p[1]); }
+  redraw();
+  if (!flushT) flushT = setTimeout(flush, 30);
+});
+function flush() {
+  flushT = 0;
+  if (!drawing || drawing.erase || !pending.length) return;
+  send({ op: 'pts', id: drawing.id, p: pending, replace: !!drawing.replace }); pending = [];
+}
+function up(e) { if (!drawing || e.pointerId !== drawing.pid) return; flush(); drawing = null; pending = []; }
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+
+function askText(e, p) {
+  const t = $('txt'), r = $('board').getBoundingClientRect();
+  t.hidden = false; t.value = ''; t.style.left = (e.clientX) + 'px'; t.style.top = (e.clientY - 10) + 'px'; t.style.color = color;
+  t.focus();
+  const done = ok => {
+    t.onkeydown = t.onblur = null; t.hidden = true;
+    if (ok && t.value.trim()) { const id = 'l' + (++n), s = { id: S.you.id + ':' + id, tool: 'text', color, width: TEXTS[wi], p, text: t.value.trim() }; strokes.set(s.id, s); redraw(); send({ op: 'text', id, p, text: s.text, color, width: s.width }); }
+  };
+  t.onkeydown = k => { if (k.key === 'Enter') done(true); if (k.key === 'Escape') done(false); };
+  t.onblur = () => done(true);
+  void r;
+}
+
+// ---------- buttons ----------
+$('undo').onclick = () => send({ op: 'undo' });
+$('clear').onclick = () => {
+  if (Date.now() - clearArmed > 3000) { clearArmed = Date.now(); toast('Tap again to clear this page'); return; }
+  clearArmed = 0; send({ op: 'clear' });
+};
+$('prev').onclick = () => send({ op: 'page', n: S.page - 1 });
+$('next').onclick = () => send({ op: 'page', n: S.page + 1 });
+$('newp').onclick = () => send({ op: 'newpage' });
+$('boardBtn').onclick = () => send({ op: 'board', on: !S.board, bg: '#ffffff' });
+$('lockBtn').onclick = () => send({ op: 'lock', on: !S.locked });
+$('saveBtn').onclick = () => { if (S.pages > 1) $('saveMenu').hidden = false; else save('jpg'); };
+document.querySelectorAll('[data-save]').forEach(b => b.onclick = () => { $('saveMenu').hidden = true; save(b.dataset.save); });
+$('smX').onclick = () => $('saveMenu').hidden = true;
+$('svX').onclick = () => $('saved').hidden = true;
+function save(fmt) { toast(fmt === 'pdf' ? 'Saving all pages…' : 'Saving…'); send({ op: 'save', fmt }); }
+function showSaved(m) {
+  $('svT').textContent = 'Saved: ' + m.name; $('svA').href = m.url;
+  try { const qr = qrcode(0, 'M'); qr.addData(m.url); qr.make(); $('qrBox').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { }
+  $('saved').hidden = false;
+}
+addEventListener('resize', layout);
+
+// ---------- start ----------
+$('joinF').onsubmit = e => {
+  e.preventDefault(); const c = $('code').value.replace(/\D/g, '');
+  if (c.length < 4) { $('jerr').textContent = 'Type the code shown on the room screen.'; return; }
+  try { localStorage.setItem('wp.drawName', $('nm').value.trim()); } catch (x) { }
+  connect(c, $('nm').value.trim());
+};
+try { $('nm').value = localStorage.getItem('wp.drawName') || ''; } catch (e) { }
+if (embed) document.querySelector('header h1').hidden = true;
+if (q.get('k') || q.get('host')) connect();
+else if (q.get('code')) { $('code').value = q.get('code'); connect(q.get('code'), $('nm').value.trim()); }
+else $('join').hidden = false;
+</script></body></html>

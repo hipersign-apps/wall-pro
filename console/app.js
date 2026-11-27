@@ -886,7 +886,7 @@ async function renderRoom(v) {
   if (U.page !== 'room') return;
   const ed = can(2), cams = D.sources.filter(s => ['hdmi', 'stream', 'vnc', 'rdp', 'desktop'].includes(s.type));
   const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
-  v.innerHTML = `<div class="pghead"><div><h1>Meeting room</h1><p>Wireless sharing from laptops, phones and tablets (browser or AirPlay), a welcome screen and one-tap room layouts</p></div><div class="row"><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
+  v.innerHTML = `<div class="pghead"><div><h1>Meeting room</h1><p>Wireless sharing from laptops, phones and tablets (browser or AirPlay), a welcome screen and one-tap room layouts</p></div><div class="row"><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
   <div class="two">
   <div class="panel card"><h3>Sharing now</h3>
     <div class="row" style="align-items:baseline"><span class="muted">Code</span><b class="roomcode">${esc(R.code)}</b><button class="btn sm" data-act="roomcode">New code</button></div>
@@ -911,6 +911,7 @@ async function renderRoom(v) {
     ${!R.airplayInstalled ? '<span class="muted" style="font-size:12.5px">The AirPlay receiver is not installed with this copy of Wall Pro.</span>' : R.airplayStatus ? `<span class="muted" style="font-size:12.5px">AirPlay: ${esc(R.airplayStatus.detail || R.airplayStatus.state)}</span>` : ''}
     <label class="ck"><input type="checkbox" id="rMc"${R.miracastOn ? ' checked' : ''}${ed ? '' : ' disabled'}>Miracast: Android phones and Windows laptops project with no app (needs a Wi-Fi card and Windows' Wireless Display feature)</label>
     ${R.miracastStatus && R.miracastStatus.state !== 'off' ? `<span class="muted" style="font-size:12.5px">Miracast: ${esc(R.miracastStatus.detail || R.miracastStatus.state)}${R.miracastStatus.wifi ? ' · ' + esc(R.miracastStatus.wifi) : ''}</span>` : ''}
+    <label class="ck"><input type="checkbox" id="rTi"${R.touchInk ? ' checked' : ''}${ed ? '' : ' disabled'}>The room's touch screen draws on the picture (annotation and whiteboard)</label>
     <label class="f"><span>Switch the screens off after this many idle minutes (0 = never)</span><input type="number" id="rZ" min="0" max="720" value="${R.sleepMin || 0}"${ed ? '' : ' disabled'}></label>
     ${(D.screens || []).length ? '' : '<span class="muted" style="font-size:12.5px">Screen power needs the screens set up under Displays → Screen power.</span>'}
     ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
@@ -936,7 +937,7 @@ async function renderRoom(v) {
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
-  const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+  const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { touchInk: $('#rTi').checked,  name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
 }
 
 // ---------- 0.9 bring your own meeting ----------

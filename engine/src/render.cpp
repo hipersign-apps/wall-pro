@@ -133,7 +133,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
         else {
             dc_->SetTransform(D2D1::Matrix3x2F::Identity());
             dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
-            drawScene(dc_.get(), fadeFrom_, sz, false);
+            inFade_ = true; drawScene(dc_.get(), fadeFrom_, sz, false); inFade_ = false;
             dc_->SetTransform(D2D1::Matrix3x2F::Identity());
             dc_->PopLayer();
         }
@@ -190,7 +190,7 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
         if (t < 1.0) {
             s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
             s->dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
-            drawScene(s->dc.get(), fadeFrom_, wallSize_, false);
+            inFade_ = true; drawScene(s->dc.get(), fadeFrom_, wallSize_, false); inFade_ = false;
             s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
             s->dc->PopLayer();
         }
@@ -280,6 +280,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
         drawLayer(dc, sc);
     }
     dc->SetTransform(m);
+    if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
     if (!sc.watermark.empty()) {   // licensing: small, on every display, also in snapshots
         const std::wstring wm = widen(sc.watermark);
         const float fs = std::max(14.f, float(sc.dh) * 0.026f);
@@ -301,6 +302,75 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
 static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* dc, const std::string& path, std::string& err);
 
 void Renderer::beginFade(const Scene& from, int ms) { fadeFrom_ = from; fadeStart_ = nowSeconds(); fadeMs_ = ms; fading_ = true; }
+
+// ---------- 0.9 ink ----------
+void Renderer::drawInk(ID2D1DeviceContext* dc, float W, float H) {
+    if (ink.board) { brush_->SetColor(ink.bg); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get()); }
+    if (!d2f_) return;
+    Com<ID2D1StrokeStyle> round;
+    d2f_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0, round.put());
+    auto P = [&](const D2D1_POINT_2F& p) { return D2D1::Point2F(p.x * W, p.y * H); };
+    for (const InkStroke& s : ink.strokes) {
+        if (s.pts.empty()) continue;
+        const float w = std::max(1.f, s.width * H);
+        D2D1_COLOR_F c = s.color;
+        if (s.tool == "text") {
+            if (s.text.empty()) continue;
+            const float fs = std::max(10.f, s.width * H);
+            const D2D1_POINT_2F a = P(s.pts[0]);
+            drawText(dc, s.text, D2D1::RectF(a.x, a.y, a.x + W, a.y + fs * 4), fs, c, true, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            continue;
+        }
+        if (s.tool == "hl") c.a = 0.38f;
+        brush_->SetColor(c);
+        const D2D1_POINT_2F a = P(s.pts.front()), b = P(s.pts.back());
+        if (s.tool == "line" || s.tool == "arrow") {
+            dc->DrawLine(a, b, brush_.get(), w, round.get());
+            if (s.tool == "arrow") {
+                const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
+                if (len > 1) {
+                    const float ux = dx / len, uy = dy / len, hl = std::max(w * 4.f, std::min(len * 0.35f, w * 7.f));
+                    dc->DrawLine(b, D2D1::Point2F(b.x - hl * (ux * 0.866f - uy * 0.5f), b.y - hl * (uy * 0.866f + ux * 0.5f)), brush_.get(), w, round.get());
+                    dc->DrawLine(b, D2D1::Point2F(b.x - hl * (ux * 0.866f + uy * 0.5f), b.y - hl * (uy * 0.866f - ux * 0.5f)), brush_.get(), w, round.get());
+                }
+            }
+        } else if (s.tool == "rect") {
+            dc->DrawRectangle(D2D1::RectF(std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)), brush_.get(), w, round.get());
+        } else if (s.tool == "ellipse") {
+            dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F((a.x + b.x) / 2, (a.y + b.y) / 2), std::fabs(b.x - a.x) / 2, std::fabs(b.y - a.y) / 2), brush_.get(), w, round.get());
+        } else {   // pen, highlighter: smooth path through the points
+            const float lw = s.tool == "hl" ? w * 3.f : w;
+            if (s.pts.size() == 1) { dc->FillEllipse(D2D1::Ellipse(a, lw / 2, lw / 2), brush_.get()); continue; }
+            Com<ID2D1PathGeometry> g; Com<ID2D1GeometrySink> k;
+            if (FAILED(d2f_->CreatePathGeometry(g.put())) || FAILED(g->Open(k.put()))) continue;
+            k->BeginFigure(a, D2D1_FIGURE_BEGIN_HOLLOW);
+            for (size_t i = 1; i + 1 < s.pts.size(); ++i) {   // quadratic curves through midpoints
+                const D2D1_POINT_2F p = P(s.pts[i]), q = P(s.pts[i + 1]);
+                k->AddQuadraticBezier(D2D1::QuadraticBezierSegment(p, D2D1::Point2F((p.x + q.x) / 2, (p.y + q.y) / 2)));
+            }
+            k->AddLine(b);
+            k->EndFigure(D2D1_FIGURE_END_OPEN); k->Close();
+            dc->DrawGeometry(g.get(), brush_.get(), lw, round.get());
+        }
+    }
+}
+
+bool Renderer::screenToWall(const Scene& sc, POINT p, float& nx, float& ny) {
+    RECT r{};
+    if (span_) {
+        r = sc.hasRegion() ? sc.region : wallRect_;
+        if (r.right <= r.left && hwnd_) GetWindowRect(hwnd_, &r);
+    } else if (hwnd_) {
+        GetClientRect(hwnd_, &r);
+        POINT tl{r.left, r.top}, br{r.right, r.bottom}; ClientToScreen(hwnd_, &tl); ClientToScreen(hwnd_, &br);
+        r = RECT{tl.x, tl.y, br.x, br.y};
+    }
+    const float rw = float(r.right - r.left), rh = float(r.bottom - r.top), W = float(sc.width()), H = float(sc.height());
+    if (rw <= 0 || rh <= 0 || W <= 0 || H <= 0) return false;
+    const float s = std::min(rw / W, rh / H), ox = (rw - W * s) / 2, oy = (rh - H * s) / 2;
+    nx = (float(p.x - r.left) - ox) / (W * s); ny = (float(p.y - r.top) - oy) / (H * s);
+    return nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
+}
 
 void Renderer::drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H) {
     brush_->SetColor(hexColor(sc.bg)); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get());

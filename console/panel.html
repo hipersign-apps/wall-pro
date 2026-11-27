@@ -214,6 +214,7 @@ let mode = 'table';
 let R = null, page = 'home', lastTouch = Date.now(), endArmed = 0, presets = null, ptzSpeed = 0.5, netFails = 0, pollT = 0, unlocked = false;
 
 const IC = {
+  draw: '<path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14 6l3 3"/>',
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h9"/>',
   camera: '<path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/>',
@@ -279,7 +280,7 @@ async function startPairing() {
 }
 
 // ---------- main ----------
-const pages = () => [['home', 'Home'], ['layout', 'Layout'], ...(R?.cameraInfo ? [['camera', 'Camera']] : []), ...(R?.buttons?.length ? [['room', 'Room']] : []), ['sound', 'Sound']];
+const pages = () => [['home', 'Home'], ['layout', 'Layout'], ['draw', 'Draw'], ...(R?.cameraInfo ? [['camera', 'Camera']] : []), ...(R?.buttons?.length ? [['room', 'Room']] : []), ['sound', 'Sound']];
 function renderNav() {
   const ps = pages(); if (!ps.some(p => p[0] === page)) page = 'home';
   $('nav').innerHTML = ps.map(([k, l]) => `<button data-p="${k}" class="${k === page ? 'on' : ''}">${ic(k)}<span>${l}</span></button>`).join('');
@@ -299,10 +300,11 @@ function render(force) {
   if (!R) return;
   renderTop();
   // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
+  if (page === 'draw' && !force && $('drawF')) return;
   const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
-  ({ home: pHome, layout: pLayout, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
+  ({ home: pHome, layout: pLayout, draw: pDraw, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
 }
 async function poll() {
   try {
@@ -417,6 +419,13 @@ function pHome(m) {
     // With a booking, ending the meeting also gives the room back on the calendar.
     const B = R.booking; act(() => api('POST', B && B.now && B.writable ? '/api/room/release' : '/api/room/end'), B && B.now && B.writable ? 'Meeting ended: the room is free' : 'Meeting ended');
   };
+}
+
+// 0.9: drawing over the room screen or on a whiteboard (the shared drawing page, signed in with this panel's key).
+function pDraw(m) {
+  const f = m.querySelector('iframe#drawF');
+  if (f) return;   // keep it running while the panel refreshes
+  m.innerHTML = `<iframe id="drawF" src="/draw?k=${encodeURIComponent(key || '')}&embed=1" style="border:0;width:100%;height:calc(100dvh - 76px - 52px);display:block;border-radius:14px;background:#07090d" allow="clipboard-write"></iframe>`;
 }
 
 let prevT = 0;

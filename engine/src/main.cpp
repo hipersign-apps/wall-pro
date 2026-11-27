@@ -1,6 +1,7 @@
 // Hipersign Wall Engine: entry point, window handling and the main loop.
 //   WallEngine.exe [--server 127.0.0.1:5251] [--mode auto|span|window]
 #include "engine.h"
+#include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <timeapi.h>
@@ -9,6 +10,16 @@
 
 namespace {
 Renderer g_r;
+// 0.9: the room's touch screen draws on the wall: touches go to the server, which turns them into strokes.
+static Link* g_link = nullptr;
+static const Scene* g_scene = nullptr;
+static void inkInput(const char* ev, UINT32 id, POINT screen) {
+    if (!g_link || !g_scene || !g_r.ink.input) return;
+    float x = 0, y = 0;
+    const bool inside = g_r.screenToWall(*g_scene, screen, x, y);
+    if (!inside && std::string(ev) == "down") return;
+    g_link->send({{"type", "inkinput"}, {"ev", ev}, {"id", id}, {"x", std::clamp(x, 0.f, 1.f)}, {"y", std::clamp(y, 0.f, 1.f)}});
+}
 HWND g_hwnd = nullptr;
 bool g_resize = false, g_quit = false, g_displayChanged = false;
 std::vector<HWND> g_extra;   // 0.8: one window per extra graphics card in span mode
@@ -46,7 +57,26 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F11) { toggleFull(!g_full); return 0; }
         if (w == VK_ESCAPE && g_full) { toggleFull(false); return 0; }
         break;
-    case WM_LBUTTONDBLCLK: toggleFull(!g_full); return 0;
+    case WM_LBUTTONDBLCLK: if (g_r.ink.input) return 0; toggleFull(!g_full); return 0;
+    case WM_POINTERDOWN: case WM_POINTERUPDATE: case WM_POINTERUP:
+        if (g_r.ink.input) {
+            const UINT32 id = GET_POINTERID_WPARAM(w);
+            POINTER_INFO pi{};
+            if (GetPointerInfo(id, &pi) && pi.pointerType != PT_MOUSE) {
+                if (m == WM_POINTERUPDATE && !(pi.pointerFlags & POINTER_FLAG_INCONTACT)) return 0;
+                inkInput(m == WM_POINTERDOWN ? "down" : m == WM_POINTERUP ? "up" : "move", id + 1, pi.ptPixelLocation);
+                return 0;
+            }
+        }
+        break;
+    case WM_LBUTTONDOWN: case WM_MOUSEMOVE: case WM_LBUTTONUP:
+        if (g_r.ink.input && (m != WM_MOUSEMOVE || (w & MK_LBUTTON))) {
+            POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)}; ClientToScreen(h, &p);
+            if (m == WM_LBUTTONDOWN) SetCapture(h); else if (m == WM_LBUTTONUP) ReleaseCapture();
+            inkInput(m == WM_LBUTTONDOWN ? "down" : m == WM_LBUTTONUP ? "up" : "move", 0, p);
+            return 0;
+        }
+        break;
     case WM_CLOSE: g_quit = true; return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     case WM_ERASEBKGND: return 1;
@@ -266,6 +296,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
     std::atomic<bool> needHello{false};
     Link link(host, port);
+    g_link = &link; g_scene = &scene;
     link.onConnect = [&] { needHello = true; };
     link.start();
 
@@ -290,9 +321,34 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 scene = std::move(next);
                 applyMode(scene);
                 logLine("Layout: " + scene.layout + " (" + std::to_string(scene.windows.size()) + " windows)");
+            } else if (type == "ink") {                    // 0.9: the whole drawing (page change, undo, clear, board)
+                Ink ink;
+                ink.board = m.value("board", false); ink.input = m.value("input", false);
+                ink.bg = hexColor(m.value("bg", std::string("#ffffff")));
+                if (m.contains("strokes") && m["strokes"].is_array()) for (const json& s : m["strokes"]) ink.strokes.push_back(parseStroke(s));
+                g_r.ink = std::move(ink);
+            } else if (type == "inkadd" && m.contains("stroke")) {
+                g_r.ink.strokes.push_back(parseStroke(m["stroke"]));
+            } else if (type == "inkpts") {                 // more points for a stroke being drawn (or a shape's new end)
+                const std::string id = m.value("id", std::string());
+                for (auto it = g_r.ink.strokes.rbegin(); it != g_r.ink.strokes.rend(); ++it)
+                    if (it->id == id) {
+                        InkStroke more = parseStroke(json{{"p", m.value("p", json::array())}});
+                        if (m.value("replace", false)) it->pts = std::move(more.pts);
+                        else it->pts.insert(it->pts.end(), more.pts.begin(), more.pts.end());
+                        if (m.contains("text")) it->text = widen(m.value("text", std::string()));
+                        break;
+                    }
+            } else if (type == "inkdel" && m.contains("ids")) {
+                for (const json& id : m["ids"]) if (id.is_string()) {
+                    const std::string s = id.get<std::string>();
+                    g_r.ink.strokes.erase(std::remove_if(g_r.ink.strokes.begin(), g_r.ink.strokes.end(), [&](const InkStroke& k) { return k.id == s; }), g_r.ink.strokes.end());
+                }
             } else if (type == "snapshot") {
+                g_r.noInk = m.value("noink", false);
                 auto jpg = g_r.snapshotWall(scene, m.value("wall", std::string()), m.value("width", 960));
-                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}});
+                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}, {"noink", g_r.noInk}});
+                g_r.noInk = false;
             } else if (type == "input" && m.contains("src")) {
                 g_r.input(parseSourceDef(m["src"], scene.audioOut), m.value("events", json::array()));
             } else if (type == "srcsnap" && m.contains("src")) {

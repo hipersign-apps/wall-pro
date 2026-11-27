@@ -50,6 +50,7 @@ video{width:100%;aspect-ratio:16/9;background:#0b0e14;border-radius:12px;display
         <div id="sndBox"><button id="snd">Send this computer's sound to the room</button><p class="muted small" style="margin:8px 0 0">In the window that opens, choose <b>Entire screen</b> and tick <b>Also share system audio</b>.</p></div>
         <div class="note" id="app">In this browser you can check the picture and sound. To pick <b>Hipersign Room Camera</b> in Teams, Zoom, Meet or Webex, use the Hipersign Room Connect app for Windows<span id="dl"></span>.</div>
         <div class="note warn" id="prob" hidden></div>
+        <a id="drawLink" target="_blank" rel="noopener" style="font-weight:600">Draw on the room screen</a>
         <button class="bad" id="bye">Disconnect</button>
         <span class="muted small" id="stat"></span>
       </div>
@@ -150,7 +151,7 @@ $('go').onclick = () => {
   const code = $('code').value.replace(/\D/g, ''), name = $('name').value.trim();
   if (code.length < 4) return fail('Type the code shown on the room screen.');
   try { localStorage.setItem('wp.connectName', name); } catch (e) { }
-  fail(''); stopping = false; $('go').disabled = true;
+  fail(''); stopping = false; $('go').disabled = true; $('drawLink').href = '/draw?code=' + encodeURIComponent(code);
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/byom?code=${encodeURIComponent(code)}&name=${encodeURIComponent(name)}`);
   ws.onmessage = async e => {
     const m = JSON.parse(e.data);

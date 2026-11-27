@@ -318,6 +318,8 @@ public class Settings
     public bool CalAutoEnd { get; set; } = true;
     /// <summary>0.9 bring your own meeting: lend the room's camera, microphone and speakers to a laptop.</summary>
     public bool ByomOn { get; set; }
+    /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
+    public bool RoomTouchInk { get; set; }
     /// <summary>Device labels as the room media window reports them; empty = the system default.</summary>
     public string ByomCamera { get; set; } = "";
     public string ByomMic { get; set; } = "";

@@ -38,6 +38,8 @@ public class EngineLink : BackgroundService
     public DateTime? ConnectedAt { get; private set; }
     public event Action? StatusChanged;
     public event Action? HelloReceived;
+    /// <summary>0.9: a touch on the room screen while drawing is on (ev down/move/up, id, x, y 0..1).</summary>
+    public event Action<JsonNode>? InkInput;
 
     /// <summary>0.8 licensing: small text shown on every display (null when licensed).</summary>
     public static Func<string?>? Watermark;
@@ -102,6 +104,9 @@ public class EngineLink : BackgroundService
                 Adapters = msg["adapters"]?.DeepClone(); Elements = msg["elements"]?.DeepClone();
                 HelloReceived?.Invoke();
                 break;
+            case "inkinput":   // 0.9: a touch on the room's screen
+                InkInput?.Invoke(msg);
+                break;
             case "status":
                 Status = msg;
                 // Several walls are placed on the engine's outputs: when the outputs change, place them again.
@@ -140,6 +145,7 @@ public class EngineLink : BackgroundService
             case "snapshot":
             {
                 var wid = (string?)msg["wall"]; if (string.IsNullOrEmpty(wid)) wid = "main";
+                if ((bool?)msg["noink"] == true) wid += ":noink";
                 byte[]? b = null;
                 try { b = Convert.FromBase64String((string?)msg["jpeg"] ?? ""); } catch { }
                 lock (_snaps)
@@ -286,23 +292,34 @@ public class EngineLink : BackgroundService
     public bool Input(Source s, JsonElement events) => Send(new { type = "input", id = s.Id, src = SrcDef(s, true), events });
 
     /// <summary>A small JPEG of what a wall shows right now. Cached for 700 ms so many consoles cost one frame.</summary>
-    public async Task<byte[]?> Snapshot(int width, string? wallId = null)
+    public async Task<byte[]?> Snapshot(int width, string? wallId = null, bool fresh = false, bool noInk = false)
     {
-        var wid = string.IsNullOrEmpty(wallId) ? "main" : wallId;
+        var wid0 = string.IsNullOrEmpty(wallId) ? "main" : wallId;
+        var wid = noInk ? wid0 + ":noink" : wid0;
         TaskCompletionSource<byte[]?> tcs;
         lock (_snaps)
         {
             var cur = _snaps.GetValueOrDefault(wid);
+            if (fresh)   // 0.9 whiteboard save: always a new, larger picture
+            {
+                tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (cur.wait != null && !cur.wait.Task.IsCompleted) { var old = cur.wait; tcs.Task.ContinueWith(t => old.TrySetResult(t.Result)); }
+                _snaps[wid] = (tcs, cur.at, cur.pic);
+                if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 3840), wall = wid0 == "main" ? "" : wid0, noink = noInk })) return null;
+                goto wait;
+            }
             if (cur.pic != null && DateTime.UtcNow - cur.at < TimeSpan.FromMilliseconds(700)) return cur.pic;
             if (cur.wait != null && !cur.wait.Task.IsCompleted) tcs = cur.wait;
             else
             {
                 tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _snaps[wid] = (tcs, cur.at, cur.pic);
-                if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 1920), wall = wid == "main" ? "" : wid })) return null;
+                if (!Send(new { type = "snapshot", width = Math.Clamp(width, 160, 1920), wall = wid0 == "main" ? "" : wid0, noink = noInk })) return null;
             }
         }
-        var done = await Task.WhenAny(tcs.Task, Task.Delay(1500));
+        wait:
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(fresh ? 4000 : 1500));
+        if (fresh) return done == tcs.Task ? tcs.Task.Result : null;
         lock (_snaps) return done == tcs.Task ? tcs.Task.Result : _snaps.GetValueOrDefault(wid).pic;
     }
 

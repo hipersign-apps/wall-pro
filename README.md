@@ -124,6 +124,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   meeting or Disconnect (console, panel) ends it. **Hipersign Room Connect** (`connect-app/`, Windows app, downloadable
   from the room) adds "Hipersign Room Camera" (Windows 11 virtual camera) for Teams/Zoom/Meet/Webex and sends the
   laptop's meeting sound to the room; the room microphone needs a signed audio driver (next).
+- **0.9 Annotation and whiteboard:** `/draw` (touch panel Draw tab, console "Draw / whiteboard", "Draw on the room
+  screen" links on the share and Room Connect pages for anyone with the room code). Pen, highlighter, line, arrow,
+  rectangle, ellipse, text, eraser, 8 colours, 3 sizes, undo, clear; over the live room picture or a whiteboard;
+  pages; everyone draws at once in their own colour, the host can lock drawing; Save this page (JPEG) or all pages (PDF)
+  with a QR code to download (`/saved/...`, kept a day). The engine draws the strokes over the main wall (so the wall,
+  snapshots and saved files show them). Optional: the room's own touch screen draws (Meeting room settings).
+  End meeting clears the drawing.
 - **0.8 Hardware check:** System page → Hardware check (also opened by the installer's last page) rates processor,
   memory, disk, every graphics card, display outputs, hardware video decoding, H.265, network streams, capture
   inputs and temperatures as OK / note / fix, with a plain-language fix and a downloadable report for the customer.

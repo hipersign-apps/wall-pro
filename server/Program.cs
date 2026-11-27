@@ -78,6 +78,7 @@ builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
 builder.Services.AddHostedService<BookingTicker>();
 builder.Services.AddSingleton<Byom>();
+builder.Services.AddSingleton<Ink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
@@ -619,6 +620,7 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 object RoomView(bool full, bool edit = false) => new
 {
     booking = app.Services.GetRequiredService<Booking>().View(full),
+    ink = app.Services.GetRequiredService<Ink>().Summary(), touchInk = full ? store.Settings.RoomTouchInk : (bool?)null,
     byom = full ? app.Services.GetRequiredService<Byom>().View() : (store.Settings.ByomOn ? new { on = true } : null),
     volume = full ? store.Settings.MasterVolume : (int?)null, mute = full ? store.Settings.MasterMute : (bool?)null,
     cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
@@ -666,6 +668,7 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
         if (b.TryGetProperty("airplay", out var apo)) { s.RoomAirplay = apo.GetBoolean(); what.Add(s.RoomAirplay ? "AirPlay on" : "AirPlay off"); }
         if (b.TryGetProperty("miracast", out var mco)) { s.RoomMiracast = mco.GetBoolean(); what.Add(s.RoomMiracast ? "Miracast on" : "Miracast off"); }
         if (b.TryGetProperty("airplayCode", out var apc)) { s.RoomAirplayCode = apc.GetBoolean(); what.Add(s.RoomAirplayCode ? "AirPlay asks for the code" : "AirPlay without code"); }
+        if (b.TryGetProperty("touchInk", out var ti) && ti.ValueKind is JsonValueKind.True or JsonValueKind.False) { s.RoomTouchInk = ti.GetBoolean(); what.Add(s.RoomTouchInk ? "the room's touch screen draws" : "touch screen drawing off"); }
         if (b.TryGetProperty("panelPin", out var pp) && pp.ValueKind == JsonValueKind.String)
         {
             var pin = new string((pp.GetString() ?? "").Where(char.IsDigit).ToArray());
@@ -692,6 +695,35 @@ app.MapPost("/api/room/stop", async (HttpContext c, JsonElement b) =>
     await room.Stop(b.TryGetProperty("slot", out var sl) ? sl.GetInt32() : -1, a);
     return Results.Ok(RoomView(true));
 });
+// 0.9 annotation and whiteboard: console users and paired panels draw as hosts, visitors with the room code.
+app.Map("/ws/ink", async (HttpContext c, Ink ink, Room room) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    var q = c.Request.Query; bool host;
+    var pk = q["k"].ToString();
+    var panel = pk.Length > 0 ? store.Panels.FirstOrDefault(p => p.KeyHash == Panels.Hash(pk)) : null;
+    if (panel != null || Who(c) is { Level: >= 1 }) host = true;
+    else
+    {
+        if (q["code"].ToString().Length == 0) { using var w1 = await c.WebSockets.AcceptWebSocketAsync(); await new Room.Peer { Ws = w1 }.Post(new { type = "denied", reason = "" }); return; }
+        if (room.CheckCode(q["code"].ToString(), Ip(c)) is string bad)
+        { using var w0 = await c.WebSockets.AcceptWebSocketAsync(); await new Room.Peer { Ws = w0 }.Post(new { type = "denied", reason = bad }); return; }
+        host = false;
+    }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await ink.Serve(ws, panel != null ? panel.Name : (Who(c)?.Name ?? q["name"].ToString()), host, c.RequestAborted);
+});
+app.MapGet("/ink/snap", async (HttpContext c, Ink ink, string? t, int? w) =>
+{
+    if (ink.SnapTicketOk(t) == null) return Results.NotFound();
+    c.Response.Headers.CacheControl = "no-store";
+    var b = await link.Snapshot(Math.Clamp(w ?? 1280, 320, 1920), null, noInk: true);
+    return b == null || b.Length == 0 ? Results.NoContent() : Results.File(b, "image/jpeg");
+});
+app.MapGet("/saved/{token}/{name}", (string token, string name, Ink ink) => ink.SavedFile(token, name) is string p
+    ? Results.File(p, name.EndsWith(".pdf") ? "application/pdf" : "image/jpeg", name) : Results.NotFound());
+app.MapGet("/draw", () => Results.File(Path.Combine(consoleDir, "draw.html"), "text/html"));
+
 // 0.9 bring your own meeting: the room media window (local, room token) and the laptop (room code).
 app.Map("/ws/byom", async (HttpContext c, Byom byom) =>
 {
@@ -1356,6 +1388,7 @@ app.Map("/ws", async (HttpContext c) =>
 app.MapFallback((HttpContext c) => c.Request.Path.StartsWithSegments("/api") ? Results.NotFound() :
     File.Exists(Path.Combine(consoleDir, "index.html")) ? Results.File(Path.Combine(consoleDir, "index.html"), "text/html") : Results.Text("Hipersign Wall Pro server is running. Console files not found."));
 
+app.Services.GetRequiredService<Ink>();   // 0.9: created now so it follows the engine and End meeting from the start
 app.Run();
 
 /// <summary>Pushes "something changed" and engine status to every open console over WebSocket.</summary>

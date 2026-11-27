@@ -67,6 +67,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
   <div class="thumbs" id="thumbs" hidden></div>
   <div class="row2" id="gal" hidden><button class="ghost" id="more">Add from library</button><button class="ghost" id="play">Slideshow</button></div>
   <button class="ghost" id="flip" hidden>Switch camera</button>
+  <a class="ghost" id="drawLink" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;display:block">Draw on the room screen</a>
   <button class="stop" id="stop">Stop sharing</button>
 </section>
 </main>
@@ -244,6 +245,7 @@ async function offer() {
 }
 function connect(code, name) {
   ended = false;
+  const dl = document.getElementById('drawLink'); if (dl) dl.href = `/draw?code=${encodeURIComponent(code)}`;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/share?role=send&code=${encodeURIComponent(code)}&name=${encodeURIComponent(name)}`);
   ws.onmessage = async ev => {
     const m = JSON.parse(ev.data);

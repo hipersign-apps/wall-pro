@@ -309,6 +309,11 @@ Write-Host "room media window online: $($bv.roomPage); browser note: $($bv.brows
 if (-not $bv.roomPage) { Write-Warning 'room media window did not come online (Edge missing on this machine?)' }
 Invoke-RestMethod -Method Put "$base/api/room/byom" -ContentType 'application/json' -WebSession $s -Body '{"on":false}' | Out-Null
 
+Write-Host "=== 0.9: drawing page"
+$dr = Invoke-WebRequest "$base/draw" -UseBasicParsing
+if ($dr.StatusCode -ne 200 -or $dr.Content -notmatch 'ws/ink') { throw 'drawing page missing' }
+Write-Host 'drawing page served'
+
 Write-Host "=== 0.8: hardware check"
 $hc = Invoke-RestMethod "$base/api/hwcheck" -WebSession $s
 Write-Host "verdict: $($hc.verdict) - $($hc.summary)"

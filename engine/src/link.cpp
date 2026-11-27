@@ -92,6 +92,19 @@ static SourceDef parseSource(const json& sj, const std::string& audioOut) {
     return d;
 }
 
+InkStroke parseStroke(const json& j) {
+    InkStroke s;
+    s.id = str(j, "id"); s.tool = str(j, "tool"); if (s.tool.empty()) s.tool = "pen";
+    s.color = hexColor(str(j, "color").empty() ? std::string("#e5484d") : str(j, "color"));
+    s.width = float(std::clamp(num(j, "width", 0.004), 0.0005, 0.2));
+    s.text = widen(str(j, "text"));
+    auto it = j.find("p");
+    if (it != j.end() && it->is_array())
+        for (size_t i = 0; i + 1 < it->size() && s.pts.size() < 20000; i += 2)
+            if ((*it)[i].is_number() && (*it)[i + 1].is_number()) s.pts.push_back(D2D1::Point2F((*it)[i].get<float>(), (*it)[i + 1].get<float>()));
+    return s;
+}
+
 Scene parseScene(const json& j) {
     Scene s;
     s.layout = str(j, "layout");

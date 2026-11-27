@@ -113,6 +113,23 @@ struct Scene {
     bool hasRegion() const { return region.right > region.left && region.bottom > region.top; }
 };
 Scene parseScene(const json& j);
+
+// 0.9 annotation and whiteboard: strokes drawn over the main wall (points 0..1 of the wall, width as a fraction
+// of the wall height). Kept by the server; sent whole ("ink") or piece by piece ("inkadd", "inkpts", "inkdel").
+struct InkStroke {
+    std::string id, tool = "pen";       // pen, hl (highlighter), line, arrow, rect, ellipse, text
+    D2D1_COLOR_F color{1, 0, 0, 1};
+    float width = 0.004f;
+    std::vector<D2D1_POINT_2F> pts;
+    std::wstring text;
+};
+struct Ink {
+    bool board = false;                 // whiteboard: a plain background over the whole main wall
+    D2D1_COLOR_F bg{1, 1, 1, 1};
+    bool input = false;                 // the room's touch screen draws
+    std::vector<InkStroke> strokes;
+};
+InkStroke parseStroke(const json& j);
 SourceDef parseSourceDef(const json& j, const std::string& audioOut);
 
 // ---------- live sources ----------
@@ -215,6 +232,10 @@ public:
     std::string setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras);
     LUID adapterLuid() const { return luid_; }
     void setSpan(bool on) { span_ = on; }
+    Ink ink;                            // 0.9: drawn over the main wall
+    bool noInk = false;                 // snapshot without the drawing (the drawing pages draw it themselves)
+    // 0.9: a point on the screen (desktop pixels) as a position on the main wall (0..1); false when outside it.
+    bool screenToWall(const Scene& sc, POINT p, float& nx, float& ny);
     // Snapshot of one wall (its own layout, its own size); empty id = the main wall.
     std::vector<uint8_t> snapshotWall(const Scene& sc, const std::string& wallId, int width) {
         for (const Scene& w : sc.walls) if (w.wallId == wallId) return snapshot(w, width);
@@ -268,6 +289,8 @@ private:
     void drawClock(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
     void drawTicker(ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
     void drawLayer(ID2D1DeviceContext* dc, const Scene& sc);
+    void drawInk(ID2D1DeviceContext* dc, float W, float H);
+    bool inFade_ = false;
     void drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode);
     static const SourceDef& shown(const WinDef& w);
     void drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& sub, bool spinner);
