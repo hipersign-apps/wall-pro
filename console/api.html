@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hipersign Wall Pro · API reference</title>
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { --bg: #0f141d; --panel: #161d29; --line: #263042; --text: #e7ecf3; --muted: #93a0b4; --acc: #4c8dff; color-scheme: dark; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f5f7fb; --panel: #fff; --line: #dfe5ee; --text: #18202c; --muted: #5d6b80; --acc: #2563eb; color-scheme: light; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14.5px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+  nav { border-right: 1px solid var(--line); padding: 22px 16px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+  nav h1 { font-size: 15px; margin: 0 0 2px; } nav .v { color: var(--muted); font-size: 12.5px; margin-bottom: 18px; }
+  nav h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; }
+  nav a { display: block; color: var(--text); text-decoration: none; font-size: 13px; padding: 3px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  nav a:hover { background: var(--panel); }
+  main { padding: 28px 40px 80px; max-width: 980px; }
+  .intro { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 22px; }
+  h2 { margin: 36px 0 12px; font-size: 20px; }
+  .op { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin: 12px 0; scroll-margin-top: 16px; }
+  .op h3 { margin: 0; font-size: 15.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .m { font: 700 11.5px ui-monospace, monospace; padding: 3px 8px; border-radius: 6px; color: #fff; }
+  .GET { background: #2f8f5b; } .POST { background: #2563eb; } .PUT { background: #b7791f; } .DELETE { background: #c53030; }
+  .path { font: 600 14px ui-monospace, monospace; }
+  .sum { color: var(--muted); font-weight: 500; }
+  .op p, .intro p { margin: 8px 0; }
+  code { font-family: ui-monospace, monospace; font-size: 12.5px; background: rgba(127,127,127,.14); padding: 1px 5px; border-radius: 5px; }
+  pre { background: rgba(127,127,127,.12); border-radius: 8px; padding: 10px 12px; overflow: auto; font-size: 12.5px; margin: 8px 0; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+  td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .need { font-size: 12.5px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; margin-top: 10px; } .tabs button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .tabs button.on { color: var(--text); border-color: var(--acc); }
+  a { color: var(--acc); }
+  @media (max-width: 820px) { .wrap { grid-template-columns: 1fr; } nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); } main { padding: 20px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav id="nav"><h1>Wall Pro API</h1><div class="v">Loading…</div></nav>
+  <main id="main"></main>
+</div>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// A very small Markdown subset: paragraphs, **bold**, `code`, ``` blocks.
+const md = t => esc(t).split(/\n{2,}/).map(p => p.startsWith('```') ? `<pre><code>${p.replace(/^```\w*\n?|```$/g, '')}</code></pre>`
+  : `<p>${p.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>')}</p>`).join('');
+const slug = (m, p) => (m + p).replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+let spec;
+function schemaOf(s) { return s && s.$ref ? spec.components.schemas[s.$ref.split('/').pop()] : s; }
+function propsTable(s) {
+  s = schemaOf(s); if (!s || !s.properties) return '';
+  const req = new Set(s.required || []);
+  return `<table><tr><th>Field</th><th>Type</th><th>Meaning</th></tr>${Object.entries(s.properties).map(([k, v]) => { v = schemaOf(v) || {};
+    const t = v.type === 'array' ? `array of ${schemaOf(v.items)?.type || (v.items?.$ref ? v.items.$ref.split('/').pop() : '')}` : v.$ref ? v.$ref.split('/').pop() : v.type || 'object';
+    return `<tr><td><code>${esc(k)}</code>${req.has(k) ? ' *' : ''}</td><td>${esc(t)}${v.enum ? `<br><span class="need">${v.enum.map(esc).join(' | ')}</span>` : ''}</td><td>${esc(v.description || '')}</td></tr>`; }).join('')}</table>`;
+}
+function example(m, p, o) {
+  const host = location.host, c = o.requestBody?.content?.['application/json'];
+  let ex = c?.example; if (ex === undefined && c) ex = {};
+  const sample = (p.includes('{id}') ? p.replace('{id}', 'ID') : p) + (o.parameters?.some(x => x.in === 'query' && x.name === 'w') ? '?w=1280' : '');
+  const auth = o.security && o.security.length === 0 ? '' : ' -H "X-Api-Key: YOUR_KEY"';
+  const curl = `curl -X ${m}${auth} http://${host}${sample}${ex !== undefined ? ` -H "Content-Type: application/json" -d '${JSON.stringify(ex)}'` : ''}`;
+  const py = `wall.request("${m}", "${sample}"${ex !== undefined ? ', ' + JSON.stringify(ex).replace(/true/g, 'True').replace(/false/g, 'False').replace(/null/g, 'None') : ''})`;
+  const js = `await wall.request('${m}', '${sample}'${ex !== undefined ? ', ' + JSON.stringify(ex) : ''})`;
+  const id = slug(m, p);
+  return `<div class="tabs" data-for="${id}"><button class="on" data-t="curl">curl</button><button data-t="py">Python</button><button data-t="js">JavaScript</button></div>
+    <pre id="${id}-curl"><code>${esc(curl)}</code></pre><pre id="${id}-py" hidden><code>${esc(py)}</code></pre><pre id="${id}-js" hidden><code>${esc(js)}</code></pre>`;
+}
+(async () => {
+  spec = await (await fetch('/api/openapi.json')).json();
+  const byTag = {};
+  for (const [p, ops] of Object.entries(spec.paths)) for (const [m, o] of Object.entries(ops)) (byTag[o.tags[0]] ||= []).push([m.toUpperCase(), p, o]);
+  const order = spec.tags.map(t => t.name);
+  document.getElementById('nav').innerHTML = `<h1>Hipersign Wall Pro API</h1><div class="v">Version ${esc(spec.info.version)} · <a href="/api/openapi.json" download="wallpro-openapi.json">OpenAPI file</a></div>
+    <a href="#intro">Getting started</a><a href="#sdk">Client libraries</a>` +
+    order.map(t => `<h4>${esc(t)}</h4>` + (byTag[t] || []).map(([m, p, o]) => `<a href="#${slug(m, p)}" title="${esc(m + ' ' + p)}">${esc(o.summary)}</a>`).join('')).join('') + '<h4>Data</h4>' +
+    Object.keys(spec.components.schemas).filter(k => !['Ok', 'Error'].includes(k)).map(k => `<a href="#schema-${k}">${k}</a>`).join('');
+  document.getElementById('main').innerHTML = `<div class="intro" id="intro"><h2 style="margin-top:14px">${esc(spec.info.title)}</h2>${md(spec.info.description)}</div>
+    <h2 id="sdk">Client libraries</h2><div class="op"><p>Single files with no dependencies. Download, put next to your script, and go.</p>
+    <p><a href="/sdk/wallpro.py" download>wallpro.py</a> (Python 3.8+) · <a href="/sdk/wallpro.js" download>wallpro.js</a> (Node 18+ and browsers) · <a href="/sdk/WallProClient.cs" download>WallProClient.cs</a> (.NET 6+, Crestron SIMPL# Pro) · <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> (SNMP)</p>
+    <pre><code>${esc(`from wallpro import WallPro\nwall = WallPro("${location.hostname}", api_key="YOUR_KEY")\nprint(wall.status())\nwall.recall("Morning shift")\nprint(wall.command("SCREENS ON ALL"))`)}</code></pre></div>` +
+    order.map(t => `<h2>${esc(t)}</h2>` + (byTag[t] || []).map(([m, p, o]) => `<div class="op" id="${slug(m, p)}"><h3><span class="m ${m}">${m}</span><span class="path">${esc(p)}</span><span class="sum">${esc(o.summary)}</span></h3>
+      ${md(o.description || '')}
+      ${(o.parameters || []).length ? `<table><tr><th>Parameter</th><th>In</th><th>Meaning</th></tr>${o.parameters.map(x => `<tr><td><code>${esc(x.name)}</code></td><td>${esc(x.in)}</td><td>${esc(x.schema?.description || '')}${x.schema?.default !== undefined ? ` (default ${esc(x.schema.default)})` : ''}</td></tr>`).join('')}</table>` : ''}
+      ${o.requestBody ? '<div class="need">Body (JSON)</div>' + propsTable(o.requestBody.content['application/json'].schema) : ''}
+      ${example(m, p, o)}</div>`).join('')).join('') +
+    `<h2>Data</h2>` + Object.entries(spec.components.schemas).filter(([k]) => !['Ok', 'Error'].includes(k)).map(([k, s]) => `<div class="op" id="schema-${k}"><h3>${esc(k)}</h3>${propsTable(s)}</div>`).join('');
+  document.querySelectorAll('.tabs').forEach(tb => tb.onclick = e => {
+    const t = e.target.dataset.t; if (!t) return;
+    tb.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
+    ['curl', 'py', 'js'].forEach(k => document.getElementById(tb.dataset.for + '-' + k).hidden = k !== t);
+  });
+  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+})();
+</script>
+</body>
+</html>

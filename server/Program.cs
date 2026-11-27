@@ -69,6 +69,10 @@ builder.Services.AddSingleton<Miracast>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Miracast>());
 builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
+builder.Services.AddSingleton<Health>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
+builder.Services.AddSingleton<Snmp>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -120,6 +124,7 @@ if (Directory.Exists(consoleDir))
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
     var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
     types.Mappings[".mjs"] = "text/javascript";
+    types.Mappings[".py"] = "text/x-python; charset=utf-8"; types.Mappings[".cs"] = "text/plain; charset=utf-8";
     app.UseStaticFiles(new StaticFileOptions { FileProvider = fp, ContentTypeProvider = types, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 }
 
@@ -183,7 +188,11 @@ object StateFor(Actor a)
         store.Settings.LabelSize, store.Settings.LabelColor, store.Settings.LabelBg, store.Settings.LabelBgOpacity,
         alerts = a.Level >= 3 ? new { to = store.Settings.AlertTo, smtpHost = store.Settings.SmtpHost, smtpPort = store.Settings.SmtpPort, smtpTls = store.Settings.SmtpTls,
             smtpUser = store.Settings.SmtpUser, hasSecret = !string.IsNullOrEmpty(store.Settings.SmtpSecret), from = store.Settings.AlertFrom, webhook = store.Settings.AlertWebhook,
-            delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens } : null
+            delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens,
+            hardware = store.Settings.AlertHardware, cpuTemp = store.Settings.HealthCpuTemp, gpuTemp = store.Settings.HealthGpuTemp, cpuLoad = store.Settings.HealthCpuLoad,
+            memory = store.Settings.HealthMemory, diskFree = store.Settings.HealthDiskFree } : null,
+        snmp = a.Level >= 3 ? new { on = store.Settings.SnmpOn, port = store.Settings.SnmpPort, community = store.Settings.SnmpCommunity, trapHost = store.Settings.SnmpTrapHost,
+            contact = store.Settings.SnmpContact, location = store.Settings.SnmpLocation, enterprise = $"1.3.6.1.4.1.{Snmp.Pen}" } : null
     },
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
@@ -375,9 +384,51 @@ app.MapPut("/api/alerts", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("sources", out var x1)) s.AlertSources = x1.GetBoolean();
     if (b.TryGetProperty("engine", out var x2)) s.AlertEngine = x2.GetBoolean();
     if (b.TryGetProperty("screens", out var x3)) s.AlertScreens = x3.GetBoolean();
+    if (b.TryGetProperty("hardware", out var x4)) s.AlertHardware = x4.GetBoolean();
+    int Lim(string k, int cur, int max) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Clamp(v.GetInt32(), 0, max) : cur;
+    s.HealthCpuTemp = Lim("cpuTemp", s.HealthCpuTemp, 120); s.HealthGpuTemp = Lim("gpuTemp", s.HealthGpuTemp, 120);
+    s.HealthCpuLoad = Lim("cpuLoad", s.HealthCpuLoad, 100); s.HealthMemory = Lim("memory", s.HealthMemory, 100); s.HealthDiskFree = Lim("diskFree", s.HealthDiskFree, 90);
     store.SaveSettings(s); store.Log(a, "Alert", "Changed alert settings");
     return Results.Ok(new { ok = true });
 });
+// ---------- health and SNMP (0.8) ----------
+app.MapGet("/api/health", (HttpContext c, Health health, Snmp snmp) =>
+{
+    if (Who(c) == null) return Deny(null);
+    var lay = store.OnWallLayout;
+    var problems = Alerts.Active;
+    return Results.Ok(new
+    {
+        status = !link.Connected && OperatingSystem.IsWindows() ? "critical" : problems.Count > 0 ? "warning" : "ok",
+        engine = new { running = link.Connected, fps = link.Status?["fps"] }, layout = lay?.Name,
+        problems = problems.Select(p => new { p.Kind, p.Name, p.Detail, since = p.At.ToString("o") }),
+        hardware = health.Now, snmp = snmp.Status, licence = licence.Current().State
+    });
+});
+app.MapPut("/api/snmp", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    if (b.TryGetProperty("on", out var on)) s.SnmpOn = on.GetBoolean();
+    if (b.TryGetProperty("port", out var p)) s.SnmpPort = Math.Clamp(p.GetInt32(), 1, 65535);
+    if (b.TryGetProperty("community", out var cm)) s.SnmpCommunity = Clean(cm.GetString(), 64);
+    if (b.TryGetProperty("trapHost", out var th)) s.SnmpTrapHost = Clean(th.GetString(), 200);
+    if (b.TryGetProperty("contact", out var ct)) s.SnmpContact = Clean(ct.GetString(), 200);
+    if (b.TryGetProperty("location", out var lo)) s.SnmpLocation = Clean(lo.GetString(), 200);
+    if (s.SnmpOn && s.SnmpCommunity.Length == 0) return Bad("Enter a community name.");
+    store.SaveSettings(s); store.Log(a, "System", $"SNMP {(s.SnmpOn ? $"on (UDP {s.SnmpPort})" : "off")}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/snmp/trap-test", async (HttpContext c, Snmp snmp) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!store.Settings.SnmpOn || string.IsNullOrWhiteSpace(store.Settings.SnmpTrapHost)) return Bad("Switch SNMP on and enter a trap receiver first.");
+    await snmp.Trap(new Alerts.AlertEvent("Test", "Test trap", true, $"Sent by {a.Name} from the Wall Pro console", DateTime.UtcNow));
+    return Results.Ok(new { ok = true });
+});
+// The control API, described for integrators (no sign-in needed to read the description).
+app.MapGet("/api/openapi.json", () => Results.File(Path.Combine(AppContext.BaseDirectory, "openapi.json"), "application/json"));
+
 app.MapPost("/api/alerts/test", async (HttpContext c) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);

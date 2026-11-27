@@ -1,0 +1,1628 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "Hipersign Wall Pro control API",
+  "version": "0.8",
+  "description": "Control a Hipersign Wall Pro video wall or meeting room from your own software, a control system or a script.\n\n**Address:** `http://<controller>:8080` (or `https://<controller>:8443`).\n\n**Sign-in:** for control systems use the API key from System \u2192 Control in the console, sent as the header `X-Api-Key`. It acts as an operator. People and apps can instead sign in with /api/login and send `Authorization: Bearer <token>`.\n\n**Errors** are JSON `{\"error\": \"\u2026\"}` with status 400, 401 (sign in), 403 (not allowed for this role or these rights) or 404.\n\n**Also:** the same commands over Telnet (TCP 23) and RS232 (see /api/command), SNMP v1/v2c for monitoring (HIPERSIGN-WALLPRO-MIB), and alert webhooks.\n\nClient libraries for Python, JavaScript and C# are in the `sdk` folder of the installation and on the console's API page."
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ],
+ "security": [
+  {
+   "apiKey": []
+  },
+  {
+   "bearer": []
+  }
+ ],
+ "tags": [
+  {
+   "name": "Status"
+  },
+  {
+   "name": "Control"
+  },
+  {
+   "name": "Layouts"
+  },
+  {
+   "name": "Sources"
+  },
+  {
+   "name": "Meeting room"
+  },
+  {
+   "name": "Sign-in"
+  }
+ ],
+ "paths": {
+  "/api/login": {
+   "post": {
+    "tags": [
+     "Sign-in"
+    ],
+    "summary": "Sign in",
+    "description": "Signs in with a Wall Pro account or a directory (Active Directory) account. Returns a token to send as `Authorization: Bearer <token>` (or keep the cookie). People with two-step sign-in get `needCode: true` and a `ticket`; send the 6-digit code to /api/login/code. Control systems usually use the API key instead (header `X-Api-Key`).\n\nNeeds: **anyone**.",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "username": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "username",
+         "password"
+        ]
+       },
+       "example": {
+        "username": "operator",
+        "password": "secret"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Signed in, or a code is needed",
+      "content": {
+       "application/json": {
+        "example": {
+         "ok": true,
+         "token": "3f9c\u2026",
+         "name": "Operator",
+         "role": "Operator",
+         "mustChange": false
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     }
+    }
+   }
+  },
+  "/api/login/code": {
+   "post": {
+    "tags": [
+     "Sign-in"
+    ],
+    "summary": "Send the two-step code",
+    "description": "Second step for people with two-step sign-in.\n\nNeeds: **anyone**.",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ticket": {
+          "type": "string"
+         },
+         "code": {
+          "type": "string",
+          "description": "6 digits from the authenticator app"
+         }
+        },
+        "required": [
+         "ticket",
+         "code"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/logout": {
+   "post": {
+    "tags": [
+     "Sign-in"
+    ],
+    "summary": "Sign out",
+    "description": "Ends the session.\n\nNeeds: **a signed-in user**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/status": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Wall status",
+    "description": "Engine state, frame rate and the layout on the wall. Cheap: poll it.\n\nNeeds: **any signed-in user or the API key**.",
+    "responses": {
+     "200": {
+      "description": "Status",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        },
+        "example": {
+         "engine": "running",
+         "fps": 60,
+         "wall": "Main wall",
+         "layout": "Morning shift",
+         "layoutId": "L-ab12",
+         "windows": 6
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/health": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Health",
+    "description": "Overall status (`ok`, `warning`, `critical`), problems that triggered alerts, and the hardware: processor load and temperature, memory, disks, the NVIDIA card, uptime.\n\nNeeds: **any signed-in user or the API key**.",
+    "responses": {
+     "200": {
+      "description": "Health",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/state": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Everything the console shows",
+    "description": "Wall, layouts, sources (with live state), screens, room, engine status and settings, limited to what the caller may see. Large; for control systems prefer /api/status and the command endpoint.\n\nNeeds: **any signed-in user or the API key**.",
+    "responses": {
+     "200": {
+      "description": "State",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/logs": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Event log",
+    "description": "Newest first.\n\nNeeds: **any signed-in user or the API key**.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "text to find"
+      }
+     },
+     {
+      "name": "cat",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "category, e.g. Layout, Source, User, Alert"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 300
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Log entries",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/engine/snapshot": {
+   "get": {
+    "tags": [
+     "Status"
+    ],
+    "summary": "Picture of the whole wall",
+    "description": "A JPEG of what the wall shows now.\n\nNeeds: **any signed-in user or the API key**.",
+    "parameters": [
+     {
+      "name": "w",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "description": "width in pixels",
+       "default": 960
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JPEG",
+      "content": {
+       "image/jpeg": {}
+      }
+     },
+     "204": {
+      "description": "The engine is not running"
+     }
+    }
+   }
+  },
+  "/api/command": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Run a control command",
+    "description": "The same commands as Telnet (port 23) and RS232, one line at a time; send `HELP` for the list. Handy for Crestron, Extron, AMX, Q-SYS and Stream Deck.\n\n```\nSTATUS?\nHEALTH?\nLAYOUT RECALL \"Morning shift\"\nLAYOUT RECALL 3\nWINDOW ADD cam-lobby DISPLAY 2\nSCREENS ON ALL\nAUDIO VOLUME 40\nROOM END\n```\n\nNeeds: **Operator (some commands Editor)**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "cmd": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "cmd"
+        ]
+       },
+       "example": {
+        "cmd": "LAYOUT RECALL \"Morning shift\""
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The reply text (starts with OK or ERR)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "reply": {
+           "type": "string"
+          }
+         }
+        },
+        "example": {
+         "reply": "OK Morning shift"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/recall": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Put a layout on the wall",
+    "description": "By id or by name.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "layout id"
+         },
+         "layout": {
+          "type": "string",
+          "description": "or the layout name"
+         }
+        }
+       },
+       "example": {
+        "layout": "Morning shift"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/tour": {
+   "put": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Layout tour",
+    "description": "Shows layouts one after another.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean"
+         },
+         "layouts": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "sec": {
+          "type": "integer",
+          "description": "seconds per layout, 5\u201386400"
+         }
+        }
+       },
+       "example": {
+        "on": true,
+        "layouts": [
+         "L-a",
+         "L-b"
+        ],
+        "sec": 30
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/audio": {
+   "put": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Wall sound",
+    "description": "Master volume and mute.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "volume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+         },
+         "mute": {
+          "type": "boolean"
+         }
+        }
+       },
+       "example": {
+        "volume": 40,
+        "mute": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/screens/power": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Switch screens on or off",
+    "description": "PJLink, Samsung MDC, LG or Wake-on-LAN screens set up on the Displays page.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean"
+         },
+         "ids": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "leave out for all screens"
+         }
+        },
+        "required": [
+         "on"
+        ]
+       },
+       "example": {
+        "on": true
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "One line per screen",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "results": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/screens/refresh": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Ask every screen for its state",
+    "description": "\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}/page": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Turn PDF pages",
+    "description": "For a PDF document source.\n\nNeeds: **Operator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "page": {
+          "type": "integer"
+         },
+         "delta": {
+          "type": "integer",
+          "description": "+1 next, -1 previous"
+         }
+        }
+       },
+       "example": {
+        "delta": 1
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}/picture": {
+   "get": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Picture of one source",
+    "description": "A JPEG of the source now (also when it is not on the wall). Headers X-Source-State and X-Source-Detail tell its state.\n\nNeeds: **any signed-in user with access to the source**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "w",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 1280
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JPEG",
+      "content": {
+       "image/jpeg": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/sources": {
+   "post": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Add a source",
+    "description": "See the Source schema for the fields each type uses.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Source"
+       },
+       "example": {
+        "name": "Lobby camera",
+        "type": "stream",
+        "addr": "rtsp://192.168.1.20/stream1"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The new source, with its id",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Source"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}": {
+   "put": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Change a source",
+    "description": "\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Source"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Delete a source",
+    "description": "Its windows are removed from layouts.\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/layouts": {
+   "post": {
+    "tags": [
+     "Layouts"
+    ],
+    "summary": "Create a layout",
+    "description": "Window positions are wall pixels.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Layout"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The new layout, with its id and window ids",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Layout"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/layouts/{id}": {
+   "put": {
+    "tags": [
+     "Layouts"
+    ],
+    "summary": "Change a layout",
+    "description": "Saving the layout that is on the wall updates the wall at once.\n\nNeeds: **Operator (windows) / Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Layout"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Layouts"
+    ],
+    "summary": "Delete a layout",
+    "description": "\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room": {
+   "get": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Room state",
+    "description": "Code, presenters, people waiting for approval, settings.\n\nNeeds: **any signed-in user or the API key**.",
+    "responses": {
+     "200": {
+      "description": "Room",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Room settings",
+    "description": "Name, Wi-Fi text, message, approval, automatic layout (`auto`, `full`, `side`, `quad`, `camera`), AirPlay, Miracast and more.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "approve": {
+          "type": "boolean"
+         },
+         "layout": {
+          "type": "string"
+         },
+         "airplay": {
+          "type": "boolean"
+         },
+         "miracast": {
+          "type": "boolean"
+         }
+        }
+       },
+       "example": {
+        "layout": "side"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/end": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "End the meeting",
+    "description": "Stops every share, new code, screens off if set.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/code": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "New room code",
+    "description": "\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/approve": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Let someone in, or decline",
+    "description": "\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "ok": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "id",
+         "ok"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/stop": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Stop a share",
+    "description": "Slot 0\u20134 (0 = AirPlay), 9 = Miracast; -1 = all.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "slot": {
+          "type": "integer"
+         }
+        }
+       },
+       "example": {
+        "slot": 1
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/engine/restart": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Restart the wall engine",
+    "description": "The layout comes back within a few seconds.\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "apiKey": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-Api-Key"
+   },
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "responses": {
+   "SignIn": {
+    "description": "Not signed in, or wrong API key",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "NotAllowed": {
+    "description": "Not allowed for this role or these rights",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Ok": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean"
+     }
+    },
+    "example": {
+     "ok": true
+    }
+   },
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string",
+      "description": "a sentence that can be shown to the user"
+     }
+    }
+   },
+   "Win": {
+    "type": "object",
+    "required": [
+     "src",
+     "x",
+     "y",
+     "w",
+     "h"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "window id; new windows get one"
+     },
+     "src": {
+      "type": "string",
+      "description": "source id"
+     },
+     "x": {
+      "type": "number",
+      "description": "left, wall pixels"
+     },
+     "y": {
+      "type": "number",
+      "description": "top"
+     },
+     "w": {
+      "type": "number",
+      "description": "width"
+     },
+     "h": {
+      "type": "number",
+      "description": "height"
+     },
+     "z": {
+      "type": "integer",
+      "description": "stacking order"
+     },
+     "fit": {
+      "type": "string",
+      "enum": [
+       "stretch",
+       "fit",
+       "fill"
+      ]
+     },
+     "opacity": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+     },
+     "rotate": {
+      "type": "integer",
+      "enum": [
+       0,
+       90,
+       180,
+       270
+      ]
+     },
+     "aud": {
+      "type": "boolean",
+      "description": "play this window's sound"
+     },
+     "cap": {
+      "type": "boolean",
+      "description": "show the label"
+     },
+     "label": {
+      "type": "string",
+      "description": "label text; empty = the source name"
+     },
+     "labelPos": {
+      "type": "string",
+      "enum": [
+       "tl",
+       "tc",
+       "tr",
+       "bl",
+       "bc",
+       "br"
+      ]
+     },
+     "border": {
+      "type": "boolean"
+     },
+     "bcol": {
+      "type": "string",
+      "description": "border colour #rrggbb"
+     },
+     "borderW": {
+      "type": "integer",
+      "description": "border width 0\u201360 px"
+     },
+     "blink": {
+      "type": "boolean",
+      "description": "blinking border"
+     },
+     "crop": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "percent cut from left, top, right, bottom (zoom)"
+     }
+    }
+   },
+   "Layout": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "desc": {
+      "type": "string"
+     },
+     "bg": {
+      "type": "string",
+      "description": "background colour"
+     },
+     "wins": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Win"
+      }
+     }
+    }
+   },
+   "Source": {
+    "type": "object",
+    "required": [
+     "name",
+     "type"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "hdmi",
+       "stream",
+       "web",
+       "media",
+       "image",
+       "vnc",
+       "rdp",
+       "pattern",
+       "clock",
+       "ticker",
+       "cycle",
+       "desktop",
+       "document"
+      ]
+     },
+     "addr": {
+      "type": "string",
+      "description": "rtsp/srt/udp/http address, web page, capture device, VNC/RDP host, pattern name\u2026"
+     },
+     "backup": {
+      "type": "string",
+      "description": "backup stream address"
+     },
+     "user": {
+      "type": "string",
+      "description": "VNC/RDP/stream user"
+     },
+     "password": {
+      "type": "string",
+      "description": "write only"
+     },
+     "reload": {
+      "type": "integer",
+      "description": "web page reload seconds"
+     },
+     "zoom": {
+      "type": "integer",
+      "description": "web page zoom %"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "cycle: source ids"
+     },
+     "interval": {
+      "type": "integer",
+      "description": "cycle seconds"
+     },
+     "state": {
+      "type": "string",
+      "description": "read only: idle, connecting, playing, nosignal, error"
+     },
+     "fmt": {
+      "type": "string",
+      "description": "read only: e.g. 1920x1080@60"
+     }
+    }
+   },
+   "Health": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "warning",
+       "critical"
+      ]
+     },
+     "engine": {
+      "type": "object"
+     },
+     "layout": {
+      "type": "string"
+     },
+     "problems": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "since": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "hardware": {
+      "type": "object",
+      "properties": {
+       "cpu": {
+        "type": "string"
+       },
+       "cpuLoad": {
+        "type": "number"
+       },
+       "cpuTemp": {
+        "type": "number"
+       },
+       "memTotalGb": {
+        "type": "number"
+       },
+       "memUsedPct": {
+        "type": "number"
+       },
+       "disks": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "gpus": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "load": {
+           "type": "number"
+          },
+          "temp": {
+           "type": "number"
+          },
+          "memUsedMb": {
+           "type": "number"
+          },
+          "memTotalMb": {
+           "type": "number"
+          },
+          "fan": {
+           "type": "number"
+          },
+          "power": {
+           "type": "number"
+          }
+         }
+        }
+       },
+       "uptimeSec": {
+        "type": "integer"
+       },
+       "serverUptimeSec": {
+        "type": "integer"
+       }
+      }
+     },
+     "snmp": {
+      "type": "string"
+     },
+     "licence": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

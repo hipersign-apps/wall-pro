@@ -15,7 +15,12 @@ public class Alerts : BackgroundService
     readonly Store _store;
     readonly EngineLink _link;
     readonly ScreenControl _screens;
+    readonly Health _health;
     readonly ILogger<Alerts> _log;
+    /// <summary>Problems that have lasted long enough to be reported and have not cleared (for SNMP and the API).</summary>
+    public static List<AlertEvent> Active { get; private set; } = new();
+    /// <summary>Every alert as it is raised (SNMP traps listen here).</summary>
+    public static event Action<AlertEvent>? Raised;
     readonly Dictionary<string, (DateTime since, bool alerted, string detail)> _bad = new();
     readonly List<AlertEvent> _queue = new();
     DateTime _lastSend = DateTime.MinValue, _lastScreenCheck = DateTime.UtcNow;
@@ -23,7 +28,7 @@ public class Alerts : BackgroundService
 
     public record AlertEvent(string Kind, string Name, bool Ok, string Detail, DateTime At);
 
-    public Alerts(Store store, EngineLink link, ScreenControl screens, ILogger<Alerts> log) { _store = store; _link = link; _screens = screens; _log = log; }
+    public Alerts(Store store, EngineLink link, ScreenControl screens, Health health, ILogger<Alerts> log) { _store = store; _link = link; _screens = screens; _health = health; _log = log; }
 
     public bool Configured => !string.IsNullOrWhiteSpace(_store.Settings.AlertWebhook) || (!string.IsNullOrWhiteSpace(_store.Settings.SmtpHost) && !string.IsNullOrWhiteSpace(_store.Settings.AlertTo));
 
@@ -62,6 +67,8 @@ public class Alerts : BackgroundService
             foreach (var x in _store.Screens.Where(x => x.State == "error"))
                 problems["scr:" + x.Id] = ("Screen", x.Name, "Does not answer: " + x.Detail);
         }
+        if (st.AlertHardware)
+            foreach (var (key, hp) in _health.Problems()) problems[key] = ("Hardware", hp.name, hp.detail);
         foreach (var (key, p) in problems)
         {
             if (!_bad.TryGetValue(key, out var b)) { _bad[key] = (now, false, p.detail); continue; }
@@ -77,14 +84,21 @@ public class Alerts : BackgroundService
             if (!b.alerted) continue;
             var name = key == "engine" ? "Wall engine" : key.StartsWith("src:") ? _store.Sources.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A source"
                 : _store.Screens.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A screen";
-            Raise(new AlertEvent(key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : "Screen", name, true, "Working again", now));
+            if (key.StartsWith("hw:")) name = HwName(key);
+            Raise(new AlertEvent(key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : "Screen", name, true, key.StartsWith("hw:") ? "Back within limits" : "Working again", now));
         }
+        Active = _bad.Where(kv => kv.Value.alerted).Select(kv => new AlertEvent(Kind(kv.Key), Name(kv.Key, problems), false, kv.Value.detail, kv.Value.since)).ToList();
     }
+
+    static string Kind(string key) => key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : "Screen";
+    static string Name(string key, Dictionary<string, (string kind, string name, string detail)> p) => p.TryGetValue(key, out var x) ? x.name : key;
+    string HwName(string key) => key.StartsWith("hw:disk:") ? "Disk " + key[8..] : key.StartsWith("hw:gputemp") ? (_health.Now.Gpus.FirstOrDefault()?.Name ?? "Graphics card") : key == "hw:mem" ? "Memory" : "Processor";
 
     void Raise(AlertEvent e)
     {
         _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail}", e.Ok ? "OK" : "Warning");
         lock (_queue) _queue.Add(e);
+        try { Raised?.Invoke(e); } catch { }
     }
 
     public async Task<string> Test(Actor who)

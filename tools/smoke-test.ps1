@@ -215,6 +215,24 @@ $sto = Invoke-RestMethod "$base/api/state" -WebSession $so
 Write-Host ("operator sees layouts: {0}" -f (($sto.layouts | ForEach-Object { $_.name }) -join ', '))
 try { Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $so -Body '{"id":"L-test"}' | Out-Null; throw "An operator recalled a layout they have no right to." } catch { if ($_.Exception.Message -like '*no right*') { throw } ; Write-Host "operator recall of L-test refused: OK" }
 
+Write-Host "=== 0.8: hardware health, SNMP, API description"
+Start-Sleep -Seconds 12
+$hl = Invoke-RestMethod "$base/api/health" -WebSession $s
+Write-Host ("health: {0} | cpu {1} % temp {2} | memory {3} % of {4} GB | gpus {5} | disks {6}" -f $hl.status, $hl.hardware.cpuLoad, $hl.hardware.cpuTemp, $hl.hardware.memUsedPct, $hl.hardware.memTotalGb, (($hl.hardware.gpus | ForEach-Object { "$($_.name) $($_.temp)C" }) -join ', '), (($hl.hardware.disks | ForEach-Object { "$($_.name) $($_.freePct)%" }) -join ', '))
+Invoke-RestMethod -Method Put "$base/api/snmp" -ContentType 'application/json' -WebSession $s -Body '{"on":true,"port":161,"community":"smoke"}' | Out-Null
+Start-Sleep -Seconds 4
+$udp = New-Object System.Net.Sockets.UdpClient; $udp.Client.ReceiveTimeout = 4000
+[byte[]]$get = 48,73,2,1,1,4,5,115,109,111,107,101,160,61,2,1,42,2,1,0,2,1,0,48,50,48,12,6,8,43,6,1,2,1,1,1,0,5,0,48,16,6,12,43,6,1,4,1,131,227,44,1,2,1,0,5,0,48,16,6,12,43,6,1,4,1,131,227,44,1,2,9,0,5,0
+$udp.Send($get, $get.Length, '127.0.0.1', 161) | Out-Null
+try { $ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0); $ans = $udp.Receive([ref]$ep); Write-Host ("SNMP answered {0} bytes: {1}" -f $ans.Length, (([System.Text.Encoding]::UTF8.GetString($ans)) -replace '[^\x20-\x7e]', '.')) }
+catch { Write-Host "SNMP: no answer ($($_.Exception.Message)); status: $((Invoke-RestMethod "$base/api/health" -WebSession $s).snmp)" }
+$udp.Close()
+$oa = Invoke-RestMethod "$base/api/openapi.json"
+Write-Host ("openapi: {0} {1}, {2} paths" -f $oa.info.title, $oa.info.version, @($oa.paths.PSObject.Properties).Count)
+Write-Host ("sdk: " + (@('wallpro.py', 'wallpro.js', 'WallProClient.cs', 'HIPERSIGN-WALLPRO-MIB.txt') | ForEach-Object { "$_ " + (Invoke-WebRequest "$base/sdk/$_" -UseBasicParsing).StatusCode }) -join ', ')
+$hc = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"HEALTH?"}'
+Write-Host $hc.reply
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue

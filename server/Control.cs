@@ -17,11 +17,13 @@ public class Commands
     readonly Supervisor _sup;
     readonly Room _room;
     readonly ScreenControl _screens;
-    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; }
+    readonly Health _health;
+    public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; }
 
     public const string Help =
         "Commands (case does not matter):\n" +
         "  STATUS?                          engine, wall and layout state\n" +
+        "  HEALTH?                          OK / WARNING / CRITICAL, problems, processor, memory, graphics card\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -57,6 +59,17 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "HEALTH":
+            {
+                var h = _health.Now; var p = Alerts.Active;
+                var g = h.Gpus.FirstOrDefault();
+                var lines = new List<string> { $"HEALTH {(!_link.Connected && OperatingSystem.IsWindows() ? "CRITICAL" : p.Count > 0 ? "WARNING" : "OK")} problems={p.Count}" };
+                lines.AddRange(p.Select(x => $"PROBLEM {x.Kind} \"{x.Name}\" {x.Detail}"));
+                lines.Add($"CPU load={h.CpuLoad?.ToString("0") ?? "-"}% temp={h.CpuTemp?.ToString("0") ?? "-"}C memory={h.MemUsedPct:0}%");
+                if (g != null) lines.Add($"GPU \"{g.Name}\" load={g.Load?.ToString("0") ?? "-"}% temp={g.Temp?.ToString("0") ?? "-"}C");
+                foreach (var d in h.Disks) lines.Add($"DISK {d.Name} free={d.FreePct:0}% ({d.FreeGb:0.#} GB)");
+                return string.Join("\r\n", lines);
+            }
             case "SCREENS":
             {
                 if (who.Level < 1) return "ERR NotAllowed";

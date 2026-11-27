@@ -503,6 +503,7 @@ const ACT = {
   },
   undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
   gridm: () => gridModal(),
+  traptest: async (id, el) => { el.disabled = true; try { await api('POST', '/api/snmp/trap-test'); toast('Test trap sent'); } catch (e) { fail(e); } el.disabled = false; },
   altest: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/alerts/test'); toast(r.result); } catch (e) { fail(e); } el.disabled = false; },
   scrpow: async (id, el) => { try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1', ids: [id] }); toast(r.results.join(' · ')); } catch (e) { fail(e); } },
   scrall: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/screens/power', { on: el.dataset.on === '1' }); const bad = r.results.filter(x => x.startsWith('ERR')); toast(bad.length ? bad.join(' · ') : `All screens ${el.dataset.on === '1' ? 'on' : 'off'}`); } catch (e) { fail(e); } el.disabled = false; },
@@ -947,13 +948,34 @@ async function renderLogs(v) {
 }
 
 // ---------- system ----------
+let HEALTH = null;
+async function loadHealth() {
+  try { HEALTH = await api('GET', '/api/health'); } catch (e) { return; }
+  if ($('#hwCard')) $('#hwCard').innerHTML = hwCard();
+  const st = $('#snSt'); if (st && D.settings.snmp?.on) { st.textContent = /^Listening/.test(HEALTH.snmp) ? 'On' : 'Problem'; st.className = 'pill ' + (/^Listening/.test(HEALTH.snmp) ? '' : 'bad'); st.title = HEALTH.snmp; }
+}
+const pct = (v, warn, bad) => v == null ? '<span class="muted">not reported</span>' : `<span class="meter ${v >= bad ? 'bad' : v >= warn ? 'warn' : ''}"><i style="width:${Math.min(100, v)}%"></i></span> ${Math.round(v)} %`;
+const deg = (v, lim) => v == null ? '<span class="muted">not reported</span>' : `<b class="${lim && v >= lim ? 'tbad' : lim && v >= lim - 10 ? 'twarn' : ''}">${Math.round(v)} °C</b>`;
+const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+function hwCard() {
+  const h = HEALTH, a = D.settings.alerts || {};
+  if (!h) return '<h3>Health</h3><p class="muted" style="margin:0">Reading…</p>';
+  const w = h.hardware, P = { ok: ['All good', ''], warning: ['Needs attention', 'warn'], critical: ['Critical', 'bad'] }[h.status] || ['…', ''];
+  return `<h3>Health <span class="pill ${P[1]}">${P[0]}</span></h3>
+  ${h.problems.length ? `<ul class="probs">${h.problems.map(p => `<li><b>${esc(p.name)}</b>: ${esc(p.detail)}</li>`).join('')}</ul>` : ''}
+  <dl class="kv hw"><dt>Processor</dt><dd>${pct(w.cpuLoad, 80, 95)}${w.cpuTemp != null ? ' · ' + deg(w.cpuTemp, a.cpuTemp) : ''}<div class="muted small">${esc(w.cpu)} · ${w.cores} threads</div></dd>
+  <dt>Memory</dt><dd>${pct(w.memUsedPct, 85, a.memory || 95)} <span class="muted small">of ${w.memTotalGb} GB</span></dd>
+  ${w.gpus.map(g => `<dt>Graphics</dt><dd>${pct(g.load, 85, 98)} · ${deg(g.temp, a.gpuTemp)}${g.memTotalMb ? ` · memory ${Math.round(g.memUsedMb)} / ${Math.round(g.memTotalMb)} MB` : ''}${g.fan != null ? ` · fan ${Math.round(g.fan)} %` : ''}<div class="muted small">${esc(g.name)}</div></dd>`).join('') || '<dt>Graphics</dt><dd class="muted">No NVIDIA card found</dd>'}
+  ${w.disks.map(d => `<dt>Disk ${esc(d.name)}</dt><dd>${d.freeGb} GB free of ${d.totalGb} GB <span class="${d.freePct < (a.diskFree || 10) ? 'tbad' : ''}">(${Math.round(d.freePct)} %)</span></dd>`).join('')}
+  <dt>Running for</dt><dd>${dur(w.uptimeSec)} <span class="muted small">(Wall Pro ${dur(w.serverUptimeSec)})</span></dd></dl>`;
+}
 let LIC = null;
 const LIC_PILL = { licensed: ['Licensed', ''], trial: ['Trial', 'warn'], unlicensed: ['Not licensed', 'bad'], expired: ['Expired', 'bad'], 'wrong-machine': ['Other PC', 'bad'], 'over-limit': ['Too many displays', 'bad'] };
 async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
 function licCard() {
   const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
   return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
-  <dl class="kv"><dt>Machine ID</dt><dd>${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</dd>${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
+  <div class="f"><span class="muted" style="font-size:12.5px">Machine ID</span><div class="row">${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</div></div><dl class="kv">${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
   <p class="muted" style="margin:0;font-size:12.5px">Send the Machine ID to Hipersign to get a licence key for this PC.</p>
   <div class="row"><button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="addlic">${l.state === 'licensed' ? 'Replace licence key' : 'Add licence key'}</button></div>`;
 }
@@ -968,6 +990,7 @@ function renderSystem(v) {
   v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div></div>
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
+  <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? `<div class="panel card" id="licCard">${licCard()}</div>` : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
@@ -981,13 +1004,27 @@ function renderSystem(v) {
   <label class="f"><span>Mail server</span><input type="text" id="aH" value="${esc(a.smtpHost)}" placeholder="smtp.office365.com"></label><label class="f"><span>Port</span><input type="number" id="aP" value="${a.smtpPort || 587}"></label>
   <label class="f"><span>Mail account</span><input type="text" id="aU" value="${esc(a.smtpUser)}" autocomplete="off"></label><label class="f"><span>Password${a.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="aW" autocomplete="new-password"></label>
   <label class="f"><span>Sender address (optional)</span><input type="text" id="aF" value="${esc(a.from)}"></label><label class="f"><span>Alert after a problem lasts, seconds</span><input type="number" id="aD" min="10" max="3600" value="${a.delaySec}"></label></div>
-  <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label></div>
-  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}`;
+  <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label><label class="ck"><input type="checkbox" id="aHw"${a.hardware ? ' checked' : ''}>Hardware limits below</label></div>
+  <div class="g2 lims"><label class="f"><span>Processor hotter than, °C</span><input type="number" id="lCt" min="0" max="120" value="${a.cpuTemp}"></label><label class="f"><span>Graphics card hotter than, °C</span><input type="number" id="lGt" min="0" max="120" value="${a.gpuTemp}"></label>
+  <label class="f"><span>Memory use above, %</span><input type="number" id="lMe" min="0" max="100" value="${a.memory}"></label><label class="f"><span>Disk free space below, %</span><input type="number" id="lDf" min="0" max="90" value="${a.diskFree}"></label>
+  <label class="f"><span>Processor load above, % (0 = off)</span><input type="number" id="lCl" min="0" max="100" value="${a.cpuLoad}"></label></div>
+  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}
+  ${adm && s.snmp ? (() => { const n = s.snmp; return `<form class="panel card" id="snf" style="margin-top:16px"><h3>SNMP monitoring <span class="pill" id="snSt">${n.on ? '…' : 'Off'}</span></h3><p class="muted" style="margin:0">Lets network monitoring (PRTG, Zabbix, Nagios, SolarWinds, LibreNMS) read the controller's status, hardware, sources and screens, and receive a trap when an alert starts or clears. Read-only, SNMP v1 and v2c.</p>
+  <label class="ck"><input type="checkbox" id="snOn"${n.on ? ' checked' : ''}>Answer SNMP</label>
+  <div class="g2"><label class="f"><span>Community (like a password)</span><input type="text" id="snC" value="${esc(n.community)}" autocomplete="off"></label><label class="f"><span>UDP port</span><input type="number" id="snP" min="1" max="65535" value="${n.port}"></label>
+  <label class="f"><span>Send traps to (optional)</span><input type="text" id="snT" value="${esc(n.trapHost)}" placeholder="192.168.1.10 or nms.local:162"></label><label class="f"><span>Location</span><input type="text" id="snL" value="${esc(n.location)}" placeholder="Control room, 2nd floor"></label>
+  <label class="f"><span>Contact</span><input type="text" id="snK" value="${esc(n.contact)}" placeholder="it@customer.com"></label></div>
+  <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
+  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
   if (adm) loadLicence();
+  loadHealth(); clearInterval(snapTimer); snapTimer = setInterval(loadHealth, 10000);
+  const snf = $('#snf');
+  if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };
   const f = $('#ctlf');
   if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
   const alf = $('#alf');
-  if (alf) alf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/alerts', { to: $('#aTo').value, webhook: $('#aWh').value, smtpHost: $('#aH').value, smtpPort: +$('#aP').value, smtpUser: $('#aU').value, secret: $('#aW').value || null, from: $('#aF').value, delaySec: +$('#aD').value, smtpTls: $('#aT').checked, sources: $('#aS').checked, engine: $('#aE').checked, screens: $('#aC').checked }); toast('Alert settings saved'); } catch (err) { fail(err); } };
+  if (alf) alf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/alerts', { to: $('#aTo').value, webhook: $('#aWh').value, smtpHost: $('#aH').value, smtpPort: +$('#aP').value, smtpUser: $('#aU').value, secret: $('#aW').value || null, from: $('#aF').value, delaySec: +$('#aD').value, smtpTls: $('#aT').checked, sources: $('#aS').checked, engine: $('#aE').checked, screens: $('#aC').checked,
+    hardware: $('#aHw').checked, cpuTemp: +$('#lCt').value, gpuTemp: +$('#lGt').value, memory: +$('#lMe').value, diskFree: +$('#lDf').value, cpuLoad: +$('#lCl').value }); toast('Alert settings saved'); } catch (err) { fail(err); } };
   const imp = $('#imp');
   if (imp) imp.onchange = async () => {
     const file = imp.files[0]; if (!file) return;
@@ -1018,6 +1055,11 @@ function renderApi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>API and control</h1><p>The same commands work here, over Telnet ${tp ? `(${esc(host)} port ${tp})` : '(off)'}, over RS232 ${D.settings.serialPort ? '(' + esc(D.settings.serialPort) + ')' : '(off)'} and over HTTP with the API key.</p></div></div>
   <div class="two"><div><div class="term" id="term" aria-live="polite"></div><form class="cmd" id="cmdf"><input type="text" id="cmdi" placeholder="Type a command, e.g. STATUS?" aria-label="Command" autocomplete="off"><button class="btn pri">Run</button></form></div>
   <div class="ref">${REF.map(([t, rest, tel, run]) => `<div class="it"><b>${t}</b>${rest ? `<code>${esc(rest)}</code>` : ''}<code>${esc(tel)}</code><div class="row"><button class="btn sm" data-act="apirun" data-txt="${esc(run)}">Run here</button>${rest ? `<button class="btn sm" data-act="copy" data-txt="${esc(rest)}">Copy HTTP</button>` : ''}<button class="btn sm" data-act="copy" data-txt="${esc(tel)}">Copy command</button></div></div>`).join('')}</div></div>`;
+  v.insertAdjacentHTML('beforeend', `<div class="panel card devkit" style="margin-top:16px"><h3>Developer kit</h3>
+    <p class="muted" style="margin:0">For integrators and in-house developers: the full HTTP API, ready-made clients and the SNMP MIB.</p>
+    <div class="row" style="flex-wrap:wrap"><a class="btn pri" href="/api.html" target="_blank" rel="noopener">API reference</a><a class="btn" href="/api/openapi.json" download="wallpro-openapi.json">OpenAPI file</a>
+    <a class="btn" href="/sdk/wallpro.py" download>Python client</a><a class="btn" href="/sdk/wallpro.js" download>JavaScript client</a><a class="btn" href="/sdk/WallProClient.cs" download>C# client</a><a class="btn" href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>SNMP MIB</a></div>
+    <code class="blk">from wallpro import WallPro\nwall = WallPro("${esc(location.hostname)}", api_key="${can(3) ? esc(D.settings.apiKey) : '&lt;API key&gt;'}")\nwall.recall("${esc(lay(D.onWall)?.name || 'Operations')}")\nprint(wall.health()["status"])</code></div>`);
   renderTerm();
   $('#cmdf').onsubmit = e => { e.preventDefault(); runApi($('#cmdi').value); $('#cmdi').value = ''; };
 }

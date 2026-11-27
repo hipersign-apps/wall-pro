@@ -1,0 +1,245 @@
+HIPERSIGN-WALLPRO-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE, Integer32, Gauge32, TimeTicks, enterprises
+        FROM SNMPv2-SMI
+    DisplayString
+        FROM SNMPv2-TC
+    MODULE-COMPLIANCE, OBJECT-GROUP, NOTIFICATION-GROUP
+        FROM SNMPv2-CONF;
+
+hipersign MODULE-IDENTITY
+    LAST-UPDATED "202611270000Z"
+    ORGANIZATION "Hipersign"
+    CONTACT-INFO "Hipersign support"
+    DESCRIPTION
+        "Hipersign Wall Pro video wall controller: status, hardware health, sources, screens and problems,
+         with notifications when a problem starts and when it clears. Read-only (SNMP v1 / v2c).
+         The enterprise number 61868 is a placeholder until Hipersign's own IANA Private Enterprise Number
+         is assigned."
+    REVISION "202611270000Z"
+    DESCRIPTION "First version (Wall Pro 0.8)."
+    ::= { enterprises 61868 }
+
+wallPro          OBJECT IDENTIFIER ::= { hipersign 1 }
+wallProTraps     OBJECT IDENTIFIER ::= { wallPro 0 }
+wallProGeneral   OBJECT IDENTIFIER ::= { wallPro 1 }
+wallProHardware  OBJECT IDENTIFIER ::= { wallPro 2 }
+wallProTrapInfo  OBJECT IDENTIFIER ::= { wallPro 6 }
+wallProConformance OBJECT IDENTIFIER ::= { wallPro 9 }
+
+-- ---------------------------------------------------------------- general
+
+wpVersion OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Wall Pro version." ::= { wallProGeneral 1 }
+
+wpLicence OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Licence state: licensed, trial, unlicensed, expired, wrong-machine or over-limit." ::= { wallProGeneral 2 }
+
+wpEngineRunning OBJECT-TYPE
+    SYNTAX INTEGER { running(1), stopped(2) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Whether the wall engine is running." ::= { wallProGeneral 3 }
+
+wpLayout OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Name of the layout on the wall." ::= { wallProGeneral 4 }
+
+wpFps OBJECT-TYPE
+    SYNTAX Gauge32 UNITS "frames per second" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Frames per second the wall engine draws." ::= { wallProGeneral 5 }
+
+wpStatus OBJECT-TYPE
+    SYNTAX INTEGER { ok(1), warning(2), critical(3) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Overall status: critical when the engine is not running, warning when there are problems." ::= { wallProGeneral 6 }
+
+wpProblemCount OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Number of problems now (see wpProblemTable)." ::= { wallProGeneral 7 }
+
+wpWallName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Name of the wall." ::= { wallProGeneral 8 }
+
+wpDisplays OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Number of displays in the wall." ::= { wallProGeneral 9 }
+
+-- ---------------------------------------------------------------- hardware
+
+wpCpuLoad OBJECT-TYPE
+    SYNTAX Gauge32 (0..100) UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Processor load." ::= { wallProHardware 1 }
+
+wpCpuTemp OBJECT-TYPE
+    SYNTAX Integer32 UNITS "degrees Celsius" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Processor temperature; 0 when the board does not report it." ::= { wallProHardware 2 }
+
+wpMemoryUsed OBJECT-TYPE
+    SYNTAX Gauge32 (0..100) UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Memory in use." ::= { wallProHardware 3 }
+
+wpGpuLoad OBJECT-TYPE
+    SYNTAX Gauge32 (0..100) UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Load of the first NVIDIA graphics card; 0 without one." ::= { wallProHardware 4 }
+
+wpGpuTemp OBJECT-TYPE
+    SYNTAX Integer32 UNITS "degrees Celsius" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Temperature of the first NVIDIA graphics card; 0 without one." ::= { wallProHardware 5 }
+
+wpGpuMemoryUsed OBJECT-TYPE
+    SYNTAX Gauge32 (0..100) UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Graphics memory in use." ::= { wallProHardware 6 }
+
+wpDiskFree OBJECT-TYPE
+    SYNTAX Gauge32 (0..100) UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Free space on the system disk." ::= { wallProHardware 7 }
+
+wpUptime OBJECT-TYPE
+    SYNTAX TimeTicks MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Time since the computer started." ::= { wallProHardware 8 }
+
+wpGpuName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Name of the first NVIDIA graphics card." ::= { wallProHardware 9 }
+
+wpCpuName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Processor model." ::= { wallProHardware 10 }
+
+-- ---------------------------------------------------------------- sources
+
+wpSourceTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF WpSourceEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Every source (capture inputs, streams, web pages, computers...)." ::= { wallPro 3 }
+
+wpSourceEntry OBJECT-TYPE
+    SYNTAX WpSourceEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One source." INDEX { wpSourceIndex } ::= { wpSourceTable 1 }
+
+WpSourceEntry ::= SEQUENCE {
+    wpSourceIndex Integer32, wpSourceName DisplayString, wpSourceType DisplayString, wpSourceState DisplayString,
+    wpSourceStateCode INTEGER, wpSourceFormat DisplayString, wpSourceOnWall INTEGER, wpSourceId DisplayString }
+
+wpSourceIndex OBJECT-TYPE
+    SYNTAX Integer32 (1..65535) MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Row number (may change when sources are added or deleted; use wpSourceId to identify one)." ::= { wpSourceEntry 1 }
+
+wpSourceName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Name." ::= { wpSourceEntry 2 }
+
+wpSourceType OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Type: hdmi, stream, web, vnc, rdp..." ::= { wpSourceEntry 3 }
+
+wpSourceState OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "State as text." ::= { wpSourceEntry 4 }
+
+wpSourceStateCode OBJECT-TYPE
+    SYNTAX INTEGER { playing(1), connecting(2), noSignal(3), error(4), idle(5) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "State as a number." ::= { wpSourceEntry 5 }
+
+wpSourceFormat OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Picture format, e.g. 1920x1080@60." ::= { wpSourceEntry 6 }
+
+wpSourceOnWall OBJECT-TYPE
+    SYNTAX INTEGER { yes(1), no(2) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Whether the layout on the wall shows this source." ::= { wpSourceEntry 7 }
+
+wpSourceId OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Stable source id." ::= { wpSourceEntry 8 }
+
+-- ---------------------------------------------------------------- screens
+
+wpScreenTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF WpScreenEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Physical screens controlled by Wall Pro (PJLink, Samsung, LG...)." ::= { wallPro 4 }
+
+wpScreenEntry OBJECT-TYPE
+    SYNTAX WpScreenEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One screen." INDEX { wpScreenIndex } ::= { wpScreenTable 1 }
+
+WpScreenEntry ::= SEQUENCE { wpScreenIndex Integer32, wpScreenName DisplayString, wpScreenState DisplayString, wpScreenDetail DisplayString }
+
+wpScreenIndex OBJECT-TYPE
+    SYNTAX Integer32 (1..65535) MAX-ACCESS read-only STATUS current DESCRIPTION "Row number." ::= { wpScreenEntry 1 }
+wpScreenName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Name." ::= { wpScreenEntry 2 }
+wpScreenState OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "on, off, error or unknown." ::= { wpScreenEntry 3 }
+wpScreenDetail OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Last answer or error." ::= { wpScreenEntry 4 }
+
+-- ---------------------------------------------------------------- problems now
+
+wpProblemTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF WpProblemEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Problems that have lasted past the alert delay and not cleared." ::= { wallPro 5 }
+
+wpProblemEntry OBJECT-TYPE
+    SYNTAX WpProblemEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One problem." INDEX { wpProblemIndex } ::= { wpProblemTable 1 }
+
+WpProblemEntry ::= SEQUENCE { wpProblemIndex Integer32, wpProblemKind DisplayString, wpProblemName DisplayString, wpProblemDetail DisplayString }
+
+wpProblemIndex OBJECT-TYPE
+    SYNTAX Integer32 (1..65535) MAX-ACCESS read-only STATUS current DESCRIPTION "Row number." ::= { wpProblemEntry 1 }
+wpProblemKind OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "Engine, Source, Screen or Hardware." ::= { wpProblemEntry 2 }
+wpProblemName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "What has the problem." ::= { wpProblemEntry 3 }
+wpProblemDetail OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current DESCRIPTION "What is wrong." ::= { wpProblemEntry 4 }
+
+-- ---------------------------------------------------------------- notifications
+
+wpTrapKind OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "Engine, Source, Screen, Hardware or Test." ::= { wallProTrapInfo 1 }
+wpTrapName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "What the alert is about." ::= { wallProTrapInfo 2 }
+wpTrapDetail OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "Details." ::= { wallProTrapInfo 3 }
+wpTrapController OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "Computer name of the controller." ::= { wallProTrapInfo 4 }
+
+wallProProblem NOTIFICATION-TYPE
+    OBJECTS { wpTrapKind, wpTrapName, wpTrapDetail, wpTrapController }
+    STATUS current
+    DESCRIPTION "A problem started (it lasted longer than the alert delay)." ::= { wallProTraps 1 }
+
+wallProCleared NOTIFICATION-TYPE
+    OBJECTS { wpTrapKind, wpTrapName, wpTrapDetail, wpTrapController }
+    STATUS current
+    DESCRIPTION "A problem cleared, or a test from the console." ::= { wallProTraps 2 }
+
+-- ---------------------------------------------------------------- conformance
+
+wallProGroups OBJECT IDENTIFIER ::= { wallProConformance 1 }
+wallProCompliances OBJECT IDENTIFIER ::= { wallProConformance 2 }
+
+wallProObjectGroup OBJECT-GROUP
+    OBJECTS { wpVersion, wpLicence, wpEngineRunning, wpLayout, wpFps, wpStatus, wpProblemCount, wpWallName, wpDisplays,
+              wpCpuLoad, wpCpuTemp, wpMemoryUsed, wpGpuLoad, wpGpuTemp, wpGpuMemoryUsed, wpDiskFree, wpUptime, wpGpuName, wpCpuName,
+              wpSourceIndex, wpSourceName, wpSourceType, wpSourceState, wpSourceStateCode, wpSourceFormat, wpSourceOnWall, wpSourceId,
+              wpScreenIndex, wpScreenName, wpScreenState, wpScreenDetail,
+              wpProblemIndex, wpProblemKind, wpProblemName, wpProblemDetail,
+              wpTrapKind, wpTrapName, wpTrapDetail, wpTrapController }
+    STATUS current
+    DESCRIPTION "All Wall Pro objects." ::= { wallProGroups 1 }
+
+wallProNotificationGroup NOTIFICATION-GROUP
+    NOTIFICATIONS { wallProProblem, wallProCleared }
+    STATUS current
+    DESCRIPTION "Wall Pro notifications." ::= { wallProGroups 2 }
+
+wallProCompliance MODULE-COMPLIANCE
+    STATUS current
+    DESCRIPTION "A Wall Pro controller."
+    MODULE MANDATORY-GROUPS { wallProObjectGroup, wallProNotificationGroup }
+    ::= { wallProCompliances 1 }
+
+END

@@ -78,6 +78,7 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro sharing"" dir=in action=allow protocol=TCP localport=8443"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro SNMP"" dir=in action=allow protocol=UDP localport=161"; Flags: runhidden
 #ifdef WithAirPlay
 ; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro AirPlay"" dir=in action=allow program=""{app}\airplay\uxplay.exe"" enable=yes"; Flags: runhidden
@@ -95,6 +96,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden; RunOnceId: "FwConsole"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro sharing"""; Flags: runhidden; RunOnceId: "FwSharing"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden; RunOnceId: "FwSnmp"
 
 [Code]
 function NeedGStreamer: Boolean;

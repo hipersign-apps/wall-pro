@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Writes server/openapi.json, the published description of the Wall Pro control API (run after changing the API)."""
+import json, os
+
+def ref(n): return {"$ref": f"#/components/schemas/{n}"}
+def body(props, required=(), example=None):
+    s = {"type": "object", "properties": props}
+    if required: s["required"] = list(required)
+    c = {"schema": s}
+    if example is not None: c["example"] = example
+    return {"required": True, "content": {"application/json": c}}
+def ok(desc="Done", schema=None, example=None):
+    c = {"schema": schema or ref("Ok")}
+    if example is not None: c["example"] = example
+    return {"200": {"description": desc, "content": {"application/json": c}}, "401": {"$ref": "#/components/responses/SignIn"}, "403": {"$ref": "#/components/responses/NotAllowed"}}
+S = lambda d=None, **k: {"type": "string", **({"description": d} if d else {}), **k}
+I = lambda d=None, **k: {"type": "integer", **({"description": d} if d else {}), **k}
+N = lambda d=None, **k: {"type": "number", **({"description": d} if d else {}), **k}
+B = lambda d=None: {"type": "boolean", **({"description": d} if d else {})}
+idp = [{"name": "id", "in": "path", "required": True, "schema": S()}]
+
+def op(tag, summary, desc, role, **kw):
+    o = {"tags": [tag], "summary": summary, "description": desc + f"\n\nNeeds: **{role}**.", **kw}
+    o.setdefault("responses", ok())
+    return o
+
+paths = {
+"/api/login": {"post": op("Sign-in", "Sign in", "Signs in with a Wall Pro account or a directory (Active Directory) account. Returns a token to send as `Authorization: Bearer <token>` (or keep the cookie). People with two-step sign-in get `needCode: true` and a `ticket`; send the 6-digit code to /api/login/code. Control systems usually use the API key instead (header `X-Api-Key`).", "anyone",
+    security=[], requestBody=body({"username": S(), "password": S()}, ["username", "password"], {"username": "operator", "password": "secret"}),
+    responses={"200": {"description": "Signed in, or a code is needed", "content": {"application/json": {"example": {"ok": True, "token": "3f9c…", "name": "Operator", "role": "Operator", "mustChange": False}}}}, "401": {"$ref": "#/components/responses/SignIn"}})},
+"/api/login/code": {"post": op("Sign-in", "Send the two-step code", "Second step for people with two-step sign-in.", "anyone", security=[],
+    requestBody=body({"ticket": S(), "code": S("6 digits from the authenticator app")}, ["ticket", "code"]))},
+"/api/logout": {"post": op("Sign-in", "Sign out", "Ends the session.", "a signed-in user")},
+"/api/status": {"get": op("Status", "Wall status", "Engine state, frame rate and the layout on the wall. Cheap: poll it.", "any signed-in user or the API key",
+    responses=ok("Status", {"type": "object"}, {"engine": "running", "fps": 60, "wall": "Main wall", "layout": "Morning shift", "layoutId": "L-ab12", "windows": 6}))},
+"/api/health": {"get": op("Status", "Health", "Overall status (`ok`, `warning`, `critical`), problems that triggered alerts, and the hardware: processor load and temperature, memory, disks, the NVIDIA card, uptime.", "any signed-in user or the API key",
+    responses=ok("Health", ref("Health")))},
+"/api/state": {"get": op("Status", "Everything the console shows", "Wall, layouts, sources (with live state), screens, room, engine status and settings, limited to what the caller may see. Large; for control systems prefer /api/status and the command endpoint.", "any signed-in user or the API key",
+    responses=ok("State", {"type": "object"}))},
+"/api/logs": {"get": op("Status", "Event log", "Newest first.", "any signed-in user or the API key",
+    parameters=[{"name": "q", "in": "query", "schema": S("text to find")}, {"name": "cat", "in": "query", "schema": S("category, e.g. Layout, Source, User, Alert")}, {"name": "limit", "in": "query", "schema": I(default=300)}],
+    responses=ok("Log entries", {"type": "array", "items": {"type": "object"}}))},
+"/api/engine/snapshot": {"get": op("Status", "Picture of the whole wall", "A JPEG of what the wall shows now.", "any signed-in user or the API key",
+    parameters=[{"name": "w", "in": "query", "schema": I("width in pixels", default=960)}],
+    responses={"200": {"description": "JPEG", "content": {"image/jpeg": {}}}, "204": {"description": "The engine is not running"}})},
+"/api/command": {"post": op("Control", "Run a control command", "The same commands as Telnet (port 23) and RS232, one line at a time; send `HELP` for the list. Handy for Crestron, Extron, AMX, Q-SYS and Stream Deck.\n\n```\nSTATUS?\nHEALTH?\nLAYOUT RECALL \"Morning shift\"\nLAYOUT RECALL 3\nWINDOW ADD cam-lobby DISPLAY 2\nSCREENS ON ALL\nAUDIO VOLUME 40\nROOM END\n```", "Operator (some commands Editor)",
+    requestBody=body({"cmd": S()}, ["cmd"], {"cmd": "LAYOUT RECALL \"Morning shift\""}),
+    responses=ok("The reply text (starts with OK or ERR)", {"type": "object", "properties": {"reply": S()}}, {"reply": "OK Morning shift"}))},
+"/api/recall": {"post": op("Control", "Put a layout on the wall", "By id or by name.", "Operator",
+    requestBody=body({"id": S("layout id"), "layout": S("or the layout name")}, example={"layout": "Morning shift"}))},
+"/api/tour": {"put": op("Control", "Layout tour", "Shows layouts one after another.", "Operator",
+    requestBody=body({"on": B(), "layouts": {"type": "array", "items": S()}, "sec": I("seconds per layout, 5–86400")}, example={"on": True, "layouts": ["L-a", "L-b"], "sec": 30}))},
+"/api/audio": {"put": op("Control", "Wall sound", "Master volume and mute.", "Operator",
+    requestBody=body({"volume": I(minimum=0, maximum=100), "mute": B()}, example={"volume": 40, "mute": False}))},
+"/api/screens/power": {"post": op("Control", "Switch screens on or off", "PJLink, Samsung MDC, LG or Wake-on-LAN screens set up on the Displays page.", "Operator",
+    requestBody=body({"on": B(), "ids": {"type": "array", "items": S(), "description": "leave out for all screens"}}, ["on"], {"on": True}),
+    responses=ok("One line per screen", {"type": "object", "properties": {"results": {"type": "array", "items": S()}}}))},
+"/api/screens/refresh": {"post": op("Control", "Ask every screen for its state", "", "Operator")},
+"/api/sources/{id}/page": {"post": op("Control", "Turn PDF pages", "For a PDF document source.", "Operator", parameters=idp,
+    requestBody=body({"page": I(), "delta": I("+1 next, -1 previous")}, example={"delta": 1}))},
+"/api/sources/{id}/picture": {"get": op("Sources", "Picture of one source", "A JPEG of the source now (also when it is not on the wall). Headers X-Source-State and X-Source-Detail tell its state.", "any signed-in user with access to the source", parameters=idp + [{"name": "w", "in": "query", "schema": I(default=1280)}],
+    responses={"200": {"description": "JPEG", "content": {"image/jpeg": {}}}})},
+"/api/sources": {"post": op("Sources", "Add a source", "See the Source schema for the fields each type uses.", "Editor", requestBody={"required": True, "content": {"application/json": {"schema": ref("Source"), "example": {"name": "Lobby camera", "type": "stream", "addr": "rtsp://192.168.1.20/stream1"}}}},
+    responses=ok("The new source, with its id", ref("Source")))},
+"/api/sources/{id}": {"put": op("Sources", "Change a source", "", "Editor", parameters=idp, requestBody={"required": True, "content": {"application/json": {"schema": ref("Source")}}}),
+    "delete": op("Sources", "Delete a source", "Its windows are removed from layouts.", "Editor", parameters=idp)},
+"/api/layouts": {"post": op("Layouts", "Create a layout", "Window positions are wall pixels.", "Editor", requestBody={"required": True, "content": {"application/json": {"schema": ref("Layout")}}},
+    responses=ok("The new layout, with its id and window ids", ref("Layout")))},
+"/api/layouts/{id}": {"put": op("Layouts", "Change a layout", "Saving the layout that is on the wall updates the wall at once.", "Operator (windows) / Editor", parameters=idp, requestBody={"required": True, "content": {"application/json": {"schema": ref("Layout")}}}),
+    "delete": op("Layouts", "Delete a layout", "", "Editor", parameters=idp)},
+"/api/room": {"get": op("Meeting room", "Room state", "Code, presenters, people waiting for approval, settings.", "any signed-in user or the API key", responses=ok("Room", {"type": "object"})),
+    "put": op("Meeting room", "Room settings", "Name, Wi-Fi text, message, approval, automatic layout (`auto`, `full`, `side`, `quad`, `camera`), AirPlay, Miracast and more.", "Editor", requestBody=body({"name": S(), "approve": B(), "layout": S(), "airplay": B(), "miracast": B()}, example={"layout": "side"}))},
+"/api/room/end": {"post": op("Meeting room", "End the meeting", "Stops every share, new code, screens off if set.", "Operator")},
+"/api/room/code": {"post": op("Meeting room", "New room code", "", "Operator")},
+"/api/room/approve": {"post": op("Meeting room", "Let someone in, or decline", "", "Operator", requestBody=body({"id": S(), "ok": B()}, ["id", "ok"]))},
+"/api/room/stop": {"post": op("Meeting room", "Stop a share", "Slot 0–4 (0 = AirPlay), 9 = Miracast; -1 = all.", "Operator", requestBody=body({"slot": I()}, example={"slot": 1}))},
+"/api/engine/restart": {"post": op("Control", "Restart the wall engine", "The layout comes back within a few seconds.", "Editor")},
+}
+
+schemas = {
+"Ok": {"type": "object", "properties": {"ok": B()}, "example": {"ok": True}},
+"Error": {"type": "object", "properties": {"error": S("a sentence that can be shown to the user")}},
+"Win": {"type": "object", "required": ["src", "x", "y", "w", "h"], "properties": {
+    "id": S("window id; new windows get one"), "src": S("source id"), "x": N("left, wall pixels"), "y": N("top"), "w": N("width"), "h": N("height"), "z": I("stacking order"),
+    "fit": S(enum=["stretch", "fit", "fill"]), "opacity": I(minimum=0, maximum=100), "rotate": I(enum=[0, 90, 180, 270]), "aud": B("play this window's sound"),
+    "cap": B("show the label"), "label": S("label text; empty = the source name"), "labelPos": S(enum=["tl", "tc", "tr", "bl", "bc", "br"]),
+    "border": B(), "bcol": S("border colour #rrggbb"), "borderW": I("border width 0–60 px"), "blink": B("blinking border"),
+    "crop": {"type": "array", "items": N(), "minItems": 4, "maxItems": 4, "description": "percent cut from left, top, right, bottom (zoom)"}}},
+"Layout": {"type": "object", "required": ["name"], "properties": {"id": S(), "name": S(), "desc": S(), "bg": S("background colour"), "wins": {"type": "array", "items": ref("Win")}}},
+"Source": {"type": "object", "required": ["name", "type"], "properties": {
+    "id": S(), "name": S(), "type": S(enum=["hdmi", "stream", "web", "media", "image", "vnc", "rdp", "pattern", "clock", "ticker", "cycle", "desktop", "document"]),
+    "addr": S("rtsp/srt/udp/http address, web page, capture device, VNC/RDP host, pattern name…"), "backup": S("backup stream address"),
+    "user": S("VNC/RDP/stream user"), "password": S("write only"), "reload": I("web page reload seconds"), "zoom": I("web page zoom %"),
+    "items": {"type": "array", "items": S(), "description": "cycle: source ids"}, "interval": I("cycle seconds"),
+    "state": S("read only: idle, connecting, playing, nosignal, error"), "fmt": S("read only: e.g. 1920x1080@60")}},
+"Health": {"type": "object", "properties": {"status": S(enum=["ok", "warning", "critical"]), "engine": {"type": "object"}, "layout": S(),
+    "problems": {"type": "array", "items": {"type": "object", "properties": {"kind": S(), "name": S(), "detail": S(), "since": S()}}},
+    "hardware": {"type": "object", "properties": {"cpu": S(), "cpuLoad": N(), "cpuTemp": N(), "memTotalGb": N(), "memUsedPct": N(),
+        "disks": {"type": "array", "items": {"type": "object"}}, "gpus": {"type": "array", "items": {"type": "object", "properties": {"name": S(), "load": N(), "temp": N(), "memUsedMb": N(), "memTotalMb": N(), "fan": N(), "power": N()}}},
+        "uptimeSec": I(), "serverUptimeSec": I()}}, "snmp": S(), "licence": S()}},
+}
+
+spec = {
+ "openapi": "3.0.3",
+ "info": {"title": "Hipersign Wall Pro control API", "version": "0.8",
+   "description": "Control a Hipersign Wall Pro video wall or meeting room from your own software, a control system or a script.\n\n"
+     "**Address:** `http://<controller>:8080` (or `https://<controller>:8443`).\n\n"
+     "**Sign-in:** for control systems use the API key from System → Control in the console, sent as the header `X-Api-Key`. It acts as an operator. "
+     "People and apps can instead sign in with /api/login and send `Authorization: Bearer <token>`.\n\n"
+     "**Errors** are JSON `{\"error\": \"…\"}` with status 400, 401 (sign in), 403 (not allowed for this role or these rights) or 404.\n\n"
+     "**Also:** the same commands over Telnet (TCP 23) and RS232 (see /api/command), SNMP v1/v2c for monitoring (HIPERSIGN-WALLPRO-MIB), and alert webhooks.\n\n"
+     "Client libraries for Python, JavaScript and C# are in the `sdk` folder of the installation and on the console's API page."},
+ "servers": [{"url": "/"}],
+ "security": [{"apiKey": []}, {"bearer": []}],
+ "tags": [{"name": n} for n in ["Status", "Control", "Layouts", "Sources", "Meeting room", "Sign-in"]],
+ "paths": paths,
+ "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-Api-Key"}, "bearer": {"type": "http", "scheme": "bearer"}},
+   "responses": {"SignIn": {"description": "Not signed in, or wrong API key", "content": {"application/json": {"schema": ref("Error")}}},
+                 "NotAllowed": {"description": "Not allowed for this role or these rights", "content": {"application/json": {"schema": ref("Error")}}}},
+   "schemas": schemas}}
+
+out = os.path.join(os.path.dirname(__file__), "..", "server", "openapi.json")
+with open(out, "w") as f: json.dump(spec, f, indent=1)
+print("wrote", out, len(paths), "paths")

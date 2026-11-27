@@ -243,6 +243,20 @@ public class Settings
     public bool AlertSources { get; set; } = true;
     public bool AlertEngine { get; set; } = true;
     public bool AlertScreens { get; set; } = true;
+    /// <summary>0.8 hardware health limits (0 = no alert) and alerts for them.</summary>
+    public bool AlertHardware { get; set; } = true;
+    public int HealthCpuTemp { get; set; } = 90;
+    public int HealthGpuTemp { get; set; } = 90;
+    public int HealthCpuLoad { get; set; }
+    public int HealthMemory { get; set; } = 95;
+    public int HealthDiskFree { get; set; } = 10;
+    /// <summary>0.8 SNMP agent (read-only v1/v2c) and traps.</summary>
+    public bool SnmpOn { get; set; }
+    public int SnmpPort { get; set; } = 161;
+    public string SnmpCommunity { get; set; } = "public";
+    public string SnmpTrapHost { get; set; } = "";
+    public string SnmpContact { get; set; } = "";
+    public string SnmpLocation { get; set; } = "";
     /// <summary>0.4: cross-fade between layouts, milliseconds (0 = cut).</summary>
     public int TransitionMs { get; set; } = 400;
     /// <summary>0.8: window label style for the whole wall (0 = size chosen from each window's height).</summary>

@@ -229,3 +229,13 @@ canvas.tb{width:96px;height:54px;border-radius:5px;background:#000;display:block
 .secgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
 @media (max-width: 1100px) { .secgrid { grid-template-columns: minmax(0, 1fr); } }
 code.nowrap { white-space: nowrap; }
+
+/* 0.8 health, SNMP, developer kit */
+.meter { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: rgba(127,127,127,.25); vertical-align: middle; overflow: hidden; }
+.meter i { display: block; height: 100%; background: #2fbf71; }
+.meter.warn i { background: #f5a524; } .meter.bad i { background: #e5484d; }
+.tbad { color: #e5484d; } .twarn { color: #f5a524; }
+.kv.hw dd { line-height: 1.5; }
+.small { font-size: 12px; }
+.probs { margin: 0; padding-left: 18px; color: #e5484d; }
+.devkit code.blk { display: block; white-space: pre; font-family: ui-monospace, monospace; font-size: 12.5px; padding: 10px 12px; border-radius: 8px; background: rgba(127,127,127,.12); overflow: auto; }
