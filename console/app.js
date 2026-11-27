@@ -165,8 +165,13 @@ function renderTop() {
   $('#ver').textContent = 'v' + D.server.version;
   const ws = D.walls || [];
   if (ws.length > 1) {
-    $('#machine').innerHTML = `<select id="wallSel" aria-label="Wall" class="wallsel">${ws.map(w => `<option value="${esc(w.id)}"${w.id === U.wallId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
-    $('#wallSel').onchange = e => setWall(e.target.value);
+    // The top bar redraws on every engine status (about once a second): rebuild the wall list only when the walls
+    // change, otherwise an open drop-down would close before the user can pick a wall.
+    const sig = ws.map(w => w.id + '\u0001' + w.name).join('\u0002'), sel = $('#wallSel');
+    if (!sel || sel.dataset.sig !== sig) {
+      $('#machine').innerHTML = `<select id="wallSel" aria-label="Wall" class="wallsel" data-sig="${esc(sig)}">${ws.map(w => `<option value="${esc(w.id)}"${w.id === U.wallId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
+      $('#wallSel').onchange = e => setWall(e.target.value);
+    } else if (document.activeElement !== sel && sel.value !== U.wallId) sel.value = U.wallId;
   } else $('#machine').textContent = D.server.machine;
   $('#whoName').textContent = `${D.me.name} · ${D.me.role}`;
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
