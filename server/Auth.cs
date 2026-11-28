@@ -28,7 +28,9 @@ public class Auth
         if (pw.Length < min) return $"Use at least {min} characters.";
         if (st.PwMix && !(pw.Any(char.IsUpper) && pw.Any(char.IsLower) && pw.Any(char.IsDigit))) return "Use capital and small letters and at least one number.";
         if (st.PwSymbol && pw.All(char.IsLetterOrDigit)) return "Use at least one symbol, such as ! # or %.";
-        if (username is { Length: > 0 } && pw.Contains(username, StringComparison.OrdinalIgnoreCase)) return "The password must not contain the sign-in name.";
+        // With stricter rules switched on, the sign-in name may not be part of the password either.
+        bool strict = st.PwMix || st.PwSymbol || st.PwMinLen > 8;
+        if (strict && username is { Length: > 2 } && pw.Contains(username, StringComparison.OrdinalIgnoreCase)) return "The password must not contain the sign-in name.";
         return null;
     }
     /// <summary>1.1: sign-in names locked after too many wrong passwords, and unlocking one early.</summary>
