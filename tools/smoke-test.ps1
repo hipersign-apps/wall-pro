@@ -355,9 +355,9 @@ catch { Write-Host "wrong password refused: OK" }
 $cam = Invoke-RestMethod -Method Post "$base/api/onvif/add" -ContentType 'application/json' -WebSession $s -Body (@{ xaddr = $xa; user = 'admin'; password = 'cam123'; profile = 'sub'; name = 'Smoke PTZ' } | ConvertTo-Json)
 Write-Host ("added {0}: {1} ptz={2}" -f $cam.name, $cam.addr, $cam.ptz)
 Invoke-RestMethod -Method Post "$base/api/sources/$($cam.id)/ptz" -ContentType 'application/json' -WebSession $s -Body '{"action":"move","pan":0.4,"tilt":0.2}' | Out-Null
-$st = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera moving: pan {0} tilt {1}" -f $st.moving.pan, $st.moving.tilt)
+$cam = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera moving: pan {0} tilt {1}" -f $cam.moving.pan, $cam.moving.tilt)
 $r = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"PTZ \"Smoke PTZ\" PRESET Stage"}'; Write-Host $r.reply
-$st = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera calls: " + ($st.calls -join ','))
+$cam = Invoke-RestMethod 'http://127.0.0.1:8099/state'; Write-Host ("camera calls: " + ($cam.calls -join ','))
 Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
 
 Write-Host "=== 0.8: alarm triggers"
@@ -511,4 +511,5 @@ Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
+# Checked on the state read at the start (later sections reuse other variables).
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

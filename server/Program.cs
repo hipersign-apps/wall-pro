@@ -119,6 +119,25 @@ hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
 
 app.UseWebSockets();
+// 1.2 QA: a request in the wrong shape (an array instead of an object, a number instead of text, a missing field)
+// is the caller's mistake: answer 400 with a plain message, never a bare 500. Real faults are logged.
+app.Use(async (ctx, next) =>
+{
+    try { await next(); }
+    catch (Exception e) when (!ctx.Response.HasStarted && ctx.Request.Path.StartsWithSegments("/api")
+        && e is InvalidOperationException or KeyNotFoundException or FormatException or System.Text.Json.JsonException or ArgumentException or BadHttpRequestException)
+    {
+        ctx.Response.StatusCode = 400;
+        await ctx.Response.WriteAsJsonAsync(new { error = "The request is not in the expected form. Check the API reference (/api.html)." });
+    }
+    catch (Exception e) when (!ctx.Response.HasStarted && ctx.Request.Path.StartsWithSegments("/api") && e is not OperationCanceledException)
+    {
+        app.Logger.LogError(e, "{Method} {Path}", ctx.Request.Method, ctx.Request.Path);
+        try { app.Services.GetRequiredService<Store>().Log(Actor.System, "System", $"Internal error on {ctx.Request.Method} {ctx.Request.Path}: {e.GetType().Name}: {e.Message}", "Error"); } catch { }
+        ctx.Response.StatusCode = 500;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Something went wrong on the controller. The details are in the event log." });
+    }
+});
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -326,6 +345,7 @@ IResult LoginReply(HttpContext c, Auth.LoginResult r)
     var user = r.User!;
     return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind != "directory", setup2fa = r.Setup2fa });
 }
+app.MapGet("/api/session", (HttpContext c) => Results.Ok(new { signedIn = Who(c) != null }));
 app.MapPost("/api/logout", (HttpContext c) =>
 {
     var t = c.Request.Cookies[Auth.Cookie]; if (t != null) auth.Logout(t);
@@ -605,7 +625,9 @@ app.MapPost("/api/displays/forget", (HttpContext c) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var gone = store.MissingOutputs.ToList();
-    store.Settings.KnownOutputs.RemoveAll(x => gone.Contains(x)); store.SaveSettings(store.Settings);
+    // The outputs connected now become the known ones.
+    var nowOuts = (link.Status?["outputs"] as System.Text.Json.Nodes.JsonArray ?? new()).Select(o => EngineLink.OutputLabel(o)).Where(x => x.Length > 0).Distinct().ToList();
+    store.Settings.KnownOutputs = nowOuts.Count > 0 ? nowOuts : store.Settings.KnownOutputs.Where(x => !gone.Contains(x)).ToList(); store.SaveSettings(store.Settings);
     store.MissingOutputs = new(); store.Touch("engine");
     store.Log(a, "Display", gone.Count == 0 ? "No missing displays to forget" : "Forgot missing displays: " + string.Join(", ", gone));
     return Results.Ok(new { forgot = gone });

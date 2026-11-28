@@ -242,6 +242,12 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   only the highest one whose source has a picture plays, and the next one takes over when it loses its signal
   (sound failover). The meters come from GStreamer's `level` element in the engine.
 
+- **1.2 QA pass:** every console page and dialog opened as Administrator, Editor and Operator with no script errors;
+  every API endpoint called with good, missing and malformed input and each role (malformed input now gets a 400
+  with a plain message instead of a 500); backups now include users and restore onto another controller without
+  cloning its identity (central management, certificate, outputs, room token); the installer no longer stacks
+  duplicate firewall rules on upgrade and can keep the PC and screens awake.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

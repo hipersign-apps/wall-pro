@@ -602,7 +602,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
   <div class="row"><label class="ck"><input type="checkbox" id="pFh"${w.flipH ? ' checked' : ''}>Mirror left-right</label><label class="ck"><input type="checkbox" id="pFv"${w.flipV ? ' checked' : ''}>Upside down</label></div>
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label></div>
-  ${picGroup(w)}
+  ${['pattern', 'clock', 'ticker'].includes(src(w.src)?.type) ? '' : picGroup(w)}
   <div class="grp"><h4>Label</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show a label on the wall</label>
   <label class="f"><span>Text (empty = the source's name)</span><input type="text" id="pLt" maxlength="80" value="${esc(w.label || '')}" placeholder="${esc(src(w.src)?.name || '')}"></label>
   <label class="f"><span>Position</span><select id="pLp">${LABEL_POS.map(([k, lb]) => `<option value="${k}"${(w.labelPos || 'tl') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label></div>
@@ -630,12 +630,12 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   ['pX', 'pY', 'pW', 'pH'].forEach(id => { if (w.locked) $('#' + id).disabled = true; });
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
   // 1.2 picture controls: the value shows while dragging; the wall changes when the slider is let go.
-  PIC.forEach(([k, lb]) => { const el = $('#pq_' + k); if (!el) return; el.oninput = () => { $('#pqv_' + k).textContent = picVal(k, +el.value); }; el.onchange = () => upd(() => w[k] = k === 'gamma' ? +el.value / 100 : +el.value, `${lb} of ${winName(w)}: ${picVal(k, +el.value)}`); });
-  $('#pqKey').onchange = e => upd(() => w.key = e.target.checked ? $('#pqKc').value : null, `${e.target.checked ? 'Colour key on' : 'Colour key off'} for ${winName(w)}`);
-  $('#pqKc').onchange = e => { if ($('#pqKey').checked) upd(() => w.key = e.target.value, `Key colour of ${winName(w)}: ${e.target.value}`); };
-  $('#pqKt').oninput = e => { $('#pqKtv').textContent = e.target.value; };
-  $('#pqKt').onchange = e => upd(() => w.keyTol = +e.target.value, `Key tolerance of ${winName(w)}: ${e.target.value}`);
-  $('#pqReset').onclick = () => upd(() => { w.bright = w.contrast = w.sat = w.hue = w.temp = w.sharp = 0; w.gamma = 1; w.key = null; }, `Picture of ${winName(w)} back to normal`);
+  if ($('#pqKey')) PIC.forEach(([k, lb]) => { const el = $('#pq_' + k); if (!el) return; el.oninput = () => { $('#pqv_' + k).textContent = picVal(k, +el.value); }; el.onchange = () => upd(() => w[k] = k === 'gamma' ? +el.value / 100 : +el.value, `${lb} of ${winName(w)}: ${picVal(k, +el.value)}`); });
+  if ($('#pqKey')) $('#pqKey').onchange = e => upd(() => w.key = e.target.checked ? $('#pqKc').value : null, `${e.target.checked ? 'Colour key on' : 'Colour key off'} for ${winName(w)}`);
+  if ($('#pqKey')) $('#pqKc').onchange = e => { if ($('#pqKey').checked) upd(() => w.key = e.target.value, `Key colour of ${winName(w)}: ${e.target.value}`); };
+  if ($('#pqKey')) $('#pqKt').oninput = e => { $('#pqKtv').textContent = e.target.value; };
+  if ($('#pqKey')) $('#pqKt').onchange = e => upd(() => w.keyTol = +e.target.value, `Key tolerance of ${winName(w)}: ${e.target.value}`);
+  if ($('#pqKey')) $('#pqReset').onclick = () => upd(() => { w.bright = w.contrast = w.sat = w.hue = w.temp = w.sharp = 0; w.gamma = 1; w.key = null; }, `Picture of ${winName(w)} back to normal`);
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
 }
@@ -1894,7 +1894,7 @@ function renderSystem(v) {
   <div class="g2 lims"><label class="f"><span>Processor hotter than, °C</span><input type="number" id="lCt" min="0" max="120" value="${a.cpuTemp}"></label><label class="f"><span>Graphics card hotter than, °C</span><input type="number" id="lGt" min="0" max="120" value="${a.gpuTemp}"></label>
   <label class="f"><span>Memory use above, %</span><input type="number" id="lMe" min="0" max="100" value="${a.memory}"></label><label class="f"><span>Disk free space below, %</span><input type="number" id="lDf" min="0" max="90" value="${a.diskFree}"></label>
   <label class="f"><span>Processor load above, % (0 = off)</span><input type="number" id="lCl" min="0" max="100" value="${a.cpuLoad}"></label>
-  <label class="f"><span>Camera or input picture frozen for, seconds (0 = off)</span><input type="number" id="lFz" min="0" max="3600" value="${a.frozenSec || 0}"></label><label class="f"><span>Picture black for, seconds (0 = off)</span><input type="number" id="lBk" min="0" max="3600" value="${a.blackSec || 0}"></label></div>
+  <label class="f"><span>Camera or stream picture frozen for, seconds (0 = off)</span><input type="number" id="lFz" min="0" max="3600" value="${a.frozenSec || 0}"></label><label class="f"><span>Picture black for, seconds (0 = off)</span><input type="number" id="lBk" min="0" max="3600" value="${a.blackSec || 0}"></label></div>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}
   ${adm && s.snmp ? (() => { const n = s.snmp; return `<form class="panel card" id="snf" style="margin-top:16px"><h3>SNMP monitoring <span class="pill" id="snSt">${n.on ? '…' : 'Off'}</span></h3><p class="muted" style="margin:0">Lets network monitoring (PRTG, Zabbix, Nagios, SolarWinds, LibreNMS) read the controller's status, hardware, sources and screens, and receive a trap when an alert starts or clears. Read-only, SNMP v1 and v2c.</p>
   <label class="ck"><input type="checkbox" id="snOn"${n.on ? ' checked' : ''}>Answer SNMP</label>
@@ -1903,7 +1903,7 @@ function renderSystem(v) {
   <label class="f"><span>Contact</span><input type="text" id="snK" value="${esc(n.contact)}" placeholder="it@customer.com"></label></div>
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
-  if (adm) loadCentral(); loadLicence();
+  if (adm) { loadCentral(); loadLicence(); }
   loadHealth(); clearInterval(snapTimer); snapTimer = setInterval(loadHealth, 10000);
   const snf = $('#snf');
   if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };
@@ -2306,5 +2306,6 @@ function closeKvm() {
 // ---------- start ----------
 addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall'; if (D && p !== U.page) go(p); });
 addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
-start().catch(() => showLogin());
+// QA: ask first whether this browser is signed in, so a fresh visit does not log a 401 error in the browser.
+fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j => j.signedIn ? start() : showLogin()).catch(() => start().catch(() => showLogin()));
 }

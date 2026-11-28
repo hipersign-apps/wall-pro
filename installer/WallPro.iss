@@ -35,6 +35,7 @@ CloseApplications=no
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut to the web console on the desktop"
+Name: power; Description: "Keep this PC and its screens awake (no sleep, no screen switch-off, no hibernation) - recommended for a video wall controller"
 Name: miracast; Description: "Set up Miracast for meeting rooms: add Windows' Wireless Display feature (needs internet and a Wi-Fi card; can take several minutes) and let phones project without a pop-up on this PC"; Flags: unchecked
 
 [Dirs]
@@ -85,14 +86,23 @@ Filename: "{sys}\sc.exe"; Parameters: "start HipersignWallProHelper"; Flags: run
 Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
 #endif
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime for web page sources..."; Check: NeedWebView2; Flags: waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro sharing"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro sharing"" dir=in action=allow protocol=TCP localport=8443"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro SNMP"" dir=in action=allow protocol=UDP localport=161"; Flags: runhidden
 #ifdef WithAirPlay
 ; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro AirPlay"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro AirPlay"" dir=in action=allow program=""{app}\airplay\uxplay.exe"" enable=yes"; Flags: runhidden
 #endif
+Filename: "{sys}\powercfg.exe"; Parameters: "/change standby-timeout-ac 0"; Flags: runhidden waituntilterminated; Tasks: power
+Filename: "{sys}\powercfg.exe"; Parameters: "/change monitor-timeout-ac 0"; Flags: runhidden waituntilterminated; Tasks: power
+Filename: "{sys}\powercfg.exe"; Parameters: "/change hibernate-timeout-ac 0"; Flags: runhidden waituntilterminated; Tasks: power
+Filename: "{sys}\powercfg.exe"; Parameters: "/hibernate off"; Flags: runhidden waituntilterminated; Tasks: power
 Filename: "{sys}\dism.exe"; Parameters: "/Online /Add-Capability /CapabilityName:App.WirelessDisplay.Connect~~~~0.0.1.0 /NoRestart"; StatusMsg: "Adding Windows' Wireless Display feature for Miracast (this can take several minutes)..."; Flags: runhidden waituntilterminated; Tasks: miracast
 Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Description: "Start Wall Pro now"; Flags: nowait postinstall runasoriginaluser
 Filename: "http://localhost:8080/#hwcheck"; Description: "Open the web console and check this PC's hardware"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser

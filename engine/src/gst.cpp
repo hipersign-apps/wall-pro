@@ -49,6 +49,8 @@ struct Api {
     void (*object_set)(void*, const char*, ...) = nullptr;
     void* (*factory_find)(const char*) = nullptr;
     GstStructure* (*message_structure)(GstMessage*) = nullptr;
+    int (*query_position)(GstElement*, int, int64_t*) = nullptr;
+    int (*query_duration)(GstElement*, int, int64_t*) = nullptr;
     char* (*structure_string)(GstStructure*) = nullptr;
 };
 
@@ -86,7 +88,8 @@ Api& api() {
         BIND(sample_caps, core, "gst_sample_get_caps"); BIND(caps_structure, core, "gst_caps_get_structure"); BIND(structure_int, core, "gst_structure_get_int");
         BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free"); BIND(object_set, gobj, "g_object_set");
         BIND(factory_find, core, "gst_element_factory_find");
-        BIND(message_structure, core, "gst_message_get_structure"); BIND(structure_string, core, "gst_structure_to_string");
+        BIND(message_structure, core, "gst_message_get_structure");
+        BIND(query_position, core, "gst_element_query_position"); BIND(query_duration, core, "gst_element_query_duration"); BIND(structure_string, core, "gst_structure_to_string");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -343,9 +346,19 @@ private:
             }
             // A looping video that has stopped giving pictures (no end message, or a rewind that did nothing) starts
             // again from the beginning; after a few tries the pipeline is rebuilt like a failed stream.
-            if (def_.type == "media" && def_.loop && gotFrame && !paused && !ended && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(3)) {
-                logLine(def_.name + ": no new picture for 3 s (end of the video without an end message), playing it again");
-                again_ = true; why = "loop"; break;
+            // QA: some videos hold one picture for several seconds (slides made into a video), so a pause in pictures
+            // only counts as the end when the player is at the end, or after 20 s if the length is not known.
+            if (def_.type == "media" && def_.loop && gotFrame && !paused && !ended) {
+                const auto quiet = std::chrono::steady_clock::now() - lastFrame;
+                if (quiet > std::chrono::seconds(3)) {
+                    int64_t pos = -1, dur = -1;
+                    a.query_position(pipe, GST_FORMAT_TIME, &pos); a.query_duration(pipe, GST_FORMAT_TIME, &dur);
+                    const bool atEnd = dur > 0 && pos >= 0 && pos >= dur - 500000000LL;
+                    if (atEnd || quiet > std::chrono::seconds(20)) {
+                        logLine(def_.name + (atEnd ? ": at the end without an end message, playing it again" : ": no new picture for 20 s, playing it again"));
+                        again_ = true; why = "loop"; break;
+                    }
+                }
             }
             // A live source that stops sending frames for 10 s is treated as lost.
             if (live && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }

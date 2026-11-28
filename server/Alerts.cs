@@ -67,7 +67,8 @@ public class Alerts : BackgroundService
             {
                 var s = _store.Sources.FirstOrDefault(x => x.Id == id);
                 if (s == null || !_store.Picture.TryGetValue(id, out var pic)) continue;
-                if (st.AlertFrozenSec > 0 && s.Type is SourceTypes.Stream or SourceTypes.Hdmi && pic.still >= st.AlertFrozenSec)
+                // Frozen: cameras and streams only (a computer on an HDMI input often shows a still picture on purpose).
+                if (st.AlertFrozenSec > 0 && s.Type == SourceTypes.Stream && pic.still >= st.AlertFrozenSec)
                     problems["pic:" + s.Id] = ("Source", s.Name, $"Picture frozen for {pic.still} s");
                 else if (st.AlertBlackSec > 0 && s.Type is SourceTypes.Stream or SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Desktop && pic.black >= st.AlertBlackSec)
                     problems["pic:" + s.Id] = ("Source", s.Name, $"Picture black for {pic.black} s");

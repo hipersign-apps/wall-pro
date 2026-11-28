@@ -288,7 +288,8 @@ public class Store
     }
 
     // ---------- backup ----------
-    public object Export() => new { version = 1, wall = Wall, walls = ExtraWalls, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens, groups = Groups, alarms = AlarmRules };
+    // QA: users are in the backup too (password hashes only), so a replacement controller can take over completely.
+    public object Export() => new { version = 2, wall = Wall, walls = ExtraWalls, settings = Settings, sources = Sources, layouts = Layouts, schedules = Schedules, screens = Screens, groups = Groups, alarms = AlarmRules, users = Users };
 
     public void Import(JsonElement doc)
     {
@@ -307,15 +308,34 @@ public class Store
             { foreach (var x in Screens) Del("screen", x.Id); Screens = scr.Deserialize<List<Screen>>(Json.Opts)!; foreach (var x in Screens) Put("screen", x.Id, x); }
             if (doc.TryGetProperty("alarms", out var al))
             { foreach (var x in AlarmRules) Del("alarm", x.Id); AlarmRules = al.Deserialize<List<AlarmRule>>(Json.Opts)!; foreach (var x in AlarmRules) Put("alarm", x.Id, x); }
+            if (doc.TryGetProperty("users", out var us) && us.ValueKind == JsonValueKind.Array)
+            {
+                // Merge by id: people in the backup come back as they were; anyone added here since stays.
+                foreach (var u in us.Deserialize<List<User>>(Json.Opts)!)
+                {
+                    if (string.IsNullOrEmpty(u.Id) || string.IsNullOrEmpty(u.Username)) continue;
+                    // Two-step secrets are sealed to the PC they were made on: on another PC that person sets it up again.
+                    if (u.TotpOn && Secrets.Unprotect(u.Totp) == null) { u.TotpOn = false; u.Totp = null; }
+                    foreach (var gone in Users.Where(x => x.Id == u.Id || string.Equals(x.Username, u.Username, StringComparison.OrdinalIgnoreCase)).ToList()) { Users.Remove(gone); Del("user", gone.Id); }
+                    Users.Add(u); Put("user", u.Id, u);
+                }
+            }
             if (doc.TryGetProperty("groups", out var gr))
             { foreach (var x in Groups) Del("group", x.Id); Groups = gr.Deserialize<List<AccessGroup>>(Json.Opts)!; foreach (var x in Groups) Put("group", x.Id, x); }
             if (doc.TryGetProperty("settings", out var st))
             {
                 // The licence and the trial belong to this PC, not to the backup.
                 var keepKey = Settings.ApiKey; var lic = Settings.LicenceKey; var trial = Settings.TrialStart;
+                // QA: so is this PC's place in central management, its own HTTPS certificate, its display outputs and the
+                // room token its engine pages use: a backup restored on another controller must not clone them.
+                var old = Settings;
                 Settings = st.Deserialize<Settings>(Json.Opts)!;
                 if (string.IsNullOrEmpty(Settings.ApiKey)) Settings.ApiKey = keepKey;
                 Settings.LicenceKey = lic; Settings.TrialStart = trial;
+                Settings.CentralUrl = old.CentralUrl; Settings.CentralToken = old.CentralToken; Settings.CentralPin = old.CentralPin;
+                Settings.CentralDevice = old.CentralDevice; Settings.CentralName = old.CentralName; Settings.CentralSite = old.CentralSite;
+                Settings.CertPassword = old.CertPassword; Settings.KnownOutputs = old.KnownOutputs; Settings.RoomToken = old.RoomToken;
+                Settings.MaintUntil = old.MaintUntil; Settings.MaintBy = old.MaintBy;
                 Put("settings", "main", Settings);
             }
         }

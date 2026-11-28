@@ -123,10 +123,22 @@ public class EngineLink : BackgroundService
                 // 1.2: remember every display output seen; one that disappears (cable out, screen dead) is reported.
                 if (msg["outputs"] is JsonArray outs)
                 {
-                    var now = outs.Select(o => OutputLabel(o)).Where(x => x.Length > 0).ToList();
-                    var st = _store.Settings; var added = now.Where(x => !st.KnownOutputs.Contains(x)).ToList();
-                    if (added.Count > 0) { st.KnownOutputs.AddRange(added); _store.SaveSettings(st); }
-                    var missing = st.KnownOutputs.Where(x => !now.Contains(x)).ToList();
+                    var now = outs.Select(o => OutputLabel(o)).Where(x => x.Length > 0).Distinct().ToList();
+                    var st = _store.Settings;
+                    // QA: Windows can renumber outputs (DISPLAY1 → DISPLAY5) after a driver update or a reboot. As long as
+                    // at least as many outputs as before are there, the new names simply become the known ones; only
+                    // fewer outputs than before counts as a display gone.
+                    var missing = new List<string>();
+                    if (now.Count >= st.KnownOutputs.Count)
+                    {
+                        if (!now.OrderBy(x => x).SequenceEqual(st.KnownOutputs.OrderBy(x => x))) { st.KnownOutputs = now; _store.SaveSettings(st); }
+                    }
+                    else
+                    {
+                        int gone = st.KnownOutputs.Count - now.Count;
+                        missing = st.KnownOutputs.Where(x => !now.Contains(x)).ToList();
+                        if (missing.Count != gone) missing = new List<string> { gone == 1 ? "1 display output" : $"{gone} display outputs" };
+                    }
                     if (!missing.SequenceEqual(_store.MissingOutputs)) { _store.MissingOutputs = missing; _store.Touch("engine"); }
                 }
                 // Several walls are placed on the engine's outputs: when the outputs change, place them again.
