@@ -64,8 +64,16 @@ public class Byom : BackgroundService
     {
         var me = new Room.Peer { Ws = ws };
         Room.Peer? old, lp;
-        lock (_lock) { old = _roomPage; _roomPage = me; lp = _laptop; }
-        if (old != null) try { await old.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "replaced", CancellationToken.None); } catch { }
+        // 1.1: one room media page only. A second one (an extra window or tab) is told to close itself, and the
+        // running one keeps its camera and microphone.
+        lock (_lock) old = _roomPage;
+        if (old != null && old.Ws.State == WebSocketState.Open)
+        {
+            await me.Post(new { type = "close", reason = "Another room media window is already running." });
+            try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "duplicate", CancellationToken.None); } catch { }
+            return;
+        }
+        lock (_lock) { _roomPage = me; lp = _laptop; }
         await me.Post(Config());
         if (lp != null) await me.Post(new { type = "laptop", name = _laptopName });
         _store.Touch("room");
@@ -140,14 +148,26 @@ public class Byom : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         await Task.Delay(4000, ct).ContinueWith(_ => { });
-        var fails = 0;
+        var fails = 0; var lastLaunch = DateTime.MinValue; var tries = 0;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                if (!S.ByomOn) { Kill(); _browserProblem = null; }
-                else if (_browser == null || _browser.HasExited)
+                var since = DateTime.UtcNow - lastLaunch;
+                if (!S.ByomOn) { Kill(); _browserProblem = null; tries = 0; }
+                else if (RoomPageOnline) { tries = 0; fails = 0; _browserProblem = null; }
+                // 1.1: start the window only when no room page is connected, give it a minute to load, and stop
+                // after three tries (Edge can hand the window to an Edge that is already open and exit at once,
+                // which used to open a new window every few seconds). Then try again every 10 minutes.
+                else if (since < TimeSpan.FromSeconds(60) || (tries >= 3 && since < TimeSpan.FromMinutes(10)))
                 {
+                    if (tries >= 3) _browserProblem = "The room media window did not start. Close any open \"Hipersign room media\" windows; Wall Pro tries again every 10 minutes.";
+                }
+                else
+                {
+                    if (tries >= 3) tries = 0;
+                    Kill();
+                    tries++; lastLaunch = DateTime.UtcNow;
                     var exe = FindBrowser();
                     if (exe == null) _browserProblem = OperatingSystem.IsWindows() ? "Microsoft Edge is not installed; the room camera and microphone need it." : "The room media window runs on Windows only.";
                     else
@@ -161,14 +181,12 @@ public class Byom : BackgroundService
                                    "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling " +
                                    (Environment.GetEnvironmentVariable("WALLPRO_BYOM_BROWSER_ARGS") ?? "");
                         _browser = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = false });
-                        _browserProblem = null;
-                        if (fails++ > 0) _store.Log(Actor.System, "Room", "Room media window restarted");
+                        if (fails++ > 0) _store.Log(Actor.System, "Room", $"Room media window started again (try {tries})");
                     }
                 }
-                else fails = 0;
             }
             catch (Exception e) { _browserProblem = "Could not start the room media window: " + e.Message; _log.LogWarning(e, "BYOM browser"); }
-            await Task.Delay(TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Max(1, fails))), ct).ContinueWith(_ => { });
+            await Task.Delay(TimeSpan.FromSeconds(5), ct).ContinueWith(_ => { });
         }
         Kill();
     }

@@ -84,14 +84,22 @@ function connect() {
   ws.onopen = () => { say('ready'); listDevices(); };
   ws.onmessage = async e => {
     const m = JSON.parse(e.data);
+    if (m.type === 'close') { closing = true; say(m.reason + ' This window can be closed.'); window.close(); return; }
     if (m.type === 'config') { const changed = m.cam !== cfg.cam || m.mic !== cfg.mic || m.speaker !== cfg.speaker; cfg = m; if (changed && laptop) start(); }
     else if (m.type === 'laptop') { laptop = m.name; say('connecting to ' + m.name); await listDevices(); start(); }
     else if (m.type === 'bye') { laptop = null; stop(); say('ready'); }
     else if (m.type === 'answer' && pc) await pc.setRemoteDescription(m.sdp);
     else if (m.type === 'ice' && pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => {});
   };
-  ws.onclose = () => { stop(); say('reconnecting…'); setTimeout(connect, 2000); };
+  ws.onclose = () => { stop(); if (closing) return; say('reconnecting…'); setTimeout(connect, 2000); };
 }
+// 1.1: only one room media window at a time on this PC. A newer copy (opened by mistake or by the browser) closes itself.
+let closing = false;
+try {
+  const bc = new BroadcastChannel('hipersign-room-media'), born = Date.now();
+  bc.onmessage = e => { if (e.data?.hello && e.data.born > born && !closing) bc.postMessage({ older: born }); else if (e.data?.older && e.data.older < born && !closing) { closing = true; try { ws && ws.close(); } catch (x) { } say('Another room media window is already running. This one can be closed.'); window.close(); } };
+  bc.postMessage({ hello: true, born });
+} catch (e) { }
 navigator.mediaDevices.addEventListener('devicechange', () => listDevices());
 connect();
 </script></body></html>
