@@ -22,7 +22,7 @@ code.k{font:12.5px ui-monospace,Consolas,monospace;background:var(--panel2);bord
 textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);resize:vertical}
 
 /* 0.3: soft KVM */
-.kvm{position:fixed;inset:0;z-index:60;background:#05070bf2;display:grid;grid-template-rows:auto 1fr}
+.kvm{position:fixed;inset:0;z-index:15000;background:#05070bf2;display:grid;grid-template-rows:auto 1fr}
 .kvmbar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
 .kvmbar .sp{flex:1}
 .kvmstage{position:relative;outline:none;overflow:hidden;cursor:crosshair;touch-action:none}
