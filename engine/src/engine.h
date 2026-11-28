@@ -85,6 +85,11 @@ struct WinDef {
     float opacity = 1.0f;
     int rotate = 0;                 // 0, 90, 180, 270 degrees clockwise
     bool flipH = false, flipV = false;  // 1.1: mirror left-right / upside down
+    // 1.2 picture controls: -100..100 (0 = unchanged), hue in degrees, gamma 0.2..3 (1 = unchanged), sharpness 0..100,
+    // and a colour key (pixels near keyColor become see-through, tolerance 0..100).
+    float bright = 0, contrast = 0, sat = 0, hue = 0, temp = 0, gamma = 1, sharp = 0;
+    bool key = false; float keyR = 0, keyG = 1, keyB = 0, keyTol = 20;
+    bool adjusted() const { return bright != 0 || contrast != 0 || sat != 0 || hue != 0 || temp != 0 || gamma != 1 || sharp > 0 || key; }
     std::string labelPos = "tl";    // 0.8: tl tc tr bl bc br
     int borderW = 0;                // 0.8: border width in wall pixels (0 = automatic)
     bool blink = false;             // 0.8: flashing border (alarms)
@@ -303,6 +308,10 @@ private:
     void drawInk(ID2D1DeviceContext* dc, float W, float H);
     bool inFade_ = false;
     void drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode);
+    // 1.2 picture controls: one effect chain per window and drawing context, built on first use.
+    struct Fx { Com<ID2D1Effect> matrix, gamma, sharpen, chroma; };
+    std::map<std::pair<ID2D1DeviceContext*, std::string>, Fx> fx_;
+    ID2D1Image* adjust(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w);
     static const SourceDef& shown(const WinDef& w);
     void drawSlate(ID2D1DeviceContext* dc, D2D1_RECT_F r, const std::wstring& big, const std::wstring& sub, bool spinner);
     void drawText(ID2D1DeviceContext* dc, const std::wstring& t, D2D1_RECT_F r, float size, D2D1_COLOR_F c, bool bold, DWRITE_TEXT_ALIGNMENT al, DWRITE_PARAGRAPH_ALIGNMENT pal);

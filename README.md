@@ -225,6 +225,11 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   on the Displays page, sends an alert, and can start an alarm; "Forget missing displays" accepts a screen taken
   away on purpose.
 
+- **1.2 picture controls per window** (window settings → Picture): brightness, contrast, saturation, hue, colour
+  temperature, gamma and sharpness, and a colour key (green screen) with tolerance; "Back to normal" resets them.
+  The engine applies them on the graphics card with Direct2D effects (sharpness and the colour key need Windows 10
+  or later). Window fields `bright`, `contrast`, `sat`, `hue`, `temp`, `gamma`, `sharp`, `key`, `keyTol`.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

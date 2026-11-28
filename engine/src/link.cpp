@@ -153,6 +153,15 @@ Scene parseScene(const json& j) {
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
             { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }
             d.flipH = w.value("flipH", false); d.flipV = w.value("flipV", false);
+            auto cl = [](double v, double lo, double hi) { return float(std::max(lo, std::min(hi, v))); };
+            d.bright = cl(num(w, "bright", 0), -100, 100); d.contrast = cl(num(w, "contrast", 0), -100, 100);
+            d.sat = cl(num(w, "sat", 0), -100, 100); d.hue = cl(num(w, "hue", 0), -180, 180); d.temp = cl(num(w, "temp", 0), -100, 100);
+            d.gamma = cl(num(w, "gamma", 1), 0.2, 3); d.sharp = cl(num(w, "sharp", 0), 0, 100);
+            if (auto k = str(w, "key"); k.size() == 7 && k[0] == '#') {
+                unsigned v = unsigned(strtoul(k.c_str() + 1, nullptr, 16));
+                d.key = true; d.keyR = ((v >> 16) & 255) / 255.f; d.keyG = ((v >> 8) & 255) / 255.f; d.keyB = (v & 255) / 255.f;
+                d.keyTol = cl(num(w, "keyTol", 20), 0, 100);
+            }
             if (auto p = str(w, "labelPos"); p == "tc" || p == "tr" || p == "bl" || p == "bc" || p == "br") d.labelPos = p;
             d.borderW = std::max(0, std::min(60, int(num(w, "borderW", 0))));
             d.blink = w.value("blink", false);

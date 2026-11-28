@@ -361,3 +361,4 @@ details.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;bac
 details.more .menu button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px;cursor:pointer;font:inherit;color:inherit;white-space:nowrap}
 details.more .menu button:hover{background:var(--panel2)}
 .card h3.lh{display:flex;align-items:center;gap:6px;justify-content:flex-start}.card h3.lh .ln{flex:1;min-width:0}
+details.grp.pic>summary{cursor:pointer;list-style:none}details.grp.pic>summary::-webkit-details-marker{display:none}details.grp.pic>summary h4::before{content:'▸ ';color:var(--muted)}details.grp.pic[open]>summary h4::before{content:'▾ '}

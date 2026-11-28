@@ -68,6 +68,7 @@ bool Renderer::init(HWND hwnd) {
     D2D1_FACTORY_OPTIONS fo{}; fo.debugLevel = D2D1_DEBUG_LEVEL_NONE;
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, reinterpret_cast<void**>(d2f_.put())))) return false;
     if (FAILED(d2f_->CreateDevice(dxdev.get(), d2dev_.put()))) return false;
+    fx_.clear();   // 1.2: effects belong to the old drawing contexts
     if (FAILED(d2dev_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc_.put()))) return false;
     dc_->SetDpi(96, 96);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_.put()));
@@ -232,6 +233,7 @@ std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const s
         sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
         if (!f2 || FAILED(f2->CreateSwapChainForHwnd(s->dev.get(), hwnd, &sd, nullptr, nullptr, s->swap.put()))) { logLine("Second graphics card: no swap chain"); continue; }
         f2->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+        fx_.clear();
         if (FAILED(d2f_->CreateDevice(dxdev.get(), s->d2dev.put())) || FAILED(s->d2dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, s->dc.put()))) continue;
         s->dc->SetDpi(96, 96);
         s->dc->CreateSolidColorBrush(kWhite, s->brush.put());
@@ -466,6 +468,89 @@ void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
     }
 }
 
+// 1.2 picture controls. Brightness, contrast, saturation, hue and colour temperature are one colour matrix; gamma,
+// sharpening and the colour key are further Direct2D effects (sharpen and chroma key need Windows 10 or later).
+namespace {
+const CLSID kSharpen = {0xC9B887CB, 0xC5FF, 0x4DC5, {0x97, 0x79, 0x27, 0x3D, 0xCF, 0x41, 0x7C, 0x7D}};
+const CLSID kChromaKey = {0x74C01F5B, 0x2A0D, 0x408C, {0x88, 0xE2, 0xC7, 0xA3, 0xC7, 0x19, 0x77, 0x42}};
+const CLSID kColorMatrix = {0x921F03D6, 0x641C, 0x47DF, {0x85, 0x2D, 0xB4, 0xBB, 0x61, 0x53, 0xAE, 0x11}};
+const CLSID kGammaTransfer = {0x90866FCD, 0x488E, 0x454B, {0xAF, 0x06, 0xE5, 0x04, 0x1B, 0x66, 0xC3, 0x6C}};
+struct Aff { float m[4][4]; float o[4]; };   // row vector: out = in * m + o (RGBA)
+Aff ident() { Aff a{}; for (int i = 0; i < 4; ++i) a.m[i][i] = 1; return a; }
+Aff then(const Aff& a, const Aff& b) {      // first a, then b
+    Aff r{};
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) { float s = 0; for (int k = 0; k < 4; ++k) s += a.m[i][k] * b.m[k][j]; r.m[i][j] = s; }
+    for (int j = 0; j < 4; ++j) { float s = b.o[j]; for (int k = 0; k < 4; ++k) s += a.o[k] * b.m[k][j]; r.o[j] = s; }
+    return r;
+}
+}
+
+ID2D1Image* Renderer::adjust(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w) {
+    Fx& f = fx_[{dc, w.id}];
+    ID2D1Image* img = bmp;
+    // Colour matrix: temperature, saturation, hue, contrast, brightness.
+    if (w.bright != 0 || w.contrast != 0 || w.sat != 0 || w.hue != 0 || w.temp != 0) {
+        if (!f.matrix && FAILED(dc->CreateEffect(kColorMatrix, f.matrix.put()))) f.matrix.reset();
+        if (f.matrix) {
+            Aff a = ident();
+            if (w.temp != 0) { Aff t = ident(); t.m[0][0] = 1 + w.temp / 400.f; t.m[2][2] = 1 - w.temp / 400.f; a = then(a, t); }
+            if (w.sat != 0) {
+                const float s = 1 + w.sat / 100.f, lr = 0.2126f, lg = 0.7152f, lb = 0.0722f; Aff t = ident();
+                const float L[3] = {lr, lg, lb};
+                for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) t.m[i][j] = (1 - s) * L[i] + (i == j ? s : 0);
+                a = then(a, t);
+            }
+            if (w.hue != 0) {
+                const float rad = w.hue * 3.14159265f / 180.f, c = std::cos(rad), s = std::sin(rad); Aff t = ident();
+                // Rotation about the grey axis (luminance-preserving approximation, as in the SVG feColorMatrix hueRotate).
+                const float M[3][3] = {{0.213f + c * 0.787f - s * 0.213f, 0.213f - c * 0.213f + s * 0.143f, 0.213f - c * 0.213f - s * 0.787f},
+                                       {0.715f - c * 0.715f - s * 0.715f, 0.715f + c * 0.285f + s * 0.140f, 0.715f - c * 0.715f + s * 0.715f},
+                                       {0.072f - c * 0.072f + s * 0.928f, 0.072f - c * 0.072f - s * 0.283f, 0.072f + c * 0.928f + s * 0.072f}};
+                for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) t.m[i][j] = M[i][j];
+                a = then(a, t);
+            }
+            if (w.contrast != 0) { const float k = 1 + w.contrast / 100.f; Aff t = ident(); for (int i = 0; i < 3; ++i) { t.m[i][i] = k; t.o[i] = 0.5f * (1 - k); } a = then(a, t); }
+            if (w.bright != 0) { Aff t = ident(); for (int i = 0; i < 3; ++i) t.o[i] = w.bright / 200.f; a = then(a, t); }
+            D2D1_MATRIX_5X4_F m;
+            for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) m.m[i][j] = a.m[i][j];
+            for (int j = 0; j < 4; ++j) m.m[4][j] = a.o[j];
+            f.matrix->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
+            f.matrix->SetValue(D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT, TRUE);
+            f.matrix->SetInput(0, img);
+            f.matrix->GetOutput(&img); img->Release();   // the effect keeps its output alive
+        }
+    }
+    if (w.gamma != 1) {
+        if (!f.gamma && FAILED(dc->CreateEffect(kGammaTransfer, f.gamma.put()))) f.gamma.reset();
+        if (f.gamma) {
+            const float e = 1.f / w.gamma;
+            f.gamma->SetValue(D2D1_GAMMATRANSFER_PROP_RED_EXPONENT, e); f.gamma->SetValue(D2D1_GAMMATRANSFER_PROP_GREEN_EXPONENT, e);
+            f.gamma->SetValue(D2D1_GAMMATRANSFER_PROP_BLUE_EXPONENT, e); f.gamma->SetValue(D2D1_GAMMATRANSFER_PROP_ALPHA_DISABLE, TRUE);
+            f.gamma->SetInput(0, img); f.gamma->GetOutput(&img); img->Release();
+        }
+    }
+    if (w.sharp > 0) {
+        if (!f.sharpen && FAILED(dc->CreateEffect(kSharpen, f.sharpen.put()))) f.sharpen.reset();
+        if (f.sharpen) {
+            f.sharpen->SetValue(0, w.sharp / 10.f);    // D2D1_SHARPEN_PROP_SHARPNESS 0..10
+            f.sharpen->SetValue(1, 0.f);               // D2D1_SHARPEN_PROP_THRESHOLD
+            f.sharpen->SetInput(0, img); f.sharpen->GetOutput(&img); img->Release();
+        }
+    }
+    if (w.key) {
+        if (!f.chroma && FAILED(dc->CreateEffect(kChromaKey, f.chroma.put()))) f.chroma.reset();
+        if (f.chroma) {
+            const D2D1_VECTOR_3F col = {w.keyR, w.keyG, w.keyB};
+            f.chroma->SetValue(0, col);                      // D2D1_CHROMAKEY_PROP_COLOR
+            f.chroma->SetValue(1, w.keyTol / 100.f);         // TOLERANCE
+            f.chroma->SetValue(2, FALSE);                    // INVERT_ALPHA
+            f.chroma->SetValue(3, TRUE);                     // FEATHER
+            f.chroma->SetInput(0, img); f.chroma->GetOutput(&img); img->Release();
+        }
+    }
+    return img;
+}
+
 // Draws a picture into the window: stretched, fitted with bars, or filling the window and cropped.
 void Renderer::drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode) {
     D2D1_SIZE_F bs = bmp->GetSize();
@@ -481,6 +566,18 @@ void Renderer::drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const
         const float k = std::max(rw / sw, rh / sh), vw = rw / k, vh = rh / k;
         const float cx = (src.left + src.right) / 2, cy = (src.top + src.bottom) / 2;
         src = D2D1::RectF(cx - vw / 2, cy - vh / 2, cx + vw / 2, cy + vh / 2);
+    }
+    if (w.adjusted() && sw > 0 && sh > 0) {
+        if (ID2D1Image* img = adjust(dc, bmp, w); img != bmp) {
+            // Effects are drawn 1:1: scale the source rectangle onto the window with the transform.
+            D2D1_MATRIX_3X2_F t0; dc->GetTransform(&t0);
+            dc->SetTransform(D2D1::Matrix3x2F::Translation(-src.left, -src.top) * D2D1::Matrix3x2F::Scale((dst.right - dst.left) / sw, (dst.bottom - dst.top) / sh) *
+                             D2D1::Matrix3x2F::Translation(dst.left, dst.top) * t0);
+            const D2D1_POINT_2F at = D2D1::Point2F(src.left, src.top);
+            dc->DrawImage(img, &at, &src, mode, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            dc->SetTransform(t0);
+            return;
+        }
     }
     dc->DrawBitmap(bmp, &dst, 1.0f, mode, &src, nullptr);
 }

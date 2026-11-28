@@ -435,6 +435,19 @@ Write-Host ("missing displays: {0}" -f (@($st12.missingOutputs) -join ', '))
 $fr = Invoke-RestMethod -Method Post "$base/api/alarms" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke frozen'; trigger = 'frozen'; source = $web.id; secs = 5; notify = $false; screensOn = $false } | ConvertTo-Json)
 Invoke-RestMethod -Method Delete "$base/api/alarms/$($fr.id)" -WebSession $s | Out-Null
 
+Write-Host "=== 1.2: picture controls"
+$winsP = @(
+  @{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; label = 'As is' },
+  @{ src = 'p-bars'; x = 1920; y = 0; w = 1920; h = 1080; z = 2; cap = $true; label = 'Grey, brighter, gamma'; sat = -100; bright = 30; gamma = 1.4 },
+  @{ src = 'p-bars'; x = 0; y = 1080; w = 1920; h = 1080; z = 3; cap = $true; label = 'Hue 120, contrast, warm'; hue = 120; contrast = 40; temp = 60; sharp = 50 },
+  @{ src = 'p-bars'; x = 1920; y = 1080; w = 1920; h = 1080; z = 4; cap = $true; label = 'Green key'; key = '#00ff00'; keyTol = 30 }
+)
+$layP = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 1.2 picture'; desc = ''; bg = '#802080'; wins = $winsP } | ConvertTo-Json -Depth 5)
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $layP.id } | ConvertTo-Json) | Out-Null
+Start-Sleep -Seconds 4
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-17-picture-controls.jpg
+Write-Host ("picture controls saved: sat={0} bright={1} gamma={2} key={3}" -f $layP.wins[1].sat, $layP.wins[1].bright, $layP.wins[1].gamma, $layP.wins[3].key)
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

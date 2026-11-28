@@ -538,6 +538,18 @@ function select(id, add) {
   renderProps(); renderTools();
 }
 document.addEventListener('focusout', () => setTimeout(() => { if (U.redrawLater && !document.activeElement?.matches('select,textarea,input')) { U.redrawLater = false; render(); } }, 0));
+// 1.2 picture controls per window.
+const PIC = [['bright', 'Brightness', -100, 100], ['contrast', 'Contrast', -100, 100], ['sat', 'Saturation', -100, 100], ['hue', 'Hue', -180, 180],
+  ['temp', 'Colour temperature', -100, 100], ['gamma', 'Gamma', 20, 300], ['sharp', 'Sharpness', 0, 100]];
+const picVal = (k, v) => k === 'gamma' ? (v / 100).toFixed(2) : k === 'hue' ? v + '°' : k === 'temp' ? (v > 0 ? 'warmer ' + v : v < 0 ? 'cooler ' + -v : '0') : (v > 0 && k !== 'sharp' ? '+' + v : '' + v);
+function picGroup(w) {
+  const changed = PIC.some(([k]) => k === 'gamma' ? (w.gamma ?? 1) !== 1 : (w[k] || 0) !== 0) || !!w.key;
+  return `<details class="grp pic"${changed ? ' open' : ''}><summary><h4 style="display:inline">Picture${changed ? ' <span class="pill">Adjusted</span>' : ''}</h4></summary>
+  ${PIC.map(([k, lb, lo, hi]) => { const v = k === 'gamma' ? Math.round((w.gamma ?? 1) * 100) : (w[k] || 0); return `<label class="f"><span>${lb} <b id="pqv_${k}">${picVal(k, v)}</b></span><input type="range" id="pq_${k}" min="${lo}" max="${hi}" step="1" value="${v}"></label>`; }).join('')}
+  <label class="ck"><input type="checkbox" id="pqKey"${w.key ? ' checked' : ''}>Colour key (green screen): this colour becomes see-through</label>
+  <div class="row"><input type="color" id="pqKc" value="${esc(w.key || '#00ff00')}" aria-label="Key colour" style="width:60px"><label class="f" style="flex:1"><span>Tolerance <b id="pqKtv">${w.keyTol ?? 20}</b></span><input type="range" id="pqKt" min="0" max="100" value="${w.keyTol ?? 20}"></label></div>
+  <div class="row"><button type="button" class="btn sm" id="pqReset">Back to normal</button></div></details>`;
+}
 function renderProps(force) {
   const p = $('#props'); if (!p) return;
   // 1.1: never rebuild the panel under someone who is choosing in a list or typing in it (it would close the list);
@@ -588,6 +600,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
   <div class="row"><label class="ck"><input type="checkbox" id="pFh"${w.flipH ? ' checked' : ''}>Mirror left-right</label><label class="ck"><input type="checkbox" id="pFv"${w.flipV ? ' checked' : ''}>Upside down</label></div>
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label></div>
+  ${picGroup(w)}
   <div class="grp"><h4>Label</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show a label on the wall</label>
   <label class="f"><span>Text (empty = the source's name)</span><input type="text" id="pLt" maxlength="80" value="${esc(w.label || '')}" placeholder="${esc(src(w.src)?.name || '')}"></label>
   <label class="f"><span>Position</span><select id="pLp">${LABEL_POS.map(([k, lb]) => `<option value="${k}"${(w.labelPos || 'tl') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label></div>
@@ -614,6 +627,13 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pLk').onchange = e => { fresh(); pushHist(); w.locked = e.target.checked; renderStage(); renderProps(); commit(`${w.locked ? 'Locked' : 'Unlocked'} ${winName(w)}`); };
   ['pX', 'pY', 'pW', 'pH'].forEach(id => { if (w.locked) $('#' + id).disabled = true; });
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
+  // 1.2 picture controls: the value shows while dragging; the wall changes when the slider is let go.
+  PIC.forEach(([k, lb]) => { const el = $('#pq_' + k); if (!el) return; el.oninput = () => { $('#pqv_' + k).textContent = picVal(k, +el.value); }; el.onchange = () => upd(() => w[k] = k === 'gamma' ? +el.value / 100 : +el.value, `${lb} of ${winName(w)}: ${picVal(k, +el.value)}`); });
+  $('#pqKey').onchange = e => upd(() => w.key = e.target.checked ? $('#pqKc').value : null, `${e.target.checked ? 'Colour key on' : 'Colour key off'} for ${winName(w)}`);
+  $('#pqKc').onchange = e => { if ($('#pqKey').checked) upd(() => w.key = e.target.value, `Key colour of ${winName(w)}: ${e.target.value}`); };
+  $('#pqKt').oninput = e => { $('#pqKtv').textContent = e.target.value; };
+  $('#pqKt').onchange = e => upd(() => w.keyTol = +e.target.value, `Key tolerance of ${winName(w)}: ${e.target.value}`);
+  $('#pqReset').onclick = () => upd(() => { w.bright = w.contrast = w.sat = w.hue = w.temp = w.sharp = 0; w.gamma = 1; w.key = null; }, `Picture of ${winName(w)} back to normal`);
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
 }

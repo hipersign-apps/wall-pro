@@ -134,6 +134,17 @@ public class Win
     /// <summary>1.1 editor: a locked window cannot be moved, resized or removed; windows with the same group move together.</summary>
     public bool Locked { get; set; }
     public string? Group { get; set; }
+    /// <summary>1.2 picture controls: -100..100 (0 = as is), hue -180..180 degrees, gamma 0.2..3 (1 = as is),
+    /// sharpness 0..100, and a colour key (#rrggbb, null = off) with its tolerance 0..100.</summary>
+    public int Bright { get; set; }
+    public int Contrast { get; set; }
+    public int Sat { get; set; }
+    public int Hue { get; set; }
+    public int Temp { get; set; }
+    public double Gamma { get; set; } = 1;
+    public int Sharp { get; set; }
+    public string? Key { get; set; }
+    public int KeyTol { get; set; } = 20;
     /// <summary>0.8: label text shown when Cap is on (empty = the source's name).</summary>
     public string Label { get; set; } = "";
     /// <summary>0.8: where the label sits: tl tc tr bl bc br.</summary>

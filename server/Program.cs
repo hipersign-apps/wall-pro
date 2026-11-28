@@ -280,6 +280,10 @@ static void Norm(Win w, Wall wall)
     if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
     w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
     w.Rotate = ((w.Rotate % 360) + 360) % 360 is var r && r is 90 or 180 or 270 ? r : 0;
+    w.Bright = Math.Clamp(w.Bright, -100, 100); w.Contrast = Math.Clamp(w.Contrast, -100, 100); w.Sat = Math.Clamp(w.Sat, -100, 100);
+    w.Hue = Math.Clamp(w.Hue, -180, 180); w.Temp = Math.Clamp(w.Temp, -100, 100); w.Sharp = Math.Clamp(w.Sharp, 0, 100);
+    w.Gamma = w.Gamma <= 0 ? 1 : Math.Round(Math.Clamp(w.Gamma, 0.2, 3), 2); w.KeyTol = Math.Clamp(w.KeyTol, 0, 100);
+    if (w.Key != null && !System.Text.RegularExpressions.Regex.IsMatch(w.Key, "^#[0-9a-fA-F]{6}$")) w.Key = null;
     if (w.Group is { } g) w.Group = g.Length == 0 ? null : g[..Math.Min(40, g.Length)];
 }
 /// <summary>Crop as % trimmed from each side. Up to 8x zoom: at least 12% of the picture stays, both ways.</summary>
