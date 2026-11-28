@@ -29,6 +29,8 @@ public class Commands
         "  PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT [speed 0.1-1]   move an ONVIF camera until STOP\n" +
         "  PTZ <source> STOP | HOME | PRESET <name or number>\n" +
         "  VIDEO <source> RESTART|PAUSE|PLAY    play a video again from the start, pause it or play on\n" +
+        "  WEB <source> RELOAD|HARD|HOME|BACK|FORWARD|PAUSE|RESUME|TOP|BOTTOM|ZOOMIN|ZOOMOUT|ZOOMRESET\n" +
+        "  WEB <source> ZOOM <25-400> | SCROLL <pixels, minus is up> | OPEN <https://address>   web page controls\n" +
         "  EDID?                                  outputs and capture inputs with their EDID\n" +
         "  EDID LOCK|UNLOCK                       lock (or unlock) the EDID on every connected NVIDIA output\n" +
         "  EDID INPUT <n> <preset>|RESTORE        e.g. EDID INPUT 1 1080p60 (presets: 1080p60 1080p50 720p60 1200p60 1440p60 4k30 4k60)\n" +
@@ -145,6 +147,22 @@ public class Commands
                 if (!_link.Input(s, doc.RootElement.Clone())) return "ERR EngineNotConnected";
                 _store.Log(who, "Control", $"Video {s.Name}: {act}");
                 return $"OK VIDEO {s.Name} {act.ToUpperInvariant()}";
+            }
+            case "WEB":
+            {
+                const string use = "ERR Usage: WEB <source> RELOAD|HARD|HOME|BACK|FORWARD|PAUSE|RESUME|TOP|BOTTOM|ZOOMIN|ZOOMOUT|ZOOMRESET|ZOOM <n>|SCROLL <n>|OPEN <url>";
+                if (args.Count < 2) return use;
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase) || x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{args[0]}\"";
+                if (s.Type != SourceTypes.Web) return "ERR NotWebPage";
+                var act = args[1].ToLowerInvariant();
+                int? n = args.Count > 2 && int.TryParse(args[2], out var v) ? v : null;
+                var ev = WebControl.Make(act, n, args.Count > 2 ? args[2] : null, out var why, out var what);
+                if (ev == null) return why.Length > 0 ? "ERR " + why : use;
+                using var doc = System.Text.Json.JsonDocument.Parse("[" + ev + "]");
+                if (!_link.Input(s, doc.RootElement.Clone())) return "ERR EngineNotConnected";
+                _store.Log(who, "Control", $"Web page {s.Name}: {what}");
+                return $"OK WEB {s.Name} {act.ToUpperInvariant()}";
             }
             case "PTZ":
             {

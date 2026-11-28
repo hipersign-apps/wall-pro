@@ -273,12 +273,29 @@ function thumbTile(s, big) {
   const u = U.thumbs !== false && THUMBS[s.id];
   return `<span class="tile lt${big ? ' xl' : ''}${u ? ' has' : ''}" data-th="${esc(s.id)}" style="background:${TCOL[s.type]}"${big ? ' title="Click for a bigger live picture"' : ''}>${u ? `<img src="${u}" alt="">` : ''}<b>${TSHORT[s.type]}</b></span>`;
 }
+// 1.1 web page controls: the same row in the source preview, the bigger preview and a window's settings.
+function webCtl(s) {
+  if (s.type !== 'web' || !can(1)) return '';
+  const b = (a, t, l) => `<button class="btn sm" data-web="${a}" data-id="${esc(s.id)}" title="${t}" aria-label="${t}">${l}</button>`;
+  return `<div class="wctl"><div class="row vctl">${b('reload', 'Refresh', '⟳')}${b('hard', 'Hard refresh (clears the cache)', '⟳!')}${b('home', 'Back to its own address', '⌂')}${b('back', 'Back', '←')}${b('forward', 'Forward', '→')}</div>
+  <div class="row vctl">${b('zoomout', 'Zoom out', '−')}${b('zoomreset', 'Reset zoom', '100%')}${b('zoomin', 'Zoom in', '+')}${s.reload ? '<i class="vsep"></i>' + b('pause', 'Pause auto-refresh', '❚❚') + b('resume', 'Resume auto-refresh', '▶') : ''}</div>
+  <div class="row vctl">${b('top', 'Scroll to the top', '⤒')}${b('up', 'Scroll up', '↑')}${b('down', 'Scroll down', '↓')}${b('bottom', 'Scroll to the bottom', '⤓')}${b('open', 'Show another address for now', 'Open…')}</div></div>`;
+}
+document.addEventListener('click', async e => {
+  const v = e.target.closest('[data-web]'); if (!v) return;
+  const id = v.dataset.id, s = src(id), a = v.dataset.web;
+  const send = async (body, msg) => { try { await api('POST', `/api/sources/${encodeURIComponent(id)}/web`, body); toast(`${s ? s.name : 'Web page'}: ${msg}`); } catch (err) { fail(err); } };
+  if (a === 'up' || a === 'down') return send({ action: 'scroll', dy: (a === 'up' ? -1 : 1) * Math.round((s?.height || 1080) * 0.8) }, a === 'up' ? 'scrolled up' : 'scrolled down');
+  if (a === 'open') return modal('Show another address', `<p class="muted" style="margin:0 0 8px">Shown in this source until Home, a refresh of the saved address, or the next time the source starts. The saved address does not change.</p><label class="f"><span>Address</span><input type="url" id="wOpen" placeholder="https://" value="${esc(s?.addr || '')}"></label>`,
+    async () => { await api('POST', `/api/sources/${encodeURIComponent(id)}/web`, { action: 'open', url: $('#wOpen').value.trim() }); toast('Showing the new address'); }, 'Show');
+  send({ action: a }, v.getAttribute('aria-label').toLowerCase());
+});
 // Wall page: the source list; Sources page: the table. Only tiles that are on screen are refreshed.
 // A bigger live picture of one source in a window, refreshed every second while it is open.
 function bigPreview(id) {
   const s = D.sources.find(x => x.id === id); if (!s) return;
   modal(s.name, `<div class="pvpic big"><img id="bpImg" alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
-    <div class="row"><span class="muted small">${esc(s.typeLabel)}${s.fmt ? ' · ' + esc(s.fmt) : ''}</span><span class="sp"></span>${s.type === 'media' && can(1) ? `<button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button>` : ''}</div>`, null);
+    <div class="row"><span class="muted small">${esc(s.typeLabel)}${s.fmt ? ' · ' + esc(s.fmt) : ''}</span><span class="sp"></span>${s.type === 'media' && can(1) ? `<button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button>` : ''}</div>${webCtl(s)}`, null);
   let busy = false;
   const tick = async () => {
     const im = $('#bpImg'); if (!im) return clearInterval(it); if (busy || document.hidden) return; busy = true;
@@ -380,7 +397,7 @@ function renderPv() {
   const keep = $('#pvImg') && $('#pvImg').dataset.id === s.id ? $('#pvImg').dataset.u : (THUMBS[s.id] || '');
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
     <div class="pvpic${keep ? ' has' : ''}"><img id="pvImg" data-id="${esc(s.id)}"${keep ? ` src="${keep}" data-u="${keep}"` : ''} alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
-    ${s.type === 'media' && can(1) ? `<div class="row vctl"><button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}
+    ${s.type === 'media' && can(1) ? `<div class="row vctl"><button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}${webCtl(s)}
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
@@ -470,6 +487,7 @@ function renderProps() {
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
   <div class="row"><button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
   <div class="row"><label class="ck"><input type="checkbox" id="pLk"${w.locked ? ' checked' : ''}>Locked (cannot be moved, resized or removed)</label></div>${w.group ? '<div class="row"><span class="muted small">In a group: moves with its group.</span><button class="btn sm" data-act="ungroup">Ungroup</button></div>' : ''}</div>
+${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${webCtl(src(w.src))}<p class="muted small" style="margin:0">${esc(src(w.src).fmt || '')}</p></div>` : ''}
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
   <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>

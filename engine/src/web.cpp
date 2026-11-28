@@ -76,6 +76,19 @@ struct WebState {
     std::mutex inMu;
     std::vector<std::pair<std::wstring, std::wstring>> cdp;
     double navAt = 0, lastReload = 0, lastShot = 0;
+    // 1.1 page controls from the console: refresh, home, back, zoom, scroll, open another address.
+    std::vector<json> acts;                 // under inMu
+    std::atomic<int> zoom{100};             // current zoom in %, read by the mouse mapping
+    bool reloadPaused = false;
+    std::string title, url;                 // web thread only
+    std::string info(int w, int h) const {
+        std::string s = std::to_string(w) + "\xC3\x97" + std::to_string(h);
+        if (!title.empty()) s += " \xC2\xB7 " + title.substr(0, 80);
+        if (!url.empty() && url != def.uri) s += " \xC2\xB7 away from home: " + url.substr(0, 120);
+        if (zoom != def.zoom) s += " \xC2\xB7 zoom " + std::to_string(int(zoom)) + "%";
+        if (reloadPaused && def.reload > 0) s += " \xC2\xB7 auto-refresh paused";
+        return s;
+    }
 };
 
 class WebHost {
@@ -180,7 +193,8 @@ private:
         RECT b{0, 0, w, h};
         s.ctl->put_Bounds(b);
         s.ctl->put_IsVisible(TRUE);
-        s.ctl->put_ZoomFactor(std::max(0.25, std::min(4.0, s.def.zoom / 100.0)));
+        s.zoom = std::max(25, std::min(400, s.def.zoom));
+        s.ctl->put_ZoomFactor(s.zoom / 100.0);
         if (FAILED(s.ctl->get_CoreWebView2(&s.wv)) || !s.wv) { s.fs.set("error", "Browser unavailable"); return; }
         ICoreWebView2Settings* st = nullptr;
         if (SUCCEEDED(s.wv->get_Settings(&st)) && st) {
@@ -198,6 +212,12 @@ private:
             cb<ICoreWebView2NavigationCompletedEventHandler, HRESULT(ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*)>(
                 IID_ICoreWebView2NavigationCompletedEventHandler, [sp](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
                     BOOL ok = FALSE; a->get_IsSuccess(&ok);
+                    if (sp->wv) {
+                        LPWSTR u = nullptr, t = nullptr;
+                        if (SUCCEEDED(sp->wv->get_Source(&u)) && u) { sp->url = narrow(u); CoTaskMemFree(u); }
+                        if (SUCCEEDED(sp->wv->get_DocumentTitle(&t)) && t) { sp->title = narrow(t); CoTaskMemFree(t); }
+                        if (sp->url == "about:blank") sp->url.clear();
+                    }
                     if (!ok) {
                         COREWEBVIEW2_WEB_ERROR_STATUS e = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN; a->get_WebErrorStatus(&e);
                         sp->fs.set("error", "Page did not load (error " + std::to_string(int(e)) + ")");
@@ -221,7 +241,7 @@ private:
                             std::vector<uint8_t> px; int w = 0, h = 0;
                             if (decodeJpeg(bytes.data(), bytes.size(), px, w, h)) {
                                 sp->fs.put(px.data(), w, h, w * 4);
-                                sp->fs.set("playing", std::to_string(w) + "\xC3\x97" + std::to_string(h));
+                                sp->fs.set("playing", sp->info(w, h));
                                 sp->screencast = true;
                             }
                         } catch (...) {}
@@ -246,7 +266,12 @@ private:
             if (SUCCEEDED(s.wv->QueryInterface(IID_ICoreWebView2_8, reinterpret_cast<void**>(&w8))) && w8) { w8->put_IsMuted(mute ? TRUE : FALSE); w8->Release(); }
             s.applied = true; s.appliedMute = mute;
         }
-        if (s.def.reload > 0 && t - s.lastReload >= s.def.reload) { s.wv->Reload(); s.lastReload = t; }
+        if (s.def.reload > 0 && !s.reloadPaused && t - s.lastReload >= s.def.reload) { s.wv->Reload(); s.lastReload = t; }
+        {
+            std::vector<json> q;
+            { std::lock_guard<std::mutex> g(s.inMu); q.swap(s.acts); }
+            for (auto& a : q) act(self, a, t);
+        }
         {
             std::vector<std::pair<std::wstring, std::wstring>> q;
             { std::lock_guard<std::mutex> g(s.inMu); q.swap(s.cdp); }
@@ -270,7 +295,7 @@ private:
                             std::vector<uint8_t> px; int w = 0, h = 0;
                             if (p && decodeJpeg(p, size_t(st.cbSize.QuadPart), px, w, h)) {
                                 sp->fs.put(px.data(), w, h, w * 4);
-                                if (sp->fs.state() != "error") sp->fs.set("playing", std::to_string(w) + "\xC3\x97" + std::to_string(h));
+                                if (sp->fs.state() != "error") sp->fs.set("playing", sp->info(w, h));
                             }
                             GlobalUnlock(hg);
                         }
@@ -279,6 +304,43 @@ private:
                     return S_OK;
                 }));
             if (FAILED(hr)) { s.capturing = false; stm->Release(); }
+        }
+    }
+
+    // One page control from the console. Runs on the web thread.
+    void act(const std::shared_ptr<WebState>& self, const json& a, double t) {
+        WebState& s = *self;
+        const std::string k = a.value("do", "");
+        auto setZoom = [&](int z) { s.zoom = std::max(25, std::min(400, z)); s.ctl->put_ZoomFactor(s.zoom / 100.0); };
+        auto js = [&](const std::string& code) { s.wv->ExecuteScript(widen(code).c_str(), nullptr); };
+        if (k == "reload") { s.wv->Reload(); s.lastReload = t; }
+        else if (k == "hard") {
+            // Empty this browser's cache first, then load the page again from the network.
+            std::shared_ptr<WebState> sp = self;
+            HRESULT hr = s.wv->CallDevToolsProtocolMethod(L"Network.clearBrowserCache", L"{}",
+                cb<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT(HRESULT, LPCWSTR)>(
+                    IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, [sp](HRESULT, LPCWSTR) -> HRESULT {
+                        if (sp->wv && !sp->gone) sp->wv->CallDevToolsProtocolMethod(L"Page.reload", L"{\"ignoreCache\":true}", nullptr);
+                        return S_OK;
+                    }));
+            if (FAILED(hr)) s.wv->Reload();
+            s.lastReload = t;
+        }
+        else if (k == "home") { s.wv->Navigate(widen(s.def.uri).c_str()); s.navAt = s.lastReload = t; s.screencast = false; }
+        else if (k == "back") s.wv->GoBack();
+        else if (k == "forward") s.wv->GoForward();
+        else if (k == "pause") s.reloadPaused = true;
+        else if (k == "resume") { s.reloadPaused = false; s.lastReload = t; }
+        else if (k == "zoomin") setZoom(int(s.zoom) + 10);
+        else if (k == "zoomout") setZoom(int(s.zoom) - 10);
+        else if (k == "zoomreset") setZoom(s.def.zoom);
+        else if (k == "zoom") setZoom(a.value("zoom", 100));
+        else if (k == "top") js("window.scrollTo({top:0,behavior:'smooth'})");
+        else if (k == "bottom") js("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'})");
+        else if (k == "scroll") js("window.scrollBy({top:" + std::to_string(std::max(-20000, std::min(20000, a.value("dy", 0)))) + ",behavior:'smooth'})");
+        else if (k == "open") {
+            const std::string u = a.value("url", "");
+            if (u.rfind("http://", 0) == 0 || u.rfind("https://", 0) == 0) { s.wv->Navigate(widen(u).c_str()); s.navAt = s.lastReload = t; s.screencast = false; }
         }
     }
 
@@ -313,7 +375,12 @@ public:
     // Mouse and keyboard through the DevTools Input domain, in CSS pixels of the page.
     void input(const json& ev) override {
         const SourceDef& d = st_->def;
-        const double z = std::max(25, d.zoom) / 100.0;
+        if (ev.value("k", "") == "web") {   // 1.1 page control, carried out on the web thread
+            std::lock_guard<std::mutex> g(st_->inMu);
+            if (st_->acts.size() < 64) st_->acts.push_back(ev);
+            return;
+        }
+        const double z = std::max(25, int(st_->zoom)) / 100.0;
         const double x = std::max(0.0, std::min(1.0, ev.value("x", 0.0))) * d.width / z, y = std::max(0.0, std::min(1.0, ev.value("y", 0.0))) * d.height / z;
         const int mods = ev.value("mods", 0);
         const std::string k = ev.value("k", "");

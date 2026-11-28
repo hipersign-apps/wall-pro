@@ -191,6 +191,12 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   together; lock windows so they cannot be moved, resized or removed; mirror a picture left-right or upside down.
   Keyboard: Ctrl+Z/Y, Ctrl+C/V/X/D, Ctrl+A, Ctrl+G (Shift to ungroup), Ctrl+L, Delete, arrows.
 
+- **1.1 web page controls:** for every web page source, from its preview, its window settings, the API
+  (`POST /api/sources/{id}/web`) and Telnet (`WEB <source> ...`): refresh, hard refresh (clears the cache),
+  back to its own address, back, forward, pause and resume auto-refresh, zoom, scroll (up, down, top, bottom),
+  and show another address for now without changing the saved one. The source's status shows the page title,
+  the zoom, a paused auto-refresh and when it is showing another address.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

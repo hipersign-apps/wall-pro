@@ -342,3 +342,5 @@ svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
 .btn.ico{padding:4px 6px;display:inline-grid;place-items:center}
 .row.tight{gap:4px;margin-bottom:6px}
 details.kbd summary{cursor:pointer;list-style:none}details.kbd summary::-webkit-details-marker{display:none}details.kbd[open] summary{margin-bottom:4px}
+
+.wctl{display:grid;gap:0}.wctl .vctl{flex-wrap:nowrap;gap:5px}.wctl .btn.sm{padding:4px 8px;min-width:32px}.wctl .vsep{width:1px;align-self:stretch;background:var(--line,#e4e7ec);margin:0 3px}

@@ -1190,6 +1190,18 @@ app.MapPost("/api/sources/{id}/playback", (HttpContext c, string id, JsonElement
     using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new[] { new { k = act } }));
     return link.Input(s, doc.RootElement.Clone()) ? Results.Ok(new { ok = true }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
 });
+// 1.1 web pages: refresh, hard refresh, home, back, forward, pause or resume auto-refresh, zoom, scroll, open another address.
+app.MapPost("/api/sources/{id}/web", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    if (s.Type != SourceTypes.Web) return Bad("Only web page sources have page controls.");
+    var ev = WebControl.Event(b, out var why, out var what); if (ev == null) return Bad(why);
+    store.Log(a, "Control", $"Web page {s.Name}: {what}");
+    using var doc = JsonDocument.Parse("[" + ev + "]");
+    return link.Input(s, doc.RootElement.Clone()) ? Results.Ok(new { ok = true }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
+});
 var kvmLogged = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>();
 app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b) =>
 {

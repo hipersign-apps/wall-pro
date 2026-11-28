@@ -2646,6 +2646,85 @@
         }
       }
     },
+    "/api/sources/{id}/web": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "Web pages (1.1): refresh, hard refresh, home, back, forward, pause or resume auto-refresh, zoom, scroll, open another address for now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "hard",
+                      "home",
+                      "back",
+                      "forward",
+                      "pause",
+                      "resume",
+                      "zoomin",
+                      "zoomout",
+                      "zoomreset",
+                      "zoom",
+                      "top",
+                      "bottom",
+                      "scroll",
+                      "open"
+                    ]
+                  },
+                  "zoom": {
+                    "type": "integer",
+                    "minimum": 25,
+                    "maximum": 400,
+                    "description": "For action zoom"
+                  },
+                  "dy": {
+                    "type": "integer",
+                    "minimum": -20000,
+                    "maximum": 20000,
+                    "description": "For action scroll: pixels, minus is up"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "For action open: an http or https address, shown until home or the source restarts"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Not a web page source, or a bad action"
+          },
+          "503": {
+            "description": "The wall engine is not connected"
+          }
+        }
+      }
+    },
     "/api/edid": {
       "get": {
         "tags": [

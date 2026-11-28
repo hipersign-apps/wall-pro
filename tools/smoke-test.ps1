@@ -394,6 +394,16 @@ foreach ($act in 'pause', 'play', 'restart') { $r = Invoke-RestMethod -Method Po
 Invoke-WebRequest "$base/api/sources/$($video.id)/picture?w=160&thumb=1" -WebSession $s -OutFile wall-snapshot-13-video-thumb.jpg
 Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $true } | ConvertTo-Json) | Out-Null
 
+Write-Host "=== 1.1: web page controls"
+Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -OutFile wall-snapshot-15-web-before.jpg
+foreach ($b in @(@{ action = 'zoom'; zoom = 200 }, @{ action = 'scroll'; dy = 300 }, @{ action = 'pause' }, @{ action = 'hard' })) {
+  $r = Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/web" -ContentType 'application/json' -WebSession $s -Body ($b | ConvertTo-Json); Write-Host "web $($b.action): $($r.ok)"
+}
+Start-Sleep -Seconds 4
+Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -OutFile wall-snapshot-16-web-zoomed.jpg
+$ws = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $web.id }; Write-Host "web page status: $($ws.state) $($ws.fmt)"
+foreach ($act in 'zoomreset', 'resume', 'home') { Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/web" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json) | Out-Null }
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)
