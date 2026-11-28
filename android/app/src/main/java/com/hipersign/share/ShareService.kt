@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -33,7 +32,6 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
-import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -69,7 +67,7 @@ class ShareService : Service() {
 
     private var egl: EglBase? = null
     private var factory: PeerConnectionFactory? = null
-    private var capturer: ScreenCapturerAndroid? = null
+    private var capturer: ScreenCapture? = null
     private var helper: SurfaceTextureHelper? = null
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
@@ -108,13 +106,13 @@ class ShareService : Service() {
                 .setVideoEncoderFactory(DefaultVideoEncoderFactory(e.eglBaseContext, true, true))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(e.eglBaseContext))
                 .createPeerConnectionFactory()
-            val cap = ScreenCapturerAndroid(data, object : MediaProjection.Callback() {
-                override fun onStop() { work.post { if (!ended) finish(ShareState.Phase.IDLE, "Screen sharing was stopped on the phone.") } }
-            })
+            val cap = ScreenCapture(data,
+                onStopped = { work.post { if (!ended) finish(ShareState.Phase.IDLE, "Screen sharing was stopped on the phone.") } },
+                onContentResized = { cw, ch -> work.post { resizeTo(scaled(cw, ch)) } })
             capturer = cap
             helper = SurfaceTextureHelper.create("capture", e.eglBaseContext)
             val src = factory!!.createVideoSource(true); source = src
-            cap.initialize(helper, applicationContext, src.capturerObserver)
+            cap.initialize(helper!!, applicationContext, src.capturerObserver)
             val (w, h) = captureSize(); lastSize = Pair(w, h)
             cap.startCapture(w, h, 30)
             track = factory!!.createVideoTrack("screen", src)
@@ -204,10 +202,20 @@ class ShareService : Service() {
     // The phone turned: capture the new shape so the room screen shows it upright and sharp.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        work.post {
-            val size = captureSize()
-            if (size != lastSize && !ended) { lastSize = size; try { capturer?.changeCaptureFormat(size.first, size.second, 30) } catch (_: Exception) {} }
-        }
+        work.post { resizeTo(captureSize()) }
+    }
+
+    private fun resizeTo(size: Pair<Int, Int>) {
+        if (ended || size.first <= 0 || size.second <= 0 || size == lastSize) return
+        lastSize = size
+        try { capturer?.changeCaptureFormat(size.first, size.second, 30) } catch (_: Exception) {}
+    }
+
+    private fun scaled(w0: Int, h0: Int): Pair<Int, Int> {
+        var w = w0; var h = h0
+        val scale = MAX_SIDE.toDouble() / max(w, h)
+        if (scale < 1) { w = (w * scale).roundToInt(); h = (h * scale).roundToInt() }
+        return Pair(w and 1.inv(), h and 1.inv())
     }
 
     private fun captureSize(): Pair<Int, Int> {
@@ -220,9 +228,7 @@ class ShareService : Service() {
             @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
             w = dm.widthPixels; h = dm.heightPixels
         }
-        val scale = MAX_SIDE.toDouble() / max(w, h)
-        if (scale < 1) { w = (w * scale).roundToInt(); h = (h * scale).roundToInt() }
-        return Pair(w and 1.inv(), h and 1.inv())
+        return scaled(w, h)
     }
 
     private fun finish(phase: ShareState.Phase, message: String, certHost: String? = null) {

@@ -99,7 +99,29 @@ async def main():
         with open('e2e-phone.png', 'wb') as f:
             f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
 
+        turned = True
         if ok:
+            # The phone turns to landscape and back: the share must stay up and the room screen must get the new shape.
+            # (Android 14 allows one capture display per share; recreating it on rotation used to drop the share.)
+            adb('shell', 'am start -a android.settings.SETTINGS')   # an app that turns with the phone
+            adb('shell', 'settings put system accelerometer_rotation 0')
+            for rot, name in ((1, 'landscape'), (0, 'portrait')):
+                adb('shell', f'settings put system user_rotation {rot}')
+                shape = None
+                for _ in range(15):
+                    await asyncio.sleep(1)
+                    shape = await rx.evaluate("(()=>{const v=document.getElementById('v');return v&&!v.hidden?[v.videoWidth,v.videoHeight,+v.currentTime.toFixed(1)]:null})()")
+                    if shape and ((shape[0] > shape[1]) == (rot == 1)):
+                        break
+                pres = api(opener, 'GET', '/api/room')['presenters']
+                good = bool(pres) and shape is not None and ((shape[0] > shape[1]) == (rot == 1))
+                print(f'{"PASS" if good else "FAIL"}: turned to {name}: presenters={len(pres)} room screen video={shape}', flush=True)
+                await rx.screenshot(path=f'e2e-room-screen-{name}.png')
+                with open(f'e2e-phone-{name}.png', 'wb') as f:
+                    f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
+                turned = turned and good
+            adb('shell', 'settings put system accelerometer_rotation 1')
+
             # The host stops the share: the phone must hear "ended" and the room screen go back to waiting.
             api(opener, 'POST', '/api/room/stop', {'slot': 1})
             await asyncio.sleep(4)
@@ -112,6 +134,8 @@ async def main():
     srv.terminate()
     if not ok:
         raise SystemExit('FAIL: the phone did not reach the room screen')
+    if not turned:
+        raise SystemExit('FAIL: the share did not survive the phone turning')
 
 
 asyncio.run(main())
