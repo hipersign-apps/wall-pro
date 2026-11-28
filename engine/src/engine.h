@@ -93,6 +93,11 @@ struct Scene {
     std::string layout, name = "Main wall", bg = "#000000", mode = "auto";
     int cols = 2, rows = 2, dw = 1920, dh = 1080;
     int bezel = 0;                  // wall pixels hidden between two neighbouring displays
+    // 1.0 LED wall: per output, the content tile dw×dh is drawn 1:1 at (ledX, ledY) inside an outW×outH output.
+    bool led = false;
+    int outW = 1920, outH = 1080, ledX = 0, ledY = 0, cabW = 0, cabH = 0;
+    double outWidth() const { return led ? double(cols) * outW : width(); }
+    double outHeight() const { return led ? double(rows) * outH : height(); }
     std::string background;         // picture behind all windows (file path), optional
     int transitionMs = 0;           // cross-fade when the layout changes
     int labelSize = 0;              // 0.8: window label text size in wall pixels (0 = automatic)
@@ -284,6 +289,7 @@ private:
     void drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz);
     bool span_ = false;
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
+    void drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
     void drawDecor(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);  // label and border, always upright
     void drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);

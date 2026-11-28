@@ -208,6 +208,27 @@ std::string dataDir() {
     return narrow(d);
 }
 
+// 1.0 EDID page: the monitor (or LED processor) each output reports, from Windows' display configuration.
+static json monitorNames() {
+    json m = json::object();
+    UINT32 np = 0, nm = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS) return m;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(np); std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr) != ERROR_SUCCESS) return m;
+    for (UINT32 i = 0; i < np; ++i) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME src{}; src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; src.header.size = sizeof src;
+        src.header.adapterId = paths[i].sourceInfo.adapterId; src.header.id = paths[i].sourceInfo.id;
+        DISPLAYCONFIG_TARGET_DEVICE_NAME tgt{}; tgt.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME; tgt.header.size = sizeof tgt;
+        tgt.header.adapterId = paths[i].targetInfo.adapterId; tgt.header.id = paths[i].targetInfo.id;
+        if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS || DisplayConfigGetDeviceInfo(&tgt.header) != ERROR_SUCCESS) continue;
+        const UINT16 mf = tgt.edidManufactureId, mfs = UINT16((mf >> 8) | (mf << 8));   // stored byte-swapped
+        char code[4] = {char('A' - 1 + ((mfs >> 10) & 31)), char('A' - 1 + ((mfs >> 5) & 31)), char('A' - 1 + (mfs & 31)), 0};
+        m[narrow(src.viewGdiDeviceName)] = {{"monitor", narrow(tgt.monitorFriendlyDeviceName)}, {"mfr", tgt.flags.edidIdsValid ? code : ""},
+                                            {"product", tgt.flags.edidIdsValid ? int(tgt.edidProductCodeId) : -1}, {"tech", int(tgt.outputTechnology)}};
+    }
+    return m;
+}
+
 json outputs() {
     json a = json::array();
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM p) -> BOOL {
@@ -216,6 +237,9 @@ json outputs() {
             {"w", mi.rcMonitor.right - mi.rcMonitor.left}, {"h", mi.rcMonitor.bottom - mi.rcMonitor.top}, {"primary", (mi.dwFlags & MONITORINFOF_PRIMARY) != 0}});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&a));
+    static json names; static ULONGLONG at = 0;   // cheap, but not needed every status tick
+    if (GetTickCount64() - at > 10000 || names.is_null()) { names = monitorNames(); at = GetTickCount64(); }
+    for (auto& o : a) if (auto it = names.find(o["name"].get<std::string>()); it != names.end()) { o["monitor"] = (*it)["monitor"]; o["mfr"] = (*it)["mfr"]; o["product"] = (*it)["product"]; }
     // Testing several walls on a one-screen machine: WALLPRO_SPLIT_TEST=1 reports its left and right halves as two outputs.
     char env[8] = "";
     if (a.size() == 1 && GetEnvironmentVariableA("WALLPRO_SPLIT_TEST", env, sizeof env) && env[0] == '1') {

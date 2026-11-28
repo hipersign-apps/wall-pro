@@ -372,6 +372,27 @@ Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-N
 Start-Sleep -Seconds 2
 Write-Host ("after clear the wall shows {0}" -f (Invoke-RestMethod "$base/api/status" -WebSession $s).layout)
 
+Write-Host "=== 1.0: LED wall (LED area inside each output) and the LED cabinets pattern"
+$w0 = (Invoke-RestMethod "$base/api/state" -WebSession $s).wall
+$ledw = @{ id = 'main'; name = $w0.name; cols = 2; rows = 2; dw = 1536; dh = 576; bg = '#000000'; bezel = 0; led = $true; outW = 1920; outH = 1080; ledX = 0; ledY = 0; cabW = 192; cabH = 192 }
+$r = Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body ($ledw | ConvertTo-Json)
+Write-Host ("LED wall: {0}x{1} LED areas of {2}x{3} in {4}x{5} outputs, cabinets {6}x{7}" -f $r.cols, $r.rows, $r.dw, $r.dh, $r.outW, $r.outH, $r.cabW, $r.cabH)
+try { Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body (($ledw + @{ ledX = 800 }) | ConvertTo-Json) | Out-Null; throw "an LED area outside the output was accepted" } catch { if ($_.Exception.Message -like '*was accepted*') { throw }; Write-Host "LED area that does not fit refused: OK" }
+$layL = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke LED cabinets'; desc = ''; wins = @(@{ src = 'p-cab'; x = 0; y = 0; w = 3072; h = 1152; z = 1; cap = $false }) } | ConvertTo-Json -Depth 5)
+Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $layL.id } | ConvertTo-Json) | Out-Null
+Start-Sleep -Seconds 4
+Invoke-WebRequest "$base/api/engine/snapshot?w=1536" -WebSession $s -OutFile wall-snapshot-14-led-cabinets.jpg
+$st14 = Invoke-RestMethod "$base/api/state" -WebSession $s; Write-Host ("engine fps with LED wall: {0}" -f $st14.engine.status.fps)
+Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body (@{ id = 'main'; name = $w0.name; cols = $w0.cols; rows = $w0.rows; dw = 1920; dh = 1080; bg = $w0.bg; bezel = 0; led = $false } | ConvertTo-Json) | Out-Null
+
+Write-Host "=== 1.0: EDID (helper service started by hand here; the installer installs it as a Windows service)"
+$hp = Start-Process dist/server/WallPro.Server.exe -ArgumentList '--helper', '--console' -WorkingDirectory dist/server -PassThru
+Start-Sleep -Seconds 4
+$ed = Invoke-RestMethod "$base/api/edid" -WebSession $s
+Write-Host ("helper={0} nvidia={1} ({2}) magewell={3} ({4}) outputs={5} inputs={6} presets={7}" -f $ed.helper, $ed.nvidia, $ed.nvidiaWhy, $ed.magewell, $ed.magewellWhy, @($ed.outputs).Count, @($ed.inputs).Count, @($ed.presets).Count)
+Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue
+if (-not $ed.helper) { throw "The EDID helper did not answer." }
+
 Write-Host "=== 1.0: video loop setting, restart/pause/play, live previews"
 Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $false } | ConvertTo-Json) | Out-Null
 foreach ($act in 'pause', 'play', 'restart') { $r = Invoke-RestMethod -Method Post "$base/api/sources/$($video.id)/playback" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json); Write-Host "video ${act}: $($r.ok)" }

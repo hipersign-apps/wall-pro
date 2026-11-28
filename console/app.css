@@ -321,3 +321,11 @@ svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
 .vctl{gap:6px;align-items:center;margin-bottom:6px}
 .tile.lt.xl{width:96px;height:54px;cursor:zoom-in}.tile.lt.xl.has b{font-size:9.5px}
 .pvpic.big{width:min(860px,82vw);margin:0 0 8px}.modal:has(.pvpic.big){width:auto;max-width:94vw}
+/* 1.0 LED wall */
+.ledbox{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-bottom:8px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:900px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dprev div.ledo{position:relative;overflow:hidden}
+.dprev .leda{position:absolute;background:repeating-linear-gradient(45deg,#2a4fd6 0 6px,#2346bd 6px 12px);border:1px solid #8fb0ff;opacity:.85}
+.dprev div span{position:relative;z-index:1;text-shadow:0 1px 2px #000}
+.seg{display:flex;flex-wrap:wrap;gap:4px 16px}

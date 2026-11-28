@@ -114,8 +114,15 @@ Scene parseScene(const json& j) {
         const json& w = *it;
         s.name = str(w, "name"); s.bg = str(w, "bg"); if (s.bg.empty()) s.bg = "#000000";
         s.cols = std::max(1, int(num(w, "cols", 2))); s.rows = std::max(1, int(num(w, "rows", 2)));
-        s.dw = std::max(320, int(num(w, "dw", 1920))); s.dh = std::max(180, int(num(w, "dh", 1080)));
+        s.led = w.value("led", false);
+        s.dw = std::max(s.led ? 32 : 320, int(num(w, "dw", 1920))); s.dh = std::max(s.led ? 32 : 180, int(num(w, "dh", 1080)));
         s.bezel = std::max(0, std::min(400, int(num(w, "bezel", 0))));
+        if (s.led) {
+            s.outW = std::max(s.dw, int(num(w, "outW", 1920))); s.outH = std::max(s.dh, int(num(w, "outH", 1080)));
+            s.ledX = std::max(0, std::min(s.outW - s.dw, int(num(w, "ledX", 0)))); s.ledY = std::max(0, std::min(s.outH - s.dh, int(num(w, "ledY", 0))));
+            s.bezel = 0;
+        }
+        s.cabW = std::max(0, std::min(2048, int(num(w, "cabW", 0)))); s.cabH = std::max(0, std::min(2048, int(num(w, "cabH", 0))));
     }
     s.background = str(j, "background");
     s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));

@@ -75,6 +75,12 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\MiracastReceiver"; ValueType: dword; Val
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "HipersignWallPro"; ValueData: """{app}\server\WallPro.Server.exe"""; Flags: uninsdeletevalue
 
 [Run]
+; 1.0 helper service (LocalSystem): EDID locking on NVIDIA outputs and EDIDs on Magewell inputs need administrator rights.
+Filename: "{sys}\sc.exe"; Parameters: "create HipersignWallProHelper binPath= ""\""{app}\server\WallPro.Server.exe\"" --helper"" start= auto DisplayName= ""Hipersign Wall Pro helper"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "config HipersignWallProHelper binPath= ""\""{app}\server\WallPro.Server.exe\"" --helper"" start= auto"; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "description HipersignWallProHelper ""Hipersign Wall Pro: sets and locks EDIDs on graphics outputs and capture inputs."""; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "failure HipersignWallProHelper reset= 86400 actions= restart/5000/restart/30000//"; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "start HipersignWallProHelper"; Flags: runhidden waituntilterminated
 #ifdef WithGStreamer
 Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
 #endif
@@ -92,6 +98,8 @@ Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Descrip
 Filename: "http://localhost:8080/#hwcheck"; Description: "Open the web console and check this PC's hardware"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
+Filename: "{sys}\sc.exe"; Parameters: "stop HipersignWallProHelper"; Flags: runhidden waituntilterminated; RunOnceId: "StopHelper"
+Filename: "{sys}\sc.exe"; Parameters: "delete HipersignWallProHelper"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteHelper"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallEngine.exe"; Flags: runhidden; RunOnceId: "KillEngine"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallRdp.exe"; Flags: runhidden; RunOnceId: "KillRdp"
@@ -122,6 +130,9 @@ var R, I: Integer;
 begin
   // The server restarts the engine and helpers when they stop, so stop the server first, then the rest; twice,
   // because a helper may have been restarted in between.
+  // The helper service runs the server program too; stop it so its file can be replaced.
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop HipersignWallProHelper', '', SW_HIDE, ewWaitUntilTerminated, R);
+  Sleep(1500);
   for I := 1 to 2 do
   begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM WallPro.Server.exe', '', SW_HIDE, ewWaitUntilTerminated, R);

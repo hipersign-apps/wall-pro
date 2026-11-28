@@ -2645,6 +2645,201 @@
           }
         }
       }
+    },
+    "/api/edid": {
+      "get": {
+        "tags": [
+          "EDID"
+        ],
+        "summary": "Outputs (NVIDIA) and capture inputs (Magewell) with their decoded EDIDs, and the input presets",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/edid/outputs/lock": {
+      "post": {
+        "tags": [
+          "EDID"
+        ],
+        "summary": "Lock (or with unlock: true, unlock) the EDID on connected outputs (administrator)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "unlock": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/edid/outputs/{id}": {
+      "post": {
+        "tags": [
+          "EDID"
+        ],
+        "summary": "Force an EDID on an output: a resolution or a .bin file (administrator)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preset": {
+                    "type": "string",
+                    "enum": [
+                      "1080p60",
+                      "1080p50",
+                      "720p60",
+                      "1200p60",
+                      "1440p60",
+                      "4k30",
+                      "4k60"
+                    ]
+                  },
+                  "width": {
+                    "type": "integer"
+                  },
+                  "height": {
+                    "type": "integer"
+                  },
+                  "hz": {
+                    "type": "integer"
+                  },
+                  "edid": {
+                    "type": "string",
+                    "description": "base64 EDID file"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/edid/inputs/{index}": {
+      "post": {
+        "tags": [
+          "EDID"
+        ],
+        "summary": "Set a capture input's EDID: preset, resolution or .bin; or restore: true (administrator)",
+        "parameters": [
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preset": {
+                    "type": "string",
+                    "enum": [
+                      "1080p60",
+                      "1080p50",
+                      "720p60",
+                      "1200p60",
+                      "1440p60",
+                      "4k30",
+                      "4k60"
+                    ]
+                  },
+                  "width": {
+                    "type": "integer"
+                  },
+                  "height": {
+                    "type": "integer"
+                  },
+                  "hz": {
+                    "type": "integer"
+                  },
+                  "edid": {
+                    "type": "string",
+                    "description": "base64 EDID file"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/edid/{kind}/{id}/file": {
+      "get": {
+        "tags": [
+          "EDID"
+        ],
+        "summary": "Download an EDID (.bin); kind = outputs or inputs",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

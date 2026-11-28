@@ -230,7 +230,7 @@ public class EngineLink : BackgroundService
             ["wallId"] = wall.Id,
             ["layout"] = lay?.Name,
             ["mode"] = _store.Settings.EngineMode,
-            ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel },
+            ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel, wall.Led, wall.OutW, wall.OutH, wall.LedX, wall.LedY, wall.CabW, wall.CabH },
             ["background"] = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
             ["transition"] = _store.Settings.TransitionMs,
             ["watermark"] = Watermark?.Invoke(),

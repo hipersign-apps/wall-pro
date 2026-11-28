@@ -29,6 +29,9 @@ public class Commands
         "  PTZ <source> LEFT|RIGHT|UP|DOWN|IN|OUT [speed 0.1-1]   move an ONVIF camera until STOP\n" +
         "  PTZ <source> STOP | HOME | PRESET <name or number>\n" +
         "  VIDEO <source> RESTART|PAUSE|PLAY    play a video again from the start, pause it or play on\n" +
+        "  EDID?                                  outputs and capture inputs with their EDID\n" +
+        "  EDID LOCK|UNLOCK                       lock (or unlock) the EDID on every connected NVIDIA output\n" +
+        "  EDID INPUT <n> <preset>|RESTORE        e.g. EDID INPUT 1 1080p60 (presets: 1080p60 1080p50 720p60 1200p60 1440p60 4k30 4k60)\n" +
         "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
@@ -47,6 +50,8 @@ public class Commands
 
     static List<string> Tokens(string line) =>
         Regex.Matches(line, "\"([^\"]*)\"|(\\S+)").Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToList();
+
+    static System.Text.Json.Nodes.JsonObject Ask(object req) => Environment.GetEnvironmentVariable("WALLPRO_HELPER_MOCK") == "1" ? HelperMock.Call(req) : HelperClient.Call(req).GetAwaiter().GetResult();
 
     public string Run(string line, Actor who)
     {
@@ -81,6 +86,53 @@ public class Commands
             {
                 var now = _sp.GetRequiredService<Alarms>().Now;
                 return now.Count == 0 ? "ALARMS 0" : "ALARMS " + now.Count + "\r\n" + string.Join("\r\n", now.Select(x => $"ALARM \"{x.Name}\" {(x.Acked ? "ACKED" : "NEW")} since={x.Since:HH:mm:ss}Z {x.Reason}"));
+            }
+            case "EDID?":
+            case "EDID":
+            {
+                if (w0 == "EDID?" || args.Count == 0)
+                {
+                    var outs = Ask(new { op = "outputs" }); if ((string?)outs["error"] is string e1) return "ERR " + e1;
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var o in outs["outputs"] as System.Text.Json.Nodes.JsonArray ?? new())
+                    {
+                        dynamic? d = (string?)o!["edid"] is string b ? Edid.Decode(Convert.FromBase64String(b)) : null;
+                        sb.Append($"OUTPUT {(uint)(long)o["id"]!:X} {(string?)o["connector"]} {((bool?)o["connected"] == true ? "connected" : "not-connected")} {((bool?)o["forced"] == true ? "LOCKED" : "unlocked")} \"{d?.name ?? ""}\"\r\n");
+                    }
+                    var ins = Ask(new { op = "inputs" });
+                    foreach (var i in ins["inputs"] as System.Text.Json.Nodes.JsonArray ?? new())
+                    {
+                        dynamic? d = (string?)i!["edid"] is string b ? Edid.Decode(Convert.FromBase64String(b)) : null;
+                        sb.Append($"INPUT {(int)i["index"]! + 1} \"{(string?)i["product"]}\" {(d?.native is null ? "?" : $"{d!.native.w}x{d.native.h}@{d.native.hz}")}\r\n");
+                    }
+                    return sb.Append("OK").ToString();
+                }
+                if (who.Level < 3) return "ERR NotAllowed";
+                var sub = args[0].ToUpperInvariant();
+                if (sub is "LOCK" or "UNLOCK")
+                {
+                    var outs = Ask(new { op = "outputs" }); if ((string?)outs["error"] is string e2) return "ERR " + e2;
+                    int n = 0; string? err = null;
+                    foreach (var o in outs["outputs"] as System.Text.Json.Nodes.JsonArray ?? new())
+                    {
+                        bool forced = (bool?)o!["forced"] == true, conn = (bool?)o["connected"] == true;
+                        if (sub == "LOCK" ? (!conn || forced || o["edid"] == null) : !forced) continue;
+                        var res = Ask(new { op = "output.set", id = (uint)(long)o["id"]!, edid = sub == "LOCK" ? (string?)o["edid"] : null });
+                        if ((string?)res["error"] is string e) err ??= e; else n++;
+                    }
+                    _store.Log(who, "Display", $"{(sub == "LOCK" ? "Locked" : "Unlocked")} the EDID on {n} outputs");
+                    return err != null && n == 0 ? "ERR " + err : $"OK EDID {sub} {n}";
+                }
+                if (sub == "INPUT" && args.Count >= 3 && int.TryParse(args[1], out var idx))
+                {
+                    System.Text.Json.Nodes.JsonObject res;
+                    if (args[2].Equals("RESTORE", StringComparison.OrdinalIgnoreCase)) res = Ask(new { op = "input.restore", index = idx - 1 });
+                    else { var e = Edid.ForPreset(args[2].ToLowerInvariant()); if (e == null) return "ERR UnknownPreset"; res = Ask(new { op = "input.set", index = idx - 1, edid = Convert.ToBase64String(e) }); }
+                    if ((string?)res["error"] is string x) return "ERR " + x;
+                    _store.Log(who, "Display", $"Capture input {idx}: EDID {args[2]}");
+                    return $"OK EDID INPUT {idx} {args[2].ToUpperInvariant()}";
+                }
+                return "ERR Usage: EDID? | EDID LOCK | EDID UNLOCK | EDID INPUT <n> <preset>|RESTORE";
             }
             case "VIDEO":
             {

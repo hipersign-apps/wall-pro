@@ -256,6 +256,7 @@ json Renderer::surfaces() const {
 }
 
 void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t, bool forSnapshot) {
+    if (sc.led && !forSnapshot) { drawLedScene(dc, sc, t); return; }
     const float W = float(sc.width()), H = float(sc.height());
     const float s = std::min(t.width / W, t.height / H);
     const float ox = (t.width - W * s) / 2, oy = (t.height - H * s) / 2;
@@ -296,6 +297,44 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
         brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
         for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.dw), 0), D2D1::Point2F(float(c * sc.dw), H), brush_.get(), 2 / s);
         for (int r = 1; r < sc.rows; ++r) dc->DrawLine(D2D1::Point2F(0, float(r * sc.dh)), D2D1::Point2F(W, float(r * sc.dh)), brush_.get(), 2 / s);
+    }
+}
+
+// 1.0 LED wall: the outputs are cols×rows of outW×outH; each output shows its dw×dh tile of the wall 1:1 at
+// (ledX, ledY) and black around it, so an LED processor that takes only that area gets every wall pixel unscaled.
+void Renderer::drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t) {
+    const float W = float(sc.width()), H = float(sc.height());
+    const float OW = float(sc.outWidth()), OH = float(sc.outHeight());
+    const float s = std::min(t.width / OW, t.height / OH);
+    const float ox = (t.width - OW * s) / 2, oy = (t.height - OH * s) / 2;
+    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy) * base_;
+    dc->SetTransform(m);
+    brush_->SetColor(D2D1::ColorF(0, 0, 0, 1)); dc->FillRectangle(D2D1::RectF(0, 0, OW, OH), brush_.get());
+    for (int row = 0; row < sc.rows; ++row)
+        for (int col = 0; col < sc.cols; ++col) {
+            const float x0 = float(col * sc.outW + sc.ledX), y0 = float(row * sc.outH + sc.ledY);
+            dc->SetTransform(m);
+            dc->PushAxisAlignedClip(D2D1::RectF(x0, y0, x0 + sc.dw, y0 + sc.dh), D2D1_ANTIALIAS_MODE_ALIASED);
+            const D2D1_MATRIX_3X2_F tm = D2D1::Matrix3x2F::Translation(x0 - float(col * sc.dw), y0 - float(row * sc.dh)) * m;
+            dc->SetTransform(tm);
+            drawBackground(dc, sc, W, H);
+            drawLayer(dc, sc);
+            dc->SetTransform(tm);
+            if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
+            if (!sc.watermark.empty()) {
+                const float fs = std::max(12.f, float(sc.dh) * 0.04f);
+                const float x1 = float((col + 1) * sc.dw) - fs * 0.6f, y1 = float((row + 1) * sc.dh) - fs * 0.5f;
+                drawText(dc, widen(sc.watermark), D2D1::RectF(x1 - fs * 22, y1 - fs * 1.8f, x1, y1), fs, D2D1::ColorF(1, 1, 1, 0.55f), true, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_FAR);
+            }
+            dc->SetTransform(m);
+            dc->PopAxisAlignedClip();
+        }
+    // In the preview window, show where each output and its LED area are.
+    if (ox > 0.5f || oy > 0.5f || std::fabs(t.width - OW) > 1) {
+        dc->SetTransform(m);
+        brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
+        for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.outW), 0), D2D1::Point2F(float(c * sc.outW), OH), brush_.get(), 2 / s);
+        for (int r = 1; r < sc.rows; ++r) dc->DrawLine(D2D1::Point2F(0, float(r * sc.outH)), D2D1::Point2F(OW, float(r * sc.outH)), brush_.get(), 2 / s);
     }
 }
 
@@ -725,6 +764,35 @@ void Renderer::drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef
         wchar_t buf[64]; swprintf(buf, 64, L"Frame %llu", static_cast<unsigned long long>(tick_));
         drawText(dc, buf, D2D1::RectF(r.left, r.top, r.right, r.bottom), wh * 0.08f, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         drawText(dc, L"A smooth bar means no dropped frames", D2D1::RectF(r.left, r.top + wh * 0.62f, r.right, r.bottom), wh * 0.03f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    } else if (p == "cabinets") {
+        // 1.0 LED cabinets: every cabinet outlined and numbered, counted per output from its top-left corner, so a
+        // missing, swapped or mis-mapped cabinet stands out. Alternating colours show where one ends.
+        const int cw = sc.cabW > 0 ? sc.cabW : 128, ch = sc.cabH > 0 ? sc.cabH : 128;
+        brush_->SetColor(D2D1::ColorF(0, 0, 0, 1)); dc->FillRectangle(r, brush_.get());
+        for (int row = 0; row < sc.rows; ++row)
+            for (int col = 0; col < sc.cols; ++col) {
+                const float dx = float(col * sc.dw), dy = float(row * sc.dh);
+                const int nx = (sc.dw + cw - 1) / cw, ny = (sc.dh + ch - 1) / ch, disp = row * sc.cols + col + 1;
+                for (int j = 0; j < ny; ++j)
+                    for (int i = 0; i < nx; ++i) {
+                        D2D1_RECT_F c = D2D1::RectF(dx + i * cw, dy + j * ch, std::min(dx + (i + 1) * cw, dx + sc.dw), std::min(dy + (j + 1) * ch, dy + sc.dh));
+                        D2D1_RECT_F x = D2D1::RectF(std::max(c.left, r.left), std::max(c.top, r.top), std::min(c.right, r.right), std::min(c.bottom, r.bottom));
+                        if (x.right <= x.left || x.bottom <= x.top) continue;
+                        const bool odd = (i + j) % 2;
+                        brush_->SetColor(odd ? D2D1::ColorF(0.09f, 0.16f, 0.34f, 1) : D2D1::ColorF(0.16f, 0.09f, 0.30f, 1)); dc->FillRectangle(c, brush_.get());
+                        brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.9f)); dc->DrawRectangle(D2D1::RectF(c.left + 0.5f, c.top + 0.5f, c.right - 0.5f, c.bottom - 0.5f), brush_.get(), 1);
+                        // corner ticks in red/green to check orientation (top-left red, bottom-right green)
+                        const float k = std::max(4.f, std::min(c.right - c.left, c.bottom - c.top) * 0.12f);
+                        brush_->SetColor(D2D1::ColorF(1, 0.2f, 0.2f, 1)); dc->FillRectangle(D2D1::RectF(c.left + 1, c.top + 1, c.left + k, c.top + 3), brush_.get()); dc->FillRectangle(D2D1::RectF(c.left + 1, c.top + 1, c.left + 3, c.top + k), brush_.get());
+                        brush_->SetColor(D2D1::ColorF(0.2f, 1, 0.3f, 1)); dc->FillRectangle(D2D1::RectF(c.right - k, c.bottom - 3, c.right - 1, c.bottom - 1), brush_.get()); dc->FillRectangle(D2D1::RectF(c.right - 3, c.bottom - k, c.right - 1, c.bottom - 1), brush_.get());
+                        const float fs = std::max(8.f, std::min(c.right - c.left, c.bottom - c.top) * 0.22f);
+                        wchar_t b1[32]; swprintf(b1, 32, L"%d", j * nx + i + 1);
+                        drawText(dc, b1, c, fs, kWhite, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                        wchar_t b2[48]; swprintf(b2, 48, L"O%d \u00b7 C%d R%d", disp, i + 1, j + 1);
+                        drawText(dc, b2, D2D1::RectF(c.left, c.bottom - fs * 0.9f, c.right, c.bottom - 2), fs * 0.38f, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    }
+                brush_->SetColor(D2D1::ColorF(1, 0.85f, 0.2f, 1)); dc->DrawRectangle(D2D1::RectF(dx + 1.5f, dy + 1.5f, dx + sc.dw - 1.5f, dy + sc.dh - 1.5f), brush_.get(), 3);
+            }
     } else {  // ident: big display numbers
         for (int row = 0; row < sc.rows; ++row)
             for (int col = 0; col < sc.cols; ++col) {

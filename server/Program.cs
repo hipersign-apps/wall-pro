@@ -5,6 +5,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using WallPro;
 
+// 1.0: the same program also runs as the Wall Pro helper service (administrator tasks such as EDID locking).
+if (args.Contains("--helper")) { Environment.Exit(Helper.Main(args)); }
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 var cfg = builder.Configuration;
 
@@ -1388,7 +1391,16 @@ app.MapPost("/api/media", async (HttpContext c) =>
 IResult SaveWallFrom(Actor a, Wall w, bool create)
 {
     w.Cols = Math.Clamp(w.Cols, 1, 8); w.Rows = Math.Clamp(w.Rows, 1, 8);
-    if (!(w.Dw is 1920 or 3840 or 1280 or 2560 or 1080 or 2160) || !(w.Dh is 1080 or 2160 or 720 or 1440 or 1920 or 3840)) return Bad("Unsupported display resolution.");
+    if (w.Led)
+    {   // LED wall: any LED area that fits inside the output, drawn pixel for pixel.
+        w.OutW = Math.Clamp(w.OutW, 320, 7680); w.OutH = Math.Clamp(w.OutH, 180, 4320);
+        if (w.Dw < 32 || w.Dh < 32) return Bad("The LED area must be at least 32×32 pixels.");
+        w.LedX = Math.Max(0, w.LedX); w.LedY = Math.Max(0, w.LedY);
+        if (w.LedX + w.Dw > w.OutW || w.LedY + w.Dh > w.OutH) return Bad($"The LED area ({w.Dw}×{w.Dh} at {w.LedX},{w.LedY}) does not fit inside the {w.OutW}×{w.OutH} output.");
+        w.CabW = Math.Clamp(w.CabW, 0, 2048); w.CabH = Math.Clamp(w.CabH, 0, 2048);
+        w.Bezel = 0;
+    }
+    else if (!(w.Dw is 1920 or 3840 or 1280 or 2560 or 1080 or 2160) || !(w.Dh is 1080 or 2160 or 720 or 1440 or 1920 or 3840)) return Bad("Unsupported display resolution.");
     w.Name = Clean(w.Name, 60);
     w.Bezel = Math.Clamp(w.Bezel, 0, 400);
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
@@ -1416,7 +1428,7 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
         var l = new Layout { Id = Store.NewId("L"), Name = $"{w.Name}: display numbers", WallId = w.Id, Wins = { new Win { Id = Store.NewId("w"), Src = "p-id", X = 0, Y = 0, W = w.Width, H = w.Height, Z = 1, Cap = false } } };
         store.SaveLayout(l); store.SetOnWall(l.Id); Grant(a, layout: l.Id);
     }
-    store.Log(a, "Display", $"{(create ? "Added" : "Set")} {w.Name}: {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}{(w.Monitors.Count > 0 ? ", outputs " + string.Join(", ", w.Monitors) : "")}");
+    store.Log(a, "Display", $"{(create ? "Added" : "Set")} {w.Name}: {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}{(w.Led ? $" LED area in {w.OutW}×{w.OutH} outputs at {w.LedX},{w.LedY}" : "")}{(w.Monitors.Count > 0 ? ", outputs " + string.Join(", ", w.Monitors) : "")}");
     return Results.Ok(w);
 }
 app.MapPut("/api/wall", (HttpContext c, Wall w) => Who(c) is { Level: >= 2 } a ? SaveWallFrom(a, w, false) : Deny(Who(c)));
@@ -1624,6 +1636,83 @@ app.MapFallback((HttpContext c) => c.Request.Path.StartsWithSegments("/api") ? R
     File.Exists(Path.Combine(consoleDir, "index.html")) ? Results.File(Path.Combine(consoleDir, "index.html"), "text/html") : Results.Text("Hipersign Wall Pro server is running. Console files not found."));
 
 app.Services.GetRequiredService<Ink>();   // 0.9: created now so it follows the engine and End meeting from the start
+// ---------- 1.0 EDID (outputs: NVIDIA professional cards; inputs: Magewell capture cards) ----------
+async Task<JsonObject> EdidCall(object req) => Environment.GetEnvironmentVariable("WALLPRO_HELPER_MOCK") == "1" ? HelperMock.Call(req) : await HelperClient.Call(req);
+static JsonArray Arr(JsonObject o, string k) => o[k] as JsonArray ?? new JsonArray();
+app.MapGet("/api/edid", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var st = await EdidCall(new { op = "status" });
+    JsonObject outs = new(), ins = new();
+    if (st["noHelper"] == null) { outs = await EdidCall(new { op = "outputs" }); ins = await EdidCall(new { op = "inputs" }); }
+    object Dec(JsonNode? n) => n is JsonNode x && (string?)x is string b64 ? Edid.Decode(Convert.FromBase64String(b64))! : null!;
+    return Results.Ok(new
+    {
+        helper = st["noHelper"] == null, helperError = (string?)st["error"],
+        nvidia = (bool?)st["nvidia"] ?? false, nvidiaWhy = (string?)st["nvidiaWhy"] ?? (string?)outs["error"],
+        magewell = (bool?)st["magewell"] ?? false, magewellWhy = (string?)st["magewellWhy"] ?? (string?)ins["error"],
+        outputs = Arr(outs, "outputs").Select(o => new { id = (uint)(long)o!["id"]!, gpu = (string?)o["gpu"], connector = (string?)o["connector"], connected = (bool?)o["connected"] ?? false, active = (bool?)o["active"] ?? false, forced = (bool?)o["forced"] ?? false, info = Dec(o["edid"]) }),
+        inputs = Arr(ins, "inputs").Select(i => new { index = (int)i!["index"]!, product = (string?)i["product"], family = (string?)i["family"], saved = (bool?)i["saved"] ?? false, info = Dec(i["edid"]) }),
+        presets = Edid.InputPresets.Select(p => new { p.Id, p.Label }),
+    });
+});
+// Download an EDID as a .bin file (to keep, or to load into an LED processor tool).
+app.MapGet("/api/edid/{kind}/{id}/file", async (HttpContext c, string kind, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var r = await EdidCall(new { op = kind == "inputs" ? "inputs" : "outputs" });
+    var item = Arr(r, kind == "inputs" ? "inputs" : "outputs").FirstOrDefault(x => (kind == "inputs" ? x!["index"]!.ToString() : x!["id"]!.ToString()) == id);
+    if ((string?)item?["edid"] is not string b64) return Results.NotFound();
+    return Results.File(Convert.FromBase64String(b64), "application/octet-stream", $"edid-{kind[..^1]}-{id}.bin");
+});
+byte[]? EdidFromBody(JsonElement b, out string? err)
+{
+    err = null;
+    if (Str(b, "edid") is string e64) { try { var x = Convert.FromBase64String(e64); if (Edid.Decode(x) == null) { err = "That file is not an EDID."; return null; } return x; } catch { err = "That file is not an EDID."; return null; } }
+    if (Str(b, "preset") is string p) { var x = Edid.ForPreset(p); if (x == null) err = "Unknown preset."; return x; }
+    int w = b.TryGetProperty("width", out var ww) ? ww.GetInt32() : 0, h = b.TryGetProperty("height", out var hh) ? hh.GetInt32() : 0, hz = b.TryGetProperty("hz", out var zz) ? zz.GetInt32() : 60;
+    if (w < 320 || h < 180 || w > 4096 || h > 4096 || hz < 23 || hz > 120) { err = "Give a resolution from 320×180 to 4096×4096 and 23–120 Hz."; return null; }
+    if ((long)w * h * hz > 3840L * 2160 * 60 * 11 / 10) { err = "That resolution and refresh rate need more than HDMI 2.0 can carry."; return null; }
+    return Edid.Build($"HPS {w}x{h}", w, h, hz);
+}
+app.MapPost("/api/edid/outputs/lock", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    bool unlock = b.TryGetProperty("unlock", out var u) && u.GetBoolean();
+    var only = b.TryGetProperty("ids", out var ids) && ids.ValueKind == JsonValueKind.Array ? ids.EnumerateArray().Select(x => x.GetUInt32()).ToHashSet() : null;
+    var r = await EdidCall(new { op = "outputs" }); if ((string?)r["error"] is string er) return Bad(er);
+    int n = 0; var errs = new List<string>();
+    foreach (var o in Arr(r, "outputs"))
+    {
+        var id = (uint)(long)o!["id"]!; if (only != null && !only.Contains(id)) continue;
+        if (unlock) { if (!((bool?)o["forced"] ?? false)) continue; }
+        else if (!((bool?)o["connected"] ?? false) || ((bool?)o["forced"] ?? false) || o["edid"] == null) continue;
+        var res = await EdidCall(new { op = "output.set", id, edid = unlock ? null : (string?)o["edid"] });
+        if ((string?)res["error"] is string e) errs.Add(e); else n++;
+    }
+    store.Log(a, "Display", $"{(unlock ? "Unlocked" : "Locked")} the EDID on {n} output{(n == 1 ? "" : "s")}{(errs.Count > 0 ? ": " + errs[0] : "")}");
+    return errs.Count > 0 && n == 0 ? Bad(errs[0]) : Results.Ok(new { ok = true, count = n, errors = errs });
+});
+app.MapPost("/api/edid/outputs/{id}", async (HttpContext c, uint id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var e = EdidFromBody(b, out var err); if (e == null) return Bad(err!);
+    var res = await EdidCall(new { op = "output.set", id, edid = Convert.ToBase64String(e) });
+    if ((string?)res["error"] is string x) return Bad(x);
+    var info = Edid.Decode(e); store.Log(a, "Display", $"Forced an EDID on NVIDIA display {id:X}");
+    return Results.Ok(new { ok = true, info });
+});
+app.MapPost("/api/edid/inputs/{index:int}", async (HttpContext c, int index, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    JsonObject res;
+    if (b.TryGetProperty("restore", out var rs) && rs.GetBoolean()) res = await EdidCall(new { op = "input.restore", index });
+    else { var e = EdidFromBody(b, out var err); if (e == null) return Bad(err!); res = await EdidCall(new { op = "input.set", index, edid = Convert.ToBase64String(e) }); }
+    if ((string?)res["error"] is string x) return Bad(x);
+    store.Log(a, "Display", $"Capture input {index + 1}: EDID {(b.TryGetProperty("restore", out _) ? "restored" : Str(b, "preset") ?? "changed")}");
+    return Results.Ok(new { ok = true });
+});
+
 app.Run();
 
 /// <summary>Pushes "something changed" and engine status to every open console over WebSocket.</summary>

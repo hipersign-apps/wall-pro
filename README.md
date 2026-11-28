@@ -124,6 +124,21 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   meeting or Disconnect (console, panel) ends it. **Hipersign Room Connect** (`connect-app/`, Windows app, downloadable
   from the room) adds "Hipersign Room Camera" (Windows 11 virtual camera) for Teams/Zoom/Meet/Webex and sends the
   laptop's meeting sound to the room; the room microphone needs a signed audio driver (next).
+- **1.0 LED walls:** Displays → Wall setup → "LED wall through an LED processor or sending card". Give the output
+  resolution, the LED area (width, height and position inside each output) and the cabinet size; Wall Pro draws
+  each output's part of the wall pixel for pixel in that area and keeps the rest black, and layouts use the LED
+  pixels. The built-in **LED cabinets** test pattern outlines and numbers every cabinet (O1 · C2 R3 = output 1,
+  column 2, row 3) with red/green corner marks to spot missing, swapped or turned cabinets.
+- **1.0 EDID:** Displays → EDID. **Outputs** (NVIDIA professional cards: RTX A/T series such as the T1000, Quadro):
+  each output's screen or LED processor, its EDID resolution, **Lock** (keep the EDID even when the screen is off or
+  unplugged, so Windows does not drop or rearrange outputs), **Lock all connected outputs**, **Unlock**, **Set…** (force
+  an EDID for any resolution, e.g. an LED processor's input size, built with CVT reduced blanking, or from a .bin
+  file) and **Save .bin**. **Capture inputs** (Magewell): what each input offers sources, presets 1080p60, 1080p50,
+  720p60, 1920×1200, 2560×1440, 4K30, 4K60, any resolution or a .bin file, and **Restore original** (the card's own
+  EDID is kept the first time it is changed). Needs Magewell's capture library (LibMWCapture.dll from Magewell's
+  capture SDK) on the PC. Done by the **Hipersign Wall Pro helper** Windows service (same program, `--helper`,
+  LocalSystem), which the installer adds, because these changes need administrator rights. Telnet: `EDID?`,
+  `EDID LOCK`, `EDID UNLOCK`, `EDID INPUT <n> <preset>|RESTORE` (administrator). API: `/api/edid…`.
 - **1.0 Videos and live previews:** a video source can loop (default) or play once and stay on its last picture
   (Edit on the Sources page). Restart, pause and play from the source preview on the Wall page, `POST
   /api/sources/{id}/playback {action: restart|pause|play}` or Telnet/RS232 `VIDEO <source> RESTART|PAUSE|PLAY`. The

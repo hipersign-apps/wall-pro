@@ -29,6 +29,16 @@ public class Wall
     public int Dh { get; set; } = 1080;
     public string Bg { get; set; } = "#000000";
     public int Bezel { get; set; }
+    /// <summary>1.0 LED wall: each controller output feeds an LED processor/sending card. The wall's content per output is
+    /// Dw×Dh (the LED area, any size) drawn 1:1 at LedX,LedY inside an output of OutW×OutH; the rest of the output stays black.</summary>
+    public bool Led { get; set; }
+    public int OutW { get; set; } = 1920;
+    public int OutH { get; set; } = 1080;
+    public int LedX { get; set; }
+    public int LedY { get; set; }
+    /// <summary>LED cabinet (panel module) size in pixels, for the cabinet test pattern; 0 = not set.</summary>
+    public int CabW { get; set; }
+    public int CabH { get; set; }
     [JsonIgnore] public int Width => Cols * Dw;
     [JsonIgnore] public int Height => Rows * Dh;
 }
