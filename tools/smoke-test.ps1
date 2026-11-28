@@ -364,8 +364,8 @@ Invoke-RestMethod -Method Post "$base/api/alarms" -ContentType 'application/json
 Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body '{"id":"L-ident"}' | Out-Null
 $r = Invoke-RestMethod -Method Post "$base/api/alarm/Fire%20zone%203?key=$key&reason=Smoke%20detector%20D12"
 Start-Sleep -Seconds 4
-$st = Invoke-RestMethod "$base/api/status" -WebSession $s
-Write-Host ("alarm {0}; wall shows {1}" -f $r.state, $st.layout)
+$stAl = Invoke-RestMethod "$base/api/status" -WebSession $s
+Write-Host ("alarm {0}; wall shows {1}" -f $r.state, $stAl.layout)
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-10-alarm.jpg
 $t = Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"ALARMS?"}'; Write-Host $t.reply
 Invoke-RestMethod "$base/api/alarm/Fire%20zone%203?key=$key&state=clear" | Out-Null

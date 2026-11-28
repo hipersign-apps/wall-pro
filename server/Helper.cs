@@ -75,7 +75,7 @@ public static class Helper
                             await w.WriteLineAsync(res!.ToJsonString());
                         }
                     }
-                    catch (Exception e) { Log("Connection: " + e.GetType().Name + ": " + e.Message); }
+                    catch (IOException) { } catch (Exception e) { Log("Connection: " + e.GetType().Name + ": " + e.Message); }
                 }
             });
         }
