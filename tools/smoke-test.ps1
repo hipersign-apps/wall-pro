@@ -385,14 +385,6 @@ Invoke-WebRequest "$base/api/engine/snapshot?w=1536" -WebSession $s -OutFile wal
 $st14 = Invoke-RestMethod "$base/api/state" -WebSession $s; Write-Host ("engine fps with LED wall: {0}" -f $st14.engine.status.fps)
 Invoke-RestMethod -Method Put "$base/api/wall" -ContentType 'application/json' -WebSession $s -Body (@{ id = 'main'; name = $w0.name; cols = $w0.cols; rows = $w0.rows; dw = 1920; dh = 1080; bg = $w0.bg; bezel = 0; led = $false } | ConvertTo-Json) | Out-Null
 
-Write-Host "=== 1.0: EDID (helper service started by hand here; the installer installs it as a Windows service)"
-$hp = Start-Process dist/server/WallPro.Server.exe -ArgumentList '--helper', '--console' -WorkingDirectory dist/server -PassThru
-Start-Sleep -Seconds 4
-$ed = Invoke-RestMethod "$base/api/edid" -WebSession $s
-Write-Host ("helper={0} nvidia={1} ({2}) magewell={3} ({4}) outputs={5} inputs={6} presets={7}" -f $ed.helper, $ed.nvidia, $ed.nvidiaWhy, $ed.magewell, $ed.magewellWhy, @($ed.outputs).Count, @($ed.inputs).Count, @($ed.presets).Count)
-Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue
-if (-not $ed.helper) { throw "The EDID helper did not answer." }
-
 Write-Host "=== 1.0: video loop setting, restart/pause/play, live previews"
 Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $false } | ConvertTo-Json) | Out-Null
 foreach ($act in 'pause', 'play', 'restart') { $r = Invoke-RestMethod -Method Post "$base/api/sources/$($video.id)/playback" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json); Write-Host "video ${act}: $($r.ok)" }
@@ -431,6 +423,16 @@ Write-Host ("usage CSV: " + ((Invoke-WebRequest "$base/api/fleet/usage?days=7&fo
 Invoke-RestMethod -Method Post "$base/api/central/leave" -WebSession $s | Out-Null
 Invoke-RestMethod -Method Delete "$base/api/fleet/$($d.id)" -WebSession $s | Out-Null
 if (-not $d.online) { throw "The controller did not come online on the central console." }
+
+Write-Host "=== 1.0: EDID (helper service started by hand here; the installer installs it as a Windows service)"
+$hp = Start-Process dist/server/WallPro.Server.exe -ArgumentList '--helper', '--console' -WorkingDirectory dist/server -PassThru
+Start-Sleep -Seconds 4
+$ed = Invoke-RestMethod "$base/api/edid" -WebSession $s
+if ($ed.helperError) { Write-Host ("helper error: " + $ed.helperError) }
+Write-Host ("helper={0} nvidia={1} ({2}) magewell={3} ({4}) outputs={5} inputs={6} presets={7}" -f $ed.helper, $ed.nvidia, $ed.nvidiaWhy, $ed.magewell, $ed.magewellWhy, @($ed.outputs).Count, @($ed.inputs).Count, @($ed.presets).Count)
+Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue
+$hl = Join-Path $env:ProgramData 'Hipersign\WallPro\edid\helper.log'; if (Test-Path $hl) { Get-Content $hl | Write-Host }
+if (-not $ed.helper) { throw "The EDID helper did not answer." }
 
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
