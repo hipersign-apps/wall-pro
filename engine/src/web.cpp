@@ -79,13 +79,20 @@ struct WebState {
     // 1.1 page controls from the console: refresh, home, back, zoom, scroll, open another address.
     std::vector<json> acts;                 // under inMu
     std::atomic<int> zoom{100};             // current zoom in %, read by the mouse mapping
-    bool reloadPaused = false;
-    std::string title, url;                 // web thread only
+    bool reloadPaused = false, toHome = true;
+    int homeZoom = 100;
+    std::string title, url, home;           // web thread only; home = where the saved address really lands
+    // Cut text to at most n bytes without splitting a UTF-8 character.
+    static std::string cut(const std::string& t, size_t n) {
+        if (t.size() <= n) return t;
+        while (n > 0 && (static_cast<unsigned char>(t[n]) & 0xC0) == 0x80) --n;
+        return t.substr(0, n) + "\xE2\x80\xA6";
+    }
     std::string info(int w, int h) const {
         std::string s = std::to_string(w) + "\xC3\x97" + std::to_string(h);
-        if (!title.empty()) s += " \xC2\xB7 " + title.substr(0, 80);
-        if (!url.empty() && url != def.uri) s += " \xC2\xB7 away from home: " + url.substr(0, 120);
-        if (zoom != def.zoom) s += " \xC2\xB7 zoom " + std::to_string(int(zoom)) + "%";
+        if (!title.empty()) s += " \xC2\xB7 " + cut(title, 80);
+        if (!url.empty() && !home.empty() && url != home) s += " \xC2\xB7 away from home: " + cut(url, 120);
+        if (zoom != homeZoom) s += " \xC2\xB7 zoom " + std::to_string(int(zoom)) + "%";
         if (reloadPaused && def.reload > 0) s += " \xC2\xB7 auto-refresh paused";
         return s;
     }
@@ -193,7 +200,7 @@ private:
         RECT b{0, 0, w, h};
         s.ctl->put_Bounds(b);
         s.ctl->put_IsVisible(TRUE);
-        s.zoom = std::max(25, std::min(400, s.def.zoom));
+        s.zoom = s.homeZoom = std::max(25, std::min(400, s.def.zoom));
         s.ctl->put_ZoomFactor(s.zoom / 100.0);
         if (FAILED(s.ctl->get_CoreWebView2(&s.wv)) || !s.wv) { s.fs.set("error", "Browser unavailable"); return; }
         ICoreWebView2Settings* st = nullptr;
@@ -217,6 +224,7 @@ private:
                         if (SUCCEEDED(sp->wv->get_Source(&u)) && u) { sp->url = narrow(u); CoTaskMemFree(u); }
                         if (SUCCEEDED(sp->wv->get_DocumentTitle(&t)) && t) { sp->title = narrow(t); CoTaskMemFree(t); }
                         if (sp->url == "about:blank") sp->url.clear();
+                        if (sp->toHome && ok && !sp->url.empty()) { sp->home = sp->url; sp->toHome = false; }
                     }
                     if (!ok) {
                         COREWEBVIEW2_WEB_ERROR_STATUS e = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN; a->get_WebErrorStatus(&e);
@@ -326,14 +334,14 @@ private:
             if (FAILED(hr)) s.wv->Reload();
             s.lastReload = t;
         }
-        else if (k == "home") { s.wv->Navigate(widen(s.def.uri).c_str()); s.navAt = s.lastReload = t; s.screencast = false; }
+        else if (k == "home") { s.toHome = true; s.wv->Navigate(widen(s.def.uri).c_str()); s.navAt = s.lastReload = t; s.screencast = false; }
         else if (k == "back") s.wv->GoBack();
         else if (k == "forward") s.wv->GoForward();
         else if (k == "pause") s.reloadPaused = true;
         else if (k == "resume") { s.reloadPaused = false; s.lastReload = t; }
         else if (k == "zoomin") setZoom(int(s.zoom) + 10);
         else if (k == "zoomout") setZoom(int(s.zoom) - 10);
-        else if (k == "zoomreset") setZoom(s.def.zoom);
+        else if (k == "zoomreset") setZoom(s.homeZoom);
         else if (k == "zoom") setZoom(a.value("zoom", 100));
         else if (k == "top") js("window.scrollTo({top:0,behavior:'smooth'})");
         else if (k == "bottom") js("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'})");

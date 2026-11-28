@@ -235,6 +235,12 @@ jobs:
           if (Test-Path deps/gstreamer-runtime.msi) { Start-Process msiexec -ArgumentList '/i', 'deps\gstreamer-runtime.msi', '/qn', 'ADDLOCAL=ALL' -Wait }
           ./tools/smoke-test.ps1
 
+      - name: Engine and server logs when the smoke test fails
+        if: steps.smoke.outcome == 'failure'
+        shell: pwsh
+        run: |
+          Write-Host "=== engine.log"; Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -Tail 120 -ErrorAction SilentlyContinue | Out-String | Write-Host
+
       - name: Build the installer (Inno Setup)
         shell: pwsh
         run: |

@@ -18,7 +18,7 @@ typedef void GstElement; typedef void GstBus; typedef void GstMessage; typedef v
 typedef void GstBuffer; typedef void GstCaps; typedef void GstStructure;
 struct GError { uint32_t domain; int code; char* message; };
 struct GstMapInfo { void* memory; int flags; uint8_t* data; size_t size; size_t maxsize; void* user_data[4]; void* reserved[4]; };
-enum { GST_STATE_NULL = 1, GST_STATE_PAUSED = 3, GST_STATE_PLAYING = 4 };
+enum { GST_STATE_NULL = 1, GST_STATE_READY = 2, GST_STATE_PAUSED = 3, GST_STATE_PLAYING = 4 };
 enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1 };
 enum { GST_MAP_READ = 1 };
 enum { GST_FORMAT_TIME = 3 };
@@ -247,6 +247,15 @@ private:
         bool live = def_.type != "media" && def_.type != "desktop" && def_.type != "airplay";
         if (def_.type == "airplay") set("nosignal", "Waiting for an iPhone, iPad or Mac (AirPlay)");
         bool paused = false, ended = false;
+        // 1.1: play a looping video again from the start. A seek right after the end is refused by some files
+        // (and some leave the pipeline waiting for ever), so fall back to stopping and starting the pipeline.
+        auto rewind = [&]() {
+            if (!a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0)) {
+                a.set_state(pipe, GST_STATE_READY); a.set_state(pipe, GST_STATE_PLAYING);
+            }
+            lastFrame = std::chrono::steady_clock::now();
+        };
+        int stalls = 0;
         while (!stop_) {
             if ((paused || ended) && !hasCmd()) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
             if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
@@ -276,7 +285,7 @@ private:
                     a.buffer_unmap(buf, &mi);
                 }
                 a.mini_unref(smp);
-                lastFrame = std::chrono::steady_clock::now();
+                lastFrame = std::chrono::steady_clock::now(); stalls = 0;
             }
             if (vol) {
                 int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
@@ -307,9 +316,17 @@ private:
             }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_EOS)) {
                 a.mini_unref(m);
-                if (!live && def_.loop) { a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0); continue; }  // loop files
+                if (!live && def_.loop) { rewind(); continue; }  // loop files
                 if (!live) { ended = true; set("ended", "Finished (showing the last picture)"); continue; }   // play once: hold the last frame
                 why = "stream ended"; break;
+            }
+            // A looping video that has stopped giving pictures (no end message, or a rewind that did nothing) starts
+            // again from the beginning; after a few tries the pipeline is rebuilt like a failed stream.
+            if (def_.type == "media" && def_.loop && !paused && !ended && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(4)) {
+                if (++stalls > 3) { why = "video stopped and could not be restarted"; break; }
+                logLine(def_.name + ": no picture for 4 s, playing it again from the start");
+                a.set_state(pipe, GST_STATE_READY); a.set_state(pipe, GST_STATE_PLAYING); lastFrame = std::chrono::steady_clock::now();
+                continue;
             }
             // A live source that stops sending frames for 10 s is treated as lost.
             if (live && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }
