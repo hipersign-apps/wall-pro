@@ -436,11 +436,12 @@ $fr = Invoke-RestMethod -Method Post "$base/api/alarms" -ContentType 'applicatio
 Invoke-RestMethod -Method Delete "$base/api/alarms/$($fr.id)" -WebSession $s | Out-Null
 
 Write-Host "=== 1.2: picture controls"
+# Test patterns are drawn as shapes; picture controls work on pictures (inputs, streams, videos, images), so use the image.
 $winsP = @(
-  @{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; label = 'As is' },
-  @{ src = 'p-bars'; x = 1920; y = 0; w = 1920; h = 1080; z = 2; cap = $true; label = 'Grey, brighter, gamma'; sat = -100; bright = 30; gamma = 1.4 },
-  @{ src = 'p-bars'; x = 0; y = 1080; w = 1920; h = 1080; z = 3; cap = $true; label = 'Hue 120, contrast, warm'; hue = 120; contrast = 40; temp = 60; sharp = 50 },
-  @{ src = 'p-bars'; x = 1920; y = 1080; w = 1920; h = 1080; z = 4; cap = $true; label = 'Green key'; key = '#00ff00'; keyTol = 30 }
+  @{ src = $bgimg.id; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; label = 'As is' },
+  @{ src = $bgimg.id; x = 1920; y = 0; w = 1920; h = 1080; z = 2; cap = $true; label = 'Grey, brighter, gamma'; sat = -100; bright = 30; gamma = 1.4 },
+  @{ src = $bgimg.id; x = 0; y = 1080; w = 1920; h = 1080; z = 3; cap = $true; label = 'Hue 120, contrast, warm'; hue = 120; contrast = 40; temp = 60; sharp = 50 },
+  @{ src = $bgimg.id; x = 1920; y = 1080; w = 1920; h = 1080; z = 4; cap = $true; label = 'Green key'; key = '#00ff00'; keyTol = 30 }
 )
 $layP = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 1.2 picture'; desc = ''; bg = '#802080'; wins = $winsP } | ConvertTo-Json -Depth 5)
 Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $layP.id } | ConvertTo-Json) | Out-Null
