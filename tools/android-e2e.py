@@ -113,9 +113,14 @@ async def main():
                     shape = await rx.evaluate("(()=>{const v=document.getElementById('v');return v&&!v.hidden?[v.videoWidth,v.videoHeight,+v.currentTime.toFixed(1)]:null})()")
                     if shape and ((shape[0] > shape[1]) == (rot == 1)):
                         break
+                await asyncio.sleep(3)   # let the turn settle, then check the picture really fills the new shape
+                fill = await rx.evaluate("""(()=>{const v=document.getElementById('v');if(!v||!v.videoWidth)return null;
+                  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d');g.drawImage(v,0,0);
+                  const half=(x0)=>{const d=g.getImageData(x0,0,c.width/2|0,c.height).data;let n=0;for(let i=0;i<d.length;i+=16)if(d[i]+d[i+1]+d[i+2]>60)n++;return +(n*16/d.length*4/4).toFixed(2)};
+                  return [half(0),half(c.width/2|0)]})()""")
                 pres = api(opener, 'GET', '/api/room')['presenters']
-                good = bool(pres) and shape is not None and ((shape[0] > shape[1]) == (rot == 1))
-                print(f'{"PASS" if good else "FAIL"}: turned to {name}: presenters={len(pres)} room screen video={shape}', flush=True)
+                good = bool(pres) and shape is not None and ((shape[0] > shape[1]) == (rot == 1)) and fill is not None and min(fill) > 0.5
+                print(f'{"PASS" if good else "FAIL"}: turned to {name}: presenters={len(pres)} room screen video={shape} picture filled (left, right half)={fill}', flush=True)
                 await rx.screenshot(path=f'e2e-room-screen-{name}.png')
                 with open(f'e2e-phone-{name}.png', 'wb') as f:
                     f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
