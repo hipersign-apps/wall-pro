@@ -181,7 +181,7 @@ function connectWs() {
   let t = null;
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio' && !document.activeElement?.closest('#view')) renderAudio($('#view')); return; }
+    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
   };
@@ -1685,6 +1685,12 @@ async function saveButtons(bs) {
 }
 
 // ---------- audio ----------
+// 1.2 sound meter: -60 dB (empty) to 0 dB (full), green, amber above -12 dB, red above -3 dB.
+function meter(peak) {
+  const p = peak == null || peak <= -60 ? 0 : Math.min(100, (peak + 60) / 60 * 100);
+  return `<span class="meter" title="${peak == null ? 'No sound' : peak + ' dB'}"><i style="width:${p}%;background:${peak > -3 ? 'var(--bad)' : peak > -12 ? 'var(--warn)' : 'var(--good)'}"></i></span>`;
+}
+function updateMeters() { const st = D.engine.status || {}; $$('[data-meter]').forEach(td => { if (!td.innerHTML) return; td.innerHTML = meter((st.sources || []).find(x => x.id === td.dataset.meter)?.peak); }); }
 function renderAudio(v) {
   const s = D.settings, ow = lay(D.onWall), outs = D.engine.audioOut || [], st = D.engine.status || {};
   const srcAudio = id => (st.sources || []).find(x => x.id === id);
@@ -1692,7 +1698,14 @@ function renderAudio(v) {
     const so = src(w.src), live = srcAudio(w.src);
     const can0 = so && !['pattern', 'image', 'vnc', 'rdp', 'desktop', 'document', 'clock', 'ticker'].includes(so.type) && !(so.type === 'stream' && /^rtsps?:/i.test(so.addr)) && !(so.type === 'hdmi' && !so.audioDevice);
     const why = !so ? '' : so.type === 'hdmi' && !so.audioDevice ? 'Choose its sound input below' : ['vnc', 'rdp'].includes(so.type) ? 'Remote screens carry no sound' : so.type === 'stream' && /^rtsps?:/i.test(so.addr) ? 'RTSP cameras play without sound' : ['pattern', 'image'].includes(so.type) ? 'No sound' : '';
-    return `<tr><td><span class="tile" style="background:${so ? TCOL[so.type] : '#555'}">${so ? TSHORT[so.type] : ''}</span></td><td><b>${esc(winName(w))}</b></td><td>${can0 ? `<label class="sw"><input type="checkbox" data-aud="${esc(w.id)}"${w.aud ? ' checked' : ''}${can(1) ? '' : ' disabled'} aria-label="Sound from ${esc(winName(w))}">${w.aud ? 'Playing' : 'Off'}</label>` : `<span class="muted">${why}</span>`}</td><td class="muted">${live && w.aud ? (live.state === 'playing' ? 'Live' : esc(live.state)) : ''}</td></tr>`;
+    return `<tr><td><span class="tile" style="background:${so ? TCOL[so.type] : '#555'}">${so ? TSHORT[so.type] : ''}</span></td><td><b>${esc(winName(w))}</b></td><td>${can0 ? `<label class="sw"><input type="checkbox" data-aud="${esc(w.id)}"${w.aud ? ' checked' : ''}${can(1) ? '' : ' disabled'} aria-label="Sound from ${esc(winName(w))}">${w.aud ? 'Playing' : 'Off'}</label>` : `<span class="muted">${why}</span>`}</td><td class="muted">${live && w.aud ? (live.state === 'playing' ? 'Live' : esc(live.state)) : ''}</td>
+      <td data-meter="${esc(w.src)}">${can0 ? meter(live?.peak) : ''}</td>
+      </tr>${can0 && w.aud ? `<tr class="sndrow"><td></td><td colspan="4"><div class="sndgrid">
+        <label class="f"><span>Level <b>${w.vol ?? 100}%</b></span><input type="range" min="0" max="150" step="5" value="${w.vol ?? 100}" data-sv="${esc(w.id)}" data-k="vol"${can(1) ? '' : ' disabled'}></label>
+        <label class="f"><span>Speakers</span><select data-sv="${esc(w.id)}" data-k="audioOut"${can(1) ? '' : ' disabled'}><option value="">The wall output</option>${outs.map(o => `<option value="${esc(o.id)}"${o.id === w.audioOut ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+        <label class="f"><span>Delay, ms</span><input type="number" min="0" max="5000" step="10" value="${w.audioDelay || 0}" data-sv="${esc(w.id)}" data-k="audioDelay" title="Lip sync with slow screens"${can(1) ? '' : ' disabled'}></label>
+        <label class="f"><span>Priority</span><select data-sv="${esc(w.id)}" data-k="audioPrio" title="0 = always plays; 1–9 = only the highest one that has a picture plays (the next takes over when it loses its signal)"${can(1) ? '' : ' disabled'}>${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}"${(w.audioPrio || 0) === n ? ' selected' : ''}>${n === 0 ? 'Always plays' : n}</option>`).join('')}</select></label>
+      </div></td></tr>` : ''}`;
   }).join('');
   const hd = D.sources.filter(x => x.type === 'hdmi'), ins = D.engine.audioIn || [];
   v.innerHTML = `<div class="pghead"><div><h1>Audio</h1><p>${s.masterMute ? 'The wall is muted' : `Wall volume ${s.masterVolume}%`} · output ${esc((outs.find(o => o.id === s.audioOut) || {}).name || 'Windows default')}</p></div></div>
@@ -1701,7 +1714,7 @@ function renderAudio(v) {
     <div class="row"><button class="btn${s.masterMute ? ' dan' : ''}" id="mute"${can(1) ? '' : ' disabled'}>${s.masterMute ? 'Unmute the wall' : 'Mute the wall'}</button></div>
     <label class="f"><span>Plays through</span><select id="aout"${can(1) ? '' : ' disabled'}><option value="">Windows default output</option>${outs.map(o => `<option value="${esc(o.id)}"${o.id === s.audioOut ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
     ${D.engine.connected ? '' : '<div class="off-note">The wall engine is not connected, so audio devices are unknown.</div>'}</div>
-  <div class="panel card"><h3>Sound from windows on the wall</h3><p class="muted" style="margin:0">${esc(ow?.name || '')}: turn on the windows whose sound should play. Several at once are mixed.</p>
+  <div class="panel card"><h3>Sound from windows on the wall</h3><p class="muted" style="margin:0">${esc(ow?.name || '')}: turn on the windows whose sound should play. Several at once are mixed; give windows a priority to have only the highest one with a picture play, the next taking over if it loses its signal.</p>
     <div class="scroll"><table><tbody>${rows || '<tr><td class="muted">No windows on the wall.</td></tr>'}</tbody></table></div></div></div>
   ${can(2) ? `<div class="sec"><h2>Sound for HDMI inputs</h2><p class="muted" style="margin:-4px 0 10px">Each Magewell input also appears in Windows as an audio input. Match them here once.</p>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Input</th><th>Video device</th><th>Sound from</th></tr></thead><tbody>${hd.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="addr">${esc(x.addr)}</td><td><select data-ad="${esc(x.id)}" aria-label="Sound for ${esc(x.name)}"><option value="">No sound</option>${/^decklink:/.test(x.addr) ? `<option value="embedded"${x.audioDevice === 'embedded' ? ' selected' : ''}>Sound in the SDI/HDMI signal</option>` : ''}${ins.map(d => `<option value="${esc(d.id)}"${d.id === x.audioDevice ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No HDMI inputs detected.</td></tr>'}</tbody></table></div></div>` : ''}`;
@@ -1712,6 +1725,12 @@ function renderAudio(v) {
   $$('[data-aud]').forEach(i => i.onchange = () => {
     const l = lay(D.onWall), w = l.wins.find(x => x.id === i.dataset.aud); w.aud = i.checked;
     api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(`Sound ${i.checked ? 'on' : 'off'} for ${winName(w)}`) }).catch(fail);
+  });
+  // 1.2 sound settings per window.
+  $$('[data-sv]').forEach(el => el.onchange = () => {
+    const l = lay(D.onWall), w = l.wins.find(x => x.id === el.dataset.sv); if (!w) return;
+    const k = el.dataset.k; w[k] = k === 'audioOut' ? (el.value || null) : +el.value;
+    api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(`Sound ${({ vol: 'level', audioOut: 'speakers', audioDelay: 'delay', audioPrio: 'priority' })[k]} of ${winName(w)}`) }).catch(fail);
   });
   $$('[data-ad]').forEach(sel => sel.onchange = () => { const x = src(sel.dataset.ad); api('PUT', '/api/sources/' + x.id, { ...x, audioDevice: sel.value, secret: null }).then(() => toast('Saved')).catch(fail); });
 }

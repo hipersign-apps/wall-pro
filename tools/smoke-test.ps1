@@ -456,6 +456,13 @@ Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wal
 (Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"MESSAGE CLEAR"}').reply | Write-Host
 $r = Invoke-RestMethod -Method Post "$base/api/sources/$($tick.id)/text" -ContentType 'application/json' -WebSession $s -Body '{"text":"Text set by a control system"}'; Write-Host "ticker text set: $($r.ok)"
 
+Write-Host "=== 1.2: sound settings and meters"
+$st13 = Invoke-RestMethod "$base/api/state" -WebSession $s
+@($st13.engine.status.sources) | Where-Object { $_.peak -ne $null } | ForEach-Object { Write-Host ("meter {0}: {1} dB" -f $_.id, $_.peak) }
+$winsA = @(@{ src = $video.id; x = 0; y = 0; w = 1920; h = 1080; z = 1; cap = $true; aud = $true; vol = 80; audioDelay = 120; audioPrio = 2 })
+$layA = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 1.2 sound'; desc = ''; wins = $winsA } | ConvertTo-Json -Depth 5)
+Write-Host ("sound window saved: vol={0} delay={1} priority={2}" -f $layA.wins[0].vol, $layA.wins[0].audioDelay, $layA.wins[0].audioPrio)
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

@@ -90,6 +90,8 @@ static SourceDef parseSource(const json& sj, const std::string& audioOut) {
     if (auto it = sj.find("items"); it != sj.end() && it->is_array())
         for (const json& c : *it) if (c.is_object() && str(c, "type") != "cycle") d.items.push_back(parseSource(c, audioOut));
     d.audioOut = audioOut;
+    if (auto o = str(sj, "audioOut"); !o.empty()) d.audioOut = o;   // 1.2: this source's own speakers
+    d.audioDelay = std::max(0, std::min(5000, int(num(sj, "audioDelay", 0))));
     return d;
 }
 
@@ -155,6 +157,7 @@ Scene parseScene(const json& j) {
             if (auto c = w.find("crop"); c != w.end() && c->is_array() && c->size() == 4)
                 for (int i = 0; i < 4; ++i) d.crop[i] = (*c)[i].is_number() ? (*c)[i].get<double>() : 0;
             d.audio = w.value("audio", false);
+            d.vol = std::max(0, std::min(150, int(num(w, "vol", 100)))); d.audioPrio = std::max(0, std::min(9, int(num(w, "audioPrio", 0))));
             if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
             { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }

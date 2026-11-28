@@ -149,6 +149,12 @@ public class Win
     public int Sharp { get; set; }
     public string? Key { get; set; }
     public int KeyTol { get; set; } = 20;
+    /// <summary>1.2 sound of this window: level (%), speakers (Windows render endpoint id, null = the wall output),
+    /// delay in ms (lip sync), and priority 0-9 (windows with a priority take turns: the highest one with a picture plays).</summary>
+    public int Vol { get; set; } = 100;
+    public string? AudioOut { get; set; }
+    public int AudioDelay { get; set; }
+    public int AudioPrio { get; set; }
     /// <summary>0.8: label text shown when Cap is on (empty = the source's name).</summary>
     public string Label { get; set; } = "";
     /// <summary>0.8: where the label sits: tl tc tr bl bc br.</summary>

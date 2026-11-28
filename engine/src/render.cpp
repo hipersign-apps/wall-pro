@@ -95,13 +95,26 @@ void Renderer::resize() {
 }
 
 void Renderer::applyAudio(const Scene& sc) {
-    // A source plays sound when at least one of its windows has audio on and the master is not muted.
-    std::map<std::string, bool> want;
-    for (const WinDef& w : sc.windows) if (w.audio) want[shown(w).id] = true;
-    for (const Scene& x : sc.walls) for (const WinDef& w : x.windows) if (w.audio) want[shown(w).id] = true;
-    const double level = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
-    for (auto& [id, sl] : slots_)
-        if (sl.live) sl.live->setAudio(!sc.masterMute && want.count(id) > 0, level);
+    // A source plays sound when at least one of its windows has audio on and the master is not muted, at that
+    // window's level. 1.2: windows with a sound priority (1-9) take turns: only the highest one whose source has a
+    // picture plays, so when it loses its signal the next one takes over. Priority 0 always plays.
+    std::vector<const WinDef*> aw;
+    for (const WinDef& w : sc.windows) if (w.audio) aw.push_back(&w);
+    for (const Scene& x : sc.walls) for (const WinDef& w : x.windows) if (w.audio) aw.push_back(&w);
+    auto alive = [&](const WinDef* w) { auto it = slots_.find(shown(*w).id); return it != slots_.end() && it->second.live && it->second.live->state() == "playing"; };
+    int top = 0;
+    for (auto* w : aw) if (w->audioPrio > top && alive(w)) top = w->audioPrio;
+    std::map<std::string, int> want;   // source -> loudest window level
+    for (auto* w : aw) {
+        if (w->audioPrio > 0 && w->audioPrio != top) continue;
+        auto& v = want[shown(*w).id]; v = std::max(v, w->vol);
+    }
+    const double master = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
+    for (auto& [id, sl] : slots_) {
+        if (!sl.live) continue;
+        auto it = want.find(id);
+        sl.live->setAudio(!sc.masterMute && it != want.end(), master * (it != want.end() ? it->second / 100.0 : 1.0));
+    }
 }
 
 bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
@@ -967,6 +980,7 @@ json Renderer::sourceStates() const {
         if (!sl.live) continue;
         std::string st = sl.live->state();
         json j = {{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}};
+        if (int pk = sl.live->audioPeak(); pk > -100) j["peak"] = pk;   // 1.2 sound meter (dB)
         // 1.2: how long the picture has not changed / has been black (whole seconds), for sources that are drawn.
         if (st == "playing" && sl.hasSig) {
             const double now = nowSeconds();

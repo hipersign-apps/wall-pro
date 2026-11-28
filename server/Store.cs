@@ -203,6 +203,8 @@ public class Store
     }
     /// <summary>1.2 signal health from the engine: seconds the picture has not changed, and seconds it has been black.</summary>
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int still, int black)> Picture = new();
+    /// <summary>1.2 sound meters: the newest peak (dB) of each source with sound.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Peaks = new();
     /// <summary>1.2: display outputs seen before that the engine no longer reports.</summary>
     public List<string> MissingOutputs { get; set; } = new();
     /// <summary>Engine state updates are frequent; they skip the database.</summary>

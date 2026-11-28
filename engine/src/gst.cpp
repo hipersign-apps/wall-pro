@@ -19,7 +19,7 @@ typedef void GstBuffer; typedef void GstCaps; typedef void GstStructure;
 struct GError { uint32_t domain; int code; char* message; };
 struct GstMapInfo { void* memory; int flags; uint8_t* data; size_t size; size_t maxsize; void* user_data[4]; void* reserved[4]; };
 enum { GST_STATE_NULL = 1, GST_STATE_READY = 2, GST_STATE_PAUSED = 3, GST_STATE_PLAYING = 4 };
-enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1 };
+enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1, GST_MESSAGE_ELEMENT = 1 << 15 };
 enum { GST_MAP_READ = 1 };
 enum { GST_FORMAT_TIME = 3 };
 enum { GST_SEEK_FLAG_FLUSH = 1 << 0, GST_SEEK_FLAG_KEY_UNIT = 1 << 2 };
@@ -48,6 +48,8 @@ struct Api {
     void (*gfree)(void*) = nullptr;
     void (*object_set)(void*, const char*, ...) = nullptr;
     void* (*factory_find)(const char*) = nullptr;
+    GstStructure* (*message_structure)(GstMessage*) = nullptr;
+    char* (*structure_string)(GstStructure*) = nullptr;
 };
 
 Api& api() {
@@ -84,6 +86,7 @@ Api& api() {
         BIND(sample_caps, core, "gst_sample_get_caps"); BIND(caps_structure, core, "gst_caps_get_structure"); BIND(structure_int, core, "gst_structure_get_int");
         BIND(buffer_map, core, "gst_buffer_map"); BIND(buffer_unmap, core, "gst_buffer_unmap"); BIND(error_free, glib, "g_error_free"); BIND(gfree, glib, "g_free"); BIND(object_set, gobj, "g_object_set");
         BIND(factory_find, core, "gst_element_factory_find");
+        BIND(message_structure, core, "gst_message_get_structure"); BIND(structure_string, core, "gst_structure_to_string");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -132,7 +135,9 @@ private:
         // async=false: a file without sound must not hold up the picture while the sink waits for data.
         std::string sink = "wasapi2sink async=false low-latency=true";
         if (!def_.audioOut.empty()) sink += " device=" + quote(def_.audioOut);
-        return " ! audioconvert ! audioresample ! volume name=vol mute=true ! " + sink;
+        if (def_.audioDelay > 0) sink += " ts-offset=" + std::to_string(int64_t(def_.audioDelay) * 1000000);   // 1.2 lip sync
+        // 1.2: "level" measures the source's own sound (before the volume) for the meters, five times a second.
+        return " ! audioconvert ! audioresample ! level name=lvl interval=200000000 post-messages=true ! volume name=vol mute=true ! " + sink;
     }
 
     // "This PC" monitors through DXGI desktop duplication. (Application windows use wingrab.cpp instead.)
@@ -295,6 +300,21 @@ private:
                     appliedOn = on; appliedLevel = lv;
                 }
             }
+            // 1.2 sound meter: "level" messages carry peak=(double){ -12.3, -14.0 } per channel.
+            while (GstMessage* lm = a.bus_pop(bus, 0, GST_MESSAGE_ELEMENT)) {
+                if (GstStructure* st = a.message_structure(lm)) {
+                    if (char* txt = a.structure_string(st)) {
+                        std::string sTxt(txt); a.gfree(txt);
+                        auto p = sTxt.find("peak=(double){");
+                        if (sTxt.rfind("level", 0) == 0 && p != std::string::npos) {
+                            double best = -200; const char* c = sTxt.c_str() + p + 14;
+                            while (*c && *c != '}') { char* e = nullptr; double v = strtod(c, &e); if (e == c) { ++c; continue; } best = std::max(best, v); c = e; }
+                            peak_ = int(std::max(-100.0, best)); peakAt_ = nowSeconds();
+                        }
+                    }
+                }
+                a.mini_unref(lm);
+            }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) {
                 GError* e = nullptr; char* dbg = nullptr;
                 a.parse_error(m, &e, &dbg);
@@ -372,6 +392,10 @@ private:
     bool again_ = false;   // play() ended only to play a looping video again from the start
     uint64_t frameSeq() const { std::lock_guard<std::mutex> g(mu_); return frame_.seq; }
     std::atomic<double> audioLevel_{0.8};
+    std::atomic<int> peak_{-100}; std::atomic<double> peakAt_{0};
+public:
+    int audioPeak() const override { return nowSeconds() - peakAt_ < 1.5 ? int(peak_) : -100; }
+private:
     mutable std::mutex mu_;
     Frame frame_;
     std::string state_ = "connecting", detail_;

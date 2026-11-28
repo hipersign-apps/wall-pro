@@ -237,6 +237,11 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   news feed, read every few minutes, or have it set by a control system (`POST /api/sources/{id}/text`, Telnet
   `TEXT <ticker> "text"`).
 
+- **1.2 sound:** live sound meters for every window with sound (Audio page), and per window a level (0–150 %),
+  its own speakers, a delay for lip sync with slow screens, and a priority: windows with a priority take turns,
+  only the highest one whose source has a picture plays, and the next one takes over when it loses its signal
+  (sound failover). The meters come from GStreamer's `level` element in the engine.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

@@ -286,6 +286,8 @@ static void Norm(Win w, Wall wall)
     w.Hue = Math.Clamp(w.Hue, -180, 180); w.Temp = Math.Clamp(w.Temp, -100, 100); w.Sharp = Math.Clamp(w.Sharp, 0, 100);
     w.Gamma = w.Gamma <= 0 ? 1 : Math.Round(Math.Clamp(w.Gamma, 0.2, 3), 2); w.KeyTol = Math.Clamp(w.KeyTol, 0, 100);
     if (w.Key != null && !System.Text.RegularExpressions.Regex.IsMatch(w.Key, "^#[0-9a-fA-F]{6}$")) w.Key = null;
+    w.Vol = Math.Clamp(w.Vol, 0, 150); w.AudioDelay = Math.Clamp(w.AudioDelay, 0, 5000); w.AudioPrio = Math.Clamp(w.AudioPrio, 0, 9);
+    w.AudioOut = string.IsNullOrWhiteSpace(w.AudioOut) ? null : (w.AudioOut.Length > 400 ? w.AudioOut[..400] : w.AudioOut);
     if (w.Group is { } g) w.Group = g.Length == 0 ? null : g[..Math.Min(40, g.Length)];
 }
 /// <summary>Crop as % trimmed from each side. Up to 8x zoom: at least 12% of the picture stays, both ways.</summary>

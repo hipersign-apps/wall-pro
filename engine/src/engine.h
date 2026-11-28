@@ -63,6 +63,7 @@ struct SourceDef {
     std::string user, secret;       // VNC / RDP sign-in (sent only over the local engine link)
     std::string audioDevice;        // HDMI inputs: Windows audio capture endpoint id, if mapped
     std::string audioOut;           // where this source's sound plays (render endpoint id, empty = default)
+    int audioDelay = 0;             // 1.2: sound delayed by this many milliseconds (lip sync with a slow display)
     bool lowLatency = true;
     bool loop = true;               // videos: play again when they end (false = hold the last picture)
     int reconnectSec = 5, reload = 0, zoom = 100, width = 1920, height = 1080;
@@ -71,7 +72,7 @@ struct SourceDef {
     std::vector<SourceDef> items;                   // source cycle: the sources shown in turn
     bool operator==(const SourceDef& o) const {
         return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport &&
-               lowLatency == o.lowLatency && loop == o.loop && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut &&
+               lowLatency == o.lowLatency && loop == o.loop && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut && audioDelay == o.audioDelay &&
                reload == o.reload && zoom == o.zoom && width == o.width && height == o.height &&
                color == o.color && bg == o.bg && speed == o.speed && interval == o.interval && items == o.items;
     }
@@ -88,6 +89,7 @@ struct WinDef {
     // 1.2 picture controls: -100..100 (0 = unchanged), hue in degrees, gamma 0.2..3 (1 = unchanged), sharpness 0..100,
     // and a colour key (pixels near keyColor become see-through, tolerance 0..100).
     float bright = 0, contrast = 0, sat = 0, hue = 0, temp = 0, gamma = 1, sharp = 0;
+    int vol = 100, audioPrio = 0;   // 1.2: this window's sound level (%), and priority: only the highest playing one sounds
     bool key = false; float keyR = 0, keyG = 1, keyB = 0, keyTol = 20;
     bool adjusted() const { return bright != 0 || contrast != 0 || sat != 0 || hue != 0 || temp != 0 || gamma != 1 || sharp > 0 || key; }
     std::string labelPos = "tl";    // 0.8: tl tc tr bl bc br
@@ -164,6 +166,8 @@ public:
     // Audio of this source: on/off and level 0..1 (already multiplied by the master level).
     virtual void setAudio(bool on, double level) { (void)on; (void)level; }
     virtual bool hasAudio() const { return false; }
+    // 1.2: the loudest channel's peak in dB (below -99 = silence or unknown), for the meters in the console.
+    virtual int audioPeak() const { return -100; }
     // Soft KVM: one keyboard or mouse event from the console (see kvm.cpp). Sources that cannot be controlled ignore it.
     virtual void input(const json& ev) { (void)ev; }
     virtual bool controllable() const { return false; }

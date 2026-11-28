@@ -138,6 +138,7 @@ public class EngineLink : BackgroundService
                     {
                         var id = (string?)s?["id"] ?? ""; seen.Add(id);
                         _store.SetSourceState(id, (string?)s?["state"] ?? "idle", (string?)s?["fmt"]);
+                        if (s?["peak"] is JsonNode pk) _store.Peaks[id] = (int?)pk ?? -100; else _store.Peaks.TryRemove(id, out _);
                         if (s?["still"] is JsonNode sn) _store.Picture[id] = ((int?)sn ?? 0, (int?)s?["black"] ?? 0); else _store.Picture.TryRemove(id, out _);
                     }
                     foreach (var k in _store.Picture.Keys.Where(k => !seen.Contains(k)).ToList()) _store.Picture.TryRemove(k, out _);
@@ -231,6 +232,7 @@ public class EngineLink : BackgroundService
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? (string.IsNullOrWhiteSpace(w.Label) ? s.Name : w.Label) : null,
                     border = hl.ContainsKey(s.Id) ? "#e5484d" : w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
                     fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate, flipH = w.FlipH, flipV = w.FlipV, labelPos = w.LabelPos,
+                    vol = w.Vol, audioPrio = w.AudioPrio,
                     bright = w.Bright, contrast = w.Contrast, sat = w.Sat, hue = w.Hue, temp = w.Temp, gamma = w.Gamma, sharp = w.Sharp, key = w.Key, keyTol = w.KeyTol,
                     borderW = hl.ContainsKey(s.Id) ? Math.Max(w.BorderW, 10) : w.BorderW, blink = hl.TryGetValue(s.Id, out var bl) ? bl : w.Blink,
                     src = SrcDef(s, true)
@@ -269,12 +271,23 @@ public class EngineLink : BackgroundService
     {
         s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom,
         s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice,
+        // 1.2: speakers and delay come from the first window on a wall that plays this source's sound; the same values
+        // go with every message about the source, so the engine never sees two versions of it.
+        audioOut = SoundOf(s.Id)?.AudioOut, audioDelay = SoundOf(s.Id)?.AudioDelay ?? 0,
         s.Color, s.Bg, s.Speed, s.Interval,
         // A source cycle carries the sources it shows, so the engine can keep them all running.
         items = withItems && s.Type == SourceTypes.Cycle
             ? s.Items.Select(id => _store.Sources.FirstOrDefault(x => x.Id == id)).Where(x => x != null && x.Type != SourceTypes.Cycle).Select(x => SrcDef(x!, false)).ToList()
             : null
     };
+
+    Win? SoundOf(string srcId)
+    {
+        foreach (var w in _store.Walls)
+            if ((Store.SameWall(w.Id, "main") ? _store.OnWallLayout : _store.OnWallLayoutOf(w.Id)) is Layout l)
+                if (l.Wins.FirstOrDefault(x => x.Src == srcId && x.Aud) is Win win) return win;
+        return null;
+    }
 
     /// <summary>The control server's own HTTP port, for pages the engine loads from it (PDF viewer).</summary>
     public static int HttpPort = 8080;

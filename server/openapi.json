@@ -3657,6 +3657,28 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          },
+          "vol": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 150,
+            "description": "1.2 sound level of this window, %"
+          },
+          "audioOut": {
+            "type": "string",
+            "description": "1.2 speakers (Windows render endpoint id); null = the wall output"
+          },
+          "audioDelay": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000,
+            "description": "1.2 sound delay in ms"
+          },
+          "audioPrio": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9,
+            "description": "1.2: 0 always plays; 1-9 only the highest window with a picture plays"
           }
         }
       },

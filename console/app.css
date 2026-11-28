@@ -362,3 +362,5 @@ details.more .menu button{border:0;background:none;text-align:left;padding:8px 1
 details.more .menu button:hover{background:var(--panel2)}
 .card h3.lh{display:flex;align-items:center;gap:6px;justify-content:flex-start}.card h3.lh .ln{flex:1;min-width:0}
 details.grp.pic>summary{cursor:pointer;list-style:none}details.grp.pic>summary::-webkit-details-marker{display:none}details.grp.pic>summary h4::before{content:'▸ ';color:var(--muted)}details.grp.pic[open]>summary h4::before{content:'▾ '}
+.meter{display:inline-block;width:110px;height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;vertical-align:middle}.meter i{display:block;height:100%;transition:width .3s}
+.sndrow td{padding-top:0!important;border-top:0!important}.sndgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}@media (max-width:900px){.sndgrid{grid-template-columns:1fr 1fr}}
