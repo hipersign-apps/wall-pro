@@ -257,15 +257,31 @@ const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || s
 // sources that are not on a wall may be started for this (12), so a big controller is not made to decode everything.
 const THUMBS = {};          // id -> object URL of the latest picture
 let thumbBusy = false;
-function thumbTile(s) {
+function thumbTile(s, big) {
   const u = U.thumbs !== false && THUMBS[s.id];
-  return `<span class="tile lt${u ? ' has' : ''}" data-th="${esc(s.id)}" style="background:${TCOL[s.type]}">${u ? `<img src="${u}" alt="">` : ''}<b>${TSHORT[s.type]}</b></span>`;
+  return `<span class="tile lt${big ? ' xl' : ''}${u ? ' has' : ''}" data-th="${esc(s.id)}" style="background:${TCOL[s.type]}"${big ? ' title="Click for a bigger live picture"' : ''}>${u ? `<img src="${u}" alt="">` : ''}<b>${TSHORT[s.type]}</b></span>`;
+}
+// Wall page: the source list; Sources page: the table. Only tiles that are on screen are refreshed.
+// A bigger live picture of one source in a window, refreshed every second while it is open.
+function bigPreview(id) {
+  const s = D.sources.find(x => x.id === id); if (!s) return;
+  modal(s.name, `<div class="pvpic big"><img id="bpImg" alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
+    <div class="row"><span class="muted small">${esc(s.typeLabel)}${s.fmt ? ' · ' + esc(s.fmt) : ''}</span><span class="sp"></span>${s.type === 'media' && can(1) ? `<button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button>` : ''}</div>`, null);
+  let busy = false;
+  const tick = async () => {
+    const im = $('#bpImg'); if (!im) return clearInterval(it); if (busy || document.hidden) return; busy = true;
+    try {
+      const res = await fetch(`/api/sources/${encodeURIComponent(id)}/picture?w=960`, { credentials: 'same-origin', cache: 'no-store' });
+      if (res.status === 200 && $('#bpImg')) { const u = URL.createObjectURL(await res.blob()), o = im.dataset.u; im.src = u; im.dataset.u = u; im.parentElement.classList.add('has'); if (o) setTimeout(() => URL.revokeObjectURL(o), 2000); }
+    } catch (e) { } finally { busy = false; }
+  };
+  const it = setInterval(tick, 1000); tick();
 }
 async function thumbTick() {
-  if (thumbBusy || U.thumbs === false || U.page !== 'wall' || document.hidden || !D || !D.engine || !D.engine.connected) return;
-  const box = $('#srclist'); if (!box) return;
-  const r0 = box.getBoundingClientRect();
-  const ids = $$('#srclist [data-th]').filter(el => { const r = el.getBoundingClientRect(); return r.bottom > r0.top - 40 && r.top < r0.bottom + 40; }).map(el => el.dataset.th);
+  if (thumbBusy || U.thumbs === false || !['wall', 'sources'].includes(U.page) || document.hidden || !D || !D.engine || !D.engine.connected) return;
+  const box = U.page === 'wall' ? $('#srclist') : $('#view'); if (!box) return;
+  const r0 = U.page === 'wall' ? box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+  const ids = [...new Set($$('[data-th]', box).filter(el => { const r = el.getBoundingClientRect(); return r.bottom > r0.top - 40 && r.top < r0.bottom + 40; }).map(el => el.dataset.th))];
   thumbBusy = true;
   try {
     const q = ids.slice();
@@ -275,7 +291,7 @@ async function thumbTick() {
           const res = await fetch(`/api/sources/${encodeURIComponent(id)}/picture?w=160&thumb=1`, { credentials: 'same-origin', cache: 'no-store' });
           if (res.status !== 200 || !(res.headers.get('content-type') || '').startsWith('image/')) continue;
           const url = URL.createObjectURL(await res.blob()), old = THUMBS[id]; THUMBS[id] = url;
-          $$(`#srclist [data-th="${CSS.escape(id)}"]`).forEach(t => { let im = t.querySelector('img'); if (!im) { im = document.createElement('img'); im.alt = ''; t.prepend(im); } im.src = url; t.classList.add('has'); });
+          $$(`[data-th="${CSS.escape(id)}"]`).forEach(t => { let im = t.querySelector('img'); if (!im) { im = document.createElement('img'); im.alt = ''; t.prepend(im); } im.src = url; t.classList.add('has'); });
           if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
         } catch (e) { }
       }
@@ -720,13 +736,16 @@ document.addEventListener('keydown', e => {
 // ---------- sources ----------
 function renderSources(v) {
   const ed = can(2);
-  const row = s => `<tr><td><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span></td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome', 'airplay', 'miracast'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
+  const row = s => `<tr><td>${thumbTile(s, true)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome', 'airplay', 'miracast'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
   const hd = D.sources.filter(s => s.type === 'hdmi');
   v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
-  <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"></div>
+  <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"><label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label></div>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
   <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC.</p>`;
-  $('#sq').oninput = e => { const q = e.target.value.toLowerCase(); $('#stb').innerHTML = D.sources.filter(s => !q || (s.name + ' ' + s.addr).toLowerCase().includes(q)).map(row).join(''); };
+  $('#sq').oninput = e => { const q = e.target.value.toLowerCase(); $('#stb').innerHTML = D.sources.filter(s => !q || (s.name + ' ' + s.addr).toLowerCase().includes(q)).map(row).join(''); thumbTick(); };
+  $('#thOn2').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSources(v); };
+  $('#stb').onclick = e => { const t = e.target.closest('.tile.xl'); if (t) bigPreview(t.dataset.th); };
+  setTimeout(thumbTick, 300);
   const up = $('#upl');
   if (up) up.onchange = async () => {
     const f = up.files[0]; if (!f) return;

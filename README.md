@@ -128,7 +128,7 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   (Edit on the Sources page). Restart, pause and play from the source preview on the Wall page, `POST
   /api/sources/{id}/playback {action: restart|pause|play}` or Telnet/RS232 `VIDEO <source> RESTART|PAUSE|PLAY`. The
   Wall page's source list shows a small live picture of each visible source (every 4 s; "Live" switch to turn it
-  off), and the preview box shows the chosen source live. Sources that are not on a wall are started for previews
+  off), the Sources page shows the same live pictures (click one for a bigger live view), and the preview box shows the chosen source live. Sources that are not on a wall are started for previews
   at most 12 at a time.
 - **1.0 Idle screen (signage):** Meeting room → Idle screen. While nobody uses the room, the room screen plays a
   playlist of uploaded pictures and videos (MP4/WebM, without sound), web pages, text slides and the sharing screen,
