@@ -31,7 +31,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
 MinVersion=10.0.17763
-CloseApplications=force
+CloseApplications=no
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut to the web console on the desktop"
@@ -115,6 +115,29 @@ begin
   Result := FileExists(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'));
   if Result and RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V)
      and (V <> '') and (V <> '0.0.0.0') then Result := False;
+end;
+
+procedure StopWallPro;
+var R, I: Integer;
+begin
+  // The server restarts the engine and helpers when they stop, so stop the server first, then the rest; twice,
+  // because a helper may have been restarted in between.
+  for I := 1 to 2 do
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM WallPro.Server.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM WallEngine.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM WallRdp.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM uxplay.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM RoomConnect.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+    Sleep(800);
+  end;
+end;
+
+// Runs on the "Preparing to install" page, before any file is copied.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopWallPro;
+  Result := '';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
