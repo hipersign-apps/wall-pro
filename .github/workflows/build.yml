@@ -4,8 +4,14 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**']   # text-only changes need no build
   pull_request:
   workflow_dispatch:
+
+# Build minutes cost money: a newer push to main cancels a build of an older one that is still running.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android:
