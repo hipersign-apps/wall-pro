@@ -219,7 +219,7 @@ public class EngineLink : BackgroundService
                 {
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? (string.IsNullOrWhiteSpace(w.Label) ? s.Name : w.Label) : null,
                     border = hl.ContainsKey(s.Id) ? "#e5484d" : w.Border ? w.Bcol : null, w.Crop, audio = w.Aud,
-                    fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate, labelPos = w.LabelPos,
+                    fit = w.Fit, opacity = w.Opacity, rotate = w.Rotate, flipH = w.FlipH, flipV = w.FlipV, labelPos = w.LabelPos,
                     borderW = hl.ContainsKey(s.Id) ? Math.Max(w.BorderW, 10) : w.BorderW, blink = hl.TryGetValue(s.Id, out var bl) ? bl : w.Blink,
                     src = SrcDef(s, true)
                 });

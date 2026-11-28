@@ -152,6 +152,7 @@ Scene parseScene(const json& j) {
             if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
             { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }
+            d.flipH = w.value("flipH", false); d.flipV = w.value("flipV", false);
             if (auto p = str(w, "labelPos"); p == "tc" || p == "tr" || p == "bl" || p == "bc" || p == "br") d.labelPos = p;
             d.borderW = std::max(0, std::min(60, int(num(w, "borderW", 0))));
             d.blink = w.value("blink", false);

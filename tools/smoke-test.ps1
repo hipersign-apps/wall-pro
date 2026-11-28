@@ -108,9 +108,12 @@ Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/jso
 $wins3 = @(
   @{ src = $video.id; x = 300; y = 200; w = 1500; h = 844; z = 1; cap = $true; fit = 'fit' },
   @{ src = 'p-bars'; x = 2400; y = 100; w = 1080; h = 1920; z = 2; cap = $true; rotate = 90 },
-  @{ src = $clock.id; x = 300; y = 1300; w = 1500; h = 600; z = 3; cap = $false; rotate = 180 }
+  @{ src = $clock.id; x = 300; y = 1300; w = 1500; h = 600; z = 3; cap = $false; rotate = 180 },
+  @{ src = 'p-id'; x = 2000; y = 1300; w = 800; h = 450; z = 4; cap = $true; flipH = $true; flipV = $true; locked = $true; group = 'g1' }
 )
 $lay3 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke test 0.4'; desc = ''; bgImage = $bgimg.id; wins = $wins3 } | ConvertTo-Json -Depth 5)
+$fw = $lay3.wins | Where-Object { $_.src -eq 'p-id' }
+Write-Host ("1.1 mirrored window saved: flipH={0} flipV={1} locked={2} group={3}" -f $fw.flipH, $fw.flipV, $fw.locked, $fw.group)
 Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lay3.id } | ConvertTo-Json) | Out-Null
 Start-Sleep -Seconds 6
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-5-background-rotation.jpg

@@ -126,6 +126,12 @@ public class Win
     public int Opacity { get; set; } = 100;
     /// <summary>0.4: 0, 90, 180 or 270 degrees clockwise (portrait content on landscape displays, ceiling cameras).</summary>
     public int Rotate { get; set; }
+    /// <summary>1.1: mirror left-right / upside down.</summary>
+    public bool FlipH { get; set; }
+    public bool FlipV { get; set; }
+    /// <summary>1.1 editor: a locked window cannot be moved, resized or removed; windows with the same group move together.</summary>
+    public bool Locked { get; set; }
+    public string? Group { get; set; }
     /// <summary>0.8: label text shown when Cap is on (empty = the source's name).</summary>
     public string Label { get; set; } = "";
     /// <summary>0.8: where the label sits: tl tc tr bl bc br.</summary>

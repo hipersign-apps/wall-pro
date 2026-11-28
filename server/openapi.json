@@ -2957,6 +2957,23 @@
               270
             ]
           },
+          "flipH": {
+            "type": "boolean",
+            "description": "Mirror the picture left-right (1.1)"
+          },
+          "flipV": {
+            "type": "boolean",
+            "description": "Turn the picture upside down by mirroring top-bottom (1.1)"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "The console will not move, resize or remove this window (1.1)"
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Windows with the same group move together in the console (1.1)"
+          },
           "aud": {
             "type": "boolean",
             "description": "play this window's sound"

@@ -84,6 +84,7 @@ struct WinDef {
     std::string fit = "stretch";    // stretch | fit (keep shape, bars) | fill (keep shape, crop)
     float opacity = 1.0f;
     int rotate = 0;                 // 0, 90, 180, 270 degrees clockwise
+    bool flipH = false, flipV = false;  // 1.1: mirror left-right / upside down
     std::string labelPos = "tl";    // 0.8: tl tc tr bl bc br
     int borderW = 0;                // 0.8: border width in wall pixels (0 = automatic)
     bool blink = false;             // 0.8: flashing border (alarms)

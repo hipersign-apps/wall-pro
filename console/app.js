@@ -139,9 +139,12 @@ async function start() {
   go(location.hash.slice(1) || 'wall');
 }
 async function reload(what) {
-  const keep = !U.live && U.pending ? JSON.stringify(cur().wins) : null;
-  const keepId = U.active;
-  D = prep(await api('GET', '/api/state'));
+  const seq0 = EDSEQ.n, keepId = U.active;
+  const keep0 = !U.live && U.pending ? JSON.stringify(cur().wins) : null;
+  const st = await api('GET', '/api/state');
+  // 1.1: an edit made while this was loading (or still being saved) is newer than what came back; keep it.
+  const keep = keep0 || (U.live && (EDSEQ.n !== seq0 || EDSEQ.saving) && lay(keepId) ? JSON.stringify(lay(keepId).wins) : null);
+  D = prep(st);
   if (D.me.setup2fa) return start();
   if (keep && lay(keepId)) lay(keepId).wins = JSON.parse(keep);
   if (!lay(U.active)) U.active = D.onWall;
@@ -233,14 +236,23 @@ function cropText(c) {
   const z = Math.min(100 / (100 - c[0] - c[2]), 100 / (100 - c[1] - c[3]));
   return `${z >= 1.05 ? 'Zoom ' + z.toFixed(1) + '×, ' : ''}trimmed ${c.map(v => Math.round(v)).join(' / ')} %`;
 }
-function pushHist() { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); if (hist.length > 60) hist.shift(); }
+function pushHist() { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); if (hist.length > 60) hist.shift(); fut = fut.filter(h => h.lay !== U.active); }
+// ---------- 1.1 editor: selection of several windows, groups, locks, clipboard, guides ----------
+let fut = [];                     // redo stack
+U.msel = [];                      // every selected window (U.sel = the one shown in the properties)
+const selIds = () => U.msel.length ? U.msel : (U.sel ? [U.sel] : []);
+const selWins = () => { const ids = new Set(selIds()); return cur().wins.filter(w => ids.has(w.id)); };
+const isSel = id => selIds().includes(id);
+// A window in a group brings the whole group with it.
+const withGroups = ids => { const ws = cur().wins, set = new Set(ids); ws.filter(w => set.has(w.id) && w.group).forEach(g => ws.filter(x => x.group === g.group).forEach(x => set.add(x.id))); return [...set]; };
 let saveT = null, saveMsg = '';
+const EDSEQ = { n: 0, saving: 0 };
 function commit(msg) {
   if (U.live) {
-    U.active = D.onWall; saveMsg = msg;
+    U.active = D.onWall; saveMsg = msg; EDSEQ.n++; EDSEQ.saving++;
     clearTimeout(saveT);
     const l = cur();
-    saveT = setTimeout(() => api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(saveMsg) }).catch(fail), 120);
+    saveT = setTimeout(() => api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(saveMsg) }).catch(fail).finally(() => { EDSEQ.saving = 0; }), 120);
   } else U.pending++;
   renderStrip(); renderTools();
 }
@@ -248,7 +260,7 @@ const onWallNow = () => U.active === D.onWall && !(U.pending && !U.live);
 function setStyle(el, w) { const W = WW(), H = HH(); el.style.left = w.x / W * 100 + '%'; el.style.top = w.y / H * 100 + '%'; el.style.width = w.w / W * 100 + '%'; el.style.height = w.h / H * 100 + '%'; }
 function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
-  return `<div class="win${U.sel === w.id ? ' sel' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i></div>`;
+  return `<div class="win${isSel(w.id) && selIds().length === 1 ? ' sel' : ''}${isSel(w.id) && selIds().length > 1 ? ' msel' : ''}${w.locked ? ' lk' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}${w.locked ? '<span class="lock" title="Locked">&#128274;</span>' : ''}${w.group ? '<span class="grpm" title="In a group"></span>' : ''}${w.locked ? '' : '<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i>'}</div>`;
 }
 const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', paused: 'Paused', ended: 'Finished', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
 const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || s.state === 'paused' || s.state === 'ended' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
@@ -386,7 +398,7 @@ function renderTabs() {
 function renderTools() {
   const t = $('#tools'); if (!t) return;
   const dirty = U.pending || U.active !== D.onWall;
-  t.innerHTML = `<button class="btn sm" data-act="undo" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button>
+  t.innerHTML = `<button class="btn sm" data-act="undo" title="Undo (Ctrl+Z)" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button><button class="btn sm" data-act="redo" title="Redo (Ctrl+Y)" ${fut.some(h => h.lay === U.active) ? '' : 'disabled'}>Redo</button>
   <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters'], ...(U.grid ? [['grid', 'Snap to ' + gridName(U.grid)]] : [])].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
   <button class="btn sm" data-act="gridm" title="Split the wall or each display into a grid, and fill it with sources">Grid…</button><button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
   <label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
@@ -414,16 +426,39 @@ function renderStrip() {
   const l = cur(), ow = lay(D.onWall);
   s.innerHTML = `<span>On the wall: <b>${esc(ow ? ow.name : 'Nothing')}</b></span><span>Editing <b>${esc(l.name)}</b> · ${l.wins.length} window${l.wins.length === 1 ? '' : 's'}</span><span>${D.wall.cols}×${D.wall.rows} displays · ${WW()}×${HH()} px</span><span>${U.live ? 'Changes go live immediately' : 'Preview mode: press Take to send'}</span>`;
 }
-function select(id) { U.sel = id; $$('#vw .win').forEach(el => el.classList.toggle('sel', el.dataset.w === id)); renderProps(); }
+function select(id, add) {
+  if (!id) { U.sel = null; U.msel = []; }
+  else if (add) { const cur0 = selIds(), g = withGroups([id]); U.msel = cur0.includes(id) ? cur0.filter(x => !g.includes(x)) : [...new Set([...cur0, ...g])]; U.sel = U.msel.includes(id) ? id : U.msel.at(-1) || null; }
+  else { U.msel = withGroups([id]); U.sel = id; }
+  if (U.msel.length <= 1) U.msel = [];
+  const ids = selIds();
+  $$('#vw .win').forEach(el => { el.classList.toggle('sel', ids.length === 1 && ids.includes(el.dataset.w)); el.classList.toggle('msel', ids.length > 1 && ids.includes(el.dataset.w)); });
+  renderProps(); renderTools();
+}
 function renderProps() {
   const p = $('#props'); if (!p) return;
   const l = cur(), w = l.wins.find(x => x.id === U.sel);
+  if (selIds().length > 1) {
+    const ws = selWins(), locked = ws.every(x => x.locked), grouped = ws.length > 1 && ws.every(x => x.group && x.group === ws[0].group);
+    const ib = (act, id, title, svg) => `<button class="btn sm ico" data-act="${act}" data-id="${id}" title="${title}" aria-label="${title}">${svg}</button>`;
+    const sv = d => `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6">${d}</svg>`;
+    p.innerHTML = `<h3>${ws.length} windows <button class="btn sm" data-act="desel">Done</button></h3>
+    <div class="grp"><h4>Line up</h4><div class="row tight">${ib('align', 'left', 'Align left edges', sv('<path d="M3 2v16"/><rect x="5" y="5" width="10" height="3"/><rect x="5" y="12" width="6" height="3"/>'))}${ib('align', 'center', 'Align centres across', sv('<path d="M10 2v16"/><rect x="4" y="5" width="12" height="3"/><rect x="6" y="12" width="8" height="3"/>'))}${ib('align', 'right', 'Align right edges', sv('<path d="M17 2v16"/><rect x="5" y="5" width="10" height="3"/><rect x="9" y="12" width="6" height="3"/>'))}
+      ${ib('align', 'top', 'Align top edges', sv('<path d="M2 3h16"/><rect x="5" y="5" width="3" height="10"/><rect x="12" y="5" width="3" height="6"/>'))}${ib('align', 'middle', 'Align middles', sv('<path d="M2 10h16"/><rect x="5" y="4" width="3" height="12"/><rect x="12" y="6" width="3" height="8"/>'))}${ib('align', 'bottom', 'Align bottom edges', sv('<path d="M2 17h16"/><rect x="5" y="5" width="3" height="10"/><rect x="12" y="9" width="3" height="6"/>'))}</div>
+      <div class="row tight">${ib('dist', 'h', 'Space evenly across', sv('<path d="M2 3v14M18 3v14"/><rect x="5" y="6" width="3" height="8"/><rect x="12" y="6" width="3" height="8"/>'))}${ib('dist', 'v', 'Space evenly down', sv('<path d="M3 2h14M3 18h14"/><rect x="6" y="5" width="8" height="3"/><rect x="6" y="12" width="8" height="3"/>'))}
+      <button class="btn sm" data-act="samesize" data-id="wh" title="Give every selected window the size of ${esc(w ? winName(w) : '')}">Same size</button></div>
+      <p class="muted small" style="margin:4px 0 0">Same size copies the size of the window you clicked last${w ? `: <b>${esc(winName(w))}</b>` : ''}.</p></div>
+    <div class="grp"><h4>Together</h4><div class="row">${grouped ? '<button class="btn sm" data-act="ungroup">Ungroup</button>' : '<button class="btn sm" data-act="group">Group</button>'}${locked ? '<button class="btn sm" data-act="unlock">Unlock</button>' : '<button class="btn sm" data-act="lock">Lock</button>'}<button class="btn sm" data-act="dupwins">Duplicate</button><button class="btn sm" data-act="copywins">Copy</button><button class="btn sm dan" data-act="delwin">Remove</button></div></div>
+    <div class="grp"><h4>Selected</h4><div class="wl">${[...ws].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}${x.locked ? ' &#128274;' : ''}</button>`; }).join('')}</div></div>
+    ${edKeys()}`;
+    return;
+  }
   if (!w) {
     p.innerHTML = `<h3>Layout</h3><div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label>
     <div class="g2"><label class="f"><span>Background</span><select id="pLb"${can(2) ? '' : ' disabled'}><option value="">Wall colour</option><option value="c"${l.bg ? ' selected' : ''}>Own colour</option></select></label><label class="f"><span>Colour</span><input type="color" id="pLc" value="${esc(l.bg || D.wall.bg)}"${can(2) && l.bg ? '' : ' disabled'}></label></div>
     <label class="f"><span>Background picture</span><select id="pLi"${can(2) ? '' : ' disabled'}><option value="">None</option>${D.sources.filter(x => x.type === 'image').map(x => `<option value="${esc(x.id)}"${x.id === l.bgImage ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
     <div class="grp"><h4>Windows, top layer first</h4><div class="wl">${[...l.wins].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}<span class="muted" style="margin-left:auto">${Math.round(x.w)}×${Math.round(x.h)}</span></button>`; }).join('') || '<span class="muted">Empty. Drag a source onto the wall, or press + on a source.</span>'}</div></div>
-    <div class="kbd"><b style="color:var(--ink)">Shortcuts</b><br>Drag to move, corners to resize. <kbd>Shift</kbd> while resizing keeps the shape.<br>Double-click fits a window to its display, again for the full wall.<br><kbd>Delete</kbd> removes · arrows nudge 10 px, with <kbd>Shift</kbd> 100 px · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</div>`;
+    ${edKeys()}`;
     const ln = $('#pLn'), ld = $('#pLd');
     const saveMeta = () => api('PUT', '/api/layouts/' + l.id, { name: ln.value.trim() || l.name, desc: ld.value, wins: l.wins, bg: $('#pLb').value ? $('#pLc').value : '', bgImage: $('#pLi').value || null }, { 'X-Change': encodeURIComponent('Changed layout details or background') }).catch(fail);
     ln.onchange = saveMeta; ld.onchange = saveMeta; $('#pLc').onchange = saveMeta; $('#pLi').onchange = saveMeta;
@@ -433,10 +468,12 @@ function renderProps() {
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
   <div class="grp"><label class="f"><span>Source</span><select id="pSrc"${src(w.src)?.locked ? ' disabled title="You do not have access to this source"' : ''}>${(src(w.src)?.locked ? [src(w.src)] : []).concat(D.sources).map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
-  <div class="row"><button class="btn sm" data-act="fitcell">Fit to display</button><button class="btn sm" data-act="fitwall">Full wall</button></div></div>
+  <div class="row"><button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
+  <div class="row"><label class="ck"><input type="checkbox" id="pLk"${w.locked ? ' checked' : ''}>Locked (cannot be moved, resized or removed)</label></div>${w.group ? '<div class="row"><span class="muted small">In a group: moves with its group.</span><button class="btn sm" data-act="ungroup">Ungroup</button></div>' : ''}</div>
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
   <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
+  <div class="row"><label class="ck"><input type="checkbox" id="pFh"${w.flipH ? ' checked' : ''}>Mirror left-right</label><label class="ck"><input type="checkbox" id="pFv"${w.flipV ? ' checked' : ''}>Upside down</label></div>
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label></div>
   <div class="grp"><h4>Label</h4><label class="ck"><input type="checkbox" id="pCap"${w.cap ? ' checked' : ''}>Show a label on the wall</label>
   <label class="f"><span>Text (empty = the source's name)</span><input type="text" id="pLt" maxlength="80" value="${esc(w.label || '')}" placeholder="${esc(src(w.src)?.name || '')}"></label>
@@ -459,10 +496,17 @@ function renderProps() {
   $('#pLp').onchange = e => upd(() => { w.labelPos = e.target.value; w.cap = true; }, `Label position of ${winName(w)}`);
   $('#pFit').onchange = e => upd(() => w.fit = e.target.value, `Picture shape of ${winName(w)}: ${e.target.value}`);
   $('#pRot').onchange = e => upd(() => w.rotate = +e.target.value, `Rotated ${winName(w)} ${e.target.value}°`);
+  $('#pFh').onchange = e => upd(() => w.flipH = e.target.checked, `${e.target.checked ? 'Mirrored' : 'Unmirrored'} ${winName(w)}`);
+  $('#pFv').onchange = e => upd(() => w.flipV = e.target.checked, `${winName(w)} ${e.target.checked ? 'upside down' : 'the right way up'}`);
+  $('#pLk').onchange = e => { pushHist(); w.locked = e.target.checked; renderStage(); renderProps(); commit(`${w.locked ? 'Locked' : 'Unlocked'} ${winName(w)}`); };
+  ['pX', 'pY', 'pW', 'pH'].forEach(id => { if (w.locked) $('#' + id).disabled = true; });
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
 }
+const edKeys = () => `<details class="kbd"><summary><b style="color:var(--ink)">Shortcuts</b></summary>Drag to move, corners to resize; <kbd>Shift</kbd> keeps the shape. Windows line up with each other and the displays; hold <kbd>Alt</kbd> to place freely.<br>
+  Double-click fits a window to its display, again for the full wall. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
+  <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy and paste (also into another layout) · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>A</kbd> select all · <kbd>Ctrl</kbd>+<kbd>G</kbd> group (<kbd>Shift</kbd> ungroup) · <kbd>Ctrl</kbd>+<kbd>L</kbd> lock · <kbd>Delete</kbd> remove · arrows nudge 10 px, <kbd>Shift</kbd> 100 px</details>`;
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
 function step() {
   const d = D.wall, g = U.grid;
@@ -549,43 +593,147 @@ function addWin(id, col, row) {
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
 }
 function onDown(e) {
-  const el = e.target.closest('.win');
-  if (!el) { if (e.target.closest('#vw')) select(null); return; }
+  const el = e.target.closest('.win'), vw = $('#vw');
   if (e.button > 0) return;
+  const sc = vw.clientWidth / WW();
+  if (!el) {
+    if (!e.target.closest('#vw')) return;
+    // Drag on empty wall: select every window the band touches.
+    const rc = vw.getBoundingClientRect(), x0 = (e.clientX - rc.left) / sc, y0 = (e.clientY - rc.top) / sc;
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) select(null);
+    drag = { mode: 'band', sx: e.clientX, sy: e.clientY, x0, y0, sc, rc, keep: selIds(), moved: false };
+    return;
+  }
   const w = cur().wins.find(x => x.id === el.dataset.w); if (!w) return;
-  e.preventDefault(); if (U.sel !== w.id) select(w.id);
-  const sc = $('#vw').clientWidth / WW();
-  drag = { w, el, mode: e.target.dataset.h ? 'rs' : 'mv', dir: e.target.dataset.h || '', sx: e.clientX, sy: e.clientY, o: { x: w.x, y: w.y, w: w.w, h: w.h }, sc, snap: JSON.stringify(cur().wins), moved: false };
+  e.preventDefault();
+  if (e.shiftKey || e.ctrlKey || e.metaKey) { select(w.id, true); return; }
+  if (!isSel(w.id)) select(w.id); else if (U.sel !== w.id) { U.sel = w.id; renderProps(); }
+  const resize = !!e.target.dataset.h;
+  if (w.locked) { if (selIds().length === 1) toast('Locked: unlock it to move or resize'); return; }
+  const moving = resize ? [w] : selWins().filter(x => !x.locked);
+  drag = { w, el, mode: resize ? 'rs' : 'mv', dir: e.target.dataset.h || '', sx: e.clientX, sy: e.clientY, o: { x: w.x, y: w.y, w: w.w, h: w.h },
+    others: moving.map(x => ({ x, o: { x: x.x, y: x.y } })), sc, snap: JSON.stringify(cur().wins), moved: false };
   try { el.setPointerCapture(e.pointerId); } catch (_) { }
+}
+// Edges and centres a moving window lines up with: other windows, display edges, the wall's middle.
+function guideLines(skip) {
+  const { dw, dh, cols, rows } = D.wall, xs = [], ys = [];
+  for (let c = 0; c <= cols; c++) xs.push(c * dw); for (let r = 0; r <= rows; r++) ys.push(r * dh);
+  xs.push(WW() / 2); ys.push(HH() / 2);
+  cur().wins.filter(w => !skip.has(w.id)).forEach(w => { xs.push(w.x, w.x + w.w / 2, w.x + w.w); ys.push(w.y, w.y + w.h / 2, w.y + w.h); });
+  return { xs, ys };
+}
+// Best shift (within thr) that puts one of the edges on a line; returns [shift, line] or null.
+function magnet(edges, lines, thr) { let best = null; for (const e of edges) for (const l of lines) { const d = l - e; if (Math.abs(d) <= thr && (!best || Math.abs(d) < Math.abs(best[0]))) best = [d, l]; } return best; }
+function showGuides(gx, gy) {
+  $$('#vw .guide').forEach(g => g.remove()); const vw = $('#vw'); if (!vw) return;
+  gx.forEach(x => { const g = document.createElement('div'); g.className = 'guide v'; g.style.left = x / WW() * 100 + '%'; vw.append(g); });
+  gy.forEach(y => { const g = document.createElement('div'); g.className = 'guide h'; g.style.top = y / HH() * 100 + '%'; vw.append(g); });
 }
 document.addEventListener('pointermove', e => {
   if (!drag) return;
-  const { w, o, sc } = drag, dx = (e.clientX - drag.sx) / sc, dy = (e.clientY - drag.sy) / sc;
+  const sc = drag.sc, dx = (e.clientX - drag.sx) / sc, dy = (e.clientY - drag.sy) / sc;
   if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4 / sc) return;
   drag.moved = true;
-  const st = step(), W = WW(), H = HH();
-  if (drag.mode === 'mv') { w.x = Math.max(0, Math.min(W - w.w, sn(o.x + dx, st && st[0]))); w.y = Math.max(0, Math.min(H - w.h, sn(o.y + dy, st && st[1]))); }
-  else {
+  if (drag.mode === 'band') {
+    const x1 = Math.min(drag.x0, drag.x0 + dx), y1 = Math.min(drag.y0, drag.y0 + dy), x2 = Math.max(drag.x0, drag.x0 + dx), y2 = Math.max(drag.y0, drag.y0 + dy);
+    let b = $('#vw .band'); if (!b) { b = document.createElement('div'); b.className = 'band'; $('#vw').append(b); }
+    Object.assign(b.style, { left: x1 / WW() * 100 + '%', top: y1 / HH() * 100 + '%', width: (x2 - x1) / WW() * 100 + '%', height: (y2 - y1) / HH() * 100 + '%' });
+    const hit = cur().wins.filter(w => w.x < x2 && w.x + w.w > x1 && w.y < y2 && w.y + w.h > y1).map(w => w.id);
+    U.msel = withGroups([...new Set([...drag.keep, ...hit])]); U.sel = U.msel.at(-1) || null; if (U.msel.length <= 1) U.msel = [];
+    const ids = selIds(); $$('#vw .win').forEach(el => { el.classList.toggle('sel', ids.length === 1 && ids.includes(el.dataset.w)); el.classList.toggle('msel', ids.length > 1 && ids.includes(el.dataset.w)); });
+    return;
+  }
+  const { w, o } = drag, st = step(), W = WW(), H = HH(), thr = 8 / sc, free = e.altKey || st;
+  const gx = [], gy = [];
+  if (drag.mode === 'mv') {
+    // Bounding box of everything that moves.
+    const os = drag.others, bx = Math.min(...os.map(m => m.o.x)), by = Math.min(...os.map(m => m.o.y));
+    const bx2 = Math.max(...os.map(m => m.o.x + m.x.w)), by2 = Math.max(...os.map(m => m.o.y + m.x.h)), bw = bx2 - bx, bh = by2 - by;
+    let nx = bx + dx, ny = by + dy;
+    if (st) { nx = sn(nx, st[0]); ny = sn(ny, st[1]); }
+    else if (!free) {
+      const L = guideLines(new Set(os.map(m => m.x.id)));
+      const mx = magnet([nx, nx + bw / 2, nx + bw], L.xs, thr), my = magnet([ny, ny + bh / 2, ny + bh], L.ys, thr);
+      if (mx) { nx += mx[0]; gx.push(mx[1]); } if (my) { ny += my[0]; gy.push(my[1]); }
+    }
+    nx = Math.max(0, Math.min(W - bw, nx)); ny = Math.max(0, Math.min(H - bh, ny));
+    const ddx = nx - bx, ddy = ny - by;
+    os.forEach(m => { m.x.x = Math.round(m.o.x + ddx); m.x.y = Math.round(m.o.y + ddy); setStyle($(`#vw .win[data-w="${CSS.escape(m.x.id)}"]`), m.x); });
+  } else {
     let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h; const d = drag.dir;
-    if (d.includes('e')) x2 = sn(x2 + dx, st && st[0]); if (d.includes('w')) x1 = sn(x1 + dx, st && st[0]);
-    if (d.includes('s')) y2 = sn(y2 + dy, st && st[1]); if (d.includes('n')) y1 = sn(y1 + dy, st && st[1]);
+    const L = !st && !free ? guideLines(new Set([w.id])) : null;
+    const edge = (v, lines, out, s0) => { if (s0) return sn(v, s0); if (!L) return v; const m = magnet([v], lines, thr); if (m) { out.push(m[1]); return v + m[0]; } return v; };
+    if (d.includes('e')) x2 = edge(x2 + dx, L && L.xs, gx, st && st[0]); if (d.includes('w')) x1 = edge(x1 + dx, L && L.xs, gx, st && st[0]);
+    if (d.includes('s')) y2 = edge(y2 + dy, L && L.ys, gy, st && st[1]); if (d.includes('n')) y1 = edge(y1 + dy, L && L.ys, gy, st && st[1]);
     x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(W, x2); y2 = Math.min(H, y2);
     if (x2 - x1 < 160) { d.includes('w') ? x1 = x2 - 160 : x2 = x1 + 160; }
     if (y2 - y1 < 90) { d.includes('n') ? y1 = y2 - 90 : y2 = y1 + 90; }
     if (e.shiftKey) { const ar = o.w / o.h, nh = (x2 - x1) / ar; d.includes('n') ? y1 = y2 - nh : y2 = y1 + nh; }
-    w.x = x1; w.y = y1; w.w = x2 - x1; w.h = y2 - y1; clampWin(w);
+    w.x = Math.round(x1); w.y = Math.round(y1); w.w = Math.round(x2 - x1); w.h = Math.round(y2 - y1); clampWin(w);
+    setStyle(drag.el, w);
   }
-  setStyle(drag.el, w);
+  showGuides(gx, gy);
   const px = $('#pX'); if (px) { px.value = Math.round(w.x); $('#pY').value = Math.round(w.y); $('#pW').value = Math.round(w.w); $('#pH').value = Math.round(w.h); }
 });
 document.addEventListener('pointerup', () => {
-  if (!drag) return; const d = drag; drag = null; if (!d.moved) return;
-  hist.push({ lay: U.active, w: d.snap });
-  commit(`${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
-  renderProps();
+  if (!drag) return; const d = drag; drag = null;
+  $$('#vw .guide, #vw .band').forEach(g => g.remove());
+  if (d.mode === 'band') { renderProps(); renderTools(); return; }
+  if (!d.moved) return;
+  hist.push({ lay: U.active, w: d.snap }); fut = fut.filter(h => h.lay !== U.active);
+  const n = d.mode === 'mv' ? d.others.length : 1;
+  commit(n > 1 ? `Moved ${n} windows` : `${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
+  renderProps(); renderTools();
 });
+// Copy, paste, duplicate. The clipboard is kept in the browser, so windows can be pasted into another layout.
+function edCopy(quiet) {
+  const ws = selWins(); if (!ws.length) return;
+  U.clip = JSON.stringify(ws); try { localStorage.setItem('wp-clip', U.clip); } catch (e) { }
+  if (!quiet) toast(ws.length > 1 ? `Copied ${ws.length} windows` : `Copied ${winName(ws[0])}`);
+}
+function edPaste(dup) {
+  let c = U.clip; try { c = localStorage.getItem('wp-clip') || c; } catch (e) { }
+  if (!c) return; let ws; try { ws = JSON.parse(c); } catch (e) { return; }
+  ws = ws.filter(w => src(w.src)); if (!ws.length) { toast('The copied sources are not available here'); return; }
+  const l = cur(), z0 = Math.max(0, ...l.wins.map(w => w.z)), groups = {}, W = WW(), H = HH();
+  // Same place in another layout; 40 px down and right when they would land on themselves.
+  const clash = ws.some(w => l.wins.some(x => x.src === w.src && x.x === w.x && x.y === w.y));
+  pushHist();
+  const out = ws.map((w, i) => ({ ...w, id: newId(), z: z0 + 1 + i, locked: false, group: w.group ? (groups[w.group] ||= newId()) : null,
+    x: clash ? Math.min(W - w.w, w.x + 40) : w.x, y: clash ? Math.min(H - w.h, w.y + 40) : w.y }));
+  l.wins.push(...out); U.msel = out.length > 1 ? out.map(w => w.id) : []; U.sel = out.at(-1).id;
+  renderStage(); renderProps(); renderTools(); commit(`${dup ? 'Duplicated' : 'Pasted'} ${out.length > 1 ? out.length + ' windows' : winName(out[0])}`);
+}
+function edAlign(how) {
+  const ws = selWins().filter(w => !w.locked); if (ws.length < 2) return; pushHist();
+  const x1 = Math.min(...ws.map(w => w.x)), y1 = Math.min(...ws.map(w => w.y)), x2 = Math.max(...ws.map(w => w.x + w.w)), y2 = Math.max(...ws.map(w => w.y + w.h));
+  ws.forEach(w => { if (how === 'left') w.x = x1; if (how === 'right') w.x = x2 - w.w; if (how === 'center') w.x = Math.round((x1 + x2 - w.w) / 2); if (how === 'top') w.y = y1; if (how === 'bottom') w.y = y2 - w.h; if (how === 'middle') w.y = Math.round((y1 + y2 - w.h) / 2); });
+  renderStage(); renderProps(); commit(`Aligned ${ws.length} windows ${how}`);
+}
+function edDistribute(how) {
+  const ws = selWins().filter(w => !w.locked); if (ws.length < 3) { toast('Select three or more windows to space them evenly'); return; } pushHist();
+  const k = how === 'h' ? 'x' : 'y', sz = how === 'h' ? 'w' : 'h', o = [...ws].sort((a, b) => a[k] - b[k]);
+  const start = o[0][k], end = Math.max(...o.map(w => w[k] + w[sz])), total = o.reduce((a, w) => a + w[sz], 0), gap = (end - start - total) / (o.length - 1);
+  let p = start; o.forEach(w => { w[k] = Math.round(p); p += w[sz] + gap; });
+  renderStage(); renderProps(); commit(`Spaced ${ws.length} windows evenly ${how === 'h' ? 'across' : 'down'}`);
+}
+function edSameSize(how) {
+  const ws = selWins().filter(w => !w.locked), ref = cur().wins.find(w => w.id === U.sel); if (ws.length < 2 || !ref) return; pushHist();
+  ws.forEach(w => { if (how !== 'h') w.w = ref.w; if (how !== 'w') w.h = ref.h; clampWin(w); });
+  renderStage(); renderProps(); commit(`Made ${ws.length} windows the size of ${winName(ref)}`);
+}
+function edGroup(on) {
+  const ws = selWins(); if (on && ws.length < 2) return; pushHist();
+  const g = on ? newId() : null; ws.forEach(w => w.group = g);
+  renderStage(); renderProps(); commit(on ? `Grouped ${ws.length} windows` : `Ungrouped ${ws.length} windows`);
+}
+function edLock(on) {
+  const ws = selWins(); if (!ws.length) return; pushHist(); ws.forEach(w => w.locked = on);
+  renderStage(); renderProps(); commit(`${on ? 'Locked' : 'Unlocked'} ${ws.length > 1 ? ws.length + ' windows' : winName(ws[0])}`);
+}
 function cellAt(w) { const { dw, dh, cols, rows } = D.wall; return [Math.min(cols - 1, Math.max(0, Math.floor((w.x + w.w / 2) / dw))), Math.min(rows - 1, Math.max(0, Math.floor((w.y + w.h / 2) / dh)))]; }
-function fit(w, mode) { const { dw, dh } = D.wall; pushHist(); if (mode === 'wall') { w.x = 0; w.y = 0; w.w = WW(); w.h = HH(); } else { const [cx, cy] = cellAt(w); w.x = cx * dw; w.y = cy * dh; w.w = dw; w.h = dh; } renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${mode === 'wall' ? 'the full wall' : 'its display'}`); }
+function fit(w, mode) { const { dw, dh } = D.wall; if (w.locked) { toast('This window is locked'); return; } pushHist(); if (mode === 'wall') { w.x = 0; w.y = 0; w.w = WW(); w.h = HH(); } else { const [cx, cy] = cellAt(w); w.x = cx * dw; w.y = cy * dh; w.w = dw; w.h = dh; } renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${mode === 'wall' ? 'the full wall' : 'its display'}`); }
 function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); const { dw, dh } = D.wall, [cx, cy] = cellAt(w); fit(w, (w.x === cx * dw && w.y === cy * dh && w.w === dw && w.h === dh) ? 'wall' : 'cell'); }
 
 // ---------- actions ----------
@@ -602,7 +750,12 @@ const ACT = {
     try { await api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent('Edited in preview') }); await api('POST', '/api/recall', { id: l.id }); U.pending = 0; D.onWall = l.id; toast(l.name + ' is on the wall'); refreshWall(); refreshSnap(); }
     catch (e) { fail(e); }
   },
-  undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; renderStage(); renderProps(); commit('Undid last change'); return; } },
+  undo: () => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].lay === U.active) { fut.push({ lay: U.active, w: JSON.stringify(cur().wins) }); cur().wins = JSON.parse(hist[i].w); hist.splice(i, 1); U.sel = null; U.msel = []; renderStage(); renderProps(); commit('Undid last change'); return; } },
+  redo: () => { for (let i = fut.length - 1; i >= 0; i--) if (fut[i].lay === U.active) { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); cur().wins = JSON.parse(fut[i].w); fut.splice(i, 1); U.sel = null; U.msel = []; renderStage(); renderProps(); commit('Redid a change'); return; } },
+  copywins: () => edCopy(), pastewins: () => edPaste(), dupwins: () => { edCopy(true); edPaste(true); },
+  align: how => edAlign(how), dist: how => edDistribute(how), samesize: how => edSameSize(how),
+  group: () => edGroup(true), ungroup: () => edGroup(false), lock: () => edLock(true), unlock: () => edLock(false),
+  selall: () => { U.msel = cur().wins.map(w => w.id); U.sel = U.msel.at(-1) || null; if (U.msel.length <= 1) U.msel = []; renderStage(); renderProps(); renderTools(); },
   gridm: () => gridModal(),
   traptest: async (id, el) => { el.disabled = true; try { await api('POST', '/api/snmp/trap-test'); toast('Test trap sent'); } catch (e) { fail(e); } el.disabled = false; },
   altest: async (id, el) => { el.disabled = true; try { const r = await api('POST', '/api/alerts/test'); toast(r.result); } catch (e) { fail(e); } el.disabled = false; },
@@ -620,7 +773,7 @@ const ACT = {
   tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
   selwin: id => select(id), desel: () => select(null),
-  delwin: () => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); l.wins = l.wins.filter(x => x !== w); U.sel = null; renderStage(); renderProps(); commit(`Removed ${winName(w)}`); },
+  delwin: () => { const l = cur(), del = selWins().filter(w => !w.locked); if (!del.length) { if (selWins().length) toast('Locked windows cannot be removed; unlock them first'); return; } pushHist(); l.wins = l.wins.filter(x => !del.includes(x)); U.sel = null; U.msel = []; renderStage(); renderProps(); commit(del.length > 1 ? `Removed ${del.length} windows` : `Removed ${winName(del[0])}`); if (selWins().length) toast('Locked windows were kept'); },
   cropwin: () => { const w = cur().wins.find(x => x.id === U.sel); w && cropEditor(w); },
   cropreset: () => { const w = cur().wins.find(x => x.id === U.sel); if (!w) return; pushHist(); w.crop = [0, 0, 0, 0]; renderStage(); renderProps(); commit(`Whole picture for ${winName(w)}`); },
   fitcell: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'cell'); },
@@ -724,13 +877,30 @@ function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('Copied'),
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 document.addEventListener('keydown', e => {
   if (KVM.open) return;
-  if (U.page !== 'wall' || e.target.closest('input,select,textarea') || $('#modalRoot').innerHTML) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); ACT.undo(); return; }
-  const w = cur().wins.find(x => x.id === U.sel); if (!w) return;
+  // Tick boxes and buttons keep the shortcuts working; typing fields, lists and sliders do not.
+  if (U.page !== 'wall' || e.target.closest('input:not([type=checkbox]):not([type=radio]),select,textarea') || $('#modalRoot').innerHTML) return;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); ACT.undo(); return; }
+  if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); ACT.redo(); return; }
+  if (mod && key === 'a') { e.preventDefault(); ACT.selall(); return; }
+  if (mod && key === 'v') { e.preventDefault(); edPaste(); return; }
+  const ws = selWins(); if (!ws.length) return;
+  if (mod && key === 'c') { e.preventDefault(); edCopy(); return; }
+  if (mod && key === 'x') { e.preventDefault(); edCopy(true); ACT.delwin(); toast('Cut'); return; }
+  if (mod && key === 'd') { e.preventDefault(); edCopy(true); edPaste(true); return; }
+  if (mod && key === 'g') { e.preventDefault(); edGroup(!e.shiftKey); return; }
+  if (mod && key === 'l') { e.preventDefault(); edLock(!ws.every(w => w.locked)); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); ACT.delwin(); return; }
   if (e.key === 'Escape') { select(null); return; }
   const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (k) { e.preventDefault(); pushHist(); const d = e.shiftKey ? 100 : 10; w.x += k[0] * d; w.y += k[1] * d; clampWin(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); commit(`Nudged ${winName(w)}`); renderProps(); }
+  if (k) {
+    e.preventDefault(); const mv = ws.filter(w => !w.locked); if (!mv.length) return; pushHist(); const d = e.shiftKey ? 100 : 10;
+    // Move the selection as one block, kept inside the wall.
+    const bx = Math.min(...mv.map(w => w.x)), by = Math.min(...mv.map(w => w.y)), bx2 = Math.max(...mv.map(w => w.x + w.w)), by2 = Math.max(...mv.map(w => w.y + w.h));
+    const ddx = Math.max(-bx, Math.min(WW() - bx2, k[0] * d)), ddy = Math.max(-by, Math.min(HH() - by2, k[1] * d));
+    mv.forEach(w => { w.x += ddx; w.y += ddy; setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); });
+    commit(mv.length > 1 ? `Nudged ${mv.length} windows` : `Nudged ${winName(mv[0])}`); renderProps();
+  }
 });
 
 // ---------- sources ----------

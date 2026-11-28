@@ -248,6 +248,7 @@ static void Norm(Win w, Wall wall)
     if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
     w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
     w.Rotate = ((w.Rotate % 360) + 360) % 360 is var r && r is 90 or 180 or 270 ? r : 0;
+    if (w.Group is { } g) w.Group = g.Length == 0 ? null : g[..Math.Min(40, g.Length)];
 }
 /// <summary>Crop as % trimmed from each side. Up to 8x zoom: at least 12% of the picture stays, both ways.</summary>
 static double[] NormCrop(double[]? c)

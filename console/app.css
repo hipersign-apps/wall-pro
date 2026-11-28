@@ -329,3 +329,16 @@ svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
 .dprev .leda{position:absolute;background:repeating-linear-gradient(45deg,#2a4fd6 0 6px,#2346bd 6px 12px);border:1px solid #8fb0ff;opacity:.85}
 .dprev div span{position:relative;z-index:1;text-shadow:0 1px 2px #000}
 .seg{display:flex;flex-wrap:wrap;gap:4px 16px}
+/* 1.1 editor */
+.win.msel{outline:2px dashed #5d86ff;outline-offset:0}
+.win.msel .hd{display:none}
+.win.lk{cursor:default}
+.win .lock{position:absolute;right:6px;top:4px;font-size:13px;line-height:1;filter:drop-shadow(0 1px 1px #000);pointer-events:none}
+.win .grpm{position:absolute;left:4px;bottom:4px;width:10px;height:10px;border:2px solid #fff;border-radius:2px;box-shadow:3px 3px 0 -1px #fff;opacity:.8;pointer-events:none}
+#vw .guide{position:absolute;z-index:9000;pointer-events:none;background:#ff3d8b}
+#vw .guide.v{top:0;bottom:0;width:1px;margin-left:-.5px}
+#vw .guide.h{left:0;right:0;height:1px;margin-top:-.5px}
+#vw .band{position:absolute;z-index:9000;border:1px solid #5d86ff;background:rgba(93,134,255,.15);pointer-events:none}
+.btn.ico{padding:4px 6px;display:inline-grid;place-items:center}
+.row.tight{gap:4px;margin-bottom:6px}
+details.kbd summary{cursor:pointer;list-style:none}details.kbd summary::-webkit-details-marker{display:none}details.kbd[open] summary{margin-bottom:4px}

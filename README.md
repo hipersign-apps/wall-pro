@@ -184,6 +184,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
 - Event log of every change, CSV download, configuration backup and restore.
 - Engine supervision: if the engine stops, it restarts within about a second and restores the layout.
 
+- **1.1 wall editor:** select several windows (drag a box on the empty wall, or Shift/Ctrl+click), move them
+  together, line them up (left, centre, right, top, middle, bottom), spread them evenly, make them the same size;
+  copy, paste and duplicate (also into another layout); redo as well as undo; magnetic guides to other windows,
+  display edges and the wall middle when snap is off (hold Alt to place freely); group windows so they move
+  together; lock windows so they cannot be moved, resized or removed; mirror a picture left-right or upside down.
+  Keyboard: Ctrl+Z/Y, Ctrl+C/V/X/D, Ctrl+A, Ctrl+G (Shift to ungroup), Ctrl+L, Delete, arrows.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

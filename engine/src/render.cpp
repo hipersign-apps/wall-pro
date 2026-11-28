@@ -446,13 +446,14 @@ void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
         dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
         const bool layer = w.opacity < 0.999f;
         if (layer) dc->PushLayer(D2D1::LayerParameters1(r, nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), w.opacity), nullptr);
-        if (w.rotate) {
-            // Draw into a rectangle of the turned shape, then rotate it about the window's centre.
+        if (w.rotate || w.flipH || w.flipV) {
+            // Draw into a rectangle of the turned shape, then mirror and rotate it about the window's centre.
             D2D1_MATRIX_3X2_F t0; dc->GetTransform(&t0);
             const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = (r.right - r.left) / 2, hh = (r.bottom - r.top) / 2;
             const bool swap = w.rotate == 90 || w.rotate == 270;
             D2D1_RECT_F rr = swap ? D2D1::RectF(cx - hh, cy - hw, cx + hh, cy + hw) : r;
-            dc->SetTransform(D2D1::Matrix3x2F::Rotation(float(w.rotate), D2D1::Point2F(cx, cy)) * t0);
+            const D2D1_MATRIX_3X2_F flip = D2D1::Matrix3x2F::Scale(w.flipH ? -1.f : 1.f, w.flipV ? -1.f : 1.f, D2D1::Point2F(cx, cy));
+            dc->SetTransform(flip * D2D1::Matrix3x2F::Rotation(float(w.rotate), D2D1::Point2F(cx, cy)) * t0);
             drawWindow(dc, sc, w, rr);
             dc->SetTransform(t0);
         } else {
