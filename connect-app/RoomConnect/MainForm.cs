@@ -9,7 +9,8 @@ public sealed class MainForm : Form
 {
     readonly AppSettings _set = AppSettings.Load();
     readonly ComboBox _addr = new() { Width = 230, Font = new Font("Segoe UI", 11f) };
-    readonly Button _open = new() { Text = "Open room", AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Padding = new Padding(10, 3, 10, 3) };
+    readonly Button _open = new() { Text = "Open room", AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Padding = new Padding(10, 3, 10, 3),
+        FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(61, 99, 241), ForeColor = Color.White, Cursor = Cursors.Hand, UseVisualStyleBackColor = false };
     readonly CheckBox _mute = new() { Text = "Play the meeting only in the room (mute this laptop)", AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
     readonly Label _cam = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
     readonly Label _mic = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), Text = "Room microphone: arrives with the Hipersign audio driver (next update). Until then, your meeting app uses this laptop's microphone." };
@@ -34,8 +35,10 @@ public sealed class MainForm : Form
         var lbl = new Label { Text = "Room address", ForeColor = Color.FromArgb(200, 208, 222), AutoSize = true, Font = new Font("Segoe UI", 10f), Padding = new Padding(0, 6, 4, 0) };
         _mute.ForeColor = Color.FromArgb(200, 208, 222); _mute.Padding = new Padding(16, 6, 0, 0);
         bar.Controls.AddRange(new Control[] { lbl, _addr, _open, _mute });
-        var foot = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(12, 6, 12, 4), BackColor = Color.FromArgb(240, 243, 248), WrapContents = false };
-        foot.Controls.AddRange(new Control[] { _cam, new Label { Text = "  ·  ", AutoSize = true }, _mic });
+        var foot = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 6, 12, 6), BackColor = Color.FromArgb(240, 243, 248), FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        foot.Controls.AddRange(new Control[] { _cam, _mic });
+        void fit() { foreach (var l in new[] { _cam, _mic }) l.MaximumSize = new Size(Math.Max(300, ClientSize.Width - 30), 0); }
+        Resize += (_, _) => fit(); fit();
         Controls.Add(_web); Controls.Add(foot); Controls.Add(bar);
 
         foreach (var r in _set.Recent) _addr.Items.Add(r);

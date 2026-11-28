@@ -87,7 +87,7 @@ public class Byom : BackgroundService
     public async Task ServeLaptop(WebSocket ws, string code, string name, string from, CancellationToken ct)
     {
         var me = new Room.Peer { Ws = ws };
-        if (!S.ByomOn) { await me.Post(new { type = "ended", reason = "This room does not offer its camera and microphone. Ask the administrator to switch on Bring your own meeting." }); return; }
+        if (!S.ByomOn) { await me.Post(new { type = "ended", reason = "This room does not offer its camera and microphone. An administrator can switch it on in the Wall Pro console: Meeting room → Bring your own meeting." }); return; }
         if (_room.CheckCode(code, from) is string bad) { await me.Post(new { type = "ended", reason = bad }); return; }
         name = string.IsNullOrWhiteSpace(name) ? "Laptop" : name.Trim()[..Math.Min(40, name.Trim().Length)];
         Room.Peer? rp, old;
