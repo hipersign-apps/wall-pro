@@ -204,6 +204,12 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   import it on another controller (existing sources are reused, new ones are added without passwords, the layout is
   scaled to the wall size; video, image and PDF files are not in the file).
 
+- **1.1 security basics** (Users and access → Security): console only over HTTPS for other computers (this PC and
+  the wall engine stay on HTTP; switch it on from an https:// page), your own HTTPS certificate (.pfx) instead of the
+  built-in one, sign-out after idle minutes and after hours without use, password rules (length, mixed case and
+  number, symbol, maximum age) for local accounts, and how many wrong passwords lock a sign-in name and for how long,
+  with a list of locked names and Unlock.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

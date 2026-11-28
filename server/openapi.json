@@ -3125,6 +3125,70 @@
           }
         }
       }
+    },
+    "/api/security/unlock": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "1.1: unlock a sign-in name locked after wrong passwords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/security/cert": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "1.1: install an own HTTPS certificate (form upload: file = .pfx/.p12 with private key, password)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "1.1: go back to the built-in self-signed certificate",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/me/ping": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "1.1: tell the server the person is still using the page (idle sign-out)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

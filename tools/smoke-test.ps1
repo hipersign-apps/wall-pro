@@ -416,6 +416,12 @@ $imp = Invoke-RestMethod -Method Post "$base/api/import" -ContentType 'applicati
 Write-Host ("import: layout {0} with {1} windows; reused {2}; added {3}" -f $imp.layout.name, $imp.layout.windows, $imp.reused.Count, $imp.added.Count)
 Invoke-RestMethod -Method Delete "$base/api/layouts/$($imp.layout.id)" -WebSession $s | Out-Null
 
+Write-Host "=== 1.1: security basics"
+Invoke-RestMethod -Method Put "$base/api/security" -ContentType 'application/json' -WebSession $s -Body '{"pwMinLen":10,"pwMix":true,"lockFails":3,"lockMinutes":1}' | Out-Null
+try { Invoke-RestMethod -Method Post "$base/api/users" -ContentType 'application/json' -WebSession $s -Body '{"name":"Weak","username":"weak","role":"Operator","password":"weakpass"}' | Out-Null; Write-Host "weak password accepted (wrong)" } catch { Write-Host "weak password refused: $($_.ErrorDetails.Message)" }
+$sec = (Invoke-RestMethod "$base/api/state" -WebSession $s).security; Write-Host ("https port {0}, certificate {1} until {2}" -f $sec.httpsPort, $sec.cert.subject, $sec.cert.expires)
+Invoke-RestMethod -Method Put "$base/api/security" -ContentType 'application/json' -WebSession $s -Body '{"pwMinLen":8,"pwMix":false,"lockFails":5,"lockMinutes":5}' | Out-Null
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

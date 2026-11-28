@@ -279,6 +279,8 @@ public class User
     /// <summary>0.8: two-step sign-in (authenticator app): the protected secret, and whether it is switched on.</summary>
     public string? Totp { get; set; }
     public bool TotpOn { get; set; }
+    /// <summary>1.1: when the password was last set (for the maximum password age).</summary>
+    public DateTime? PwChanged { get; set; }
     /// <summary>1.1: this person's favourite sources and layouts (ids), shown first.</summary>
     public List<string> Favs { get; set; } = new();
 }
@@ -438,6 +440,20 @@ public class Settings
     public int LabelBgOpacity { get; set; } = 66;
     /// <summary>0.8: everyone must use two-step sign-in (an authenticator app code after the password).</summary>
     public bool Require2fa { get; set; }
+    /// <summary>1.1 security: console only over HTTPS (other PCs are sent to port 8443), and an own certificate (PFX, password protected here).</summary>
+    public bool HttpsOnly { get; set; }
+    public string? CertPassword { get; set; }
+    /// <summary>1.1: sign out after this many idle minutes (0 = never) and after this many hours in any case.</summary>
+    public int IdleMinutes { get; set; }
+    public int SessionHours { get; set; } = 12;
+    /// <summary>1.1 password rules for local accounts.</summary>
+    public int PwMinLen { get; set; } = 8;
+    public bool PwMix { get; set; }
+    public bool PwSymbol { get; set; }
+    public int PwMaxDays { get; set; }
+    /// <summary>1.1: wrong passwords before a sign-in name is locked, and for how many minutes.</summary>
+    public int LockFails { get; set; } = 5;
+    public int LockMinutes { get; set; } = 5;
     /// <summary>0.8: Active Directory / LDAP sign-in.</summary>
     public bool DirOn { get; set; }
     public string DirServer { get; set; } = "";

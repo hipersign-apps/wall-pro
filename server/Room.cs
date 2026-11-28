@@ -478,6 +478,63 @@ public class Room
 /// Browsers only allow screen sharing from secure pages, so wireless sharing needs it.</summary>
 public static class Certs
 {
+    /// <summary>1.1: the certificate HTTPS uses now: the organisation's own if one is installed, else the built-in self-signed one.</summary>
+    public static X509Certificate2? Current;
+    static X509Certificate2? _builtIn;
+    static bool _custom;
+    const string CustomFile = "https-own.pfx";
+
+    public static object Info()
+    {
+        var c = Current;
+        return new { own = _custom, subject = c?.GetNameInfo(X509NameType.SimpleName, false) ?? "", issuer = c?.GetNameInfo(X509NameType.SimpleName, true) ?? "",
+            expires = c?.NotAfter.ToString("yyyy-MM-dd") ?? "", names = c == null ? new List<string>() : Names(c) };
+    }
+    static List<string> Names(X509Certificate2 c)
+    {
+        var ext = c.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
+        var l = new List<string>();
+        if (ext != null) { l.AddRange(ext.EnumerateDnsNames()); l.AddRange(ext.EnumerateIPAddresses().Select(i => i.ToString())); }
+        return l;
+    }
+    static string? Check(X509Certificate2 c)
+    {
+        if (!c.HasPrivateKey) return "The file has no private key. Export the certificate with its private key (.pfx).";
+        if (c.NotAfter < DateTime.Now) return "This certificate has expired.";
+        if (c.NotBefore > DateTime.Now) return "This certificate is not valid yet.";
+        return null;
+    }
+    public static void LoadCustom(string dataDir, string? protectedPw)
+    {
+        _builtIn ??= Current;
+        var path = Path.Combine(dataDir, CustomFile);
+        if (!File.Exists(path) || protectedPw == null) return;
+        try
+        {
+            var c = new X509Certificate2(path, WallPro.Secrets.Unprotect(protectedPw) ?? "", X509KeyStorageFlags.Exportable);
+            if (Check(c) == null) { Current = c; _custom = true; }
+        }
+        catch (Exception e) { Console.WriteLine("Own HTTPS certificate not loaded: " + e.Message); }
+    }
+    public static string? SaveCustom(string dataDir, byte[] pfx, string pw)
+    {
+        X509Certificate2 c;
+        try { c = new X509Certificate2(pfx, pw, X509KeyStorageFlags.Exportable); }
+        catch { return "The file could not be opened: check it is a .pfx/.p12 file and the password is right."; }
+        if (Check(c) is string err) return err;
+        if (Current == null) return "HTTPS is not running on this controller.";
+        _builtIn ??= Current;
+        File.WriteAllBytes(Path.Combine(dataDir, CustomFile), pfx);
+        Current = c; _custom = true;
+        return null;
+    }
+    public static void RemoveCustom(string dataDir)
+    {
+        try { File.Delete(Path.Combine(dataDir, CustomFile)); } catch { }
+        if (_builtIn != null) Current = _builtIn;
+        _custom = false;
+    }
+
     public static X509Certificate2 LoadOrCreate(string dataDir)
     {
         var path = Path.Combine(dataDir, "https.pfx");

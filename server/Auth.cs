@@ -19,7 +19,23 @@ public class Auth
     // Last code step used per user, so a code cannot be used twice.
     readonly ConcurrentDictionary<string, long> _lastStep = new();
 
-    record Session(string UserId, DateTime Exp, bool Needs2fa);
+    record Session(string UserId, DateTime Exp, bool Needs2fa, DateTime Active);
+
+    /// <summary>1.1: what is wrong with a new password under the current rules, or null.</summary>
+    public static string? PasswordProblem(string pw, Settings st, string? username = null)
+    {
+        int min = Math.Clamp(st.PwMinLen, 8, 64);
+        if (pw.Length < min) return $"Use at least {min} characters.";
+        if (st.PwMix && !(pw.Any(char.IsUpper) && pw.Any(char.IsLower) && pw.Any(char.IsDigit))) return "Use capital and small letters and at least one number.";
+        if (st.PwSymbol && pw.All(char.IsLetterOrDigit)) return "Use at least one symbol, such as ! # or %.";
+        if (username is { Length: > 0 } && pw.Contains(username, StringComparison.OrdinalIgnoreCase)) return "The password must not contain the sign-in name.";
+        return null;
+    }
+    /// <summary>1.1: sign-in names locked after too many wrong passwords, and unlocking one early.</summary>
+    public IEnumerable<(string name, DateTime until)> Locked() => _lock.Where(kv => kv.Value.until > DateTime.UtcNow).Select(kv => (kv.Key, kv.Value.until)).ToList();
+    public void Unlock(string name) => _lock.TryRemove(name.Trim().ToLowerInvariant(), out _);
+    /// <summary>1.1: the person is using the console (a change, or a ping from the page while they move the mouse or type).</summary>
+    public void Touch(HttpContext ctx) { var t = Token(ctx); if (t != null && _sessions.TryGetValue(t, out var s)) _sessions[t] = s with { Active = DateTime.UtcNow }; }
 
     public Auth(Store store, DirectoryLogin dir) { _store = store; _dir = dir; }
 
@@ -64,7 +80,9 @@ public class Auth
         if (u == null)
         {
             var f = _lock.TryGetValue(key, out var o) ? o.fails + 1 : 1;
-            _lock[key] = (f, f >= 5 ? DateTime.UtcNow.AddMinutes(5) : DateTime.MinValue);
+            var st = _store.Settings; int maxF = Math.Clamp(st.LockFails, 3, 20), mins = Math.Clamp(st.LockMinutes, 1, 1440);
+            _lock[key] = f >= maxF ? (0, DateTime.UtcNow.AddMinutes(mins)) : (f, DateTime.MinValue);
+            if (f >= maxF) _store.Log(new Actor("", "unknown", ""), "User", $"Sign-in name \"{username}\" locked for {mins} minutes after {maxF} wrong passwords (last from {ip})", "Denied");
             _store.Log(new Actor("", "unknown", ""), "User", $"Failed sign-in for \"{username}\" from {ip}{(err != null ? ": " + err : "")}", "Denied");
             return new(null, null, err ?? "Wrong user name or password.");
         }
@@ -96,8 +114,11 @@ public class Auth
     LoginResult Start(User u, string ip, bool needs2fa)
     {
         var token = Store.NewKey();
-        _sessions[token] = new Session(u.Id, DateTime.UtcNow.AddHours(12), needs2fa && !u.TotpOn);
-        u.Last = DateTime.UtcNow.ToString("o"); _store.SaveUser(u);
+        _sessions[token] = new Session(u.Id, DateTime.UtcNow.AddHours(Math.Clamp(_store.Settings.SessionHours, 1, 168)), needs2fa && !u.TotpOn, DateTime.UtcNow);
+        u.Last = DateTime.UtcNow.ToString("o");
+        // 1.1 maximum password age: an old password must be changed now (accounts from before 1.1 start counting today).
+        if (u.Kind != "directory") { u.PwChanged ??= DateTime.UtcNow; if (_store.Settings.PwMaxDays > 0 && DateTime.UtcNow - u.PwChanged > TimeSpan.FromDays(_store.Settings.PwMaxDays)) u.MustChange = true; }
+        _store.SaveUser(u);
         _store.Log(new Actor(u.Id, u.Name, u.Role), "User", $"Signed in from {ip}{(u.Kind == "directory" ? " (directory)" : "")}{(u.TotpOn ? " with a code" : "")}");
         return new(token, u, null, null, needs2fa && !u.TotpOn);
     }
@@ -181,11 +202,12 @@ public class Auth
         var token = Token(ctx);
         if (token != null && _sessions.TryGetValue(token, out var s))
         {
-            if (s.Exp < DateTime.UtcNow) { _sessions.TryRemove(token, out _); return null; }
+            int idle = Math.Clamp(_store.Settings.IdleMinutes, 0, 1440);
+            if (s.Exp < DateTime.UtcNow || (idle > 0 && DateTime.UtcNow - s.Active > TimeSpan.FromMinutes(idle))) { _sessions.TryRemove(token, out _); return null; }
             var u = _store.Users.FirstOrDefault(x => x.Id == s.UserId && x.On);
             if (u != null)
             {
-                _sessions[token] = s with { Exp = DateTime.UtcNow.AddHours(12) };
+                _sessions[token] = s with { Exp = DateTime.UtcNow.AddHours(Math.Clamp(_store.Settings.SessionHours, 1, 168)) };
                 return new Actor(u.Id, u.Name, u.Role)
                 {
                     Srcs = u.Sources == null ? null : new HashSet<string>(u.Sources),

@@ -37,11 +37,12 @@ else
     var httpPort = int.TryParse(cfg["HttpPort"], out var p0) ? p0 : 8080;
     EngineLink.HttpPort = httpPort;
     System.Security.Cryptography.X509Certificates.X509Certificate2? cert = null;
-    if (httpsPort > 0) { try { cert = Certs.LoadOrCreate(dataDir); } catch (Exception e) { Console.WriteLine("HTTPS disabled: " + e.Message); httpsPort = 0; } }
+    if (httpsPort > 0) { try { cert = Certs.LoadOrCreate(dataDir); Certs.Current = cert; } catch (Exception e) { Console.WriteLine("HTTPS disabled: " + e.Message); httpsPort = 0; } }
     builder.WebHost.ConfigureKestrel(k =>
     {
         k.ListenAnyIP(httpPort);
-        if (cert != null) k.ListenAnyIP(httpsPort, l => l.UseHttps(cert));
+        // 1.1: the certificate can be swapped while running (Security → own certificate).
+        if (cert != null) k.ListenAnyIP(httpsPort, l => l.UseHttps(o => o.ServerCertificateSelector = (_, _) => Certs.Current));
     });
 }
 Room.HttpsPort = httpsPort;
@@ -123,6 +124,29 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
     await next();
 });
+// 1.1: once the own certificate is loaded (needs the settings), use it.
+Certs.LoadCustom(dataDir, store.Settings.CertPassword);
+// 1.1 security: console only over HTTPS for other PCs (this PC, the wall engine and its pages stay on HTTP).
+app.Use(async (ctx, next) =>
+{
+    if (store.Settings.HttpsOnly && !ctx.Request.IsHttps && Room.HttpsPort > 0 && !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress ?? System.Net.IPAddress.Loopback))
+    {
+        var path = ctx.Request.Path.Value ?? "";
+        var host = ctx.Request.Host.Host;
+        var to = $"https://{(host.Contains(':') ? "[" + host + "]" : host)}:{Room.HttpsPort}{path}{ctx.Request.QueryString}";
+        if (path.StartsWith("/api/") || path.StartsWith("/ws"))
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "This controller only accepts the console over HTTPS: " + to });
+            return;
+        }
+        ctx.Response.Redirect(to, false, true);
+        return;
+    }
+    // Changes count as activity for the idle sign-out (reading does not: open consoles refresh by themselves).
+    if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)) auth.Touch(ctx);
+    await next();
+});
 // 0.8: when two-step sign-in is required, a person who has not set it up yet can only do that (and sign out).
 app.Use(async (ctx, next) =>
 {
@@ -172,7 +196,8 @@ object MeView(Actor a)
 {
     var u = store.Users.FirstOrDefault(x => x.Id == a.Id);
     return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? "api", totpOn = u?.TotpOn ?? false,
-        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>() };
+        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>(), idleMinutes = store.Settings.IdleMinutes,
+        pwRules = new { min = Math.Clamp(store.Settings.PwMinLen, 8, 64), mix = store.Settings.PwMix, symbol = store.Settings.PwSymbol } };
 }
 object StateFor(Actor a)
 {
@@ -191,7 +216,9 @@ object StateFor(Actor a)
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
     licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null },
-    security = a.Level >= 3 ? new { store.Settings.Require2fa, dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
+    security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
+        store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
+        cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
         dirSsl = store.Settings.DirSsl, dirDomain = store.Settings.DirDomain, dirBaseDn = store.Settings.DirBaseDn, dirBindUser = store.Settings.DirBindUser,
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
@@ -282,7 +309,7 @@ IResult LoginReply(HttpContext c, Auth.LoginResult r)
     if (r.Ticket != null && r.Token == null)
         return r.Error == null ? Results.Ok(new { ok = false, needCode = true, ticket = r.Ticket }) : Results.Json(new { error = r.Error, needCode = true, ticket = r.Ticket }, statusCode: 401);
     if (r.Token == null) return Results.Json(new { error = r.Error }, statusCode: 401);
-    c.Response.Cookies.Append(Auth.Cookie, r.Token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+    c.Response.Cookies.Append(Auth.Cookie, r.Token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true, Secure = c.Request.IsHttps });
     var user = r.User!;
     return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind != "directory", setup2fa = r.Setup2fa });
 }
@@ -297,8 +324,9 @@ app.MapPost("/api/me/password", (HttpContext c, JsonElement b) =>
     var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind == "directory") return Bad("This account cannot change a password here.");
     var cur = b.GetProperty("current").GetString() ?? ""; var nw = b.GetProperty("next").GetString() ?? "";
     if (!Auth.Verify(cur, u.Hash)) return Bad("The current password is wrong.");
-    if (nw.Length < 8) return Bad("Use at least 8 characters.");
-    u.Hash = Auth.Hash(nw); u.MustChange = false; store.SaveUser(u);
+    if (Auth.PasswordProblem(nw, store.Settings, u.Username) is string pp) return Bad(pp);
+    if (Auth.Verify(nw, u.Hash)) return Bad("Choose a password different from the current one.");
+    u.Hash = Auth.Hash(nw); u.MustChange = false; u.PwChanged = DateTime.UtcNow; store.SaveUser(u);
     store.Log(a, "User", "Changed own password");
     return Results.Ok(new { ok = true });
 });
@@ -1638,8 +1666,8 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     if (store.Users.Any(x => x.Id != u.Id && x.Username.Equals(u.Username, StringComparison.OrdinalIgnoreCase))) return Bad("That sign-in name is taken.");
     if (b.TryGetProperty("on", out var on)) u.On = on.GetBoolean();
     var pw = b.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
-    if (pw.Length > 0) { if (pw.Length < 8) return Bad("Passwords need at least 8 characters."); u.Hash = Auth.Hash(pw); u.MustChange = id != null ? u.MustChange : true; }
-    else if (id == null) return Bad("Set a first password (8+ characters).");
+    if (pw.Length > 0) { if (Auth.PasswordProblem(pw, store.Settings, u.Username) is string pp) return Bad(pp); u.Hash = Auth.Hash(pw); u.PwChanged = DateTime.UtcNow; u.MustChange = id != null ? u.MustChange : true; }
+    else if (id == null) return Bad($"Set a first password ({Math.Clamp(store.Settings.PwMinLen, 8, 64)}+ characters).");
     if (u.Id == a.Id && (u.Role != Roles.Admin || !u.On)) return Bad("You cannot remove your own administrator access.");
     if (!u.On) auth.EndSessionsFor(u.Id);
     store.SaveUser(u); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} user {u.Name} ({u.Role})");
@@ -1698,6 +1726,19 @@ app.MapPut("/api/security", (HttpContext c, JsonElement b) =>
         if (r2.GetBoolean() && me is { TotpOn: false }) return Bad("Switch on two-step sign-in for your own account first, so you are not locked out.");
         s.Require2fa = r2.GetBoolean();
     }
+    if (b.TryGetProperty("httpsOnly", out var h1))
+    {
+        if (h1.GetBoolean() && Room.HttpsPort == 0) return Bad("HTTPS is not running on this controller.");
+        if (h1.GetBoolean() && !c.Request.IsHttps && !System.Net.IPAddress.IsLoopback(c.Connection.RemoteIpAddress ?? System.Net.IPAddress.Loopback))
+            return Bad($"Open the console with https:// (port {Room.HttpsPort}) first, so you are not cut off.");
+        s.HttpsOnly = h1.GetBoolean();
+    }
+    int Num(string k, int lo, int hi, int cur) => b.TryGetProperty(k, out var v) && v.TryGetInt32(out var n) ? Math.Clamp(n, lo, hi) : cur;
+    s.IdleMinutes = Num("idleMinutes", 0, 1440, s.IdleMinutes); s.SessionHours = Num("sessionHours", 1, 168, s.SessionHours);
+    s.PwMinLen = Num("pwMinLen", 8, 64, s.PwMinLen); s.PwMaxDays = Num("pwMaxDays", 0, 3650, s.PwMaxDays);
+    s.LockFails = Num("lockFails", 3, 20, s.LockFails); s.LockMinutes = Num("lockMinutes", 1, 1440, s.LockMinutes);
+    if (b.TryGetProperty("pwMix", out var pm)) s.PwMix = pm.GetBoolean();
+    if (b.TryGetProperty("pwSymbol", out var ps)) s.PwSymbol = ps.GetBoolean();
     if (b.TryGetProperty("dirOn", out var x1)) s.DirOn = x1.GetBoolean();
     if (b.TryGetProperty("dirServer", out var x2)) s.DirServer = Clean(x2.GetString(), 200);
     if (b.TryGetProperty("dirPort", out var x3)) s.DirPort = Math.Clamp(x3.GetInt32(), 0, 65535);
@@ -1707,8 +1748,37 @@ app.MapPut("/api/security", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("dirBindUser", out var x7)) s.DirBindUser = Clean(x7.GetString(), 300);
     if (b.TryGetProperty("dirBindPassword", out var x8) && x8.GetString() is { Length: > 0 } bp) s.DirBindSecret = Secrets.Protect(bp);
     if (s.DirOn && s.DirServer.Length == 0) return Bad("Enter the directory server (for example dc1.corp.local).");
-    store.SaveSettings(s); store.Log(a, "User", $"Changed sign-in settings (directory {(s.DirOn ? "on" : "off")}, two-step {(s.Require2fa ? "required" : "optional")})");
+    store.SaveSettings(s); store.Log(a, "User", $"Changed sign-in settings (directory {(s.DirOn ? "on" : "off")}, two-step {(s.Require2fa ? "required" : "optional")}, HTTPS only {(s.HttpsOnly ? "on" : "off")}, idle sign-out {(s.IdleMinutes > 0 ? s.IdleMinutes + " min" : "off")}, passwords {s.PwMinLen}+{(s.PwMix ? " mixed" : "")}{(s.PwSymbol ? " symbol" : "")}{(s.PwMaxDays > 0 ? $", change every {s.PwMaxDays} days" : "")}, lock after {s.LockFails} for {s.LockMinutes} min)");
     return Results.Ok(new { ok = true });
+});
+// 1.1: unlock a sign-in name early; keep a session alive while the person uses the page; own HTTPS certificate.
+app.MapPost("/api/security/unlock", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var n = Str(b, "name") ?? ""; auth.Unlock(n); store.Log(a, "User", $"Unlocked sign-in name \"{n}\"");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/me/ping", (HttpContext c) => Who(c) is { } a ? Results.Ok(new { ok = true }) : Deny(null));
+app.MapPost("/api/security/cert", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!c.Request.HasFormContentType) return Bad("Send the certificate as a form upload.");
+    var form = await c.Request.ReadFormAsync();
+    var f = form.Files.GetFile("file"); var pw = form["password"].ToString();
+    if (f == null || f.Length == 0 || f.Length > 200_000) return Bad("Choose a .pfx or .p12 file (with its private key).");
+    using var ms = new MemoryStream(); await f.CopyToAsync(ms);
+    var err = Certs.SaveCustom(dataDir, ms.ToArray(), pw);
+    if (err != null) return Bad(err);
+    store.Settings.CertPassword = Secrets.Protect(pw); store.SaveSettings(store.Settings);
+    store.Log(a, "System", $"Installed an HTTPS certificate: {Certs.Current?.Subject}");
+    return Results.Ok(Certs.Info());
+});
+app.MapDelete("/api/security/cert", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    Certs.RemoveCustom(dataDir); store.Settings.CertPassword = null; store.SaveSettings(store.Settings);
+    store.Log(a, "System", "Went back to the built-in HTTPS certificate");
+    return Results.Ok(Certs.Info());
 });
 // Try a directory sign-in without signing in: shows the groups found and what they give.
 app.MapPost("/api/directory/test", (HttpContext c, JsonElement b, DirectoryLogin dir) =>

@@ -122,14 +122,32 @@ function twoStepOff() {
     async () => { await api('POST', '/api/me/2fa/off', { code: $('#tfC').value }); toast('Two-step sign-in is off'); await reload(); }, 'Switch off');
 }
 function changePassword(first) {
-  modal(first ? 'Choose a new password' : 'Change password', `${first ? '<p style="margin:0" class="muted">You are using the default password. Set your own before going on.</p>' : ''}
+  modal(first ? 'Choose a new password' : 'Change password', `${first ? '<p style="margin:0" class="muted">You are using the default password, or it is time for a new one. Set your own before going on.</p>' : ''}
     <label class="f"><span>Current password</span><input type="password" id="pc" autocomplete="current-password"></label>
-    <label class="f"><span>New password, 8 or more characters</span><input type="password" id="pn" autocomplete="new-password"></label>`,
+    <label class="f"><span>New password: ${esc(pwRuleText())}</span><input type="password" id="pn" autocomplete="new-password"></label>`,
     async () => { await api('POST', '/api/me/password', { current: $('#pc').value, next: $('#pn').value }); toast('Password changed'); await reload(); });
 }
 
 // ---------- boot and live updates ----------
+// 1.1 password rules, as set on the Users and access page.
+function pwRuleText() {
+  const r = D?.me?.pwRules || { min: 8 };
+  return `${r.min} or more characters${r.mix ? ', capital and small letters and a number' : ''}${r.symbol ? ', a symbol' : ''}`;
+}
+// 1.1 idle sign-out: the page notices the mouse and keyboard; while someone is using it, the server is told now and then.
+const IDLE = { last: Date.now(), ping: 0 };
+['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(ev => addEventListener(ev, () => { IDLE.last = Date.now(); }, { passive: true, capture: true }));
+setInterval(async () => {
+  if (!D?.me || $('#app').hidden) return;
+  const mins = D.me.idleMinutes || 0, now = Date.now();
+  if (mins > 0 && now - IDLE.last > mins * 60000) {
+    try { await api('POST', '/api/logout'); } catch (e) { }
+    showLogin(); $('#lerr').textContent = `Signed out after ${mins} minute${mins === 1 ? '' : 's'} without use.`; return;
+  }
+  if (mins > 0 && now - IDLE.last < 60000 && now - IDLE.ping > 60000) { IDLE.ping = now; api('POST', '/api/me/ping').catch(() => { }); }
+}, 15000);
 async function start() {
+  IDLE.last = Date.now();
   D = prep(await api('GET', '/api/state'));
   if (D.me.setup2fa) { $('#app').hidden = true; $('#login').hidden = false; return twoStepSetup(true); }
   $('#login').hidden = true; $('#app').hidden = false;
@@ -816,6 +834,10 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 const ACT = {
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  unlockname: async id => { try { await api('POST', '/api/security/unlock', { name: id }); toast(id + ' unlocked'); await reload(); } catch (e) { fail(e); } },
+  certdel: async () => { try { await api('DELETE', '/api/security/cert'); toast('Using the built-in certificate'); await reload(); } catch (e) { fail(e); } },
+  certup: () => modal('Install your own HTTPS certificate', `<p class="muted" style="margin:0 0 8px">A certificate from your company's certificate authority (or a public one) for this controller's name or address stops the browser warning. Use a .pfx/.p12 file with its private key.</p><label class="f"><span>Certificate file</span><input type="file" id="cF" accept=".pfx,.p12"></label><label class="f"><span>File password</span><input type="password" id="cP" autocomplete="new-password"></label>`,
+    async () => { const f = $('#cF').files[0]; if (!f) throw new Error('Choose the certificate file.'); const fd = new FormData(); fd.append('file', f); fd.append('password', $('#cP').value); const r = await api('POST', '/api/security/cert', fd); toast('Certificate installed: ' + r.subject); await reload(); }, 'Install'),
   importf: () => importFile(),
   dupsrc: async id => { try { const r = await api('POST', `/api/sources/${encodeURIComponent(id)}/duplicate`); toast(r.name + ' added'); } catch (e) { fail(e); } },
   foldsrc: id => folderModal('source', [id], src(id)?.folder),
@@ -1611,11 +1633,31 @@ function renderUsers(v) {
     <label class="ck"><input type="checkbox" id="sDl"${sec.dirSsl ? ' checked' : ''}>Secure connection (LDAPS, usually port 636)</label>
     <p class="muted" style="margin:0;font-size:12.5px">People sign in with their usual Windows name and password. Who gets in, with which role and rights, is set by the directory groups below. Local accounts above keep working.</p></div>
     <div class="row"><button class="btn pri">Save</button>${sec.dirOn ? '<button type="button" class="btn" data-act="dirtest">Try a sign-in</button>' : ''}</div></form>
+  <form class="panel card" id="secx"><h3>Security</h3>
+    <label class="ck"><input type="checkbox" id="xHt"${sec.httpsOnly ? ' checked' : ''}${sec.httpsPort ? '' : ' disabled'}>Other computers must use the console over HTTPS (port ${sec.httpsPort || 8443})</label>
+    <div class="g2"><label class="f"><span>Sign out when idle for, minutes (0 = never)</span><input type="number" id="xId" min="0" max="1440" value="${sec.idleMinutes ?? 0}"></label><label class="f"><span>Sign out after hours without use</span><input type="number" id="xSh" min="1" max="168" value="${sec.sessionHours ?? 12}"></label></div>
+    <h4 style="margin:4px 0 0">Passwords (accounts made here)</h4>
+    <div class="g2"><label class="f"><span>Minimum length</span><input type="number" id="xPl" min="8" max="64" value="${sec.pwMinLen ?? 8}"></label><label class="f"><span>Must be changed after, days (0 = never)</span><input type="number" id="xPd" min="0" max="3650" value="${sec.pwMaxDays ?? 0}"></label></div>
+    <label class="ck"><input type="checkbox" id="xPm"${sec.pwMix ? ' checked' : ''}>Capital and small letters and a number</label><label class="ck"><input type="checkbox" id="xPs"${sec.pwSymbol ? ' checked' : ''}>At least one symbol</label>
+    <h4 style="margin:4px 0 0">Wrong passwords</h4>
+    <div class="g2"><label class="f"><span>Lock the sign-in name after</span><input type="number" id="xLf" min="3" max="20" value="${sec.lockFails ?? 5}"></label><label class="f"><span>Locked for, minutes</span><input type="number" id="xLm" min="1" max="1440" value="${sec.lockMinutes ?? 5}"></label></div>
+    ${(sec.locked || []).length ? `<div class="glist">${sec.locked.map(l => `<div class="row"><span>🔒 <b>${esc(l.name)}</b> <span class="muted small">until ${esc(new Date(l.until).toLocaleTimeString())}</span></span><span class="sp"></span><button type="button" class="btn sm" data-act="unlockname" data-id="${esc(l.name)}">Unlock</button></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">No sign-in names are locked now.</p>'}
+    <h4 style="margin:4px 0 0">HTTPS certificate</h4>
+    <p class="muted small" style="margin:0">${sec.cert?.own ? 'Your own certificate' : 'Built-in certificate (browsers warn once)'}: <b>${esc(sec.cert?.subject || '–')}</b>${sec.cert?.issuer && sec.cert.issuer !== sec.cert.subject ? ' from ' + esc(sec.cert.issuer) : ''}, valid until ${esc(sec.cert?.expires || '–')}${(sec.cert?.names || []).length ? '<br>Names: ' + sec.cert.names.map(esc).join(', ') : ''}</p>
+    <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="certup">Install own certificate…</button>${sec.cert?.own ? '<button type="button" class="btn" data-act="certdel">Use the built-in one</button>' : ''}</div></form>
   <div class="panel card"${sec.dirOn ? '' : ' hidden'}><h3>Directory groups</h3><p class="muted" style="margin:0">Members of these directory groups may sign in. Someone in several groups gets the highest role and everything the groups allow.</p>
     <table class="stack"><thead><tr><th>Group</th><th>In the directory</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>${(D.groups || []).map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.directory)}</td><td>${esc(g.role)}</td><td>${esc(accessText(g.sources, g.layouts, g.role))}</td><td class="acts"><button class="btn sm" data-act="editgroup" data-id="${esc(g.id)}">Edit</button><button class="btn sm" data-act="delgroup" data-id="${esc(g.id)}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups yet, so nobody can sign in with the directory.</td></tr>'}</tbody></table>
     <div class="row"><button class="btn" data-act="addgroup">Add directory group</button></div></div></div>
   <div class="sec"><h2>Roles</h2><div class="cards">${[['Administrator', 'Everything, including users, system settings, the API key and backups.'], ['Editor', 'Creates sources, layouts and schedules; sets up displays. No user or system settings.'], ['Operator', 'Recalls layouts, moves and swaps windows on the wall. Cannot add sources or save new layouts.'], ['API client', 'Control systems such as Crestron or AMX. Signs in with the API key on the System page.']].map(([r, d]) => `<div class="panel card"><h3>${r}</h3><p class="muted" style="margin:0">${d}</p></div>`).join('')}</div></div>`;
   $('#sDo').onchange = e => $('#sDir').hidden = !e.target.checked;
+  $('#secx').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await api('PUT', '/api/security', { httpsOnly: $('#xHt').checked, idleMinutes: +$('#xId').value || 0, sessionHours: +$('#xSh').value || 12, pwMinLen: +$('#xPl').value || 8, pwMaxDays: +$('#xPd').value || 0,
+        pwMix: $('#xPm').checked, pwSymbol: $('#xPs').checked, lockFails: +$('#xLf').value || 5, lockMinutes: +$('#xLm').value || 5 });
+      toast('Security settings saved'); await reload();
+    } catch (err) { fail(err); }
+  };
   $('#secf').onsubmit = async e => {
     e.preventDefault();
     try {
@@ -1629,7 +1671,7 @@ function userModal(u) {
   const ed = !!u;
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password, 8+ characters'}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
     async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u') }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
   wireRights('u');
 }
