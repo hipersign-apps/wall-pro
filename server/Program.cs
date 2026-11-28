@@ -157,7 +157,7 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz,
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, folder = s.Folder ?? "",
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
 };
 
@@ -172,7 +172,7 @@ object MeView(Actor a)
 {
     var u = store.Users.FirstOrDefault(x => x.Id == a.Id);
     return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? "api", totpOn = u?.TotpOn ?? false,
-        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa };
+        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>() };
 }
 object StateFor(Actor a)
 {
@@ -1252,12 +1252,147 @@ app.MapPost("/api/command", (HttpContext c, JsonElement b) =>
     return Results.Ok(new { reply = cmds.Run(line, a) });
 });
 
+// ---------- 1.1 folders, favourites, lock, export and import ----------
+static string? CleanFolder(string? f)
+{
+    if (f == null) return null;
+    var parts = f.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => x.Length > 40 ? x[..40] : x).Take(4);
+    return string.Join("/", parts);
+}
+// Move several sources or layouts into a folder ("" = no folder).
+app.MapPost("/api/folders", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var kind = Str(b, "kind"); var folder = CleanFolder(Str(b, "folder")) ?? "";
+    var ids = b.TryGetProperty("ids", out var x) && x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(e => e.GetString() ?? "").ToHashSet() : new HashSet<string>();
+    int n = 0;
+    if (kind == "source")
+        foreach (var s in store.Sources.Where(s => ids.Contains(s.Id) && a.CanSource(s.Id)).ToList()) { s.Folder = folder; store.SaveSource(s); n++; }
+    else if (kind == "layout")
+        foreach (var l in store.Layouts.Where(l => ids.Contains(l.Id) && a.CanLayout(l.Id) && a.CanWall(l.WallId)).ToList())
+        { if (l.Locked && a.Level < 3) continue; l.Folder = folder; store.SaveLayout(l); n++; }
+    else return Bad("kind is source or layout.");
+    store.Log(a, kind == "source" ? "Source" : "Layout", folder.Length == 0 ? $"Took {n} {kind}{(n == 1 ? "" : "s")} out of their folder" : $"Moved {n} {kind}{(n == 1 ? "" : "s")} to {folder}");
+    return Results.Ok(new { moved = n });
+});
+// Favourites belong to the signed-in person.
+app.MapPost("/api/me/favs", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null) return Bad("Only people who sign in have favourites.");
+    var id = Str(b, "id") ?? ""; var on = b.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+    if (!store.Sources.Any(s => s.Id == id) && !store.Layouts.Any(l => l.Id == id)) return Results.NotFound();
+    u.Favs.Remove(id); if (on) u.Favs.Insert(0, id);
+    u.Favs = u.Favs.Where(f => store.Sources.Any(s => s.Id == f) || store.Layouts.Any(l => l.Id == f)).Take(200).ToList();
+    store.SaveUser(u);
+    return Results.Ok(new { favs = u.Favs });
+});
+// Lock or unlock a layout (administrators).
+app.MapPost("/api/layouts/{id}/lock", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
+    l.Locked = b.TryGetProperty("locked", out var x) && x.ValueKind == JsonValueKind.True; store.SaveLayout(l);
+    store.Log(a, "Layout", $"{(l.Locked ? "Locked" : "Unlocked")} {l.Name}");
+    return Results.Ok(new { l.Id, l.Locked });
+});
+// A copy of a source, with its password; the copy is filed in the same folder.
+app.MapPost("/api/sources/{id}/duplicate", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    if (s.Type == SourceTypes.Hdmi || SourceTypes.Room(s.Type) || s.Type == SourceTypes.Document) return Bad("Capture inputs, room sources and PDF documents cannot be copied.");
+    var n = JsonSerializer.Deserialize<Source>(JsonSerializer.Serialize(s))!;
+    n.Id = Store.NewId("s"); n.Name = Clean(s.Name + " copy", 80); n.State = "idle"; n.Fmt = s.Type is SourceTypes.Media or SourceTypes.Image ? s.Fmt : ""; n.Token = null;
+    store.SaveSource(n); Grant(a, source: n.Id); store.Log(a, "Source", $"Copied {s.Name} to {n.Name}");
+    return Results.Ok(SourceView(n));
+});
+// Export: a JSON file with the layout and the sources it shows, or with chosen sources. Passwords are never exported.
+object ExportSource(Source s) => new { s.Id, s.Name, s.Type, s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom, s.User,
+    s.Onvif, s.OnvifProfile, s.Ptz, s.Width, s.Height, s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, folder = s.Folder ?? "" };
+IResult ExportFile(object body, string name) =>
+    Results.File(JsonSerializer.SerializeToUtf8Bytes(body, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), "application/json",
+        string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)) + ".wallpro.json");
+app.MapGet("/api/layouts/{id}/export", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
+    if (!a.CanLayout(id) || !a.CanWall(l.WallId)) return NoRight("layout");
+    var srcIds = new HashSet<string>(l.Wins.Select(w => w.Src));
+    foreach (var cy in store.Sources.Where(s => srcIds.Contains(s.Id) && s.Type == SourceTypes.Cycle).ToList()) srcIds.UnionWith(cy.Items);
+    if (l.BgImage != null) srcIds.Add(l.BgImage);
+    var w = store.WallOf(l);
+    return ExportFile(new { kind = "wallpro-layout", version = typeof(Store).Assembly.GetName().Version?.ToString(3), exported = DateTime.UtcNow.ToString("o"), wall = new { w.Cols, w.Rows, w.Dw, w.Dh },
+        layout = new { l.Name, l.Desc, l.Bg, l.BgImage, folder = l.Folder ?? "", l.Wins }, sources = store.Sources.Where(s => srcIds.Contains(s.Id)).Select(ExportSource) }, l.Name);
+});
+app.MapGet("/api/sources/export", (HttpContext c, string? ids) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var want = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+    var list = store.Sources.Where(s => (want.Count == 0 || want.Contains(s.Id)) && a.CanSource(s.Id)).ToList();
+    if (list.Count == 0) return Results.NotFound();
+    return ExportFile(new { kind = "wallpro-sources", version = typeof(Store).Assembly.GetName().Version?.ToString(3), exported = DateTime.UtcNow.ToString("o"), sources = list.Select(ExportSource) }, list.Count == 1 ? list[0].Name : "sources");
+});
+// Import a file from either export. A source that already exists here (same id, or same type and address) is reused;
+// others are added without passwords. Video, image and PDF files are not in the export: their sources are reused
+// by name if this controller has them, otherwise windows showing them are left out.
+app.MapPost("/api/import", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var kind = Str(b, "kind");
+    if (kind is not ("wallpro-layout" or "wallpro-sources")) return Bad("This is not a Wall Pro layout or sources file.");
+    if (!b.TryGetProperty("sources", out var ss) || ss.ValueKind != JsonValueKind.Array) return Bad("The file has no sources list.");
+    var map = new Dictionary<string, string>(); var added = new List<string>(); var reused = new List<string>(); var skipped = new List<string>();
+    var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    var incoming = ss.EnumerateArray().Take(500).Select(e => JsonSerializer.Deserialize<Source>(e.GetRawText(), opts)).Where(x => x != null).Select(x => x!).ToList();
+    // Plain sources first, cycles last (they point at the others).
+    foreach (var s in incoming.OrderBy(x => x.Type == SourceTypes.Cycle ? 1 : 0))
+    {
+        var oldId = s.Id;
+        var same = store.Sources.FirstOrDefault(x => x.Id == oldId && x.Type == s.Type && (x.Addr == s.Addr || SourceTypes.Room(x.Type) || x.Type == SourceTypes.Pattern))
+                ?? store.Sources.FirstOrDefault(x => x.Type == s.Type && x.Addr == s.Addr && x.Addr.Length > 0 && x.Type is not (SourceTypes.Cycle or SourceTypes.Ticker))
+                ?? (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document or SourceTypes.Hdmi ? store.Sources.FirstOrDefault(x => x.Type == s.Type && x.Name == s.Name) : null);
+        if (same != null) { map[oldId] = same.Id; reused.Add(same.Name); continue; }
+        if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document or SourceTypes.Hdmi || SourceTypes.Room(s.Type) || s.Type == SourceTypes.Pattern) { skipped.Add(s.Name); continue; }
+        s.Items = (s.Items ?? new()).Select(i => map.GetValueOrDefault(i, "")).Where(i => i.Length > 0).ToList();
+        s.Secret = null; s.Folder ??= "";
+        var before = store.Sources.Select(x => x.Id).ToHashSet();
+        SaveSourceFrom(a, s, null);
+        var made = store.Sources.FirstOrDefault(x => !before.Contains(x.Id));
+        if (made == null) { skipped.Add(s.Name); continue; }
+        map[oldId] = made.Id; added.Add(made.Name);
+    }
+    object? layout = null;
+    if (kind == "wallpro-layout" && b.TryGetProperty("layout", out var lj) && lj.ValueKind == JsonValueKind.Object)
+    {
+        var l = JsonSerializer.Deserialize<Layout>(lj.GetRawText(), opts)!;
+        var wallId = Str(b, "wallId"); wallId = string.IsNullOrEmpty(wallId) || wallId == "main" || !store.ExtraWalls.Any(x => x.Id == wallId) ? null : wallId;
+        if (!a.CanWall(wallId)) return NoRight("wall");
+        var name = Clean(l.Name, 80); if (name.Length == 0) name = "Imported layout";
+        var baseName = name; for (int i = 2; store.Layouts.Any(x => x.Name == name && x.WallId == wallId); i++) name = $"{baseName} ({i})";
+        var wins = l.Wins.Where(w => map.ContainsKey(w.Src) && a.CanSource(map[w.Src])).ToList();
+        foreach (var w in wins) { w.Src = map[w.Src]; w.Id = Store.NewId("w"); }
+        var nl = new Layout { Id = Store.NewId("L"), WallId = wallId, Name = name, Desc = Clean(l.Desc, 200), Bg = l.Bg ?? "", BgImage = l.BgImage != null ? map.GetValueOrDefault(l.BgImage) : null, Folder = CleanFolder(l.Folder) ?? "", Wins = wins };
+        NormLayoutBg(nl);
+        // A layout made for a wall of another size is scaled to this one.
+        var w0 = store.WallOf(nl); double fx = 1, fy = 1;
+        if (b.TryGetProperty("wall", out var wj) && wj.TryGetProperty("cols", out var co) && wj.TryGetProperty("dw", out var dw) && wj.TryGetProperty("rows", out var ro) && wj.TryGetProperty("dh", out var dh))
+        { var ow = co.GetDouble() * dw.GetDouble(); var oh = ro.GetDouble() * dh.GetDouble(); if (ow > 0 && oh > 0) { fx = w0.Cols * w0.Dw / ow; fy = w0.Rows * w0.Dh / oh; } }
+        foreach (var w in nl.Wins) { w.X *= fx; w.W *= fx; w.Y *= fy; w.H *= fy; Norm(w, w0); }
+        store.SaveLayout(nl); Grant(a, layout: nl.Id);
+        layout = new { nl.Id, nl.Name, windows = nl.Wins.Count, left = l.Wins.Count - nl.Wins.Count };
+    }
+    store.Log(a, "Import", $"Imported {(layout != null ? "a layout and " : "")}{added.Count} new source{(added.Count == 1 ? "" : "s")}" + (skipped.Count > 0 ? $"; left out {string.Join(", ", skipped.Take(5))}" : ""));
+    return Results.Ok(new { layout, added, reused, skipped });
+});
+
 // ---------- layouts ----------
 app.MapPost("/api/layouts", (HttpContext c, Layout l) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     l.Id = Store.NewId("L"); l.Name = Clean(l.Name, 80); if (l.Name.Length == 0) return Bad("Give the layout a name.");
-    l.Desc = Clean(l.Desc, 200); NormLayoutBg(l);
+    l.Desc = Clean(l.Desc, 200); NormLayoutBg(l); l.Folder = CleanFolder(l.Folder); l.Locked = l.Locked && a.Level >= 3;
     if (l.Wins.Any(w => !a.CanSource(w.Src))) return NoRight("source");
     l.WallId = string.IsNullOrEmpty(l.WallId) || l.WallId == "main" ? null : store.ExtraWalls.Any(x => x.Id == l.WallId) ? l.WallId : null;
     if (!a.CanWall(l.WallId)) return NoRight("wall");
@@ -1273,8 +1408,9 @@ app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
     // Windows of sources this person may not use can stay where they are, but not be added or switched to.
     if ((l.Wins ?? new()).Any(w => !a.CanSource(w.Src) && !old.Wins.Any(o => o.Id == w.Id && o.Src == w.Src))) return NoRight("source");
     if (!a.CanWall(old.WallId)) return NoRight("wall");
-    var next = new Layout { Id = id, WallId = old.WallId, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage };
-    if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); }
+    if (old.Locked && a.Level < 3) return Results.Json(new { error = "This layout is locked. An administrator can unlock it." }, statusCode: 403);
+    var next = new Layout { Id = id, WallId = old.WallId, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage, Folder = old.Folder, Locked = old.Locked };
+    if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); if (l.Folder != null) next.Folder = CleanFolder(l.Folder); }
     foreach (var w in next.Wins) Norm(w, store.WallOf(next));
     next.Wins.RemoveAll(w => store.Sources.All(s => s.Id != w.Src));
     store.SaveLayout(next);
@@ -1287,6 +1423,7 @@ app.MapDelete("/api/layouts/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var l = store.Layouts.FirstOrDefault(x => x.Id == id); if (l == null) return Results.NotFound();
     if (!a.CanLayout(id)) return NoRight("layout");
+    if (l.Locked) return Bad("This layout is locked. Unlock it first (administrators).");
     if (store.IsOnAnyWall(id)) return Bad("Recall another layout before deleting the one on the wall.");
     store.DeleteLayout(id); store.Log(a, "Layout", $"Deleted {l.Name}");
     return Results.Ok(new { ok = true });
@@ -1297,6 +1434,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
 {
     s.Name = Clean(s.Name, 80); if (s.Name.Length == 0) return Bad("Give the source a name.");
     if (!SourceTypes.All.Contains(s.Type)) return Bad("Unknown source type.");
+    s.Folder = s.Folder == null ? old?.Folder : CleanFolder(s.Folder);   // not sent = keep
     s.Addr = Clean(s.Addr, 1000); s.Backup = string.IsNullOrWhiteSpace(s.Backup) ? null : Clean(s.Backup, 1000);
     if (s.Type is SourceTypes.Stream or SourceTypes.Web or SourceTypes.Vnc or SourceTypes.Rdp && s.Addr.Length == 0) return Bad("Enter the address.");
     if (s.Type == SourceTypes.Stream && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, "^(rtsps?|rtmps?|https?|udp|rtp|srt)://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))

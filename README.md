@@ -197,6 +197,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   and show another address for now without changing the saved one. The source's status shows the page title,
   the zoom, a paused auto-refresh and when it is showing another address.
 
+- **1.1 organising:** folders (categories) for sources and layouts, with sub-folders (`Lobby/Cameras`), shared
+  by everyone; personal favourites (★) shown first and as a filter on the Wall page; move several sources to a
+  folder at once; duplicate a source; lock a layout so only administrators can change or delete it (others can
+  still put it on the wall); export one layout with its sources, or chosen sources, as a `.wallpro.json` file and
+  import it on another controller (existing sources are reused, new ones are added without passwords, the layout is
+  scaled to the wall size; video, image and PDF files are not in the file).
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

@@ -108,7 +108,7 @@ canvas.tb{width:96px;height:54px;border-radius:5px;background:#000;display:block
 .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px;font-size:12.5px;cursor:pointer;font-weight:500;min-height:28px}
 .chip.on{background:var(--acc-bg);color:var(--acc-ink);border-color:transparent}
 .srclist{overflow:auto;padding:6px;flex:1}
-.src{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:9px;align-items:center;padding:6px;border-radius:8px;cursor:grab;position:relative}
+.src{display:grid;grid-template-columns:64px minmax(0,1fr) auto auto;gap:9px;align-items:center;padding:6px;border-radius:8px;cursor:grab;position:relative}
 .src:hover{background:var(--panel2)}
 .src.on{background:var(--acc-bg)}
 .src canvas{width:64px;height:36px;border-radius:4px;background:#000;display:block}
@@ -344,3 +344,20 @@ svg.spark{width:120px;height:24px;fill:var(--acc);opacity:.85}
 details.kbd summary{cursor:pointer;list-style:none}details.kbd summary::-webkit-details-marker{display:none}details.kbd[open] summary{margin-bottom:4px}
 
 .wctl{display:grid;gap:0}.wctl .vctl{flex-wrap:nowrap;gap:5px}.wctl .btn.sm{padding:4px 8px;min-width:32px}.wctl .vsep{width:1px;align-self:stretch;background:var(--line,#e4e7ec);margin:0 3px}
+
+/* 1.1 folders and favourites */
+.star{border:0;background:none;color:var(--muted);font-size:16px;line-height:1;padding:2px 4px;cursor:pointer;border-radius:4px}
+.star:hover{color:#e5a50a;background:rgba(229,165,10,.1)}.star.on{color:#e5a50a}
+.src .star{align-self:center;opacity:.55}.src:hover .star,.src .star.on{opacity:1}
+.card h3 .star{margin:-2px 4px 0 -4px;vertical-align:middle}
+.tab .tfav{color:#e5a50a;margin-right:4px}
+.fsel{width:auto;max-width:220px}
+td.cb{width:56px;white-space:nowrap}td.cb .star{margin-left:4px}
+tr.fold td{background:var(--panel2);font-weight:600;font-size:13px;padding:6px 10px}
+h2.foldh{font-size:15px;margin:18px 0 8px}
+details.more{display:inline-block;position:relative;vertical-align:middle}
+details.more>summary{list-style:none;cursor:pointer}details.more>summary::-webkit-details-marker{display:none}
+details.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;background:var(--panel,#fff);border:1px solid var(--line,#e4e7ec);border-radius:8px;box-shadow:0 8px 24px rgba(16,24,40,.14);display:grid;min-width:190px;padding:4px}
+details.more .menu button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px;cursor:pointer;font:inherit;color:inherit;white-space:nowrap}
+details.more .menu button:hover{background:var(--panel2)}
+.card h3.lh{display:flex;align-items:center;gap:6px;justify-content:flex-start}.card h3.lh .ln{flex:1;min-width:0}

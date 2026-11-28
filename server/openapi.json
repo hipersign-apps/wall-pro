@@ -2919,6 +2919,212 @@
           }
         }
       }
+    },
+    "/api/folders": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.1: move sources or layouts into a folder (\"\" = no folder; sub-folders with /)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "source",
+                      "layout"
+                    ]
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "folder": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/me/favs": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "1.1: add or remove one of your favourite sources or layouts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/layouts/{id}/lock": {
+      "post": {
+        "tags": [
+          "Layouts"
+        ],
+        "summary": "1.1: lock or unlock a layout (administrators). Locked layouts can be recalled but only administrators can change or delete them",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "locked": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/duplicate": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.1: copy a source (with its password) into the same folder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/layouts/{id}/export": {
+      "get": {
+        "tags": [
+          "Layouts"
+        ],
+        "summary": "1.1: download a layout and the sources it shows as a .wallpro.json file (no passwords)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/sources/export": {
+      "get": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.1: download sources as a .wallpro.json file (no passwords)",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated ids; empty = all you may use"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/import": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.1: import a .wallpro.json export. Existing sources (same id, or same type and address) are reused; new ones are added without passwords; a layout is scaled to the wall size",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "The export file as it was downloaded; for a layout, add \"wallId\" to choose the wall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3175,6 +3381,13 @@
             "items": {
               "$ref": "#/components/schemas/Win"
             }
+          },
+          "folder": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "1.1, read-only here; use /lock"
           }
         }
       },
@@ -3259,6 +3472,10 @@
           "ptz": {
             "type": "boolean",
             "description": "read only: the camera pans, tilts or zooms"
+          },
+          "folder": {
+            "type": "string",
+            "description": "1.1 folder, sub-folders with /"
           }
         }
       },

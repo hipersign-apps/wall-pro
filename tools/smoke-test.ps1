@@ -404,6 +404,18 @@ Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -O
 $ws = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $web.id }; Write-Host "web page status: $($ws.state) $($ws.fmt)"
 foreach ($act in 'zoomreset', 'resume', 'home') { Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/web" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json) | Out-Null }
 
+Write-Host "=== 1.1: folders, favourites, duplicate, lock, export and import"
+Invoke-RestMethod -Method Post "$base/api/folders" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; ids = @($web.id); folder = 'Lobby/Screens' } | ConvertTo-Json) | Out-Null
+$fav = Invoke-RestMethod -Method Post "$base/api/me/favs" -ContentType 'application/json' -WebSession $s -Body (@{ id = $web.id; on = $true } | ConvertTo-Json); Write-Host "favourites: $($fav.favs -join ',')"
+$dup = Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/duplicate" -WebSession $s; Write-Host "duplicate: $($dup.name) in $($dup.folder)"
+Invoke-RestMethod -Method Post "$base/api/layouts/$($lay3.id)/lock" -ContentType 'application/json' -WebSession $s -Body '{"locked":true}' | Out-Null
+try { Invoke-RestMethod -Method Delete "$base/api/layouts/$($lay3.id)" -WebSession $s | Out-Null; Write-Host "locked layout deleted (wrong)" } catch { Write-Host "locked layout kept: $($_.ErrorDetails.Message)" }
+Invoke-RestMethod -Method Post "$base/api/layouts/$($lay3.id)/lock" -ContentType 'application/json' -WebSession $s -Body '{"locked":false}' | Out-Null
+$exp = Invoke-RestMethod "$base/api/layouts/$($lay3.id)/export" -WebSession $s
+$imp = Invoke-RestMethod -Method Post "$base/api/import" -ContentType 'application/json' -WebSession $s -Body ($exp | ConvertTo-Json -Depth 10)
+Write-Host ("import: layout {0} with {1} windows; reused {2}; added {3}" -f $imp.layout.name, $imp.layout.windows, $imp.reused.Count, $imp.added.Count)
+Invoke-RestMethod -Method Delete "$base/api/layouts/$($imp.layout.id)" -WebSession $s | Out-Null
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

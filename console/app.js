@@ -236,6 +236,56 @@ function cropText(c) {
   const z = Math.min(100 / (100 - c[0] - c[2]), 100 / (100 - c[1] - c[3]));
   return `${z >= 1.05 ? 'Zoom ' + z.toFixed(1) + '×, ' : ''}trimmed ${c.map(v => Math.round(v)).join(' / ')} %`;
 }
+// ---------- 1.1 folders and favourites ----------
+const favs = () => D.me?.favs || [];
+const isFav = id => favs().includes(id);
+const favBtn = id => `<button class="star${isFav(id) ? ' on' : ''}" data-fav="${esc(id)}" title="${isFav(id) ? 'Remove from favourites' : 'Add to favourites'}" aria-label="Favourite" aria-pressed="${isFav(id)}">${isFav(id) ? '★' : '☆'}</button>`;
+const favFirst = (list) => [...list].sort((a, b) => (isFav(b.id) ? 1 : 0) - (isFav(a.id) ? 1 : 0));
+// Every folder in use, with its parent folders (Lobby/Cameras also lists Lobby).
+const folderList = list => [...new Set(list.flatMap(x => (x.folder || '').split('/').filter(Boolean).map((_, i, p) => p.slice(0, i + 1).join('/'))))].sort((a, b) => a.localeCompare(b));
+// Folder filter: '' all, '*' favourites, '-' no folder, or a folder (its sub-folders included).
+const inFolder = (x, f) => !f || (f === '*' ? isFav(x.id) : f === '-' ? !x.folder : (x.folder || '') === f || (x.folder || '').startsWith(f + '/'));
+const folderSel = (id, list, cur) => `<select id="${id}" aria-label="Folder" class="fsel"><option value="">All folders</option><option value="*"${cur === '*' ? ' selected' : ''}>★ Favourites</option>${folderList(list).map(f => `<option value="${esc(f)}"${cur === f ? ' selected' : ''}>${esc(f.split('/').map((_, i, a) => i < a.length - 1 ? '\u00a0\u00a0' : '').join('') + f.split('/').pop())}</option>`).join('')}<option value="-"${cur === '-' ? ' selected' : ''}>Not in a folder</option></select>`;
+document.addEventListener('click', e => { $$('details.more[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.menu button')) d.open = false; }); });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+  const id = b.dataset.fav, on = !isFav(id);
+  try { const r = await api('POST', '/api/me/favs', { id, on }); D.me.favs = r.favs; toast(on ? 'Added to favourites' : 'Removed from favourites'); render(); } catch (err) { fail(err); }
+}, true);
+function folderModal(kind, ids, cur) {
+  const list = kind === 'source' ? D.sources : D.layouts;
+  modal(ids.length > 1 ? `Move ${ids.length} ${kind}s to a folder` : 'Folder', `<label class="f"><span>Folder (use / for a sub-folder, e.g. Lobby/Cameras; empty = no folder)</span><input type="text" id="mF" list="mFl" value="${esc(cur || '')}" placeholder="Lobby"><datalist id="mFl">${folderList(list).map(f => `<option value="${esc(f)}">`).join('')}</datalist></label>`,
+    async () => { const r = await api('POST', '/api/folders', { kind, ids, folder: $('#mF').value }); toast(`Moved ${r.moved}`); }, 'Move');
+}
+// Download an export; read an import file and show what came in.
+async function exportFile(url) {
+  try {
+    const res = await fetch(url, { credentials: 'same-origin' }); if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'export.wallpro.json');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) { fail(e); }
+}
+function importFile() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    let j; try { j = JSON.parse(await f.text()); } catch (e) { return toast('That file is not a Wall Pro export.'); }
+    if (j.kind === 'wallpro-layout') j.wallId = U.wallId || 'main';
+    try {
+      const r = await api('POST', '/api/import', j);
+      const parts = [];
+      if (r.layout) parts.push(`<p style="margin:0 0 8px">Layout <b>${esc(r.layout.name)}</b> added with ${r.layout.windows} window${r.layout.windows === 1 ? '' : 's'}${r.layout.left ? ` (${r.layout.left} left out: their sources are not on this controller)` : ''}.</p>`);
+      if (r.added.length) parts.push(`<p style="margin:0 0 8px">New sources: ${r.added.map(esc).join(', ')}. Passwords are not in export files: enter them again where needed.</p>`);
+      if (r.reused.length) parts.push(`<p style="margin:0 0 8px" class="muted">Already here, used as they are: ${r.reused.map(esc).join(', ')}.</p>`);
+      if (r.skipped.length) parts.push(`<p style="margin:0" class="muted">Not added: ${r.skipped.map(esc).join(', ')} (videos, images, PDFs, capture inputs and room sources come from this controller itself; upload the files here first).</p>`);
+      modal('Import finished', parts.join('') || '<p style="margin:0">Nothing new: everything in the file is already here.</p>', null);
+    } catch (e) { fail(e); }
+  };
+  inp.click();
+}
+// A locked layout can only be changed by an administrator.
+const layLocked = () => !!cur()?.locked && !can(3);
+function lockedMsg() { toast('This layout is locked. An administrator can unlock it on the Layouts page.'); }
 function pushHist() { hist.push({ lay: U.active, w: JSON.stringify(cur().wins) }); if (hist.length > 60) hist.shift(); fut = fut.filter(h => h.lay !== U.active); }
 // ---------- 1.1 editor: selection of several windows, groups, locks, clipboard, guides ----------
 let fut = [];                     // redo stack
@@ -248,6 +298,7 @@ const withGroups = ids => { const ws = cur().wins, set = new Set(ids); ws.filter
 let saveT = null, saveMsg = '';
 const EDSEQ = { n: 0, saving: 0 };
 function commit(msg) {
+  if (layLocked()) { lockedMsg(); hist = hist.filter(h => h.lay !== U.active); reload('layouts').catch(() => { }); return; }
   if (U.live) {
     U.active = D.onWall; saveMsg = msg; EDSEQ.n++; EDSEQ.saving++;
     clearTimeout(saveT);
@@ -343,7 +394,7 @@ setInterval(pvTick, 1500);
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
-  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(sub)}</span></div>${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
+  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(s.folder ? s.folder + ' · ' + sub : sub)}</span></div>${favBtn(s.id)}${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
 }
 function renderWall(v) {
   v.innerHTML = `<div class="wallpage">
@@ -401,16 +452,21 @@ function renderPv() {
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }
-function renderChips() { $('#chips').innerHTML = ['All', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Room', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}">${c}</button>`).join(''); }
+function renderChips() {
+  const fl = folderList(D.sources);
+  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Room', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
+    (fl.length ? folderSel('srcFold', D.sources, U.srcFold || '').replace('<option value="*"', '<option hidden value="*"') : '');
+  const fs = $('#srcFold'); if (fs) fs.onchange = () => { U.srcFold = fs.value; saveUi(); renderSrcList(); };
+}
 function renderSrcList() {
   const el = $('#srclist'); if (!el) return;
   const q = ($('#srcq')?.value || '').toLowerCase();
-  const list = D.sources.filter(s => (U.filter === 'All' || GROUP[s.type] === U.filter) && (!q || (s.name + ' ' + s.addr + ' ' + s.typeLabel).toLowerCase().includes(q)));
+  const list = favFirst(D.sources.filter(s => (U.filter === 'All' || (U.filter === '★' ? isFav(s.id) : GROUP[s.type] === U.filter)) && inFolder(s, U.srcFold || '') && (!q || (s.name + ' ' + s.addr + ' ' + s.typeLabel + ' ' + (s.folder || '')).toLowerCase().includes(q))));
   el.innerHTML = list.length ? list.map(srcItem).join('') : `<p class="muted" style="padding:10px">${D.sources.length ? 'No sources match.' : 'No sources yet. Add them on the Sources page.'}</p>`;
 }
 function renderTabs() {
   const t = $('#tabs'); if (!t) return;
-  t.innerHTML = D.layouts.map(l => `<button class="tab${l.id === U.active ? ' on' : ''}" role="tab" aria-selected="${l.id === U.active}" data-act="tab" data-id="${esc(l.id)}">${l.id === D.onWall ? '<i class="ow" title="On the wall now"></i>' : ''}${esc(l.name)}</button>`).join('') + (can(2) ? `<button class="tab" data-act="newlay">+ New layout</button>` : '');
+  t.innerHTML = favFirst(D.layouts).map(l => `<button class="tab${l.id === U.active ? ' on' : ''}" role="tab" aria-selected="${l.id === U.active}" data-act="tab" data-id="${esc(l.id)}"${l.folder ? ` title="${esc(l.folder)}"` : ''}>${l.id === D.onWall ? '<i class="ow" title="On the wall now"></i>' : ''}${isFav(l.id) ? '<span class="tfav">★</span>' : ''}${esc(l.name)}${l.locked ? ' 🔒' : ''}</button>`).join('') + (can(2) ? `<button class="tab" data-act="newlay">+ New layout</button>` : '');
 }
 function renderTools() {
   const t = $('#tools'); if (!t) return;
@@ -471,7 +527,7 @@ function renderProps() {
     return;
   }
   if (!w) {
-    p.innerHTML = `<h3>Layout</h3><div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label>
+    p.innerHTML = `<h3>Layout${l.locked ? ' 🔒' : ''}</h3>${l.locked ? `<p class="muted small" style="margin:0 0 8px">${can(3) ? 'Locked: only administrators can change it. Unlock it on the Layouts page.' : 'Locked: you can put it on the wall, but not change it.'}</p>` : ''}<div class="grp"><label class="f"><span>Name</span><input type="text" id="pLn" value="${esc(l.name)}"${can(2) ? '' : ' disabled'}></label><label class="f"><span>Description</span><input type="text" id="pLd" value="${esc(l.desc || '')}"${can(2) ? '' : ' disabled'}></label>
     <div class="g2"><label class="f"><span>Background</span><select id="pLb"${can(2) ? '' : ' disabled'}><option value="">Wall colour</option><option value="c"${l.bg ? ' selected' : ''}>Own colour</option></select></label><label class="f"><span>Colour</span><input type="color" id="pLc" value="${esc(l.bg || D.wall.bg)}"${can(2) && l.bg ? '' : ' disabled'}></label></div>
     <label class="f"><span>Background picture</span><select id="pLi"${can(2) ? '' : ' disabled'}><option value="">None</option>${D.sources.filter(x => x.type === 'image').map(x => `<option value="${esc(x.id)}"${x.id === l.bgImage ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
     <div class="grp"><h4>Windows, top layer first</h4><div class="wl">${[...l.wins].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}<span class="muted" style="margin-left:auto">${Math.round(x.w)}×${Math.round(x.h)}</span></button>`; }).join('') || '<span class="muted">Empty. Drag a source onto the wall, or press + on a source.</span>'}</div></div>
@@ -593,6 +649,7 @@ const sn = (v, s) => s ? Math.round(v / s) * s : Math.round(v);
 const newId = () => 'w' + Math.random().toString(16).slice(2, 10);
 function addWin(id, col, row) {
   if (U.page !== 'wall') go('wall');
+  if (layLocked()) return lockedMsg();
   const l = cur(), { dw, dh, cols, rows } = D.wall;
   if (col === undefined) {
     let best = 0, bs = Infinity;
@@ -627,6 +684,7 @@ function onDown(e) {
   if (e.shiftKey || e.ctrlKey || e.metaKey) { select(w.id, true); return; }
   if (!isSel(w.id)) select(w.id); else if (U.sel !== w.id) { U.sel = w.id; renderProps(); }
   const resize = !!e.target.dataset.h;
+  if (layLocked()) return;
   if (w.locked) { if (selIds().length === 1) toast('Locked: unlock it to move or resize'); return; }
   const moving = resize ? [w] : selWins().filter(x => !x.locked);
   drag = { w, el, mode: resize ? 'rs' : 'mv', dir: e.target.dataset.h || '', sx: e.clientX, sy: e.clientY, o: { x: w.x, y: w.y, w: w.w, h: w.h },
@@ -758,6 +816,16 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 const ACT = {
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  importf: () => importFile(),
+  dupsrc: async id => { try { const r = await api('POST', `/api/sources/${encodeURIComponent(id)}/duplicate`); toast(r.name + ' added'); } catch (e) { fail(e); } },
+  foldsrc: id => folderModal('source', [id], src(id)?.folder),
+  expsrc: id => exportFile('/api/sources/export?ids=' + encodeURIComponent(id)),
+  foldsel: () => folderModal('source', [...U.srcSel], ''),
+  expsel: () => exportFile('/api/sources/export?ids=' + [...U.srcSel].map(encodeURIComponent).join(',')),
+  clrsel: () => { U.srcSel.clear(); render(); },
+  foldlay: id => folderModal('layout', [id], lay(id)?.folder),
+  explay: id => exportFile(`/api/layouts/${encodeURIComponent(id)}/export`),
+  locklay: async (id, b) => { try { await api('POST', `/api/layouts/${encodeURIComponent(id)}/lock`, { locked: b.dataset.on === '1' }); toast(b.dataset.on === '1' ? 'Layout locked' : 'Layout unlocked'); } catch (e) { fail(e); } },
   addsrc: id => { if (src(id)) addWin(id); },
   tab: async id => {
     if (U.live) { try { await api('POST', '/api/recall', { id }); U.active = id; D.onWall = id; U.sel = null; hist = hist.filter(h => h.lay === id); refreshWall(); } catch (e) { fail(e); } }
@@ -811,7 +879,7 @@ const ACT = {
   }, 'Create'),
   recall: async id => { try { await api('POST', '/api/recall', { id }); U.active = id; toast(lay(id).name + ' is on the wall'); } catch (e) { fail(e); } },
   editlay: id => { U.active = id; if (U.live && id !== D.onWall) { U.live = false; saveUi(); toast('Preview mode: edits stay off the wall until you press Take'); } go('wall'); },
-  duplay: async id => { const o = lay(id); try { await api('POST', '/api/layouts', { name: o.name + ' copy', desc: o.desc, wins: o.wins, wallId: o.wallId }); } catch (e) { fail(e); } },
+  duplay: async id => { const o = lay(id); try { await api('POST', '/api/layouts', { name: o.name + ' copy', desc: o.desc, wins: o.wins, wallId: o.wallId, folder: o.folder || '' }); } catch (e) { fail(e); } },
   dellay: id => { const l = lay(id); modal('Delete ' + l.name + '?', `<p style="margin:0">This removes the layout and ${D.schedules.filter(s => s.lay === id).length} schedule(s) that use it.</p>`, () => api('DELETE', '/api/layouts/' + id), 'Delete'); },
   delsched: id => api('DELETE', '/api/schedules/' + id).catch(fail),
   addsrcm: () => srcModal(), editsrc: id => srcModal(src(id)),
@@ -923,16 +991,32 @@ document.addEventListener('keydown', e => {
 
 // ---------- sources ----------
 function renderSources(v) {
-  const ed = can(2);
-  const row = s => `<tr><td>${thumbTile(s, true)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !['share', 'welcome', 'airplay', 'miracast'].includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}` : ''}</td></tr>`;
-  const hd = D.sources.filter(s => s.type === 'hdmi');
-  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
-  <div class="row" style="margin-bottom:10px"><input type="search" id="sq" placeholder="Search name or address" style="max-width:280px" aria-label="Search sources"><label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label></div>
-  <div class="panel scroll"><table class="stack"><thead><tr><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${D.sources.map(row).join('')}</tbody></table></div>
-  <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC.</p>`;
-  $('#sq').oninput = e => { const q = e.target.value.toLowerCase(); $('#stb').innerHTML = D.sources.filter(s => !q || (s.name + ' ' + s.addr).toLowerCase().includes(q)).map(row).join(''); thumbTick(); };
+  const ed = can(2), room = ['share', 'welcome', 'airplay', 'miracast'];
+  U.srcSel = U.srcSel || new Set();
+  const more = s => ed ? `<details class="more"><summary class="btn sm" aria-label="More for ${esc(s.name)}">⋯</summary><div class="menu">${s.type !== 'hdmi' && !room.includes(s.type) && s.type !== 'document' ? `<button data-act="dupsrc" data-id="${esc(s.id)}">Duplicate</button>` : ''}<button data-act="foldsrc" data-id="${esc(s.id)}">Move to folder…</button><button data-act="expsrc" data-id="${esc(s.id)}">Export…</button></div></details>` : '';
+  const row = s => `<tr><td class="cb">${ed ? `<input type="checkbox" data-ssel="${esc(s.id)}"${U.srcSel.has(s.id) ? ' checked' : ''} aria-label="Select ${esc(s.name)}">` : ''}${favBtn(s.id)}</td><td>${thumbTile(s, true)}</td><td><b>${esc(s.name)}</b>${s.folder ? `<br><span class="muted small">📁 ${esc(s.folder)}</span>` : ''}</td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${s.type !== 'hdmi' && !room.includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}">Delete</button>` : ''}${more(s)}` : ''}</td></tr>`;
+  const hd = D.sources.filter(x => x.type === 'hdmi');
+  const shown = () => { const q = ($('#sq')?.value || '').toLowerCase(); return favFirst(D.sources.filter(x => inFolder(x, U.srcFold2 || '') && (!q || (x.name + ' ' + x.addr + ' ' + (x.folder || '')).toLowerCase().includes(q)))); };
+  // Grouped by folder when showing everything; a flat list when one folder is chosen.
+  const body = () => {
+    const list = shown(); if (!list.length) return `<tr><td colspan="8" class="muted">No sources here.</td></tr>`;
+    if (U.srcFold2) return list.map(row).join('');
+    const fl = folderList(list), favs0 = list.filter(x => isFav(x.id));
+    const sect = (t, xs) => xs.length ? `<tr class="fold"><td colspan="8">${t} <span class="muted">${xs.length}</span></td></tr>` + xs.map(row).join('') : '';
+    return (fl.length || favs0.length ? sect('★ Favourites', favs0) : '') + fl.map(f => sect('📁 ' + esc(f), list.filter(x => !isFav(x.id) && x.folder === f))).join('') + (fl.length || favs0.length ? sect('Not in a folder', list.filter(x => !isFav(x.id) && !x.folder)) : list.map(row).join(''));
+  };
+  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn" data-act="importf" title="Add sources or a layout from a Wall Pro export file">Import…</button><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
+  <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>
+  ${ed ? `<span class="sp"></span><span class="row tight" id="sbulk"${U.srcSel.size ? '' : ' hidden'}><span class="muted small" id="scount">${U.srcSel.size} selected</span><button class="btn sm" data-act="foldsel">Move to folder…</button><button class="btn sm" data-act="expsel">Export</button><button class="btn sm" data-act="clrsel">Clear</button></span>` : ''}</div>
+  <div class="panel scroll"><table class="stack"><thead><tr><th class="cb">${ed ? '<input type="checkbox" id="sall" aria-label="Select all shown">' : ''}</th><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${body()}</tbody></table></div>
+  <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders are shared by everyone.</p>`;
+  const bulk = () => { const b = $('#sbulk'); if (b) { b.hidden = !U.srcSel.size; $('#scount').textContent = U.srcSel.size + ' selected'; } };
+  $('#sq').oninput = () => { $('#stb').innerHTML = body(); thumbTick(); };
+  $('#sfold').onchange = e => { U.srcFold2 = e.target.value; $('#stb').innerHTML = body(); thumbTick(); };
   $('#thOn2').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSources(v); };
   $('#stb').onclick = e => { const t = e.target.closest('.tile.xl'); if (t) bigPreview(t.dataset.th); };
+  $('#stb').onchange = e => { const c = e.target.closest('[data-ssel]'); if (!c) return; c.checked ? U.srcSel.add(c.dataset.ssel) : U.srcSel.delete(c.dataset.ssel); bulk(); };
+  const sa = $('#sall'); if (sa) sa.onchange = () => { shown().forEach(x => sa.checked ? U.srcSel.add(x.id) : U.srcSel.delete(x.id)); $('#stb').innerHTML = body(); bulk(); thumbTick(); };
   setTimeout(thumbTick, 300);
   const up = $('#upl');
   if (up) up.onchange = async () => {
@@ -996,16 +1080,28 @@ function thumb(l) {
   for (let i = 1; i < rows; i++) g += `<span class="gl" style="top:${i / rows * 100}%;left:0;right:0;height:1px"></span>`;
   return `<div class="lthumb" style="aspect-ratio:${W}/${H}">${[...l.wins].sort((a, b) => a.z - b.z).map(w => { const s = src(w.src); return `<i style="left:${w.x / W * 100}%;top:${w.y / H * 100}%;width:${w.w / W * 100}%;height:${w.h / H * 100}%;background:${s ? TCOL[s.type] : '#555'}">${esc(s ? s.name : '')}</i>`; }).join('')}${g}</div>`;
 }
+function layCards() {
+  const ed = can(2), adm = can(3);
+  const card = l => `<article class="panel card"><h3 class="lh">${favBtn(l.id)}<span class="ln">${esc(l.name)}</span> ${l.locked ? '<span class="pill" title="Only administrators can change it">🔒 Locked</span>' : ''} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows${l.folder ? ' · 📁 ' + esc(l.folder) : ''}</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">${l.locked && !adm ? 'Open' : 'Edit'}</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall || l.locked ? ` disabled title="${l.locked ? 'Locked' : 'On the wall'}"` : ''}>Delete</button><details class="more"><summary class="btn sm" aria-label="More for ${esc(l.name)}">⋯</summary><div class="menu">${!l.locked || adm ? `<button data-act="foldlay" data-id="${esc(l.id)}">Move to folder…</button>` : ''}<button data-act="explay" data-id="${esc(l.id)}">Export…</button>${adm ? `<button data-act="locklay" data-id="${esc(l.id)}" data-on="${l.locked ? '0' : '1'}">${l.locked ? 'Unlock' : 'Lock (only administrators can change it)'}</button>` : ''}</div></details>` : ''}</div></article>`;
+  const list = favFirst(D.layouts.filter(l => inFolder(l, U.layFold || '')));
+  if (!list.length) return '<p class="muted">No layouts here.</p>';
+  const fl = folderList(list), fv = list.filter(l => isFav(l.id));
+  if (U.layFold || (!fl.length && !fv.length)) return `<div class="cards">${list.map(card).join('')}</div>`;
+  const sect = (t, xs) => xs.length ? `<h2 class="foldh">${t} <span class="muted">${xs.length}</span></h2><div class="cards">${xs.map(card).join('')}</div>` : '';
+  return sect('★ Favourites', fv) + fl.map(f => sect('📁 ' + esc(f), list.filter(l => !isFav(l.id) && l.folder === f))).join('') + sect('Not in a folder', list.filter(l => !isFav(l.id) && !l.folder));
+}
 function renderLayouts(v) {
   const ed = can(2), nm = id => esc(lay(id)?.name || 'Deleted');
-  v.innerHTML = `<div class="pghead"><div><h1>Layouts and schedules</h1><p>${D.layouts.length} layouts for ${esc(D.wall.name)} · ${esc(lay(D.onWall)?.name || '')} is on the wall now</p></div>${ed ? '<button class="btn pri" data-act="newlay">New layout</button>' : ''}</div>
-  <div class="cards">${D.layouts.map(l => `<article class="panel card"><h3>${esc(l.name)} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">Edit</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled title="On the wall"' : ''}>Delete</button>` : ''}</div></article>`).join('')}</div>
+  v.innerHTML = `<div class="pghead"><div><h1>Layouts and schedules</h1><p>${D.layouts.length} layouts for ${esc(D.wall.name)} · ${esc(lay(D.onWall)?.name || '')} is on the wall now</p></div>${ed ? '<div class="row"><button class="btn" data-act="importf" title="Add a layout from a Wall Pro export file">Import…</button><button class="btn pri" data-act="newlay">New layout</button></div>' : ''}</div>
+  <div class="row" style="margin-bottom:10px">${folderSel('lfold', D.layouts, U.layFold || '')}</div>
+  ${layCards()}
   <div class="sec"><h2>Layout tour ${D.settings.tourOn ? '<span class="pill">Running</span>' : ''}</h2><p class="muted" style="margin:-4px 0 10px">Shows the ticked layouts in turn. Recalling a layout by hand stops the tour.</p>
   <div class="panel" style="padding:12px;display:grid;gap:12px"><div class="row" style="flex-wrap:wrap;gap:6px 16px">${D.layouts.map(l => `<label class="ck"><input type="checkbox" data-tour="${esc(l.id)}"${(U.tourSel || D.settings.tourLayouts || []).includes(l.id) ? ' checked' : ''}${can(1) ? '' : ' disabled'}>${esc(l.name)}</label>`).join('')}</div>
   <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
   <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${s.action === 'screens-on' ? 'Turn screens on' : s.action === 'screens-off' ? 'Turn screens off' : nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
   ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout or action">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
+  $('#lfold').onchange = e => { U.layFold = e.target.value; renderLayouts(v); };
   // Ticks are kept here and saved together, so a re-render between quick clicks cannot drop one.
   const saveTour = () => api('PUT', '/api/tour', { layouts: U.tourSel || D.settings.tourLayouts || [], sec: +($('#tS').value || 30) }).catch(fail);
   $$('[data-tour]').forEach(i => i.onchange = () => { const sel = new Set(U.tourSel || D.settings.tourLayouts || []); i.checked ? sel.add(i.dataset.tour) : sel.delete(i.dataset.tour); U.tourSel = D.layouts.map(l => l.id).filter(id => sel.has(id)); clearTimeout(U.tourT); U.tourT = setTimeout(saveTour, 400); });

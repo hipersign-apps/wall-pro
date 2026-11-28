@@ -104,6 +104,8 @@ public class Source
     /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
     public string State { get; set; } = "idle";
     public string Fmt { get; set; } = "";
+    /// <summary>1.1: folder (category) this source is filed under; "" = none. Sub-folders with "/", e.g. "Lobby/Cameras".</summary>
+    public string? Folder { get; set; }
 }
 
 public class Win
@@ -152,6 +154,9 @@ public class Layout
     /// <summary>0.4: background colour of this layout (#rrggbb; empty = the wall's) and an optional picture (an image source id).</summary>
     public string Bg { get; set; } = "";
     public string? BgImage { get; set; }
+    /// <summary>1.1: folder (category) for this layout, and a lock: only administrators can change, unlock or delete a locked layout.</summary>
+    public string? Folder { get; set; }
+    public bool Locked { get; set; }
 }
 
 /// <summary>0.9: a touch panel (tablet or touch screen) paired to this room; it signs in with its own key.</summary>
@@ -274,6 +279,8 @@ public class User
     /// <summary>0.8: two-step sign-in (authenticator app): the protected secret, and whether it is switched on.</summary>
     public string? Totp { get; set; }
     public bool TotpOn { get; set; }
+    /// <summary>1.1: this person's favourite sources and layouts (ids), shown first.</summary>
+    public List<string> Favs { get; set; } = new();
 }
 
 /// <summary>0.8: a directory (Active Directory / LDAP) group and what its members may do in Wall Pro.</summary>
