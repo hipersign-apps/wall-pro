@@ -170,7 +170,9 @@ async function reload(what) {
   renderTop();
   if (drag) return;
   if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources') { renderSrcList(); renderPv(); renderProps(); } } }
-  else if (U.page === 'room' && U.sgDirty) return;   // 1.0: don't lose an idle-screen playlist being edited
+  else if (U.page === 'room' && U.sgDirty) return;
+  // 1.1: do not rebuild a page under someone choosing in a list or typing (the list would close); it catches up later.
+  else if (document.activeElement?.closest('#view') && document.activeElement.matches('select,textarea,input:not([type=checkbox]):not([type=radio])')) { U.redrawLater = true; return; }   // 1.0: don't lose an idle-screen playlist being edited
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
 function connectWs() {
@@ -464,6 +466,13 @@ function renderPv() {
   const s = src(U.pv) || D.sources[0]; if (!s) { $('#pv').innerHTML = '<p class="muted" style="margin:0">No sources yet.</p>'; return; }
   U.pv = s.id;
   const stl = stateLabel(s);
+  // 1.1: while the pointer is over the preview of the same source, only its status changes, so its buttons stay
+  // put under the mouse (a click must not land on a button that was just redrawn).
+  const pvEl = $('#pv');
+  if (pvEl && pvEl.matches(':hover') && $('#pvImg')?.dataset.id === s.id) {
+    const pill = pvEl.querySelector('.pill'); if (pill) { pill.className = 'pill ' + stateClass(s); pill.textContent = stl; }
+    return;
+  }
   const keep = $('#pvImg') && $('#pvImg').dataset.id === s.id ? $('#pvImg').dataset.u : (THUMBS[s.id] || '');
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
     <div class="pvpic${keep ? ' has' : ''}"><img id="pvImg" data-id="${esc(s.id)}"${keep ? ` src="${keep}" data-u="${keep}"` : ''} alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
@@ -527,9 +536,19 @@ function select(id, add) {
   $$('#vw .win').forEach(el => { el.classList.toggle('sel', ids.length === 1 && ids.includes(el.dataset.w)); el.classList.toggle('msel', ids.length > 1 && ids.includes(el.dataset.w)); });
   renderProps(); renderTools();
 }
-function renderProps() {
+document.addEventListener('focusout', () => setTimeout(() => { if (U.redrawLater && !document.activeElement?.matches('select,textarea,input')) { U.redrawLater = false; render(); } }, 0));
+function renderProps(force) {
   const p = $('#props'); if (!p) return;
-  const l = cur(), w = l.wins.find(x => x.id === U.sel);
+  // 1.1: never rebuild the panel under someone who is choosing in a list or typing in it (it would close the list);
+  // it is redrawn as soon as they leave the field.
+  const ae = document.activeElement;
+  if (!force && ae && p.contains(ae) && ae.matches('select,input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea')) {
+    if (!p.dataset.later) { p.dataset.later = '1'; ae.addEventListener('blur', () => { delete p.dataset.later; setTimeout(() => renderProps(), 0); }, { once: true }); }
+    return;
+  }
+  const l = cur(); let w = l.wins.find(x => x.id === U.sel);
+  // The layout may have been reloaded since this panel was drawn: always change the window as it is now.
+  const fresh = () => { const f = cur().wins.find(x => x.id === (w && w.id)); if (f) w = f; return w; };
   if (selIds().length > 1) {
     const ws = selWins(), locked = ws.every(x => x.locked), grouped = ws.length > 1 && ws.every(x => x.group && x.group === ws[0].group);
     const ib = (act, id, title, svg) => `<button class="btn sm ico" data-act="${act}" data-id="${id}" title="${title}" aria-label="${title}">${svg}</button>`;
@@ -577,7 +596,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop and zoom</h4><div class="row"><span class="muted">${esc(cropText(w.crop))}</span><span class="sp"></span><button class="btn sm" data-act="cropwin">Crop and zoom…</button>${w.crop.some(v => v > 0) ? '<button class="btn sm" data-act="cropreset">Whole picture</button>' : ''}</div></div>
   ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${src(w.src)?.ptz && can(1) ? `<button class="btn" data-act="ptz" data-id="${esc(w.src)}">Move this camera</button>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
-  const upd = (fn, msg) => { pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
+  const upd = (fn, msg) => { fresh(); pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
   ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
   $('#pCap').onchange = e => upd(() => w.cap = e.target.checked, `Caption ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
@@ -591,7 +610,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pRot').onchange = e => upd(() => w.rotate = +e.target.value, `Rotated ${winName(w)} ${e.target.value}°`);
   $('#pFh').onchange = e => upd(() => w.flipH = e.target.checked, `${e.target.checked ? 'Mirrored' : 'Unmirrored'} ${winName(w)}`);
   $('#pFv').onchange = e => upd(() => w.flipV = e.target.checked, `${winName(w)} ${e.target.checked ? 'upside down' : 'the right way up'}`);
-  $('#pLk').onchange = e => { pushHist(); w.locked = e.target.checked; renderStage(); renderProps(); commit(`${w.locked ? 'Locked' : 'Unlocked'} ${winName(w)}`); };
+  $('#pLk').onchange = e => { fresh(); pushHist(); w.locked = e.target.checked; renderStage(); renderProps(); commit(`${w.locked ? 'Locked' : 'Unlocked'} ${winName(w)}`); };
   ['pX', 'pY', 'pW', 'pH'].forEach(id => { if (w.locked) $('#' + id).disabled = true; });
   $('#pOp').oninput = e => { $('#pOv').textContent = e.target.value + '%'; };
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
