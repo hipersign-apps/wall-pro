@@ -206,6 +206,7 @@ function renderTop() {
   $('#stats').innerHTML = e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
+  if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
   if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
   if ((D.alarms || []).length) {
     const a = D.alarms[0], n = D.alarms.length;
@@ -854,6 +855,7 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 const ACT = {
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  forgetout: async () => { try { const r = await api('POST', '/api/displays/forget'); toast(`Forgot ${r.forgot.length} display${r.forgot.length === 1 ? '' : 's'}`); await reload(); } catch (e) { fail(e); } },
   mainton: async () => { try { await api('PUT', '/api/maintenance', { minutes: +($('#mtM').value || 60) }); toast('Maintenance on'); } catch (e) { fail(e); } },
   maintoff: async () => { try { await api('PUT', '/api/maintenance', { minutes: 0 }); toast('Maintenance ended'); } catch (e) { fail(e); } },
   delmw: id => api('PUT', '/api/maintenance', { windows: (D.maintWindows || []).filter(w => w.id !== id) }).then(() => toast('Window deleted')).catch(fail),
@@ -1294,6 +1296,7 @@ function renderDisplays(v) {
   const walls = D.walls || [], outs = (D.engine.status || {}).outputs || [];
   const owner = name => walls.find(w => w.id !== d.id && (w.monitors || []).some(m => m.toLowerCase() === name.toLowerCase()));
   v.innerHTML = `<div class="pghead"><div><h1>Displays</h1><p>Wall geometry and the outputs the engine sees</p></div>${can(3) ? `<div class="row"><button class="btn" data-act="addwall">Add another wall</button>${d.id !== 'main' ? `<button class="btn" data-act="delwall" data-id="${esc(d.id)}">Delete ${esc(d.name)}</button>` : ''}</div>` : ''}</div>
+  ${(D.missingOutputs || []).length ? `<div class="panel" style="padding:12px;margin-bottom:12px;border-color:var(--bad)"><b>Display output${D.missingOutputs.length > 1 ? 's' : ''} not connected:</b> ${D.missingOutputs.map(esc).join(', ')}<p class="muted" style="margin:6px 0 8px">Wall Pro saw ${D.missingOutputs.length > 1 ? 'these outputs' : 'this output'} before and does not any more: check the cable, the screen's power and the graphics card. If a screen was taken away on purpose, forget it so it is no longer reported.</p>${can(2) ? '<button class="btn sm" data-act="forgetout">Forget missing displays</button>' : ''}</div>` : ''}
   ${walls.length > 1 ? `<div class="tabs wallsw" role="tablist" style="margin-bottom:12px">${walls.map(w => `<button class="tab${w.id === d.id ? ' on' : ''}" data-act="pickwall" data-id="${esc(w.id)}">${esc(w.name)} <span class="muted">${w.cols}×${w.rows}</span></button>`).join('')}</div>` : ''}
   <div class="two"><form class="panel card" id="dform"><h3>Wall setup</h3>
   <div class="seg" role="radiogroup" style="margin-bottom:4px"><label class="ck"><input type="radio" name="dK" value="lcd"${d.led ? '' : ' checked'}>Displays (LCD/LED video wall panels, projectors)</label><label class="ck"><input type="radio" name="dK" value="led"${d.led ? ' checked' : ''}>LED wall through an LED processor or sending card</label></div>
@@ -1828,10 +1831,11 @@ function renderSystem(v) {
   <label class="f"><span>Mail server</span><input type="text" id="aH" value="${esc(a.smtpHost)}" placeholder="smtp.office365.com"></label><label class="f"><span>Port</span><input type="number" id="aP" value="${a.smtpPort || 587}"></label>
   <label class="f"><span>Mail account</span><input type="text" id="aU" value="${esc(a.smtpUser)}" autocomplete="off"></label><label class="f"><span>Password${a.hasSecret ? ' (leave empty to keep)' : ''}</span><input type="password" id="aW" autocomplete="new-password"></label>
   <label class="f"><span>Sender address (optional)</span><input type="text" id="aF" value="${esc(a.from)}"></label><label class="f"><span>Alert after a problem lasts, seconds</span><input type="number" id="aD" min="10" max="3600" value="${a.delaySec}"></label></div>
-  <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label><label class="ck"><input type="checkbox" id="aHw"${a.hardware ? ' checked' : ''}>Hardware limits below</label></div>
+  <div class="row" style="flex-wrap:wrap;gap:6px 18px"><label class="ck"><input type="checkbox" id="aT"${a.smtpTls ? ' checked' : ''}>Encrypted mail (TLS)</label><label class="ck"><input type="checkbox" id="aS"${a.sources ? ' checked' : ''}>Inputs and streams on the wall</label><label class="ck"><input type="checkbox" id="aE"${a.engine ? ' checked' : ''}>Wall engine</label><label class="ck"><input type="checkbox" id="aC"${a.screens ? ' checked' : ''}>Screens that stop answering</label><label class="ck"><input type="checkbox" id="aHw"${a.hardware ? ' checked' : ''}>Hardware limits below</label><label class="ck"><input type="checkbox" id="aDi"${a.displays !== false ? ' checked' : ''}>A display output disconnected</label></div>
   <div class="g2 lims"><label class="f"><span>Processor hotter than, °C</span><input type="number" id="lCt" min="0" max="120" value="${a.cpuTemp}"></label><label class="f"><span>Graphics card hotter than, °C</span><input type="number" id="lGt" min="0" max="120" value="${a.gpuTemp}"></label>
   <label class="f"><span>Memory use above, %</span><input type="number" id="lMe" min="0" max="100" value="${a.memory}"></label><label class="f"><span>Disk free space below, %</span><input type="number" id="lDf" min="0" max="90" value="${a.diskFree}"></label>
-  <label class="f"><span>Processor load above, % (0 = off)</span><input type="number" id="lCl" min="0" max="100" value="${a.cpuLoad}"></label></div>
+  <label class="f"><span>Processor load above, % (0 = off)</span><input type="number" id="lCl" min="0" max="100" value="${a.cpuLoad}"></label>
+  <label class="f"><span>Camera or input picture frozen for, seconds (0 = off)</span><input type="number" id="lFz" min="0" max="3600" value="${a.frozenSec || 0}"></label><label class="f"><span>Picture black for, seconds (0 = off)</span><input type="number" id="lBk" min="0" max="3600" value="${a.blackSec || 0}"></label></div>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="altest">Send a test alert</button></div></form>`; })() : ''}
   ${adm && s.snmp ? (() => { const n = s.snmp; return `<form class="panel card" id="snf" style="margin-top:16px"><h3>SNMP monitoring <span class="pill" id="snSt">${n.on ? '…' : 'Off'}</span></h3><p class="muted" style="margin:0">Lets network monitoring (PRTG, Zabbix, Nagios, SolarWinds, LibreNMS) read the controller's status, hardware, sources and screens, and receive a trap when an alert starts or clears. Read-only, SNMP v1 and v2c.</p>
   <label class="ck"><input type="checkbox" id="snOn"${n.on ? ' checked' : ''}>Answer SNMP</label>
@@ -1848,7 +1852,7 @@ function renderSystem(v) {
   if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
   const alf = $('#alf');
   if (alf) alf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/alerts', { to: $('#aTo').value, webhook: $('#aWh').value, smtpHost: $('#aH').value, smtpPort: +$('#aP').value, smtpUser: $('#aU').value, secret: $('#aW').value || null, from: $('#aF').value, delaySec: +$('#aD').value, smtpTls: $('#aT').checked, sources: $('#aS').checked, engine: $('#aE').checked, screens: $('#aC').checked,
-    hardware: $('#aHw').checked, cpuTemp: +$('#lCt').value, gpuTemp: +$('#lGt').value, memory: +$('#lMe').value, diskFree: +$('#lDf').value, cpuLoad: +$('#lCl').value }); toast('Alert settings saved'); } catch (err) { fail(err); } };
+    hardware: $('#aHw').checked, displays: $('#aDi').checked, frozenSec: +$('#lFz').value || 0, blackSec: +$('#lBk').value || 0, cpuTemp: +$('#lCt').value, gpuTemp: +$('#lGt').value, memory: +$('#lMe').value, diskFree: +$('#lDf').value, cpuLoad: +$('#lCl').value }); toast('Alert settings saved'); } catch (err) { fail(err); } };
   const imp = $('#imp');
   if (imp) imp.onchange = async () => {
     const file = imp.files[0]; if (!file) return;
@@ -2089,7 +2093,7 @@ async function eventsLoad() {
 }
 
 // ---------- alarms ----------
-const TRIG = { webhook: 'HTTP call or ALARM command', 'signal-lost': 'A source loses its signal', 'signal-back': 'A source gets its signal back', alert: 'Any health alert' };
+const TRIG = { webhook: 'HTTP call or ALARM command', 'signal-lost': 'A source loses its signal', 'signal-back': 'A source gets its signal back', frozen: 'A source\'s picture freezes', black: 'A source\'s picture goes black', 'display-lost': 'A display output is disconnected', alert: 'Any health alert' };
 function alarmWhat(r) {
   const bits = [];
   if (r.layout) bits.push('show ' + (lay(r.layout)?.name || 'a layout'));
@@ -2107,7 +2111,7 @@ function renderAlarms(v) {
     ${op ? `<div class="row">${a.acked ? '' : `<button class="btn" data-act="alarmack" data-id="${esc(a.id)}">Acknowledge</button>`}<button class="btn pri" data-act="alarmclear" data-id="${esc(a.id)}">Clear alarm</button></div>` : ''}</div>`).join('')}
   <div class="panel scroll"><table class="stack"><thead><tr><th>Alarm</th><th>Starts when</th><th>What happens</th><th>Ends</th><th></th></tr></thead><tbody>${rules.map(r => `<tr><td><b>${esc(r.name)}</b>${r.on ? '' : ' <span class="pill off">Off</span>'}${r.priority > 1 ? ` <span class="pill">Priority ${r.priority}</span>` : ''}</td>
     <td>${esc(TRIG[r.trigger] || r.trigger)}${r.source ? ': ' + esc(src(r.source)?.name || '') : ''}</td><td>${esc(alarmWhat(r))}</td>
-    <td>${r.clearAfterSec ? `After ${r.clearAfterSec} s` : r.trigger === 'signal-lost' && r.clearOnBack ? 'When the signal is back' : 'When cleared'}</td>
+    <td>${r.clearAfterSec ? `After ${r.clearAfterSec} s` : r.trigger === 'signal-lost' && r.clearOnBack ? 'When the signal is back' : (r.trigger === 'frozen' || r.trigger === 'black') && r.clearOnBack ? 'When the picture is back' : r.trigger === 'display-lost' && r.clearOnBack ? 'When the display is back' : 'When cleared'}</td>
     <td class="acts">${op ? `<button class="btn sm" data-act="alarmtest" data-id="${esc(r.id)}">Test</button> ` : ''}${ed ? `<button class="btn sm" data-act="editalarm" data-id="${esc(r.id)}">Edit</button> <button class="btn sm" data-act="delalarm" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">No alarm rules yet.${ed ? ' Add one to switch the wall to a camera layout when a fire panel, access control, VMS or SCADA system calls Wall Pro, or when an input loses its picture.' : ''}</td></tr>`}</tbody></table></div>
   <div class="panel card" style="margin-top:16px"><h3>Starting an alarm from another system</h3>
   <p class="muted" style="margin:0">Most fire panels, access control, VMS (Milestone, Genetec, Hikvision) and SCADA systems can call a web address when an event happens. Use the alarm's name:</p>
@@ -2120,6 +2124,7 @@ function alarmModal(r) {
   const sources = D.sources.filter(s => !['share', 'welcome'].includes(s.type));
   modal(ed ? 'Edit ' + r.name : 'Add alarm rule', `<div class="g2"><label class="f"><span>Name (used in the web address and commands)</span><input type="text" id="arN" value="${esc(r.name || '')}" maxlength="80" placeholder="Fire zone 3"></label>
     <label class="f"><span>Starts when</span><select id="arT">${Object.entries(TRIG).map(([k, l]) => `<option value="${k}"${r.trigger === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <label class="f" id="arSs"><span>Seconds the picture must stay frozen or black</span><input type="number" id="arSe" min="3" max="3600" value="${r.secs || 10}"></label>
     <label class="f" id="arSw"><span>Source to watch</span><select id="arS"><option value="">Choose…</option>${sources.map(s => `<option value="${esc(s.id)}"${r.source === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <h3 style="margin:4px 0 0">What happens</h3>
     <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${(D.allLayouts || D.layouts).map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${(D.walls || []).length > 1 ? esc(wallOfLay(l)?.name || '') + ': ' : ''}${esc(l.name)}</option>`).join('')}</select></label>
@@ -2129,14 +2134,14 @@ function alarmModal(r) {
     <h3 style="margin:4px 0 0">Ends</h3>
     <div class="g2"><label class="f"><span>Clear by itself after, seconds (0 = when cleared)</span><input type="number" id="arCa" min="0" max="86400" value="${r.clearAfterSec || 0}"></label>
     <label class="f"><span>Priority (higher takes the wall)</span><input type="number" id="arP" min="1" max="9" value="${r.priority || 1}"></label></div>
-    <label class="ck" id="arBw"><input type="checkbox" id="arB"${r.clearOnBack ? ' checked' : ''}>Clear when the signal comes back</label>`,
+    <label class="ck" id="arBw"><input type="checkbox" id="arB"${r.clearOnBack ? ' checked' : ''}>Clear by itself when the signal, picture or display is back</label>`,
     async () => {
       await api('POST', '/api/alarms', { id: r.id, name: $('#arN').value, trigger: $('#arT').value, source: $('#arS').value || null, layout: $('#arL').value || null,
         highlight: $$('[data-hl]').filter(c => c.checked).map(c => c.dataset.hl), commands: $('#arC').value.split('\n').map(x => x.trim()).filter(Boolean),
-        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked });
+        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked, secs: +$('#arSe').value || 10 });
       toast(ed ? 'Saved' : 'Alarm rule added');
     }, ed ? 'Save' : 'Add rule');
-  const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !t.startsWith('signal'); $('#arBw').hidden = t !== 'signal-lost'; };
+  const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !(t.startsWith('signal') || t === 'frozen' || t === 'black'); $('#arSs').hidden = !(t === 'frozen' || t === 'black'); $('#arBw').hidden = !(t === 'signal-lost' || t === 'frozen' || t === 'black' || t === 'display-lost'); };
   $('#arT').onchange = sync; sync();
 }
 

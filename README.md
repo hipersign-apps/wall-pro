@@ -217,6 +217,14 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   alarms; the top bar shows when maintenance is on. Administrators can restart or shut down the controller from the
   console.
 
+- **1.2 signal health:** the engine checks the picture of every source on the wall twice a second (64 brightness
+  samples) and reports how long it has not changed and how long it has been black. Alarm rules can start when a
+  source's picture freezes or goes black for a number of seconds (and end when it is back), and alert emails,
+  webhooks and SNMP traps can report a frozen camera/input or a black picture. Display outputs the controller has
+  seen are remembered: one that disappears (cable out, screen dead) shows "Display disconnected" in the top bar and
+  on the Displays page, sends an alert, and can start an alarm; "Forget missing displays" accepts a screen taken
+  away on purpose.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

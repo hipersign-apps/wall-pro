@@ -274,7 +274,10 @@ private:
     void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
     // Per extra surface: the source's bitmap on that card and the frame it holds.
     struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; };
-    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; };
+    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb;
+        // 1.2 signal health: when the picture last changed and since when it has been black (seconds, nowSeconds()).
+        double picAt = 0, changed = 0, blackSince = 0; uint8_t sig[64] = {}; bool hasSig = false; };
+    static void checkPicture(Slot& sl);
     struct Surface {
         HWND hwnd = nullptr; RECT rect{}; std::string adapter; LUID luid{};
         Com<ID3D11Device> dev; Com<IDXGISwapChain1> swap; Com<ID2D1Device> d2dev; Com<ID2D1DeviceContext> dc; Com<ID2D1Bitmap1> target;

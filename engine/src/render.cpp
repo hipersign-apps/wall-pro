@@ -1,3 +1,4 @@
+#include <cstring>
 // Drawing with Direct2D on a Direct3D 11 device: every window of the scene, test patterns,
 // captions, borders and "no signal" slates. One swap chain covers the whole wall (or the preview window).
 #include "engine.h"
@@ -536,6 +537,7 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
         return x.bmp.get();
     }
     if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) {
+        checkPicture(sl);
         if (!sl.bmp || sl.bw != sl.frame.w || sl.bh != sl.frame.h) {
             sl.bmp.reset();
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
@@ -812,12 +814,43 @@ void Renderer::drawPattern(ID2D1DeviceContext* dc, const Scene& sc, const WinDef
     }
 }
 
+// 1.2 signal health: twice a second, 64 brightness samples across the picture. A picture whose samples do not move
+// is "still" (a frozen camera or a stalled stream); one whose samples are all dark is "black".
+void Renderer::checkPicture(Slot& sl) {
+    const double now = nowSeconds();
+    if (sl.changed == 0) sl.changed = now;
+    if (now - sl.picAt < 0.5) return;
+    const Frame& f = sl.frame;
+    if (f.w < 16 || f.h < 16 || f.pixels.size() < size_t(f.w) * f.h * 4) return;
+    sl.picAt = now;
+    uint8_t cur[64]; int maxDiff = 0, maxLuma = 0, sum = 0;
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) {
+            const uint8_t* q = f.pixels.data() + (size_t(f.h * (2 * y + 1) / 16) * f.w + size_t(f.w * (2 * x + 1) / 16)) * 4;
+            int l = (q[2] * 77 + q[1] * 150 + q[0] * 29) >> 8;   // BGRA
+            cur[y * 8 + x] = uint8_t(l); sum += l; maxLuma = std::max(maxLuma, l);
+            if (sl.hasSig) maxDiff = std::max(maxDiff, std::abs(l - int(sl.sig[y * 8 + x])));
+        }
+    // Camera noise moves a few levels; a real still picture does not move at all.
+    if (!sl.hasSig || maxDiff > 3) sl.changed = now;
+    std::memcpy(sl.sig, cur, 64); sl.hasSig = true;
+    const bool black = sum / 64 < 16 && maxLuma < 40;
+    if (!black) sl.blackSince = 0; else if (sl.blackSince == 0) sl.blackSince = now;
+}
+
 json Renderer::sourceStates() const {
     json a = json::array();
     for (auto& [id, sl] : slots_) {
         if (!sl.live) continue;
         std::string st = sl.live->state();
-        a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}});
+        json j = {{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}};
+        // 1.2: how long the picture has not changed / has been black (whole seconds), for sources that are drawn.
+        if (st == "playing" && sl.hasSig) {
+            const double now = nowSeconds();
+            j["still"] = int(now - sl.changed);
+            j["black"] = sl.blackSince > 0 ? int(now - sl.blackSince) : 0;
+        }
+        a.push_back(j);
     }
     for (auto& [id, st] : cycleState_)
         a.push_back({{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", "Cycling"}, {"audio", false}});

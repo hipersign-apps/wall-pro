@@ -16,6 +16,7 @@ public class Alarms : BackgroundService
     readonly IServiceProvider _sp;
     readonly ILogger<Alarms> _log;
     readonly ConcurrentDictionary<string, string> _lastState = new();
+    readonly ConcurrentDictionary<string, bool> _cond = new();
     readonly object _gate = new();
     public List<Active> Now { get; private set; } = new();
 
@@ -137,6 +138,23 @@ public class Alarms : BackgroundService
                         if (r.Trigger == "signal-back" && back) Raise(r, $"{s.Name} has a picture again", Actor.System);
                     }
                 }
+                // 1.2 picture and display triggers: start when the condition begins, end when it stops (if set to).
+                if (Scheduler.MaintenanceNow(_store) == null)
+                    foreach (var r in _store.AlarmRules.Where(r => r.On && r.Trigger is "frozen" or "black" or "display-lost"))
+                    {
+                        bool cond; string why;
+                        if (r.Trigger == "display-lost") { cond = _store.MissingOutputs.Count > 0; why = "Display not connected: " + string.Join(", ", _store.MissingOutputs); }
+                        else
+                        {
+                            var src = _store.Sources.FirstOrDefault(s => s.Id == r.Source);
+                            var has = src != null && _store.Picture.TryGetValue(src.Id, out var pic) ? pic : (still: 0, black: 0);
+                            cond = src != null && (r.Trigger == "frozen" ? has.still : has.black) >= Math.Max(3, r.Secs);
+                            why = $"{src?.Name}: picture {(r.Trigger == "frozen" ? "frozen" : "black")} for {(r.Trigger == "frozen" ? has.still : has.black)} s";
+                        }
+                        var was = _cond.GetValueOrDefault(r.Id); _cond[r.Id] = cond;
+                        if (cond && !was) Raise(r, why, Actor.System);
+                        else if (!cond && was && r.ClearOnBack && Now.Any(x => x.RuleId == r.Id)) Clear(r.Id, Actor.System, r.Trigger == "display-lost" ? "cleared: the display is back" : "cleared: the picture is back");
+                    }
                 // Timed alarms clear themselves.
                 foreach (var a in Now.ToList())
                     if (Rule(a) is { ClearAfterSec: > 0 } r && DateTime.UtcNow - a.Since > TimeSpan.FromSeconds(r.ClearAfterSec))

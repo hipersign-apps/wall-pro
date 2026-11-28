@@ -120,6 +120,15 @@ public class EngineLink : BackgroundService
                 break;
             case "status":
                 Status = msg;
+                // 1.2: remember every display output seen; one that disappears (cable out, screen dead) is reported.
+                if (msg["outputs"] is JsonArray outs)
+                {
+                    var now = outs.Select(o => OutputLabel(o)).Where(x => x.Length > 0).ToList();
+                    var st = _store.Settings; var added = now.Where(x => !st.KnownOutputs.Contains(x)).ToList();
+                    if (added.Count > 0) { st.KnownOutputs.AddRange(added); _store.SaveSettings(st); }
+                    var missing = st.KnownOutputs.Where(x => !now.Contains(x)).ToList();
+                    if (!missing.SequenceEqual(_store.MissingOutputs)) { _store.MissingOutputs = missing; _store.Touch("engine"); }
+                }
                 // Several walls are placed on the engine's outputs: when the outputs change, place them again.
                 if (_store.ExtraWalls.Count > 0 && msg["outputs"]?.ToJsonString() is string sig && sig != _outputsSig) { _outputsSig = sig; SendScene(); }
                 if (msg["sources"] is JsonArray arr)
@@ -129,7 +138,9 @@ public class EngineLink : BackgroundService
                     {
                         var id = (string?)s?["id"] ?? ""; seen.Add(id);
                         _store.SetSourceState(id, (string?)s?["state"] ?? "idle", (string?)s?["fmt"]);
+                        if (s?["still"] is JsonNode sn) _store.Picture[id] = ((int?)sn ?? 0, (int?)s?["black"] ?? 0); else _store.Picture.TryRemove(id, out _);
                     }
+                    foreach (var k in _store.Picture.Keys.Where(k => !seen.Contains(k)).ToList()) _store.Picture.TryRemove(k, out _);
                     // Sources the engine is no longer decoding go back to idle.
                     foreach (var s in _store.Sources.Where(x => x.State != "idle" && !seen.Contains(x.Id)).ToList())
                         _store.SetSourceState(s.Id, "idle", null);
@@ -334,6 +345,9 @@ public class EngineLink : BackgroundService
         lock (_snaps) return done == tcs.Task ? tcs.Task.Result : _snaps.GetValueOrDefault(wid).pic;
     }
 
+    /// <summary>1.2: a display output's name for the missing-display check: the monitor's own name if known, and the output.</summary>
+    // The output's own name (DISPLAY3) is the key: the monitor's name is read from its EDID and may come a moment later.
+    public static string OutputLabel(JsonNode? o) => ((string?)o?["name"] ?? "").Replace(@"\\.\", "");
     /// <summary>Desktop rectangle of a wall from the engine's outputs (null = no outputs known, or none assigned).</summary>
     object? RegionOf(Wall w)
     {

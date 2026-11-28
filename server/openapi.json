@@ -3270,6 +3270,19 @@
           }
         }
       }
+    },
+    "/api/displays/forget": {
+      "post": {
+        "tags": [
+          "Displays"
+        ],
+        "summary": "1.2: forget display outputs that are no longer connected on purpose, so they stop being reported",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

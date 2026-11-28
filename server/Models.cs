@@ -218,7 +218,8 @@ public class AlarmRule
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool On { get; set; } = true;
-    /// <summary>webhook (HTTP call or ALARM command), signal-lost, signal-back, or alert (any health alert).</summary>
+    /// <summary>webhook (HTTP call or ALARM command), signal-lost, signal-back, alert (any health alert);
+    /// 1.2: frozen (the picture stops changing) or black (the picture goes black), and display-lost (a display output disappears).</summary>
     public string Trigger { get; set; } = "webhook";
     /// <summary>Signal triggers: the source watched.</summary>
     public string? Source { get; set; }
@@ -232,6 +233,8 @@ public class AlarmRule
     public bool Notify { get; set; } = true;
     /// <summary>Ends by itself after this many seconds (0 = stays until cleared).</summary>
     public int ClearAfterSec { get; set; }
+    /// <summary>1.2 picture triggers (frozen, black): seconds the picture must stay still or black first.</summary>
+    public int Secs { get; set; } = 10;
     /// <summary>Signal-lost alarms end when the picture comes back.</summary>
     public bool ClearOnBack { get; set; } = true;
     /// <summary>Higher wins the wall when several alarms are on.</summary>
@@ -443,6 +446,12 @@ public class Settings
     public int LabelBgOpacity { get; set; } = 66;
     /// <summary>0.8: everyone must use two-step sign-in (an authenticator app code after the password).</summary>
     public bool Require2fa { get; set; }
+    /// <summary>1.2: display outputs seen on this controller (a missing one raises an alert), and picture health alerts:
+    /// seconds before a frozen camera or a black picture is reported (0 = off).</summary>
+    public List<string> KnownOutputs { get; set; } = new();
+    public bool AlertDisplays { get; set; } = true;
+    public int AlertFrozenSec { get; set; }
+    public int AlertBlackSec { get; set; }
     /// <summary>1.1 maintenance: regular windows, and maintenance started by hand until this time (UTC).</summary>
     public List<MaintWindow> Maint { get; set; } = new();
     public DateTime? MaintUntil { get; set; }

@@ -223,6 +223,8 @@ object StateFor(Actor a)
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
     maintenance = Scheduler.MaintenanceNow(store), maintWindows = store.Settings.Maint,
+    missingOutputs = store.MissingOutputs,
+    picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
@@ -239,7 +241,9 @@ object StateFor(Actor a)
             smtpUser = store.Settings.SmtpUser, hasSecret = !string.IsNullOrEmpty(store.Settings.SmtpSecret), from = store.Settings.AlertFrom, webhook = store.Settings.AlertWebhook,
             delaySec = store.Settings.AlertDelaySec, sources = store.Settings.AlertSources, engine = store.Settings.AlertEngine, screens = store.Settings.AlertScreens,
             hardware = store.Settings.AlertHardware, cpuTemp = store.Settings.HealthCpuTemp, gpuTemp = store.Settings.HealthGpuTemp, cpuLoad = store.Settings.HealthCpuLoad,
-            memory = store.Settings.HealthMemory, diskFree = store.Settings.HealthDiskFree } : null,
+            memory = store.Settings.HealthMemory, diskFree = store.Settings.HealthDiskFree,
+            displays = store.Settings.AlertDisplays, frozenSec = store.Settings.AlertFrozenSec, blackSec = store.Settings.AlertBlackSec } : null,
+
         snmp = a.Level >= 3 ? new { on = store.Settings.SnmpOn, port = store.Settings.SnmpPort, community = store.Settings.SnmpCommunity, trapHost = store.Settings.SnmpTrapHost,
             contact = store.Settings.SnmpContact, location = store.Settings.SnmpLocation, enterprise = $"1.3.6.1.4.1.{Snmp.Pen}" } : null
     },
@@ -440,6 +444,9 @@ app.MapPut("/api/alerts", (HttpContext c, JsonElement b) =>
     int Lim(string k, int cur, int max) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Clamp(v.GetInt32(), 0, max) : cur;
     s.HealthCpuTemp = Lim("cpuTemp", s.HealthCpuTemp, 120); s.HealthGpuTemp = Lim("gpuTemp", s.HealthGpuTemp, 120);
     s.HealthCpuLoad = Lim("cpuLoad", s.HealthCpuLoad, 100); s.HealthMemory = Lim("memory", s.HealthMemory, 100); s.HealthDiskFree = Lim("diskFree", s.HealthDiskFree, 90);
+    if (b.TryGetProperty("displays", out var x5)) s.AlertDisplays = x5.GetBoolean();
+    s.AlertFrozenSec = Lim("frozenSec", s.AlertFrozenSec, 3600); s.AlertBlackSec = Lim("blackSec", s.AlertBlackSec, 3600);
+    if (s.AlertFrozenSec is > 0 and < 5) s.AlertFrozenSec = 5; if (s.AlertBlackSec is > 0 and < 3) s.AlertBlackSec = 3;
     store.SaveSettings(s); store.Log(a, "Alert", "Changed alert settings");
     return Results.Ok(new { ok = true });
 });
@@ -554,6 +561,16 @@ app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onv
     return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.Presets(x, u, p, prof));
 });
 
+// 1.2: forget display outputs that are gone on purpose (a screen taken away), so they stop being reported.
+app.MapPost("/api/displays/forget", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var gone = store.MissingOutputs.ToList();
+    store.Settings.KnownOutputs.RemoveAll(x => gone.Contains(x)); store.SaveSettings(store.Settings);
+    store.MissingOutputs = new(); store.Touch("engine");
+    store.Log(a, "Display", gone.Count == 0 ? "No missing displays to forget" : "Forgot missing displays: " + string.Join(", ", gone));
+    return Results.Ok(new { forgot = gone });
+});
 // ---------- alarms (0.8) ----------
 app.MapPost("/api/alarms", (HttpContext c, JsonElement b) =>
 {
@@ -563,9 +580,10 @@ app.MapPost("/api/alarms", (HttpContext c, JsonElement b) =>
     if (r == null) return Results.NotFound();
     r.Name = Clean(Str(b, "name"), 80); if (r.Name.Length == 0) return Bad("Name the alarm.");
     if (store.AlarmRules.Any(x => x.Id != r.Id && string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase))) return Bad("Another alarm has that name.");
-    r.Trigger = Str(b, "trigger") is "webhook" or "signal-lost" or "signal-back" or "alert" ? Str(b, "trigger")! : "webhook";
+    r.Trigger = Str(b, "trigger") is "webhook" or "signal-lost" or "signal-back" or "alert" or "frozen" or "black" or "display-lost" ? Str(b, "trigger")! : "webhook";
     r.Source = Str(b, "source") is string sid && store.Sources.Any(s => s.Id == sid) ? sid : null;
-    if (r.Trigger is "signal-lost" or "signal-back" && r.Source == null) return Bad("Choose the source to watch.");
+    if (r.Trigger is "signal-lost" or "signal-back" or "frozen" or "black" && r.Source == null) return Bad("Choose the source to watch.");
+    r.Secs = b.TryGetProperty("secs", out var se) && se.ValueKind == JsonValueKind.Number ? Math.Clamp(se.GetInt32(), 3, 3600) : 10;
     r.Layout = Str(b, "layout") is string lid && store.Layouts.Any(l => l.Id == lid) ? lid : null;
     List<string> Arr(string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new();
     r.Highlight = Arr("highlight").Where(sid => store.Sources.Any(s => s.Id == sid)).Distinct().Take(32).ToList();

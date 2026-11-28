@@ -61,6 +61,20 @@ public class Alerts : BackgroundService
                     problems["src:" + s.Id] = ("Source", s.Name, $"{(s.State == "nosignal" ? "No signal" : s.State == "connecting" ? "Not connecting" : "Error")}{(string.IsNullOrEmpty(s.Fmt) ? "" : ": " + s.Fmt)}");
             }
         }
+        // 1.2 picture health of the sources on the wall: a camera or input whose picture stops changing, or goes black.
+        if (_link.Connected && (st.AlertFrozenSec > 0 || st.AlertBlackSec > 0))
+            foreach (var id in (_store.OnWallLayout?.Wins.Select(w => w.Src) ?? Enumerable.Empty<string>()).Distinct())
+            {
+                var s = _store.Sources.FirstOrDefault(x => x.Id == id);
+                if (s == null || !_store.Picture.TryGetValue(id, out var pic)) continue;
+                if (st.AlertFrozenSec > 0 && s.Type is SourceTypes.Stream or SourceTypes.Hdmi && pic.still >= st.AlertFrozenSec)
+                    problems["pic:" + s.Id] = ("Source", s.Name, $"Picture frozen for {pic.still} s");
+                else if (st.AlertBlackSec > 0 && s.Type is SourceTypes.Stream or SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Desktop && pic.black >= st.AlertBlackSec)
+                    problems["pic:" + s.Id] = ("Source", s.Name, $"Picture black for {pic.black} s");
+            }
+        // 1.2: a display output that was there before has gone (cable out, screen off at the mains, output failed).
+        if (st.AlertDisplays && _link.Connected)
+            foreach (var o in _store.MissingOutputs) problems["out:" + o] = ("Display", o, "This display output is not connected any more");
         if (st.AlertScreens && _store.Screens.Count > 0)
         {
             if (now - _lastScreenCheck > TimeSpan.FromMinutes(5)) { _lastScreenCheck = now; _ = _screens.Refresh(); }
@@ -82,15 +96,15 @@ public class Alerts : BackgroundService
         {
             var b = _bad[key]; _bad.Remove(key);
             if (!b.alerted) continue;
-            var name = key == "engine" ? "Wall engine" : key.StartsWith("src:") ? _store.Sources.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A source"
-                : _store.Screens.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A screen";
+            var name = key == "engine" ? "Wall engine" : key.StartsWith("src:") || key.StartsWith("pic:") ? _store.Sources.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A source"
+                : key.StartsWith("out:") ? key[4..] : _store.Screens.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A screen";
             if (key.StartsWith("hw:")) name = HwName(key);
-            Raise(new AlertEvent(key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : "Screen", name, true, key.StartsWith("hw:") ? "Back within limits" : "Working again", now));
+            Raise(new AlertEvent(Kind(key), name, true, key.StartsWith("hw:") ? "Back within limits" : key.StartsWith("pic:") ? "Picture moving again" : key.StartsWith("out:") ? "Connected again" : "Working again", now));
         }
         Active = _bad.Where(kv => kv.Value.alerted).Select(kv => new AlertEvent(Kind(kv.Key), Name(kv.Key, problems), false, kv.Value.detail, kv.Value.since)).ToList();
     }
 
-    static string Kind(string key) => key == "engine" ? "Engine" : key.StartsWith("src:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : "Screen";
+    static string Kind(string key) => key == "engine" ? "Engine" : key.StartsWith("src:") || key.StartsWith("pic:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : key.StartsWith("out:") ? "Display" : "Screen";
     static string Name(string key, Dictionary<string, (string kind, string name, string detail)> p) => p.TryGetValue(key, out var x) ? x.name : key;
     string HwName(string key) => key.StartsWith("hw:disk:") ? "Disk " + key[8..] : key.StartsWith("hw:gputemp") ? (_health.Now.Gpus.FirstOrDefault()?.Name ?? "Graphics card") : key == "hw:mem" ? "Memory" : "Processor";
 

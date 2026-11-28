@@ -428,6 +428,13 @@ Invoke-RestMethod -Method Delete "$base/api/schedules/$($sm.id)" -WebSession $s 
 $mt = Invoke-RestMethod -Method Put "$base/api/maintenance" -ContentType 'application/json' -WebSession $s -Body '{"minutes":10}'; Write-Host "maintenance: $($mt.maintenance)"
 (Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"MAINTENANCE OFF"}').reply | Write-Host
 
+Write-Host "=== 1.2: signal health"
+$st12 = Invoke-RestMethod "$base/api/state" -WebSession $s
+$st12.picture.PSObject.Properties | ForEach-Object { $n = ($st12.sources | Where-Object id -eq $_.Name).name; Write-Host ("picture {0}: still {1} s, black {2} s" -f $n, $_.Value.still, $_.Value.black) }
+Write-Host ("missing displays: {0}" -f (@($st12.missingOutputs) -join ', '))
+$fr = Invoke-RestMethod -Method Post "$base/api/alarms" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke frozen'; trigger = 'frozen'; source = $web.id; secs = 5; notify = $false; screensOn = $false } | ConvertTo-Json)
+Invoke-RestMethod -Method Delete "$base/api/alarms/$($fr.id)" -WebSession $s | Out-Null
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

@@ -201,6 +201,10 @@ public class Store
         }
         Done("sources");
     }
+    /// <summary>1.2 signal health from the engine: seconds the picture has not changed, and seconds it has been black.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int still, int black)> Picture = new();
+    /// <summary>1.2: display outputs seen before that the engine no longer reports.</summary>
+    public List<string> MissingOutputs { get; set; } = new();
     /// <summary>Engine state updates are frequent; they skip the database.</summary>
     public void SetSourceState(string id, string state, string? fmt)
     {
