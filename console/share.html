@@ -97,6 +97,8 @@ if (/Android/i.test(navigator.userAgent)) {
 }
 
 let ws = null, pc = null, stream = null, ended = false, mode = '', facing = 'environment';
+// 1.1: keep a share going when the screen turns or the network blinks (new resolution, new connection).
+let joinCode = '', joinName = '', wsTries = 0, pcTries = 0, pcTimer = null, sizeTimer = null, lastSize = '';
 let items = [], idx = 0, pdf = null, drawTimer = null, audioCtx = null;
 const cv = $('cv'), g = cv.getContext('2d');
 cv.width = 1920; cv.height = 1080;
@@ -106,7 +108,7 @@ function resetUi() { $('live').hidden = true; $('join').hidden = false; document
 function fail(msg) { stopAll(); resetUi(); $('err').textContent = msg; }
 function stopAll() {
   ended = true;
-  clearInterval(drawTimer); drawTimer = null; stopSlides(); audioDest = null;
+  clearInterval(drawTimer); drawTimer = null; clearInterval(sizeTimer); sizeTimer = null; clearTimeout(pcTimer); pcTimer = null; stopSlides(); audioDest = null;
   if (pc) { pc.close(); pc = null; }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (ws && ws.readyState <= 1) ws.close();
@@ -116,7 +118,9 @@ function stopAll() {
 
 // ---------- what gets shared ----------
 async function screenStream() {
-  const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, width: { max: 1920 }, height: { max: 1080 } }, audio: true });
+  // No size limits here: a fixed landscape box made turned (portrait) screens fail on some devices. The picture
+  // is scaled down when it is sent instead (fitSize), and follows the screen when it turns.
+  const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
   s.getVideoTracks().forEach(t => { t.contentHint = 'detail'; });
   return s;
 }
@@ -221,6 +225,25 @@ function addVideoAudio(s) {
 }
 
 // ---------- connection ----------
+// Send at most about 1920×1080 (or 1080×1920 when the screen is turned), whatever size the screen is now.
+function fitSize() {
+  if (!pc || !stream) return;
+  const t = stream.getVideoTracks()[0]; if (!t || t.readyState !== 'live') return;
+  const st = t.getSettings(), w = st.width || 0, h = st.height || 0; if (!w || !h) return;
+  const key = w + 'x' + h; if (key === lastSize) return; lastSize = key;
+  const scale = Math.max(1, Math.max(w, h) / 1920, Math.min(w, h) / 1080);
+  pc.getSenders().filter(x => x.track && x.track.kind === 'video').forEach(x => {
+    const p = x.getParameters(); if (!p.encodings || !p.encodings.length) return;
+    p.encodings[0].scaleResolutionDownBy = scale; x.setParameters(p).catch(() => {});
+  });
+}
+// The connection to the room screen dropped: make a new one with the same picture, a few times.
+function repairPc(why) {
+  if (ended || !ws || ws.readyState !== 1 || !stream || !stream.getVideoTracks().some(t => t.readyState === 'live')) return;
+  if (++pcTries > 5) { status('The connection to the room screen failed. Check you are on the same network.', false); return; }
+  status('Reconnecting to the room screen…', false);
+  offer().catch(e => status('Could not reconnect: ' + e.message, false));
+}
 async function offer() {
   if (pc) pc.close();
   pc = new RTCPeerConnection({ iceServers: [] });  // same network: no relay servers needed
@@ -234,29 +257,40 @@ async function offer() {
     }
   });
   pc.onicecandidate = e => { if (e.candidate && ws) ws.send(JSON.stringify({ type: 'ice', candidate: e.candidate })); };
+  const me = pc;
   pc.onconnectionstatechange = () => {
-    if (!pc) return;
-    if (pc.connectionState === 'connected') status('You are on the room screen', true);
-    else if (pc.connectionState === 'failed') status('The connection to the room screen failed. Check you are on the same network.', false);
+    if (pc !== me) return;
+    clearTimeout(pcTimer); pcTimer = null;
+    if (pc.connectionState === 'connected') { pcTries = 0; status('You are on the room screen', true); }
+    else if (pc.connectionState === 'failed') repairPc('failed');
+    else if (pc.connectionState === 'disconnected') pcTimer = setTimeout(() => { if (pc === me && pc.connectionState === 'disconnected') repairPc('disconnected'); }, 3000);
   };
+  lastSize = ''; clearInterval(sizeTimer); sizeTimer = setInterval(fitSize, 1000);
   const o = await pc.createOffer();
   await pc.setLocalDescription(o);
   ws.send(JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }));
 }
 function connect(code, name) {
-  ended = false;
+  ended = false; joinCode = code; joinName = name;
   const dl = document.getElementById('drawLink'); if (dl) dl.href = `/draw?code=${encodeURIComponent(code)}`;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/share?role=send&code=${encodeURIComponent(code)}&name=${encodeURIComponent(name)}`);
   ws.onmessage = async ev => {
     const m = JSON.parse(ev.data);
     if (m.type === 'pending') status('Waiting for the host to let you in…', false);
     else if (m.type === 'slot') status(`Waiting for screen ${m.slot}…`, false);
-    else if (m.type === 'ready') { try { await offer(); } catch (e) { status('Could not start: ' + e.message, false); } }
+    else if (m.type === 'ready') { wsTries = 0; try { await offer(); } catch (e) { status('Could not start: ' + e.message, false); } }
     else if (m.type === 'answer' && pc) await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
     else if (m.type === 'ice' && pc && m.candidate) { try { await pc.addIceCandidate(m.candidate); } catch (e) { } }
     else if (m.type === 'ended') fail(m.reason || 'Sharing ended.');
   };
-  ws.onclose = () => { if (!ended) fail('The connection to the room was lost.'); };
+  // The room link dropped (Wi-Fi blink, phone turned, screen locked for a moment): join again with the same picture.
+  ws.onclose = () => {
+    if (ended) return;
+    if (pc) { pc.close(); pc = null; }
+    if (++wsTries > 5 || !stream || !stream.getVideoTracks().some(t => t.readyState === 'live')) { fail('The connection to the room was lost.'); return; }
+    status('Reconnecting to the room…', false);
+    setTimeout(() => { if (!ended) connect(joinCode, joinName); }, 1500 * wsTries);
+  };
 }
 
 async function start(m, files) {
@@ -281,7 +315,9 @@ async function start(m, files) {
     $('err').textContent = m === 'camera' ? 'The camera could not be opened. Allow camera access and try again.' : e.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'Could not share: ' + e.message;
     return;
   }
-  stream.getVideoTracks().forEach(t => t.onended = () => { if (mode === 'screen') { stopAll(); resetUi(); } });
+  // The browser or the device ended the screen share (its own Stop button, or some phones and tablets when the
+  // screen turns): say so, rather than just going back to the start.
+  stream.getVideoTracks().forEach(t => t.onended = () => { if (mode === 'screen' && !ended) { stopAll(); resetUi(); $('err').textContent = 'Screen sharing was stopped by this device. Tap Share screen to share again.'; } });
   const live = m === 'screen' || m === 'camera';
   $('me').hidden = !live; $('cv').hidden = live; if (live) $('me').srcObject = stream;
   $('pager').hidden = live || items.length < 2; $('flip').hidden = m !== 'camera';
@@ -346,5 +382,7 @@ $('flip').onclick = async () => {
   $('flip').disabled = false;
 };
 $('stop').onclick = () => { stopAll(); resetUi(); };
+window.addEventListener('resize', () => setTimeout(fitSize, 300));   // the screen turned
+window.wpShareTest = { drop() { if (pc) pc.close(); repairPc('test'); } };   // used by the automatic tests
 $('code').onkeydown = $('name').onkeydown = e => { if (e.key === 'Enter') (canScreen ? $('mScreen') : document.querySelector('[data-mode=camera]')).click(); };
 </script></body></html>
