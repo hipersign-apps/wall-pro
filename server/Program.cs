@@ -222,6 +222,7 @@ object StateFor(Actor a)
         dirSsl = store.Settings.DirSsl, dirDomain = store.Settings.DirDomain, dirBaseDn = store.Settings.DirBaseDn, dirBindUser = store.Settings.DirBindUser,
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
+    maintenance = Scheduler.MaintenanceNow(store), maintWindows = store.Settings.Maint,
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
@@ -1623,14 +1624,53 @@ app.MapDelete("/api/walls/{id}", (HttpContext c, string id) =>
 app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
-    if (s.Action is not ("layout" or "screens-on" or "screens-off")) s.Action = "layout";
+    if (s.Action is not ("layout" or "screens-on" or "screens-off" or "restart" or "shutdown" or "command")) s.Action = "layout";
+    if (s.Action is "restart" or "shutdown" && a.Level < 3) return Deny(a);
     if (s.Action == "layout" && store.Layouts.All(l => l.Id != s.Lay)) return Bad("Pick a layout.");
+    if (s.Action == "command") { s.Cmd = Clean(s.Cmd, 300); if (s.Cmd.Length == 0) return Bad("Enter the command, e.g. WEB Dashboard RELOAD."); } else s.Cmd = null;
     if (!System.Text.RegularExpressions.Regex.IsMatch(s.Time ?? "", "^([01]\\d|2[0-3]):[0-5]\\d$")) return Bad("Time must be HH:MM.");
     s.Id = string.IsNullOrEmpty(s.Id) || store.Schedules.All(x => x.Id != s.Id) ? Store.NewId("sc") : s.Id;
-    s.Days = Clean(s.Days, 40); s.LastRun = store.Schedules.FirstOrDefault(x => x.Id == s.Id)?.LastRun;
-    var what = s.Action == "screens-on" ? "screens on" : s.Action == "screens-off" ? "screens off" : store.Layouts.First(l => l.Id == s.Lay).Name;
+    s.Days = Clean(s.Days, 60); if (!Scheduler.ValidDays(s.Days)) return Bad("Days: Daily, Mon–Fri, Sat–Sun, a list like Mon,Wed, monthly like M:1,15,L or M:2Tue, or one date like Date:2026-12-24.");
+    s.LastRun = store.Schedules.FirstOrDefault(x => x.Id == s.Id)?.LastRun;
+    var what = s.Action switch { "screens-on" => "screens on", "screens-off" => "screens off", "restart" => "restart the controller", "shutdown" => "shut down the controller", "command" => s.Cmd!, _ => store.Layouts.First(l => l.Id == s.Lay).Name };
     store.SaveSchedule(s); store.Log(a, "Schedule", $"Saved {s.Days} {s.Time} → {what}{(s.On ? "" : " (off)")}");
     return Results.Ok(s);
+});
+// 1.1 maintenance: regular windows, maintenance now for a while, and restarting the controller by hand.
+app.MapPut("/api/maintenance", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var st = store.Settings;
+    if (b.TryGetProperty("windows", out var ws) && ws.ValueKind == JsonValueKind.Array)
+    {
+        var list = new List<MaintWindow>();
+        foreach (var w in ws.EnumerateArray().Take(20))
+        {
+            var m = JsonSerializer.Deserialize<MaintWindow>(w.GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            m.Id = string.IsNullOrEmpty(m.Id) ? Store.NewId("mw") : Clean(m.Id, 20); m.Name = Clean(m.Name, 60); if (m.Name.Length == 0) m.Name = "Maintenance";
+            m.Days = Clean(m.Days, 60);
+            if (!Scheduler.ValidDays(m.Days)) return Bad($"{m.Name}: days are not valid.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(m.From + "|" + m.To, "^([01]\\d|2[0-3]):[0-5]\\d\\|([01]\\d|2[0-3]):[0-5]\\d$")) return Bad($"{m.Name}: times must be HH:MM.");
+            if (m.From == m.To) return Bad($"{m.Name}: the start and end are the same.");
+            list.Add(m);
+        }
+        st.Maint = list;
+    }
+    if (b.TryGetProperty("minutes", out var mi) && mi.TryGetInt32(out var mins))
+    {
+        if (mins <= 0) { st.MaintUntil = null; st.MaintBy = null; }
+        else { st.MaintUntil = DateTime.UtcNow.AddMinutes(Math.Min(mins, 7 * 24 * 60)); st.MaintBy = a.Name; }
+    }
+    store.SaveSettings(st);
+    store.Log(a, "Maintenance", b.TryGetProperty("minutes", out _) ? (st.MaintUntil != null ? $"Maintenance on until {st.MaintUntil.Value.ToLocalTime():HH:mm}" : "Maintenance ended by hand") : $"Saved {st.Maint.Count} maintenance window{(st.Maint.Count == 1 ? "" : "s")}");
+    return Results.Ok(new { maintenance = Scheduler.MaintenanceNow(store), st.Maint });
+});
+app.MapPost("/api/system/power", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var act = Str(b, "action"); if (act is not ("restart" or "shutdown")) return Bad("Use restart or shutdown.");
+    var r = Scheduler.Power(act == "restart", store, a);
+    return r is "ok" or "test" ? Results.Ok(new { ok = true, inSeconds = 60 }) : Bad(r);
 });
 app.MapDelete("/api/schedules/{id}", (HttpContext c, string id) =>
 {

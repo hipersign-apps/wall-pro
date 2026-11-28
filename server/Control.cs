@@ -35,6 +35,7 @@ public class Commands
         "  EDID LOCK|UNLOCK                       lock (or unlock) the EDID on every connected NVIDIA output\n" +
         "  EDID INPUT <n> <preset>|RESTORE        e.g. EDID INPUT 1 1080p60 (presets: 1080p60 1080p50 720p60 1200p60 1440p60 4k30 4k60)\n" +
         "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
+        "  MAINTENANCE ON <minutes> | OFF    hold alerts and signal alarms;  MAINTENANCE?  says if maintenance is on\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -72,6 +73,18 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "MAINTENANCE":
+            {
+                if (args.Count == 0) return "OK MAINTENANCE " + (Scheduler.MaintenanceNow(_store) ?? "OFF");
+                if (who.Level < 1) return "ERR NotAllowed";
+                var on = args[0].ToUpperInvariant();
+                var st = _store.Settings;
+                if (on == "OFF") { st.MaintUntil = null; st.MaintBy = null; }
+                else if (on == "ON") { int m = args.Count > 1 && int.TryParse(args[1], out var mm) ? Math.Clamp(mm, 1, 10080) : 60; st.MaintUntil = DateTime.UtcNow.AddMinutes(m); st.MaintBy = who.Name; }
+                else return "ERR Usage: MAINTENANCE ON <minutes> | OFF | MAINTENANCE?";
+                _store.SaveSettings(st); _store.Log(who, "Maintenance", on == "ON" ? $"Maintenance on until {st.MaintUntil!.Value.ToLocalTime():HH:mm}" : "Maintenance ended");
+                return "OK MAINTENANCE " + (Scheduler.MaintenanceNow(_store) ?? "OFF");
+            }
             case "ALARM":
             {
                 if (args.Count < 1) return "ERR Usage: ALARM <name> [CLEAR]";
@@ -479,28 +492,101 @@ public class Scheduler : BackgroundService
 {
     readonly Store _store;
     readonly ScreenControl _screens;
-    public Scheduler(Store store, ScreenControl screens) { _store = store; _screens = screens; }
+    readonly IServiceProvider _sp;
+    public Scheduler(Store store, ScreenControl screens, IServiceProvider sp) { _store = store; _screens = screens; _sp = sp; }
+    string? _maintWas;
     static readonly string[] Wd = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 
-    public static bool DayMatches(string days, DayOfWeek d) => days switch
+    public static bool DayMatches(string days, DayOfWeek d) => DayMatches(days, DateTime.Now.Date.AddDays(((int)d - (int)DateTime.Now.DayOfWeek + 7) % 7));
+    /// <summary>Whether a schedule's days include this date (weekly lists, 1.1 monthly days, nth weekday, one date).</summary>
+    public static bool DayMatches(string days, DateTime date)
     {
-        "Daily" => true,
-        "Mon–Fri" or "Mon-Fri" => d is >= DayOfWeek.Monday and <= DayOfWeek.Friday,
-        "Sat–Sun" or "Sat-Sun" => d is DayOfWeek.Saturday or DayOfWeek.Sunday,
-        _ => days.Split(',', StringSplitOptions.TrimEntries).Contains(Wd[(int)d])
-    };
+        days = (days ?? "").Trim();
+        if (days.StartsWith("Date:")) return days[5..].Trim() == date.ToString("yyyy-MM-dd");
+        if (days.StartsWith("M:"))
+        {
+            int last = DateTime.DaysInMonth(date.Year, date.Month);
+            foreach (var part in days[2..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == "L" && date.Day == last) return true;
+                if (int.TryParse(part, out var dm) && (dm == date.Day || (dm > last && date.Day == last))) return true;  // 31 in a short month = its last day
+                // 2Tue = second Tuesday; LFri = last Friday
+                if (part.Length >= 4 && Wd.Contains(part[^3..]) && Wd[(int)date.DayOfWeek] == part[^3..])
+                {
+                    var n = part[..^3];
+                    if (n == "L" && date.Day + 7 > last) return true;
+                    if (int.TryParse(n, out var k) && (date.Day - 1) / 7 + 1 == k) return true;
+                }
+            }
+            return false;
+        }
+        var d = date.DayOfWeek;
+        return days switch
+        {
+            "Daily" => true,
+            "Mon–Fri" or "Mon-Fri" => d is >= DayOfWeek.Monday and <= DayOfWeek.Friday,
+            "Sat–Sun" or "Sat-Sun" => d is DayOfWeek.Saturday or DayOfWeek.Sunday,
+            _ => days.Split(',', StringSplitOptions.TrimEntries).Contains(Wd[(int)d])
+        };
+    }
+    public static bool ValidDays(string days) => days is "Daily" or "Mon–Fri" or "Mon-Fri" or "Sat–Sun" or "Sat-Sun"
+        || System.Text.RegularExpressions.Regex.IsMatch(days, @"^Date:\d{4}-\d{2}-\d{2}$")
+        || System.Text.RegularExpressions.Regex.IsMatch(days, @"^M:((\d{1,2}|L|[1-4L](Sun|Mon|Tue|Wed|Thu|Fri|Sat)),)*(\d{1,2}|L|[1-4L](Sun|Mon|Tue|Wed|Thu|Fri|Sat))$")
+        || days.Split(',', StringSplitOptions.TrimEntries).All(x => Wd.Contains(x)) && days.Length > 0;
+
+    /// <summary>1.1: the maintenance window on now (by hand, or a regular one), or null.</summary>
+    public static string? MaintenanceNow(Store store)
+    {
+        var st = store.Settings;
+        if (st.MaintUntil is { } u && u > DateTime.UtcNow) return $"Maintenance by {st.MaintBy ?? "hand"} until {u.ToLocalTime():HH:mm}";
+        var now = DateTime.Now; var hm = now.ToString("HH:mm");
+        foreach (var w in st.Maint.Where(w => w.On))
+        {
+            // A window that runs past midnight (22:00–02:00) belongs to the day it starts.
+            bool over = string.CompareOrdinal(w.To, w.From) <= 0;
+            if (!over && DayMatches(w.Days, now.Date) && string.CompareOrdinal(hm, w.From) >= 0 && string.CompareOrdinal(hm, w.To) < 0) return $"{w.Name} until {w.To}";
+            if (over && DayMatches(w.Days, now.Date) && string.CompareOrdinal(hm, w.From) >= 0) return $"{w.Name} until {w.To}";
+            if (over && DayMatches(w.Days, now.Date.AddDays(-1)) && string.CompareOrdinal(hm, w.To) < 0) return $"{w.Name} until {w.To}";
+        }
+        return null;
+    }
+
+    /// <summary>1.1: restart or switch off the controller PC, with a minute's warning on its screen.</summary>
+    public static string Power(bool restart, Store store, Actor who)
+    {
+        store.Log(who, "System", restart ? "Restarting the controller in 60 seconds" : "Shutting down the controller in 60 seconds", "Warning");
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("WALLPRO_POWER_TEST") == "1") return "test";
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", $"{(restart ? "/r" : "/s")} /t 60 /d p:4:1 /c \"Hipersign Wall Pro: scheduled {(restart ? "restart" : "shutdown")}\"") { UseShellExecute = false, CreateNoWindow = true });
+            return "ok";
+        }
+        catch (Exception e) { store.Log(who, "System", "Could not restart or shut down: " + e.Message, "Error"); return e.Message; }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             var now = DateTime.Now; var hm = now.ToString("HH:mm"); var stamp = now.ToString("yyyy-MM-dd HH:mm");
-            foreach (var s in _store.Schedules.Where(s => s.On && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.DayOfWeek)).ToList())
+            // 1.1: note when maintenance starts and ends.
+            var m = MaintenanceNow(_store);
+            if (m != _maintWas) { _store.Log(Actor.System, "Maintenance", m != null ? "Maintenance started: " + m + " (alerts and signal alarms are held)" : "Maintenance ended"); _maintWas = m; _store.Done("settings"); }
+            foreach (var s in _store.Schedules.Where(s => s.On && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.Date)).ToList())
             {
                 s.LastRun = stamp; _store.SaveSchedule(s);
+                if (s.Days.StartsWith("Date:")) { s.On = false; _store.SaveSchedule(s); }   // a one-day schedule is done
+                var who = new Actor("schedule", "Schedule", Roles.Admin);
                 if (s.Action is "screens-on" or "screens-off")
                 {
-                    _ = _screens.Power(s.Action == "screens-on", new Actor("schedule", "Schedule", Roles.Admin));
+                    _ = _screens.Power(s.Action == "screens-on", who);
+                    continue;
+                }
+                if (s.Action is "restart" or "shutdown") { Power(s.Action == "restart", _store, who); continue; }
+                if (s.Action == "command" && !string.IsNullOrWhiteSpace(s.Cmd))
+                {
+                    var reply = _sp.GetRequiredService<Commands>().Run(s.Cmd, who);
+                    _store.Log(who, "Schedule", $"Ran command \"{s.Cmd}\" {s.Days} {s.Time}: {reply.Split('\n')[0]}");
                     continue;
                 }
                 var lay = _store.Layouts.FirstOrDefault(l => l.Id == s.Lay);

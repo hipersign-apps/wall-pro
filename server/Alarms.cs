@@ -127,6 +127,7 @@ public class Alarms : BackgroundService
                 {
                     var now = s.State ?? "idle"; var before = _lastState.GetValueOrDefault(s.Id, now); _lastState[s.Id] = now;
                     if (now == before) continue;
+                    if (Scheduler.MaintenanceNow(_store) != null) continue;   // 1.1: no signal alarms during maintenance
                     var lost = before == "playing" && now is "nosignal" or "error";
                     var back = now == "playing" && before is "nosignal" or "error" or "connecting";
                     foreach (var r in _store.AlarmRules.Where(r => r.On && r.Source == s.Id))

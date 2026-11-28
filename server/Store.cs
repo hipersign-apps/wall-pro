@@ -146,7 +146,7 @@ public class Store
     public static string NewKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
     // ---------- writes (all go through here so the engine and consoles hear about them) ----------
-    void Done(string what) => Changed?.Invoke(what);
+    public void Done(string what) => Changed?.Invoke(what);
     /// <summary>Tells listeners (consoles, the engine link) that something changed without saving anything.</summary>
     public void Touch(string what) => Done(what);
 

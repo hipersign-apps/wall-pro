@@ -204,6 +204,7 @@ function renderTop() {
   $('#stats').innerHTML = e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
+  if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
   if ((D.alarms || []).length) {
     const a = D.alarms[0], n = D.alarms.length;
     $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad alarmstat${D.alarms.some(x => !x.acked) ? ' blink' : ''}" href="#alarms" title="${esc(a.reason)}"><i></i>Alarm: ${esc(a.name)}${n > 1 ? ` +${n - 1}` : ''}</a>`);
@@ -834,6 +835,11 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 const ACT = {
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  mainton: async () => { try { await api('PUT', '/api/maintenance', { minutes: +($('#mtM').value || 60) }); toast('Maintenance on'); } catch (e) { fail(e); } },
+  maintoff: async () => { try { await api('PUT', '/api/maintenance', { minutes: 0 }); toast('Maintenance ended'); } catch (e) { fail(e); } },
+  delmw: id => api('PUT', '/api/maintenance', { windows: (D.maintWindows || []).filter(w => w.id !== id) }).then(() => toast('Window deleted')).catch(fail),
+  power: id => modal(id === 'restart' ? 'Restart the controller?' : 'Shut down the controller?', `<p style="margin:0">The wall stops ${id === 'restart' ? 'until Windows has started again (a few minutes)' : 'until someone switches the controller on again'}. Windows waits 60 seconds first.</p>`,
+    async () => { await api('POST', '/api/system/power', { action: id }); toast(id === 'restart' ? 'Restarting in 60 seconds' : 'Shutting down in 60 seconds'); }, id === 'restart' ? 'Restart' : 'Shut down'),
   unlockname: async id => { try { await api('POST', '/api/security/unlock', { name: id }); toast(id + ' unlocked'); await reload(); } catch (e) { fail(e); } },
   certdel: async () => { try { await api('DELETE', '/api/security/cert'); toast('Using the built-in certificate'); await reload(); } catch (e) { fail(e); } },
   certup: () => modal('Install your own HTTPS certificate', `<p class="muted" style="margin:0 0 8px">A certificate from your company's certificate authority (or a public one) for this controller's name or address stops the browser warning. Use a .pfx/.p12 file with its private key.</p><label class="f"><span>Certificate file</span><input type="file" id="cF" accept=".pfx,.p12"></label><label class="f"><span>File password</span><input type="password" id="cP" autocomplete="new-password"></label>`,
@@ -1102,6 +1108,30 @@ function thumb(l) {
   for (let i = 1; i < rows; i++) g += `<span class="gl" style="top:${i / rows * 100}%;left:0;right:0;height:1px"></span>`;
   return `<div class="lthumb" style="aspect-ratio:${W}/${H}">${[...l.wins].sort((a, b) => a.z - b.z).map(w => { const s = src(w.src); return `<i style="left:${w.x / W * 100}%;top:${w.y / H * 100}%;width:${w.w / W * 100}%;height:${w.h / H * 100}%;background:${s ? TCOL[s.type] : '#555'}">${esc(s ? s.name : '')}</i>`; }).join('')}${g}</div>`;
 }
+// 1.1 days for schedules and maintenance: weekly, monthly (days or nth weekday) or one date.
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+function daysText(d) {
+  if (!d) return '';
+  if (d.startsWith('Date:')) return 'Once on ' + d.slice(5);
+  if (d.startsWith('M:')) return 'Monthly: ' + d.slice(2).split(',').map(p => p === 'L' ? 'last day' : /^\d+$/.test(p) ? 'day ' + p : ({ L: 'last', 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' }[p[0]] + ' ' + WDL[p.slice(1)])).join(', ');
+  return d;
+}
+const daysPicker = p => `<select id="${p}K" style="width:auto" aria-label="Repeat"><option value="Daily">Every day</option><option value="Mon–Fri">Mon–Fri</option><option value="Sat–Sun">Sat–Sun</option>${WD.map(d => `<option value="${d}">Every ${WDL[d]}</option>`).join('')}<option value="days">Monthly on days…</option><option value="nth">Monthly on the…</option><option value="date">Once on a date…</option></select>
+  <input type="text" id="${p}Md" placeholder="1,15,L (L = last day)" style="width:170px" hidden aria-label="Days of the month">
+  <span id="${p}Nt" hidden><select id="${p}Nn" style="width:auto" aria-label="Which">${[['1', '1st'], ['2', '2nd'], ['3', '3rd'], ['4', '4th'], ['L', 'last']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <select id="${p}Nw" style="width:auto" aria-label="Weekday">${WD.map(d => `<option value="${d}">${WDL[d]}</option>`).join('')}</select></span>
+  <input type="date" id="${p}Dt" style="width:auto" hidden aria-label="Date">`;
+function wireDays(p) {
+  const k = $('#' + p + 'K'); if (!k) return;
+  k.onchange = () => { $('#' + p + 'Md').hidden = k.value !== 'days'; $('#' + p + 'Nt').hidden = k.value !== 'nth'; $('#' + p + 'Dt').hidden = k.value !== 'date'; };
+}
+function daysVal(p) {
+  const k = $('#' + p + 'K').value;
+  if (k === 'days') return 'M:' + $('#' + p + 'Md').value.replace(/\s+/g, '').toUpperCase().replace(/LAST/g, 'L');
+  if (k === 'nth') return 'M:' + $('#' + p + 'Nn').value + $('#' + p + 'Nw').value;
+  if (k === 'date') return 'Date:' + $('#' + p + 'Dt').value;
+  return k;
+}
+const schedWhat = s => ({ 'screens-on': 'Turn screens on', 'screens-off': 'Turn screens off', restart: 'Restart the controller', shutdown: 'Shut down the controller', command: 'Command: ' + (s.cmd || '') })[s.action] || ('Layout: ' + (lay(s.lay)?.name || 'Deleted'));
 function layCards() {
   const ed = can(2), adm = can(3);
   const card = l => `<article class="panel card"><h3 class="lh">${favBtn(l.id)}<span class="ln">${esc(l.name)}</span> ${l.locked ? '<span class="pill" title="Only administrators can change it">🔒 Locked</span>' : ''} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows${l.folder ? ' · 📁 ' + esc(l.folder) : ''}</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">${l.locked && !adm ? 'Open' : 'Edit'}</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall || l.locked ? ` disabled title="${l.locked ? 'Locked' : 'On the wall'}"` : ''}>Delete</button><details class="more"><summary class="btn sm" aria-label="More for ${esc(l.name)}">⋯</summary><div class="menu">${!l.locked || adm ? `<button data-act="foldlay" data-id="${esc(l.id)}">Move to folder…</button>` : ''}<button data-act="explay" data-id="${esc(l.id)}">Export…</button>${adm ? `<button data-act="locklay" data-id="${esc(l.id)}" data-on="${l.locked ? '0' : '1'}">${l.locked ? 'Unlock' : 'Lock (only administrators can change it)'}</button>` : ''}</div></details>` : ''}</div></article>`;
@@ -1121,15 +1151,33 @@ function renderLayouts(v) {
   <div class="panel" style="padding:12px;display:grid;gap:12px"><div class="row" style="flex-wrap:wrap;gap:6px 16px">${D.layouts.map(l => `<label class="ck"><input type="checkbox" data-tour="${esc(l.id)}"${(U.tourSel || D.settings.tourLayouts || []).includes(l.id) ? ' checked' : ''}${can(1) ? '' : ' disabled'}>${esc(l.name)}</label>`).join('')}</div>
   <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
   <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
-  <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Layout</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(s.days)}</td><td>${s.action === 'screens-on' ? 'Turn screens on' : s.action === 'screens-off' ? 'Turn screens off' : nm(s.lay)}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
-  ${ed ? `<form class="row panel" id="schf" style="padding:10px;margin-top:10px"><select id="scL" style="width:auto" aria-label="Layout or action">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}</select><select id="scD" style="width:auto" aria-label="Days">${['Daily', 'Mon–Fri', 'Sat–Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<option>${d}</option>`).join('')}</select><input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></form>` : ''}</div>`;
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Does</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(daysText(s.days))}</td><td>${esc(schedWhat(s))}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
+  ${ed ? `<form class="panel" id="schf" style="padding:10px;margin-top:10px;display:grid;gap:8px"><div class="row" style="flex-wrap:wrap"><select id="scL" style="width:auto" aria-label="What to do">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}<option value="!command">Run a control command…</option>${can(3) ? '<option value="!restart">Restart the controller</option><option value="!shutdown">Shut down the controller</option>' : ''}</select><input type="text" id="scC" placeholder="e.g. WEB Dashboard RELOAD" style="width:260px" hidden aria-label="Command">${daysPicker('sc')}<input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></div></form>` : ''}</div>
+  <div class="sec"><h2>Maintenance ${D.maintenance ? '<span class="pill warn">On now</span>' : ''}</h2><p class="muted" style="margin:-4px 0 10px">During maintenance, health alerts (email, webhook, SNMP) are not sent and signal alarms do not start; everything is still written to the event log. Use it for planned work, restarts and updates.</p>
+  <div class="panel" style="padding:12px;display:grid;gap:10px">
+    <div class="row" style="flex-wrap:wrap">${D.maintenance ? `<b>${esc(D.maintenance)}</b>${ed ? '<button class="btn sm" data-act="maintoff">End maintenance now</button>' : ''}` : (ed ? `<span>Start maintenance now for</span><input type="number" id="mtM" value="60" min="5" max="10080" style="width:90px" aria-label="Minutes"><span>minutes</span><button class="btn sm" data-act="mainton">Start</button>` : '<span class="muted">Not in maintenance.</span>')}${can(3) ? '<span class="sp"></span><button class="btn sm" data-act="power" data-id="restart">Restart the controller…</button><button class="btn sm dan" data-act="power" data-id="shutdown">Shut down…</button>' : ''}</div>
+    <table class="stack"><thead><tr><th>Regular window</th><th>Days</th><th>From</th><th>To</th><th>Enabled</th><th></th></tr></thead><tbody>${(D.maintWindows || []).map(w => `<tr><td><b>${esc(w.name)}</b></td><td>${esc(daysText(w.days))}</td><td>${esc(w.from)}</td><td>${esc(w.to)}</td><td><label class="sw"><input type="checkbox" data-mw="${esc(w.id)}"${w.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable window"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delmw" data-id="${esc(w.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No regular maintenance windows.</td></tr>'}</tbody></table>
+    ${ed ? `<form class="row" id="mwf" style="flex-wrap:wrap"><input type="text" id="mwN" placeholder="Name, e.g. Weekly updates" style="width:200px" aria-label="Name">${daysPicker('mw')}<span>from</span><input type="time" id="mwF" value="02:00" style="width:auto" aria-label="From"><span>to</span><input type="time" id="mwT" value="04:00" style="width:auto" aria-label="To"><button class="btn">Add window</button></form>` : ''}
+  </div></div>`;
   $('#lfold').onchange = e => { U.layFold = e.target.value; renderLayouts(v); };
   // Ticks are kept here and saved together, so a re-render between quick clicks cannot drop one.
   const saveTour = () => api('PUT', '/api/tour', { layouts: U.tourSel || D.settings.tourLayouts || [], sec: +($('#tS').value || 30) }).catch(fail);
   $$('[data-tour]').forEach(i => i.onchange = () => { const sel = new Set(U.tourSel || D.settings.tourLayouts || []); i.checked ? sel.add(i.dataset.tour) : sel.delete(i.dataset.tour); U.tourSel = D.layouts.map(l => l.id).filter(id => sel.has(id)); clearTimeout(U.tourT); U.tourT = setTimeout(saveTour, 400); });
   const ts = $('#tS'); if (ts) ts.onchange = saveTour;
   $$('[data-sch]').forEach(i => i.onchange = () => { const s = D.schedules.find(x => x.id === i.dataset.sch); api('POST', '/api/schedules', { ...s, on: i.checked }).catch(fail); });
-  const f = $('#schf'); if (f) f.onsubmit = e => { e.preventDefault(); api('POST', '/api/schedules', { ...($('#scL').value.startsWith('!') ? { action: $('#scL').value.slice(1), lay: '' } : { action: 'layout', lay: $('#scL').value }), days: $('#scD').value, time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail); };
+  wireDays('sc'); wireDays('mw');
+  const scl = $('#scL'); if (scl) scl.onchange = () => { $('#scC').hidden = scl.value !== '!command'; };
+  const f = $('#schf'); if (f) f.onsubmit = e => {
+    e.preventDefault(); const v = $('#scL').value;
+    if ((v === '!restart' || v === '!shutdown') && !confirm(`The controller will ${v === '!restart' ? 'restart' : 'shut down'} at this time, stopping the wall for a few minutes. Add this schedule?`)) return;
+    api('POST', '/api/schedules', { ...(v.startsWith('!') ? { action: v.slice(1), lay: '' } : { action: 'layout', lay: v }), cmd: $('#scC').value, days: daysVal('sc'), time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail);
+  };
+  const mwf = $('#mwf'); if (mwf) mwf.onsubmit = e => {
+    e.preventDefault();
+    const w = [...(D.maintWindows || []), { name: $('#mwN').value || 'Maintenance', days: daysVal('mw'), from: $('#mwF').value, to: $('#mwT').value, on: true }];
+    api('PUT', '/api/maintenance', { windows: w }).then(() => toast('Maintenance window added')).catch(fail);
+  };
+  $$('[data-mw]').forEach(c => c.onchange = () => api('PUT', '/api/maintenance', { windows: (D.maintWindows || []).map(w => w.id === c.dataset.mw ? { ...w, on: c.checked } : w) }).catch(fail));
 }
 
 // ---------- crop and zoom editor (0.8) ----------

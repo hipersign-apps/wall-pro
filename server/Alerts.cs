@@ -99,6 +99,8 @@ public class Alerts : BackgroundService
 
     void Raise(AlertEvent e)
     {
+        // 1.1: during maintenance, problems are only written to the event log (alarms raised by hand still go out).
+        if (e.Kind != "Alarm" && Scheduler.MaintenanceNow(_store) is string m) { _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail} (not sent: {m})", e.Ok ? "OK" : "Info"); return; }
         _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail}", e.Ok ? "OK" : "Warning");
         lock (_queue) _queue.Add(e);
         try { Raised?.Invoke(e); } catch { }

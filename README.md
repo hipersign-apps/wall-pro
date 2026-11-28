@@ -210,6 +210,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   number, symbol, maximum age) for local accounts, and how many wrong passwords lock a sign-in name and for how long,
   with a list of locked names and Unlock.
 
+- **1.1 schedules and maintenance:** schedules can repeat monthly (days of the month such as 1, 15 and the last
+  day, or the 2nd Tuesday / last Friday) or run once on a date, and can restart or shut down the controller or run
+  any control command (for example `WEB Dashboard RELOAD`). Maintenance windows (regular, or started by hand for a
+  number of minutes, also with Telnet `MAINTENANCE ON 60` / `OFF` / `MAINTENANCE?`) hold health alerts and signal
+  alarms; the top bar shows when maintenance is on. Administrators can restart or shut down the controller from the
+  console.
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

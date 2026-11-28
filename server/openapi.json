@@ -3189,6 +3189,87 @@
           }
         }
       }
+    },
+    "/api/maintenance": {
+      "put": {
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "1.1: maintenance windows (windows: [{name, days, from, to, on}]) and maintenance now (minutes; 0 = end). While on, health alerts are not sent and signal alarms do not start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "windows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "days": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "on": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "minutes": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/system/power": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "1.1: restart or shut down the controller PC after 60 seconds (administrators)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "restart",
+                      "shutdown"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

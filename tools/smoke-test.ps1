@@ -422,6 +422,12 @@ try { Invoke-RestMethod -Method Post "$base/api/users" -ContentType 'application
 $sec = (Invoke-RestMethod "$base/api/state" -WebSession $s).security; Write-Host ("https port {0}, certificate {1} until {2}" -f $sec.httpsPort, $sec.cert.subject, $sec.cert.expires)
 Invoke-RestMethod -Method Put "$base/api/security" -ContentType 'application/json' -WebSession $s -Body '{"pwMinLen":8,"pwMix":false,"lockFails":5,"lockMinutes":5}' | Out-Null
 
+Write-Host "=== 1.1: monthly schedules and maintenance"
+$sm = Invoke-RestMethod -Method Post "$base/api/schedules" -ContentType 'application/json' -WebSession $s -Body '{"action":"command","cmd":"STATUS?","days":"M:1,15,L","time":"03:00","on":true}'; Write-Host "monthly schedule: $($sm.days) $($sm.cmd)"
+Invoke-RestMethod -Method Delete "$base/api/schedules/$($sm.id)" -WebSession $s | Out-Null
+$mt = Invoke-RestMethod -Method Put "$base/api/maintenance" -ContentType 'application/json' -WebSession $s -Body '{"minutes":10}'; Write-Host "maintenance: $($mt.maintenance)"
+(Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"MAINTENANCE OFF"}').reply | Write-Host
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

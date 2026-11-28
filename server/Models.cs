@@ -241,10 +241,13 @@ public class AlarmRule
 public class Schedule
 {
     public string Id { get; set; } = "";
-    /// <summary>layout (recall Lay), screens-on or screens-off.</summary>
+    /// <summary>layout (recall Lay), screens-on, screens-off; 1.1: restart or shutdown (the controller PC), command (a Wall Pro control command in Cmd).</summary>
     public string Action { get; set; } = "layout";
     public string Lay { get; set; } = "";
+    /// <summary>Daily, Mon–Fri, Sat–Sun, a list such as Mon,Wed; 1.1: M:1,15,L (days of the month, L = last day),
+    /// M:2Tue / M:LFri (second Tuesday, last Friday of the month), Date:2026-12-24 (one day).</summary>
     public string Days { get; set; } = "Daily";
+    public string? Cmd { get; set; }
     public string Time { get; set; } = "08:00";
     public bool On { get; set; } = true;
     public string? LastRun { get; set; }
@@ -440,6 +443,10 @@ public class Settings
     public int LabelBgOpacity { get; set; } = 66;
     /// <summary>0.8: everyone must use two-step sign-in (an authenticator app code after the password).</summary>
     public bool Require2fa { get; set; }
+    /// <summary>1.1 maintenance: regular windows, and maintenance started by hand until this time (UTC).</summary>
+    public List<MaintWindow> Maint { get; set; } = new();
+    public DateTime? MaintUntil { get; set; }
+    public string? MaintBy { get; set; }
     /// <summary>1.1 security: console only over HTTPS (other PCs are sent to port 8443), and an own certificate (PFX, password protected here).</summary>
     public bool HttpsOnly { get; set; }
     public string? CertPassword { get; set; }
@@ -521,4 +528,15 @@ public class Screen
     /// <summary>Last known power state: on, off, unknown, error.</summary>
     public string State { get; set; } = "unknown";
     public string Detail { get; set; } = "";
+}
+
+/// <summary>1.1: a regular maintenance window. While one is on, health alerts are not sent and signal alarms do not start.</summary>
+public class MaintWindow
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "Maintenance";
+    public string Days { get; set; } = "Sun";
+    public string From { get; set; } = "02:00";
+    public string To { get; set; } = "04:00";
+    public bool On { get; set; } = true;
 }
