@@ -199,11 +199,13 @@ private:
         }
         while (!stop_) {
             std::string uri = useBackup && !def_.backup.empty() ? def_.backup : def_.uri;
-            set(attempt == 0 ? "connecting" : "reconnecting", useBackup ? "Trying backup address" : "Attempt " + std::to_string(attempt + 1));
+            if (!again_) set(attempt == 0 ? "connecting" : "reconnecting", useBackup ? "Trying backup address" : "Attempt " + std::to_string(attempt + 1));
             uint64_t before = frameSeq();
             bool triedAudio = withAudio() && !noAudio_;
+            again_ = false;
             std::string why = play(uri);
             if (stop_) break;
+            if (again_) { attempt = 0; continue; }   // a looping video starting again: no error, no wait
             if (def_.type == "desktop" && frameSeq() == before) ++deskTry_;
             // No picture at all while the sound branch was on: the audio output may be missing or busy
             // (no speakers on the controller, unplugged HDMI audio). Retry once without sound; if the
@@ -249,13 +251,12 @@ private:
         bool paused = false, ended = false;
         // 1.1: play a looping video again from the start. A seek right after the end is refused by some files
         // (and some leave the pipeline waiting for ever), so fall back to stopping and starting the pipeline.
-        auto rewind = [&]() {
-            if (!a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0)) {
-                a.set_state(pipe, GST_STATE_READY); a.set_state(pipe, GST_STATE_PLAYING);
-            }
+        // If the seek is refused, the pipeline is built again (play() returns with again_ set).
+        auto rewind = [&]() -> bool {
             lastFrame = std::chrono::steady_clock::now();
+            return a.seek_simple(pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0) != 0;
         };
-        int stalls = 0;
+        bool gotFrame = false;
         while (!stop_) {
             if ((paused || ended) && !hasCmd()) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
             if (GstSample* smp = a.try_pull(sink, 100ull * 1000 * 1000)) {  // 100 ms
@@ -285,7 +286,7 @@ private:
                     a.buffer_unmap(buf, &mi);
                 }
                 a.mini_unref(smp);
-                lastFrame = std::chrono::steady_clock::now(); stalls = 0;
+                lastFrame = std::chrono::steady_clock::now(); gotFrame = true;
             }
             if (vol) {
                 int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
@@ -316,17 +317,15 @@ private:
             }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_EOS)) {
                 a.mini_unref(m);
-                if (!live && def_.loop) { rewind(); continue; }  // loop files
+                if (!live && def_.loop) { if (rewind()) continue; again_ = true; why = "loop"; break; }  // loop files
                 if (!live) { ended = true; set("ended", "Finished (showing the last picture)"); continue; }   // play once: hold the last frame
                 why = "stream ended"; break;
             }
             // A looping video that has stopped giving pictures (no end message, or a rewind that did nothing) starts
             // again from the beginning; after a few tries the pipeline is rebuilt like a failed stream.
-            if (def_.type == "media" && def_.loop && !paused && !ended && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(4)) {
-                if (++stalls > 3) { why = "video stopped and could not be restarted"; break; }
-                logLine(def_.name + ": no picture for 4 s, playing it again from the start");
-                a.set_state(pipe, GST_STATE_READY); a.set_state(pipe, GST_STATE_PLAYING); lastFrame = std::chrono::steady_clock::now();
-                continue;
+            if (def_.type == "media" && def_.loop && gotFrame && !paused && !ended && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(3)) {
+                logLine(def_.name + ": no new picture for 3 s (end of the video without an end message), playing it again");
+                again_ = true; why = "loop"; break;
             }
             // A live source that stops sending frames for 10 s is treated as lost.
             if (live && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }
@@ -370,6 +369,7 @@ public:
 private:
     std::atomic<bool> audioOn_{false};
     std::atomic<bool> noAudio_{false};
+    bool again_ = false;   // play() ended only to play a looping video again from the start
     uint64_t frameSeq() const { std::lock_guard<std::mutex> g(mu_); return frame_.seq; }
     std::atomic<double> audioLevel_{0.8};
     mutable std::mutex mu_;
