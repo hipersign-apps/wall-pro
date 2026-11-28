@@ -60,6 +60,7 @@ builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddSingleton<Commands>();
 builder.Services.AddHostedService<TelnetServer>();
+builder.Services.AddSingleton<WallMessages>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<WallMessages>());
 builder.Services.AddHostedService<SerialControl>();
 builder.Services.AddHostedService<Scheduler>();
 builder.Services.AddHostedService<TourRunner>();
@@ -181,7 +182,7 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, folder = s.Folder ?? "",
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
 };
 
@@ -223,6 +224,7 @@ object StateFor(Actor a)
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
     maintenance = Scheduler.MaintenanceNow(store), maintWindows = store.Settings.Maint,
+    messages = store.Settings.Messages.Where(m => a.CanWall(m.Wall) && (m.Until == null || m.Until > DateTime.UtcNow)),
     missingOutputs = store.MissingOutputs,
     picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
@@ -565,6 +567,37 @@ app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onv
     return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.Presets(x, u, p, prof));
 });
 
+// 1.2 on-wall messages and ticker text.
+app.MapPost("/api/message", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var mins = b.TryGetProperty("minutes", out var mi) && mi.TryGetInt32(out var mv) ? mv : 0;
+    var err = WallMessages.Set(store, a, Str(b, "wall"), Str(b, "text") ?? "", Str(b, "style"), Str(b, "pos"), b.TryGetProperty("blink", out var bl) && bl.ValueKind == JsonValueKind.True, mins);
+    return err == null ? Results.Ok(new { ok = true }) : Bad(err);
+});
+app.MapDelete("/api/message", (HttpContext c, string? wall) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    if (!a.CanWall(wall)) return NoRight("wall");
+    return Results.Ok(new { cleared = WallMessages.Clear(store, a, wall) });
+});
+app.MapPost("/api/sources/{id}/text", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    var err = WallMessages.SetTickerText(store, a, s, Str(b, "text") ?? "");
+    return err == null ? Results.Ok(new { ok = true }) : Bad(err);
+});
+// Try a news feed before saving a ticker.
+app.MapPost("/api/feed/test", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var url = Str(b, "url") ?? "";
+    if (!System.Text.RegularExpressions.Regex.IsMatch(url, "^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return Bad("Feed addresses start with http:// or https://");
+    var (text, n, err) = await WallMessages.ReadFeed(url);
+    return err != null ? Bad(err) : Results.Ok(new { count = n, text = text!.Length > 300 ? text[..300] + "…" : text });
+});
 // 1.2: forget display outputs that are gone on purpose (a screen taken away), so they stop being reported.
 app.MapPost("/api/displays/forget", (HttpContext c) =>
 {
@@ -588,6 +621,7 @@ app.MapPost("/api/alarms", (HttpContext c, JsonElement b) =>
     r.Source = Str(b, "source") is string sid && store.Sources.Any(s => s.Id == sid) ? sid : null;
     if (r.Trigger is "signal-lost" or "signal-back" or "frozen" or "black" && r.Source == null) return Bad("Choose the source to watch.");
     r.Secs = b.TryGetProperty("secs", out var se) && se.ValueKind == JsonValueKind.Number ? Math.Clamp(se.GetInt32(), 3, 3600) : 10;
+    r.Message = Clean(Str(b, "message"), 300) is { Length: > 0 } msg ? msg : null;
     r.Layout = Str(b, "layout") is string lid && store.Layouts.Any(l => l.Id == lid) ? lid : null;
     List<string> Arr(string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new();
     r.Highlight = Arr("highlight").Where(sid => store.Sources.Any(s => s.Id == sid)).Distinct().Take(32).ToList();
@@ -1360,7 +1394,7 @@ app.MapPost("/api/sources/{id}/duplicate", (HttpContext c, string id) =>
     return Results.Ok(SourceView(n));
 });
 // Export: a JSON file with the layout and the sources it shows, or with chosen sources. Passwords are never exported.
-object ExportSource(Source s) => new { s.Id, s.Name, s.Type, s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom, s.User,
+object ExportSource(Source s) => new { s.Id, s.Name, s.Type, s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom, s.User, s.Feed, s.FeedMin,
     s.Onvif, s.OnvifProfile, s.Ptz, s.Width, s.Height, s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, folder = s.Folder ?? "" };
 IResult ExportFile(object body, string name) =>
     Results.File(JsonSerializer.SerializeToUtf8Bytes(body, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), "application/json",
@@ -1500,7 +1534,13 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         return Bad("Enter a host name or IP address, optionally with :port");
     s.Color = Hex(s.Color, "#ffffff"); s.Bg = Hex(s.Bg, "#101522"); s.Speed = Math.Clamp(s.Speed == 0 ? 160 : s.Speed, 20, 2000);
     if (s.Type == SourceTypes.Clock && s.Addr is not ("time" or "date" or "datetime" or "seconds")) s.Addr = "time";
-    if (s.Type == SourceTypes.Ticker && s.Addr.Length == 0) return Bad("Enter the text to scroll.");
+    // 1.2: a ticker can take its text from an RSS or Atom feed.
+    s.Feed = s.Type == SourceTypes.Ticker && !string.IsNullOrWhiteSpace(s.Feed) ? Clean(s.Feed, 1000) : null;
+    if (s.Feed != null && !System.Text.RegularExpressions.Regex.IsMatch(s.Feed, "^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return Bad("Feed addresses start with http:// or https://");
+    s.FeedMin = Math.Clamp(s.FeedMin == 0 ? 10 : s.FeedMin, 1, 1440);
+    s.FeedStatus = s.Feed != null && old?.Feed == s.Feed ? old.FeedStatus : s.Feed != null ? "Reading the feed…" : null;
+    if (s.Feed != null && s.Addr.Length == 0) s.Addr = old?.Feed == s.Feed && old.Addr.Length > 0 ? old.Addr : "Loading the headlines…";
+    if (s.Type == SourceTypes.Ticker && s.Addr.Length == 0) return Bad("Enter the text to scroll, or a news feed.");
     if (s.Type == SourceTypes.Desktop && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, @"^(monitor:[1-9]|(window|wgc):.{1,200})$"))
         return Bad("Choose a monitor, or type part of the window title.");
     s.Items ??= new();

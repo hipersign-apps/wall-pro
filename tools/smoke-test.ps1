@@ -448,6 +448,14 @@ Start-Sleep -Seconds 4
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-17-picture-controls.jpg
 Write-Host ("picture controls saved: sat={0} bright={1} gamma={2} key={3}" -f $layP.wins[1].sat, $layP.wins[1].bright, $layP.wins[1].gamma, $layP.wins[3].key)
 
+Write-Host "=== 1.2: messages on the wall"
+Invoke-RestMethod -Method Post "$base/api/message" -ContentType 'application/json' -WebSession $s -Body '{"text":"Fire drill at 15:00. Leave by the nearest exit.","style":"emergency","pos":"middle","minutes":5}' | Out-Null
+Start-Sleep -Seconds 2
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-18-emergency-message.jpg
+(Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"MESSAGE"}').reply | Write-Host
+(Invoke-RestMethod -Method Post "$base/api/command" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"MESSAGE CLEAR"}').reply | Write-Host
+$r = Invoke-RestMethod -Method Post "$base/api/sources/$($tick.id)/text" -ContentType 'application/json' -WebSession $s -Body '{"text":"Text set by a control system"}'; Write-Host "ticker text set: $($r.ok)"
+
 Write-Host "=== 1.0: idle screen (signage)"
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1280, 720; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue)

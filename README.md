@@ -230,6 +230,13 @@ Arrange the monitors in Windows display settings in the same grid as the wall (f
   The engine applies them on the graphics card with Direct2D effects (sharpness and the colour key need Windows 10
   or later). Window fields `bright`, `contrast`, `sat`, `hue`, `temp`, `gamma`, `sharp`, `key`, `keyTol`.
 
+- **1.2 messages on the wall:** a message (information, warning or emergency; band at the top, middle or bottom,
+  or the whole screen; blinking; until cleared or for some minutes) shown on every display over everything, from
+  the Wall page ("Message…"), `POST /api/message`, Telnet `MESSAGE "text" EMERGENCY 10 MIDDLE` / `MESSAGE CLEAR`, or
+  an alarm rule (an emergency message while the alarm is on). Text tickers can take their text from an RSS or Atom
+  news feed, read every few minutes, or have it set by a control system (`POST /api/sources/{id}/text`, Telnet
+  `TEXT <ticker> "text"`).
+
 ## Not yet
 
 Operator PC agent; wall streaming; soft KVM with the controller's own mouse on the wall; remote software

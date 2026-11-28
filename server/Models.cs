@@ -101,6 +101,10 @@ public class Source
     /// <summary>PDF documents: the page on the wall, and a random token that lets only the engine's viewer read the file.</summary>
     public int Page { get; set; } = 1;
     public string? Token { get; set; }
+    /// <summary>1.2 text tickers: an RSS or Atom feed whose headlines become the text, read every FeedMin minutes.</summary>
+    public string? Feed { get; set; }
+    public int FeedMin { get; set; } = 10;
+    public string? FeedStatus { get; set; }
     /// <summary>Last state reported by the engine: playing, connecting, nosignal, error, idle.</summary>
     public string State { get; set; } = "idle";
     public string Fmt { get; set; } = "";
@@ -242,6 +246,8 @@ public class AlarmRule
     public List<string> Commands { get; set; } = new();
     public bool ScreensOn { get; set; } = true;
     public bool Notify { get; set; } = true;
+    /// <summary>1.2: an emergency message shown across the wall while the alarm is on (null = none).</summary>
+    public string? Message { get; set; }
     /// <summary>Ends by itself after this many seconds (0 = stays until cleared).</summary>
     public int ClearAfterSec { get; set; }
     /// <summary>1.2 picture triggers (frozen, black): seconds the picture must stay still or black first.</summary>
@@ -460,6 +466,8 @@ public class Settings
     /// <summary>1.2: display outputs seen on this controller (a missing one raises an alert), and picture health alerts:
     /// seconds before a frozen camera or a black picture is reported (0 = off).</summary>
     public List<string> KnownOutputs { get; set; } = new();
+    /// <summary>1.2: messages on the walls (one per wall at a time).</summary>
+    public List<WallMessage> Messages { get; set; } = new();
     public bool AlertDisplays { get; set; } = true;
     public int AlertFrozenSec { get; set; }
     public int AlertBlackSec { get; set; }
@@ -559,4 +567,19 @@ public class MaintWindow
     public string From { get; set; } = "02:00";
     public string To { get; set; } = "04:00";
     public bool On { get; set; } = true;
+}
+
+/// <summary>1.2: a message across a wall: shown on every display over everything else, until cleared or Until.</summary>
+public class WallMessage
+{
+    public string Wall { get; set; } = "main";
+    public string Text { get; set; } = "";
+    /// <summary>emergency (red), warning (amber) or info (blue).</summary>
+    public string Style { get; set; } = "info";
+    /// <summary>top, middle, bottom (a band on each display) or full (each display filled).</summary>
+    public string Pos { get; set; } = "bottom";
+    public bool Blink { get; set; }
+    public DateTime? Until { get; set; }
+    public string By { get; set; } = "";
+    public DateTime Since { get; set; } = DateTime.UtcNow;
 }

@@ -74,6 +74,7 @@ public class Alarms : BackgroundService
         foreach (var c in rule.Commands.Where(c => !string.IsNullOrWhiteSpace(c)))
             Task.Run(() => { try { var r = cmds.Run(c, Actor.System); _log.LogInformation("Alarm {Name} ran {Cmd}: {Reply}", rule.Name, c, r); } catch (Exception e) { _log.LogWarning("Alarm command {Cmd}: {Msg}", c, e.Message); } });
         if (rule.Notify) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", rule.Name, false, reason, DateTime.UtcNow));
+        if (rule.Message is { Length: > 0 } m) WallMessages.Set(_store, Actor.System, _store.Layouts.FirstOrDefault(l => l.Id == rule.Layout)?.WallId, m, "emergency", "middle", true, 0);
         _store.Touch("alarms");
         return a;
     }
@@ -111,6 +112,8 @@ public class Alarms : BackgroundService
             if (back != null && _store.Layouts.Any(l => l.Id == back)) _store.SetOnWall(back);
         }
         if (rule is { Notify: true }) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", a.Name, true, how, DateTime.UtcNow));
+        // 1.2: take the alarm's message down, unless someone has put up another one since.
+        if (rule?.Message is { Length: > 0 } m && _store.Settings.Messages.Any(x => Store.SameWall(x.Wall, ruleWall) && x.Text == m)) WallMessages.Clear(_store, Actor.System, ruleWall);
         _store.Touch("alarms");
         return true;
     }

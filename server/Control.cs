@@ -36,6 +36,8 @@ public class Commands
         "  EDID INPUT <n> <preset>|RESTORE        e.g. EDID INPUT 1 1080p60 (presets: 1080p60 1080p50 720p60 1200p60 1440p60 4k30 4k60)\n" +
         "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
         "  MAINTENANCE ON <minutes> | OFF    hold alerts and signal alarms;  MAINTENANCE?  says if maintenance is on\n" +
+        "  MESSAGE \"<text>\" [EMERGENCY|WARNING|INFO] [minutes] [TOP|MIDDLE|BOTTOM|FULL]   a message across the wall;  MESSAGE CLEAR\n" +
+        "  TEXT <ticker> \"<text>\"        new text for a text ticker\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -73,6 +75,29 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "MESSAGE":
+            {
+                if (args.Count == 0) return "OK MESSAGE " + (_store.Settings.Messages.FirstOrDefault(m => m.Wall == "main") is WallMessage cm ? $"\"{cm.Text}\" {cm.Style.ToUpperInvariant()}" : "NONE");
+                if (args[0].Equals("CLEAR", StringComparison.OrdinalIgnoreCase)) { WallMessages.Clear(_store, who, "main"); return "OK MESSAGE CLEAR"; }
+                string style = "info", pos = "bottom"; int mins = 0;
+                foreach (var x in args.Skip(1))
+                {
+                    var u = x.ToUpperInvariant();
+                    if (u is "EMERGENCY" or "WARNING" or "INFO") style = u.ToLowerInvariant();
+                    else if (u is "TOP" or "MIDDLE" or "BOTTOM" or "FULL") pos = u.ToLowerInvariant();
+                    else if (int.TryParse(x, out var m)) mins = m;
+                }
+                var err = WallMessages.Set(_store, who, "main", args[0], style, pos, style == "emergency", mins);
+                return err == null ? "OK MESSAGE" : "ERR " + err;
+            }
+            case "TEXT":
+            {
+                if (args.Count < 2) return "ERR Usage: TEXT <ticker> \"<text>\"";
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase) || x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{args[0]}\"";
+                var err = WallMessages.SetTickerText(_store, who, s, string.Join(" ", args.Skip(1)));
+                return err == null ? $"OK TEXT {s.Name}" : "ERR " + err;
+            }
             case "MAINTENANCE":
             {
                 if (args.Count == 0) return "OK MAINTENANCE " + (Scheduler.MaintenanceNow(_store) ?? "OFF");

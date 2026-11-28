@@ -3283,6 +3283,155 @@
           }
         }
       }
+    },
+    "/api/message": {
+      "post": {
+        "tags": [
+          "Wall"
+        ],
+        "summary": "1.2: show a message across a wall, on every display over everything",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "wall": {
+                    "type": "string",
+                    "description": "main (default) or a wall id"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "warning",
+                      "emergency"
+                    ]
+                  },
+                  "pos": {
+                    "type": "string",
+                    "enum": [
+                      "bottom",
+                      "top",
+                      "middle",
+                      "full"
+                    ]
+                  },
+                  "blink": {
+                    "type": "boolean"
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "description": "0 = until cleared"
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Wall"
+        ],
+        "summary": "1.2: take the message down",
+        "parameters": [
+          {
+            "name": "wall",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/sources/{id}/text": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.2: new text for a text ticker (stops its news feed)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/feed/test": {
+      "post": {
+        "tags": [
+          "Sources"
+        ],
+        "summary": "1.2: read an RSS or Atom feed and show its headlines (to try before saving a ticker)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3679,6 +3828,15 @@
           "folder": {
             "type": "string",
             "description": "1.1 folder, sub-folders with /"
+          },
+          "feed": {
+            "type": "string",
+            "description": "1.2 tickers: RSS or Atom address; headlines become the text"
+          },
+          "feedMin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
           }
         }
       },

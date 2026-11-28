@@ -127,6 +127,12 @@ Scene parseScene(const json& j) {
     s.background = str(j, "background");
     s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));
     s.watermark = str(j, "watermark");
+    if (auto mj = j.find("message"); mj != j.end() && mj->is_object()) {
+        s.msgText = str(*mj, "text"); if (s.msgText.size() > 400) s.msgText.resize(400);
+        if (auto v = str(*mj, "style"); v == "emergency" || v == "warning" || v == "info") s.msgStyle = v;
+        if (auto v = str(*mj, "pos"); v == "top" || v == "middle" || v == "bottom" || v == "full") s.msgPos = v;
+        s.msgBlink = mj->value("blink", false);
+    }
     if (s.watermark.size() > 120) s.watermark.resize(120);
     if (auto lb = j.find("labels"); lb != j.end() && lb->is_object()) {
         s.labelSize = std::max(0, std::min(200, int(num(*lb, "size", 0))));

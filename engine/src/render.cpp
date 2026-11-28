@@ -285,6 +285,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     }
     dc->SetTransform(m);
     if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
+    drawMessage(dc, sc);
     if (!sc.watermark.empty()) {   // licensing: small, on every display, also in snapshots
         const std::wstring wm = widen(sc.watermark);
         const float fs = std::max(14.f, float(sc.dh) * 0.026f);
@@ -324,6 +325,7 @@ void Renderer::drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F
             drawLayer(dc, sc);
             dc->SetTransform(tm);
             if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
+            drawMessage(dc, sc);
             if (!sc.watermark.empty()) {
                 const float fs = std::max(12.f, float(sc.dh) * 0.04f);
                 const float x1 = float((col + 1) * sc.dw) - fs * 0.6f, y1 = float((row + 1) * sc.dh) - fs * 0.5f;
@@ -346,6 +348,30 @@ static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* 
 void Renderer::beginFade(const Scene& from, int ms) { fadeFrom_ = from; fadeStart_ = nowSeconds(); fadeMs_ = ms; fading_ = true; }
 
 // ---------- 0.9 ink ----------
+// 1.2 message on the wall: a band (top, middle or bottom) or the whole screen, repeated on every display so it can be
+// read from anywhere. Emergency is red, warning amber, info dark blue; it can blink.
+void Renderer::drawMessage(ID2D1DeviceContext* dc, const Scene& sc) {
+    if (sc.msgText.empty()) return;
+    const std::wstring t = widen(sc.msgText);
+    const D2D1_COLOR_F bg = sc.msgStyle == "emergency" ? D2D1::ColorF(0.80f, 0.07f, 0.09f, 0.94f) : sc.msgStyle == "warning" ? D2D1::ColorF(0.96f, 0.66f, 0.05f, 0.94f) : D2D1::ColorF(0.06f, 0.12f, 0.30f, 0.92f);
+    const D2D1_COLOR_F fg = sc.msgStyle == "warning" ? D2D1::ColorF(0.10f, 0.07f, 0.01f, 1) : D2D1::ColorF(1, 1, 1, 1);
+    if (sc.msgBlink && std::fmod(nowSeconds() - t0_, 1.2) > 0.85) return;   // off for a moment every 1.2 s
+    for (int row = 0; row < sc.rows; ++row)
+        for (int col = 0; col < sc.cols; ++col) {
+            const float x0 = float(col * sc.dw), y0 = float(row * sc.dh), w = float(sc.dw), h = float(sc.dh);
+            D2D1_RECT_F r;
+            if (sc.msgPos == "full") r = D2D1::RectF(x0, y0, x0 + w, y0 + h);
+            else {
+                const float bh = h * 0.22f;
+                const float top = sc.msgPos == "top" ? y0 : sc.msgPos == "middle" ? y0 + (h - bh) / 2 : y0 + h - bh;
+                r = D2D1::RectF(x0, top, x0 + w, top + bh);
+            }
+            brush_->SetColor(bg); dc->FillRectangle(r, brush_.get());
+            const float rh = r.bottom - r.top, fs = std::max(18.f, std::min(rh * (sc.msgPos == "full" ? 0.12f : 0.34f), w * 0.05f));
+            drawText(dc, t, D2D1::RectF(r.left + w * 0.04f, r.top + rh * 0.06f, r.right - w * 0.04f, r.bottom - rh * 0.06f), fs, fg, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+}
+
 void Renderer::drawInk(ID2D1DeviceContext* dc, float W, float H) {
     if (ink.board) { brush_->SetColor(ink.bg); dc->FillRectangle(D2D1::RectF(0, 0, W, H), brush_.get()); }
     if (!d2f_) return;

@@ -110,6 +110,8 @@ struct Scene {
     std::string labelColor = "#ffffff", labelBg = "#000000";
     float labelBgAlpha = 0.66f;
     std::string watermark;          // 0.8 licensing: text shown small on every display (unlicensed copy)
+    // 1.2 message on the wall: shown on every display of this wall, over everything else.
+    std::string msgText, msgStyle = "info", msgPos = "bottom"; bool msgBlink = false;
     std::vector<WinDef> windows;
     std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100
@@ -308,6 +310,7 @@ private:
     void drawInk(ID2D1DeviceContext* dc, float W, float H);
     bool inFade_ = false;
     void drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode);
+    void drawMessage(ID2D1DeviceContext* dc, const Scene& sc);
     // 1.2 picture controls: one effect chain per window and drawing context, built on first use.
     struct Fx { Com<ID2D1Effect> matrix, gamma, sharpen, chroma; };
     std::map<std::pair<ID2D1DeviceContext*, std::string>, Fx> fx_;

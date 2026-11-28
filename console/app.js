@@ -207,6 +207,8 @@ function renderTop() {
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
+  const myMsg = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
+  if (myMsg) $('#stats').insertAdjacentHTML('afterbegin', `<button class="stat ${myMsg.style === 'emergency' ? 'bad' : 'warn'}" data-act="wallmsg" title="${esc(myMsg.text)}"><i></i>Message on the wall</button>`);
   if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
   if ((D.alarms || []).length) {
     const a = D.alarms[0], n = D.alarms.length;
@@ -502,7 +504,7 @@ function renderTools() {
   const dirty = U.pending || U.active !== D.onWall;
   t.innerHTML = `<button class="btn sm" data-act="undo" title="Undo (Ctrl+Z)" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button><button class="btn sm" data-act="redo" title="Redo (Ctrl+Y)" ${fut.some(h => h.lay === U.active) ? '' : 'disabled'}>Redo</button>
   <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters'], ...(U.grid ? [['grid', 'Snap to ' + gridName(U.grid)]] : [])].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-  <button class="btn sm" data-act="gridm" title="Split the wall or each display into a grid, and fill it with sources">Grid…</button><button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
+  <button class="btn sm" data-act="wallmsg" title="Show a message across the wall (emergency, warning or information)">Message…</button><button class="btn sm" data-act="gridm" title="Split the wall or each display into a grid, and fill it with sources">Grid…</button><button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
   <label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
   ${U.live ? '' : `<button class="btn sm pri" data-act="take" ${dirty ? '' : 'disabled'}>Take to wall${U.pending ? ' (' + U.pending + ')' : ''}</button>`}`;
   $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); renderStage(); };
@@ -875,6 +877,18 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 const ACT = {
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
+  wallmsg: () => {
+    const cur = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
+    modal('Message on the wall', `${cur ? `<p style="margin:0 0 8px">On now: <b>${esc(cur.text)}</b> <span class="muted">(${esc(cur.style)}, by ${esc(cur.by)}${cur.until ? ', until ' + new Date(cur.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''})</span></p>` : ''}
+      <label class="f"><span>Message (shown on every display, over everything)</span><textarea id="wmT" rows="2" maxlength="300" placeholder="Fire drill at 15:00. Please leave by the nearest exit.">${esc(cur?.text || '')}</textarea></label>
+      <div class="g2"><label class="f"><span>Kind</span><select id="wmS">${[['info', 'Information (blue)'], ['warning', 'Warning (amber)'], ['emergency', 'Emergency (red)']].map(([k, l]) => `<option value="${k}"${(cur?.style || 'info') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Where</span><select id="wmP">${[['bottom', 'A band at the bottom'], ['top', 'A band at the top'], ['middle', 'A band in the middle'], ['full', 'The whole screen']].map(([k, l]) => `<option value="${k}"${(cur?.pos || 'bottom') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Take it down after, minutes (0 = when cleared)</span><input type="number" id="wmM" min="0" max="10080" value="0"></label><label class="ck" style="align-self:end"><input type="checkbox" id="wmB"${cur?.blink ? ' checked' : ''}>Blink</label></div>
+      ${cur ? '<div class="row"><button type="button" class="btn dan" id="wmC">Take the message down</button></div>' : ''}`,
+      async () => { await api('POST', '/api/message', { wall: U.wallId || 'main', text: $('#wmT').value, style: $('#wmS').value, pos: $('#wmP').value, blink: $('#wmB').checked, minutes: +$('#wmM').value || 0 }); toast('Message on the wall'); }, cur ? 'Update' : 'Show it');
+    $('#wmS').onchange = e => { if (e.target.value === 'emergency') $('#wmB').checked = true; };
+    const c = $('#wmC'); if (c) c.onclick = async () => { try { await api('DELETE', '/api/message?wall=' + encodeURIComponent(U.wallId || 'main')); $('#modalRoot').innerHTML = ''; toast('Message taken down'); } catch (e) { fail(e); } };
+  },
   forgetout: async () => { try { const r = await api('POST', '/api/displays/forget'); toast(`Forgot ${r.forgot.length} display${r.forgot.length === 1 ? '' : 's'}`); await reload(); } catch (e) { fail(e); } },
   mainton: async () => { try { await api('PUT', '/api/maintenance', { minutes: +($('#mtM').value || 60) }); toast('Maintenance on'); } catch (e) { fail(e); } },
   maintoff: async () => { try { await api('PUT', '/api/maintenance', { minutes: 0 }); toast('Maintenance ended'); } catch (e) { fail(e); } },
@@ -1115,7 +1129,9 @@ function srcFields(t, s = {}) {
     <span class="muted" style="font-size:12.5px">${wins.length ? 'Pick from the windows open on the controller, or type part of a title.' : 'The engine has not reported any open windows yet.'} A window keeps updating even when the wall covers it, but not while it is minimised. A monitor that is part of the wall would show the wall itself.</span>`;
   }
   if (t === 'clock') return `<div class="g2"><label class="f"><span>Shows</span><select id="fCs">${[['time', 'Time'], ['seconds', 'Time with seconds'], ['datetime', 'Time and date'], ['date', 'Date']].map(([k, l]) => `<option value="${k}"${(s.addr || 'time') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><span></span>${colours(s)}</div><span class="muted" style="font-size:12.5px">Uses the controller's clock and time zone.</span>`;
-  if (t === 'ticker') return `<label class="f"><span>Text</span><textarea id="fA" rows="3" placeholder="Welcome to Hipersign · Safety first · Visitors please sign in at reception">${v('addr')}</textarea></label><div class="g2"><label class="f"><span>Speed, pixels per second</span><input type="number" id="fSp" min="20" max="2000" value="${s.speed ?? 160}"></label><span></span>${colours(s)}</div>`;
+  if (t === 'ticker') return `<label class="f"><span>Text${s.feed ? ' (comes from the news feed below)' : ''}</span><textarea id="fA" rows="3" placeholder="Welcome to Hipersign · Safety first · Visitors please sign in at reception"${s.feed ? ' disabled' : ''}>${s.feed ? '' : v('addr')}</textarea></label>
+  <div class="row"><label class="f" style="flex:1"><span>Or headlines from a news feed (RSS or Atom address)</span><input type="url" id="fFd" value="${esc(s.feed || '')}" placeholder="https://feeds.bbci.co.uk/news/world/rss.xml"></label><label class="f" style="width:130px"><span>Read every, min</span><input type="number" id="fFm" min="1" max="1440" value="${s.feedMin || 10}"></label><button type="button" class="btn" id="fFt" style="align-self:end">Try</button></div>
+  <span class="muted small" id="fFs">${esc(s.feedStatus || 'Control systems can also set the text: POST /api/sources/{id}/text, or TEXT <name> "…" over Telnet.')}</span><div class="g2"><label class="f"><span>Speed, pixels per second</span><input type="number" id="fSp" min="20" max="2000" value="${s.speed ?? 160}"></label><span></span>${colours(s)}</div>`;
   if (t === 'cycle') { const items = s.items || []; const opts = D.sources.filter(x => x.type !== 'cycle' && x.id !== s.id); return `<label class="f"><span>Seconds per source</span><input type="number" id="fIv" min="3" max="3600" value="${s.interval ?? 10}"></label><div class="glist" id="fIt">${opts.map(x => `<label class="ck"><input type="checkbox" data-cy="${esc(x.id)}"${items.includes(x.id) ? ' checked' : ''}><span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>${esc(x.name)}</label>`).join('')}</div><span class="muted" style="font-size:12.5px">One window shows these sources in turn. All of them keep running, so each switch is instant.</span>`; }
   if (t === 'media') return `<p class="muted" style="margin:0">${esc(s.fmt || 'Video')}. You can rename it.</p>
     <label class="f"><span>When the video ends</span><select id="fLp"><option value="1"${s.loop === false ? '' : ' selected'}>Play it again from the start (loop)</option><option value="0"${s.loop === false ? ' selected' : ''}>Stop and keep showing the last picture</option></select></label>
@@ -1132,12 +1148,16 @@ function srcModal(s) {
   modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)'], ['desktop', 'This PC: an application window or monitor']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
     const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : ($('#fDg').checked ? 'wgc:' : 'window:') + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
+      feed: $('#fFd') ? $('#fFd').value.trim() : undefined, feedMin: +($('#fFm')?.value || 10),
       color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, loop: $('#fLp') ? $('#fLp').value === '1' : (s ? s.loop !== false : true), reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
   }, edit ? 'Save' : 'Add source');
-  const wire = () => { const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDgL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
+  const wire = () => {
+    const ft2 = $('#fFt'); if (ft2) ft2.onclick = async () => { $('#fFs').textContent = 'Reading…'; try { const r = await api('POST', '/api/feed/test', { url: $('#fFd').value.trim() }); $('#fFs').textContent = `${r.count} headlines: ${r.text}`; } catch (e) { $('#fFs').textContent = e.message; } };
+    const fd = $('#fFd'); if (fd) fd.oninput = () => { $('#fA').disabled = !!fd.value.trim(); };
+    const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDgL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
   const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); wire(); };
   wire();
 }
@@ -2149,6 +2169,7 @@ function alarmModal(r) {
     <h3 style="margin:4px 0 0">What happens</h3>
     <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${(D.allLayouts || D.layouts).map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${(D.walls || []).length > 1 ? esc(wallOfLay(l)?.name || '') + ': ' : ''}${esc(l.name)}</option>`).join('')}</select></label>
     <div class="f rights"><span>Outline these sources in blinking red</span><div class="glist">${sources.map(s => `<label class="ck"><input type="checkbox" data-hl="${esc(s.id)}"${r.highlight?.includes(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('')}</div></div>
+    <label class="f"><span>Emergency message across the wall while the alarm is on (optional)</span><input type="text" id="arM" maxlength="300" value="${esc(r.message || '')}" placeholder="Fire alarm: leave the building by the nearest exit"></label>
     <label class="f"><span>Control commands to run, one per line (optional)</span><textarea id="arC" rows="3" placeholder='PTZ "Gate camera" PRESET Gate&#10;AUDIO VOLUME 80'>${esc((r.commands || []).join('\n'))}</textarea></label>
     <div class="row" style="flex-wrap:wrap;gap:14px"><label class="ck"><input type="checkbox" id="arSo"${r.screensOn ? ' checked' : ''}>Switch the screens on</label><label class="ck"><input type="checkbox" id="arNo"${r.notify ? ' checked' : ''}>Send the alert email and webhook</label><label class="ck"><input type="checkbox" id="arOn"${r.on ? ' checked' : ''}>Rule switched on</label></div>
     <h3 style="margin:4px 0 0">Ends</h3>
@@ -2158,7 +2179,7 @@ function alarmModal(r) {
     async () => {
       await api('POST', '/api/alarms', { id: r.id, name: $('#arN').value, trigger: $('#arT').value, source: $('#arS').value || null, layout: $('#arL').value || null,
         highlight: $$('[data-hl]').filter(c => c.checked).map(c => c.dataset.hl), commands: $('#arC').value.split('\n').map(x => x.trim()).filter(Boolean),
-        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked, secs: +$('#arSe').value || 10 });
+        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked, secs: +$('#arSe').value || 10, message: $('#arM').value });
       toast(ed ? 'Saved' : 'Alarm rule added');
     }, ed ? 'Save' : 'Add rule');
   const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !(t.startsWith('signal') || t === 'frozen' || t === 'black'); $('#arSs').hidden = !(t === 'frozen' || t === 'black'); $('#arBw').hidden = !(t === 'signal-lost' || t === 'frozen' || t === 'black' || t === 'display-lost'); };
