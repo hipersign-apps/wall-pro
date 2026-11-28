@@ -20,8 +20,8 @@ public static class Helper
 
     public static int Main(string[] args)
     {
-        if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("The helper runs on Windows only."); return 1; }
-        if (args.Contains("--console")) { Run(CancellationToken.None).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--console")) { Run(CancellationToken.None).GetAwaiter().GetResult(); return 0; }   // also for tests on Linux
+        if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("The helper service runs on Windows only."); return 1; }
         System.ServiceProcess.ServiceBase.Run(new Svc());
         return 0;
     }
@@ -38,7 +38,6 @@ public static class Helper
     static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Hipersign", "WallPro", "edid");
     static void Log(string s) { try { Directory.CreateDirectory(DataDir); File.AppendAllText(Path.Combine(DataDir, "helper.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {s}\r\n"); } catch { } }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     static async Task Run(CancellationToken ct)
     {
         Log("Helper started");
@@ -47,6 +46,7 @@ public static class Helper
             NamedPipeServerStream pipe;
             try
             {
+                if (!OperatingSystem.IsWindows()) { pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous); goto made; }
                 var sec = new PipeSecurity();
                 sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
                 sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -55,6 +55,7 @@ public static class Helper
                 // Only programs on this PC: deny network logons.
                 sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
                 pipe = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, sec);
+                made:;
             }
             catch (Exception e) { Log("Pipe: " + e.Message); await Task.Delay(5000, ct).ContinueWith(_ => { }); continue; }
             try { await pipe.WaitForConnectionAsync(ct); } catch { pipe.Dispose(); break; }
@@ -64,7 +65,7 @@ public static class Helper
                 {
                     try
                     {
-                        using var r = new StreamReader(pipe); using var w = new StreamWriter(pipe) { AutoFlush = true };
+                        using var r = new StreamReader(pipe, leaveOpen: true); using var w = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                         string? line;
                         while ((line = await r.ReadLineAsync()) != null)
                         {
@@ -74,7 +75,7 @@ public static class Helper
                             await w.WriteLineAsync(res!.ToJsonString());
                         }
                     }
-                    catch { }
+                    catch (Exception e) { Log("Connection: " + e.GetType().Name + ": " + e.Message); }
                 }
             });
         }
@@ -301,13 +302,14 @@ public static class HelperClient
 {
     public static async Task<JsonObject> Call(object request, int timeoutMs = 8000)
     {
-        if (!OperatingSystem.IsWindows()) return new JsonObject { ["error"] = "EDID settings need Windows.", ["noHelper"] = true };
+        if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("WALLPRO_HELPER_TEST") != "1") return new JsonObject { ["error"] = "EDID settings need Windows.", ["noHelper"] = true };
         try
         {
             using var cts = new CancellationTokenSource(timeoutMs);
             using var p = new NamedPipeClientStream(".", Helper.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await p.ConnectAsync(Math.Min(2000, timeoutMs), cts.Token);
-            using var w = new StreamWriter(p) { AutoFlush = true }; using var r = new StreamReader(p);
+            // leaveOpen: disposing the reader must not close the pipe before the writer is disposed.
+            using var w = new StreamWriter(p, leaveOpen: true) { AutoFlush = true }; using var r = new StreamReader(p, leaveOpen: true);
             await w.WriteLineAsync(JsonSerializer.Serialize(request));
             var line = await r.ReadLineAsync(cts.Token);
             return JsonNode.Parse(line ?? "{}")!.AsObject();
