@@ -649,7 +649,8 @@ public class Scheduler : BackgroundService
             // 1.1: note when maintenance starts and ends.
             var m = MaintenanceNow(_store);
             if (m != _maintWas) { _store.Log(Actor.System, "Maintenance", m != null ? "Maintenance started: " + m + " (alerts and signal alarms are held)" : "Maintenance ended"); _maintWas = m; _store.Done("settings"); }
-            foreach (var s in _store.Schedules.Where(s => s.On && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.Date)).ToList())
+            try { await _sp.GetRequiredService<Recorder>().RunSchedules(now); } catch (Exception e) { _store.Log(Actor.System, "Schedule", "Scheduled recordings: " + e.Message, "Warning"); }
+            foreach (var s in _store.Schedules.Where(s => s.On && s.Action != "record" && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.Date)).ToList())
             {
                 s.LastRun = stamp; _store.SaveSchedule(s);
                 if (s.Days.StartsWith("Date:")) { s.On = false; _store.SaveSchedule(s); }   // a one-day schedule is done

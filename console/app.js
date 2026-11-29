@@ -880,10 +880,11 @@ const ACT = {
   recnew: () => recModal(),
   recstop: async id => { try { await api('POST', `/api/recordings/${encodeURIComponent(id)}/stop`); toast('Recording stopped'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recplay: id => recPlay(id),
+  reckeep: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; try { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { keep: !r.keep }); toast(r.keep ? 'The clean-up rules may delete it' : 'Kept: never deleted automatically'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recdl: id => recDownload(id),
   recren: id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; modal('Rename recording', `<label class="f"><span>Name</span><input type="text" id="rnN" maxlength="80" value="${esc(r.name)}"></label>`, async () => { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { name: $('#rnN').value }); loadRecordings(); }); },
   recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !confirm(`Delete the recording "${r.name}" and its video files? This cannot be undone.`)) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
-  recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
   wallmsg: () => {
@@ -1201,7 +1202,33 @@ function daysVal(p) {
   if (k === 'date') return 'Date:' + $('#' + p + 'Dt').value;
   return k;
 }
-const schedWhat = s => ({ 'screens-on': 'Turn screens on', 'screens-off': 'Turn screens off', restart: 'Restart the controller', shutdown: 'Shut down the controller', command: 'Command: ' + (s.cmd || '') })[s.action] || ('Layout: ' + (lay(s.lay)?.name || 'Deleted'));
+const schedWhat = s => s.action === 'record' ? `Record ${recTargetName(s.rec)} for ${fmtMin(s.recMin)}` : ({ 'screens-on': 'Turn screens on', 'screens-off': 'Turn screens off', restart: 'Restart the controller', shutdown: 'Shut down the controller', command: 'Command: ' + (s.cmd || '') })[s.action] || ('Layout: ' + (lay(s.lay)?.name || 'Deleted'));
+const fmtMin = m => m >= 60 ? (m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`) : `${m} min`;
+// 1.3: what a schedule records, as one choice: a whole wall, one display of a wall, or a source.
+function recTargets() {
+  const walls = (D.walls || []).length ? D.walls : [{ ...D.wall, id: 'main' }], many = walls.length > 1, out = [];
+  for (const w of walls) {
+    out.push([`wall:${w.id}`, 'Whole wall' + (many ? ': ' + w.name : '')]);
+    const cols = w.cols || 1, rows = w.rows || 1;
+    if (cols * rows > 1) for (let i = 0; i < cols * rows; i++) out.push([`region:${w.id}:${i % cols}:${Math.floor(i / cols)}:${cols}:${rows}`, `Display ${i + 1}${many ? ' of ' + w.name : ''}`]);
+  }
+  for (const x of D.sources.filter(x => !['share', 'welcome'].includes(x.type))) out.push([`source:${x.id}`, 'Source: ' + x.name]);
+  return out;
+}
+function recTargetVal(v) {
+  const [k, a, c, r, cols, rows] = v.split(':');
+  if (k === 'source') return { kind: 'source', source: a };
+  if (k === 'region') return { kind: 'region', wall: a, x: c / cols, y: r / rows, w: 1 / cols, h: 1 / rows };
+  return { kind: 'wall', wall: a };
+}
+function recTargetName(t) {
+  if (!t) return '?';
+  if (t.kind === 'source') return src(t.source)?.name || 'a removed source';
+  const w = recWall(t.wall || 'main'), many = (D.walls || []).length > 1;
+  if (t.kind === 'wall') return 'the whole wall' + (many ? ' ' + w.name : '');
+  const cols = w.cols || 1, n = Math.round(t.y * (w.rows || 1)) * cols + Math.round(t.x * cols) + 1;
+  return Math.abs(t.w - 1 / cols) < 0.01 ? `display ${n}${many ? ' of ' + w.name : ''}` : 'part of ' + w.name;
+}
 function layCards() {
   const ed = can(2), adm = can(3);
   const card = l => `<article class="panel card"><h3 class="lh">${favBtn(l.id)}<span class="ln">${esc(l.name)}</span> ${l.locked ? '<span class="pill" title="Only administrators can change it">🔒 Locked</span>' : ''} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows${l.folder ? ' · 📁 ' + esc(l.folder) : ''}</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">${l.locked && !adm ? 'Open' : 'Edit'}</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall || l.locked ? ` disabled title="${l.locked ? 'Locked' : 'On the wall'}"` : ''}>Delete</button><details class="more"><summary class="btn sm" aria-label="More for ${esc(l.name)}">⋯</summary><div class="menu">${!l.locked || adm ? `<button data-act="foldlay" data-id="${esc(l.id)}">Move to folder…</button>` : ''}<button data-act="explay" data-id="${esc(l.id)}">Export…</button>${adm ? `<button data-act="locklay" data-id="${esc(l.id)}" data-on="${l.locked ? '0' : '1'}">${l.locked ? 'Unlock' : 'Lock (only administrators can change it)'}</button>` : ''}</div></details>` : ''}</div></article>`;
@@ -1222,7 +1249,7 @@ function renderLayouts(v) {
   <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
   <div class="sec"><h2>Schedules</h2><p class="muted" style="margin:-4px 0 10px">Schedules run on the controller itself, even when no browser is open, using the controller clock.</p>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>Days</th><th>Does</th><th>Enabled</th><th></th></tr></thead><tbody>${D.schedules.slice().sort((a, b) => a.time.localeCompare(b.time)).map(s => `<tr><td><b>${esc(s.time)}</b></td><td>${esc(daysText(s.days))}</td><td>${esc(schedWhat(s))}</td><td><label class="sw"><input type="checkbox" data-sch="${esc(s.id)}"${s.on ? ' checked' : ''}${ed ? '' : ' disabled'} aria-label="Enable schedule"></label></td><td class="acts">${ed ? `<button class="btn sm dan" data-act="delsched" data-id="${esc(s.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No schedules yet.</td></tr>'}</tbody></table></div>
-  ${ed ? `<form class="panel" id="schf" style="padding:10px;margin-top:10px;display:grid;gap:8px"><div class="row" style="flex-wrap:wrap"><select id="scL" style="width:auto" aria-label="What to do">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}<option value="!command">Run a control command…</option>${can(3) ? '<option value="!restart">Restart the controller</option><option value="!shutdown">Shut down the controller</option>' : ''}</select><input type="text" id="scC" placeholder="e.g. WEB Dashboard RELOAD" style="width:260px" hidden aria-label="Command">${daysPicker('sc')}<input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></div></form>` : ''}</div>
+  ${ed ? `<form class="panel" id="schf" style="padding:10px;margin-top:10px;display:grid;gap:8px"><div class="row" style="flex-wrap:wrap"><select id="scL" style="width:auto" aria-label="What to do">${D.layouts.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}${(D.screens || []).length ? '<option value="!screens-on">Turn screens on</option><option value="!screens-off">Turn screens off</option>' : ''}<option value="!command">Run a control command…</option><option value="!record">Record…</option>${can(3) ? '<option value="!restart">Restart the controller</option><option value="!shutdown">Shut down the controller</option>' : ''}</select><input type="text" id="scC" placeholder="e.g. WEB Dashboard RELOAD" style="width:260px" hidden aria-label="Command"><span class="row" id="scR" hidden style="gap:6px"><select id="scRk" style="width:auto" aria-label="What to record">${recTargets().map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select><span>for</span><input type="number" id="scRm" value="60" min="1" max="1440" style="width:80px" aria-label="Minutes"><span>min, from</span></span>${daysPicker('sc')}<input type="time" id="scT" value="18:00" style="width:auto" aria-label="Time"><button class="btn pri">Add schedule</button></div></form>` : ''}</div>
   <div class="sec"><h2>Maintenance ${D.maintenance ? '<span class="pill warn">On now</span>' : ''}</h2><p class="muted" style="margin:-4px 0 10px">During maintenance, health alerts (email, webhook, SNMP) are not sent and signal alarms do not start; everything is still written to the event log. Use it for planned work, restarts and updates.</p>
   <div class="panel" style="padding:12px;display:grid;gap:10px">
     <div class="row" style="flex-wrap:wrap">${D.maintenance ? `<b>${esc(D.maintenance)}</b>${ed ? '<button class="btn sm" data-act="maintoff">End maintenance now</button>' : ''}` : (ed ? `<span>Start maintenance now for</span><input type="number" id="mtM" value="60" min="5" max="10080" style="width:90px" aria-label="Minutes"><span>minutes</span><button class="btn sm" data-act="mainton">Start</button>` : '<span class="muted">Not in maintenance.</span>')}${can(3) ? '<span class="sp"></span><button class="btn sm" data-act="power" data-id="restart">Restart the controller…</button><button class="btn sm dan" data-act="power" data-id="shutdown">Shut down…</button>' : ''}</div>
@@ -1236,11 +1263,11 @@ function renderLayouts(v) {
   const ts = $('#tS'); if (ts) ts.onchange = saveTour;
   $$('[data-sch]').forEach(i => i.onchange = () => { const s = D.schedules.find(x => x.id === i.dataset.sch); api('POST', '/api/schedules', { ...s, on: i.checked }).catch(fail); });
   wireDays('sc'); wireDays('mw');
-  const scl = $('#scL'); if (scl) scl.onchange = () => { $('#scC').hidden = scl.value !== '!command'; };
+  const scl = $('#scL'); if (scl) scl.onchange = () => { $('#scC').hidden = scl.value !== '!command'; $('#scR').hidden = scl.value !== '!record'; };
   const f = $('#schf'); if (f) f.onsubmit = e => {
     e.preventDefault(); const v = $('#scL').value;
     if ((v === '!restart' || v === '!shutdown') && !confirm(`The controller will ${v === '!restart' ? 'restart' : 'shut down'} at this time, stopping the wall for a few minutes. Add this schedule?`)) return;
-    api('POST', '/api/schedules', { ...(v.startsWith('!') ? { action: v.slice(1), lay: '' } : { action: 'layout', lay: v }), cmd: $('#scC').value, days: daysVal('sc'), time: $('#scT').value, on: true }).then(() => toast('Schedule added')).catch(fail);
+    api('POST', '/api/schedules', { ...(v.startsWith('!') ? { action: v.slice(1), lay: '' } : { action: 'layout', lay: v }), cmd: $('#scC').value, days: daysVal('sc'), time: $('#scT').value, on: true, ...(v === '!record' ? { rec: recTargetVal($('#scRk').value), recMin: +$('#scRm').value || 60 } : {}) }).then(() => toast('Schedule added')).catch(fail);
   };
   const mwf = $('#mwf'); if (mwf) mwf.onsubmit = e => {
     e.preventDefault();
@@ -1809,21 +1836,21 @@ function userModal(u) {
   const ed = !!u;
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
-    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u') }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u'), noRecord: !adm && !$('#uRec').checked }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
   wireRights('u');
 }
 function wireRights(p) {
   wirePicker(p + 'S'); wirePicker(p + 'L'); if ($('#' + p + 'W')) wirePicker(p + 'W');
-  const role = $('#' + p + 'R'), show = () => $('#' + p + 'Rb').hidden = role.value === 'Administrator' || role.value === 'API client';
+  const role = $('#' + p + 'R'), show = () => { $('#' + p + 'Rb').hidden = role.value === 'Administrator' || role.value === 'API client'; if ($('#' + p + 'Recw')) $('#' + p + 'Recw').hidden = role.value === 'Administrator'; };
   role.addEventListener('change', show); show();
 }
 function groupModal(g) {
   const ed = !!g;
   modal(ed ? 'Edit ' + g.name : 'Add directory group', `<div class="g2"><label class="f"><span>Group in the directory</span><input type="text" id="gD" value="${esc(g?.directory || '')}" placeholder="VideoWall Operators"></label><label class="f"><span>Name shown here (optional)</span><input type="text" id="gN" value="${esc(g?.name || '')}"></label></div>
-    <label class="f"><span>Role</span><select id="gR">${['Administrator', 'Editor', 'Operator'].map(r => `<option${(g?.role || 'Operator') === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label>${rightsBlock('g', g?.sources ?? null, g?.layouts ?? null, g?.walls ?? null)}
+    <label class="f"><span>Role</span><select id="gR">${['Administrator', 'Editor', 'Operator'].map(r => `<option${(g?.role || 'Operator') === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label>${rightsBlock('g', g?.sources ?? null, g?.layouts ?? null, g?.walls ?? null)}<label class="ck" id="gRecw"><input type="checkbox" id="gRec"${g?.noRecord ? '' : ' checked'}>Members may start recordings</label>
     <p class="muted" style="margin:0;font-size:12.5px">Type the group's name as it appears in Active Directory, or its full distinguished name (CN=…,OU=…,DC=…). Groups inside groups count too.</p>`,
-    async () => { const adm = $('#gR').value === 'Administrator'; await api('POST', '/api/groups', { id: g?.id, directory: $('#gD').value, name: $('#gN').value, role: $('#gR').value, sources: adm ? null : pickerVal('gS'), layouts: adm ? null : pickerVal('gL'), walls: adm ? null : wallsVal('g') }); toast(ed ? 'Saved' : 'Group added'); }, ed ? 'Save' : 'Add group');
+    async () => { const adm = $('#gR').value === 'Administrator'; await api('POST', '/api/groups', { id: g?.id, directory: $('#gD').value, name: $('#gN').value, role: $('#gR').value, sources: adm ? null : pickerVal('gS'), layouts: adm ? null : pickerVal('gL'), walls: adm ? null : wallsVal('g'), noRecord: !adm && !$('#gRec').checked }); toast(ed ? 'Saved' : 'Group added'); }, ed ? 'Save' : 'Add group');
   wireRights('g');
 }
 
@@ -1832,7 +1859,7 @@ let LOGS = [];
 async function renderLogs(v) {
   if (!$('#lb')) {
     v.innerHTML = `<div class="pghead"><div><h1>Event log</h1><p>Every change by people, schedules, control systems and the system itself</p></div><button class="btn" data-act="csv">Download CSV</button></div>
-    <div class="row" style="margin-bottom:10px"><input type="search" id="lq" placeholder="Search events or users" style="max-width:280px" value="${esc(U.logQ)}" aria-label="Search log"><select id="lc" style="width:auto" aria-label="Category">${['All', 'Layout', 'Window', 'Source', 'Schedule', 'User', 'Display', 'Audio', 'Engine', 'System'].map(c => `<option${c === U.logCat ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="row" style="margin-bottom:10px"><input type="search" id="lq" placeholder="Search events or users" style="max-width:280px" value="${esc(U.logQ)}" aria-label="Search log"><select id="lc" style="width:auto" aria-label="Category">${['All', 'Layout', 'Window', 'Source', 'Schedule', 'Recording', 'Alarm', 'User', 'Display', 'Audio', 'Engine', 'System'].map(c => `<option${c === U.logCat ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="panel scroll"><table class="stack"><thead><tr><th>Time</th><th>User</th><th>Category</th><th>Event</th><th>Result</th></tr></thead><tbody id="lb"></tbody></table></div>`;
     let t; $('#lq').oninput = e => { U.logQ = e.target.value; clearTimeout(t); t = setTimeout(() => renderLogs(v), 250); };
     $('#lc').onchange = e => { U.logCat = e.target.value; renderLogs(v); };
@@ -2198,6 +2225,8 @@ function alarmModal(r) {
     <label class="f"><span>Put this layout on the wall (the previous one comes back after)</span><select id="arL"><option value="">Keep the wall as it is</option>${(D.allLayouts || D.layouts).map(l => `<option value="${esc(l.id)}"${r.layout === l.id ? ' selected' : ''}>${(D.walls || []).length > 1 ? esc(wallOfLay(l)?.name || '') + ': ' : ''}${esc(l.name)}</option>`).join('')}</select></label>
     <div class="f rights"><span>Outline these sources in blinking red</span><div class="glist">${sources.map(s => `<label class="ck"><input type="checkbox" data-hl="${esc(s.id)}"${r.highlight?.includes(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('')}</div></div>
     <label class="f"><span>Emergency message across the wall while the alarm is on (optional)</span><input type="text" id="arM" maxlength="300" value="${esc(r.message || '')}" placeholder="Fire alarm: leave the building by the nearest exit"></label>
+    <div class="g2"><label class="f"><span>Record while the alarm is on</span><select id="arR"><option value="">No</option><option value="wall"${r.record === 'wall' ? ' selected' : ''}>The wall (the wall of the alarm layout)</option><option value="source"${r.record === 'source' ? ' selected' : ''}>The watched source</option></select></label>
+    <label class="f"><span>For how long</span><select id="arRm">${[[0, 'Until the alarm is cleared (at most 2 hours)'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']].map(([m, l]) => `<option value="${m}"${(r.recordMin || 0) === m ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="f"><span>Control commands to run, one per line (optional)</span><textarea id="arC" rows="3" placeholder='PTZ "Gate camera" PRESET Gate&#10;AUDIO VOLUME 80'>${esc((r.commands || []).join('\n'))}</textarea></label>
     <div class="row" style="flex-wrap:wrap;gap:14px"><label class="ck"><input type="checkbox" id="arSo"${r.screensOn ? ' checked' : ''}>Switch the screens on</label><label class="ck"><input type="checkbox" id="arNo"${r.notify ? ' checked' : ''}>Send the alert email and webhook</label><label class="ck"><input type="checkbox" id="arOn"${r.on ? ' checked' : ''}>Rule switched on</label></div>
     <h3 style="margin:4px 0 0">Ends</h3>
@@ -2207,10 +2236,10 @@ function alarmModal(r) {
     async () => {
       await api('POST', '/api/alarms', { id: r.id, name: $('#arN').value, trigger: $('#arT').value, source: $('#arS').value || null, layout: $('#arL').value || null,
         highlight: $$('[data-hl]').filter(c => c.checked).map(c => c.dataset.hl), commands: $('#arC').value.split('\n').map(x => x.trim()).filter(Boolean),
-        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked, secs: +$('#arSe').value || 10, message: $('#arM').value });
+        screensOn: $('#arSo').checked, notify: $('#arNo').checked, on: $('#arOn').checked, clearAfterSec: +$('#arCa').value || 0, priority: +$('#arP').value || 1, clearOnBack: $('#arB').checked, secs: +$('#arSe').value || 10, message: $('#arM').value, record: $('#arR').value, recordMin: +$('#arRm').value || 0 });
       toast(ed ? 'Saved' : 'Alarm rule added');
     }, ed ? 'Save' : 'Add rule');
-  const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !(t.startsWith('signal') || t === 'frozen' || t === 'black'); $('#arSs').hidden = !(t === 'frozen' || t === 'black'); $('#arBw').hidden = !(t === 'signal-lost' || t === 'frozen' || t === 'black' || t === 'display-lost'); };
+  const sync = () => { const t = $('#arT').value; const srcT = t.startsWith('signal') || t === 'frozen' || t === 'black'; $('#arR').querySelector('[value=source]').disabled = !srcT; if (!srcT && $('#arR').value === 'source') $('#arR').value = 'wall'; $('#arSw').hidden = !(t.startsWith('signal') || t === 'frozen' || t === 'black'); $('#arSs').hidden = !(t === 'frozen' || t === 'black'); $('#arBw').hidden = !(t === 'signal-lost' || t === 'frozen' || t === 'black' || t === 'display-lost'); };
   $('#arT').onchange = sync; sync();
 }
 
@@ -2229,7 +2258,7 @@ async function renderRecordings(v) {
   if (!$('#recB')) {
     v.innerHTML = `<div class="pghead"><div><h1>Recordings</h1><p id="recSum">&nbsp;</p></div><div class="row">
       <a class="btn" href="/api/snapshot.png${U.wallId && U.wallId !== 'main' ? '?wall=' + encodeURIComponent(U.wallId) : ''}" download title="A full-quality picture of what the wall shows now">Picture of the wall (PNG)</a>
-      ${can(1) ? '<button class="btn pri" data-act="recnew">Record…</button>' : ''}</div></div>
+      ${can(1) ? '<button class="btn pri" data-act="recnew" id="recNewB">Record…</button>' : ''}</div></div>
       <div id="recLive"></div>
       <div class="panel scroll"><table class="stack"><thead><tr><th>Recording</th><th>What</th><th>Started</th><th>Length</th><th>Size</th><th>By</th><th></th></tr></thead><tbody id="recB"><tr><td colspan="7"><div class="spin"></div></td></tr></tbody></table></div>
       <div id="recSet"></div>`;
@@ -2241,15 +2270,16 @@ async function loadRecordings() {
   try { RECS = await api('GET', '/api/recordings'); } catch (e) { return; }
   if (!$('#recB')) return;
   const st = RECS.storage, list = RECS.recordings, on = list.filter(r => r.state === 'recording');
+  if ($('#recNewB')) $('#recNewB').hidden = !RECS.canRecord;
   $('#recSum').textContent = `${on.length ? on.length + ' recording now · ' : ''}${list.length} recording${list.length === 1 ? '' : 's'} · ${fmtBytes(st.used)} used · ${st.free >= 0 ? fmtBytes(st.free) + ' free' : 'free space unknown'} in ${st.dir}`;
   $('#recLive').innerHTML = on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
-    <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)}${r.trigger !== 'manual' ? ' · started by ' + esc(r.trigger) : ' · started by ' + esc(r.by)}</div>
+    <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)} · started by ${r.trigger === 'manual' ? esc(r.by) : r.trigger === 'alarm' ? 'an alarm' : 'a schedule'}${r.stopAt ? ' · stops at ' + new Date(r.stopAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
     ${r.liveFps != null && r.liveFps < r.fps * 0.8 ? `<div class="twarn">Recording at ${r.liveFps} frames a second instead of ${r.fps}: the controller is too busy. Record a smaller part, fewer frames a second, or fewer recordings at once.</div>` : ''}</div>
     ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join('');
   const done = list.filter(r => r.state !== 'recording');
-  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}</td>
+  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}${r.keep ? ' <span class="pill ok" title="Not deleted by the clean-up rules">Kept</span>' : ''}${r.trigger !== 'manual' ? ` <span class="pill">${r.trigger === 'alarm' ? 'Alarm' : 'Schedule'}</span>` : ''}</td>
     <td>${esc(recWhat(r))}</td><td>${esc(fmtTime(r.started))}</td><td>${fmtLen(r.seconds)}</td><td>${fmtBytes(r.bytes)}</td><td>${esc(r.by)}</td>
-    <td class="acts">${r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
+    <td class="acts">${r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="reckeep" data-id="${esc(r.id)}" title="${r.keep ? 'Let the clean-up rules delete it' : 'Never delete it automatically'}">${r.keep ? 'Unkeep' : 'Keep'}</button> <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
     || `<tr><td colspan="7" class="muted">${on.length ? 'Finished recordings appear here.' : 'No recordings yet.'}${can(1) && !list.length ? ' Record the whole wall, part of it or one source; the video is saved as MP4 on this controller.' : ''}</td></tr>`;
   if (can(3) && !$('#recSet').dataset.on) {
     const s = RECS.settings;
@@ -2259,6 +2289,11 @@ async function loadRecordings() {
       <label class="f"><span>Quality</span><select id="rsQ">${[['low', 'Low (smallest files)'], ['standard', 'Standard'], ['high', 'High (sharp text, larger files)']].map(([k, l]) => `<option value="${k}"${s.recordQuality === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Frames per second</span><select id="rsF">${[10, 15, 25, 30, 50, 60].map(f => `<option${s.recordFps === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
       <label class="f"><span>Length of each file, minutes (a power cut loses at most the file being written)</span><input type="number" id="rsP" min="1" max="120" value="${s.recordPieceMin}"></label></div>
+      <h3 style="margin:6px 0 0">Clean-up</h3>
+      <div class="g2"><label class="f"><span>Delete recordings older than, days (0 = never)</span><input type="number" id="rsK" min="0" max="3650" value="${s.recordKeepDays}"></label>
+      <label class="f"><span>Keep the folder under, GB (0 = no limit; the oldest go first)</span><input type="number" id="rsG" min="0" max="100000" value="${s.recordMaxGB}"></label></div>
+      <label class="ck"><input type="checkbox" id="rsR"${s.recordMakeRoom ? ' checked' : ''}>When the drive is nearly full while recording, delete the oldest recordings to make room</label>
+      <p class="muted" style="margin:0;font-size:12.5px">Recordings marked Keep are never deleted by these rules. If the drive still fills up, recordings stop at 500 MB free and an alert is sent.</p>
       <div class="row"><button class="btn" data-act="recset">Save</button><span class="muted" style="font-size:12.5px">About ${fmtBytes(recRate(s.recordQuality, s.recordFps) * 3600)} an hour for a 1080p recording.</span></div></div>`;
   }
 }
@@ -2272,12 +2307,13 @@ function recModal() {
       <div class="recpick" id="rcPick"><img id="rcImg" alt=""><div class="recgrid" id="rcGrid"></div><div class="recbox" id="rcBox"></div></div>
       <div class="g4" style="margin-top:8px">${['X', 'Y', 'Width', 'Height'].map((l, i) => `<label class="f"><span>${l} %</span><input type="number" id="rc${'xywh'[i]}" min="0" max="100" value="${[0, 0, 50, 50][i]}"></label>`).join('')}</div></div>
     <label class="f" id="rcSrc" hidden><span>Source</span><select id="rcS">${sources.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
-    <div class="g2"><label class="f"><span>Name (optional)</span><input type="text" id="rcN" maxlength="80" placeholder="Named after what is recorded"></label>
+    <label class="f"><span>Name (optional)</span><input type="text" id="rcN" maxlength="80" placeholder="Named after what is recorded"></label>
+    <div class="g2"><label class="f"><span>Stop after</span><select id="rcM">${[[0, 'Until someone stops it'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '24 hours']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select></label>
     <label class="f"><span>Quality</span><select id="rcQ">${[['low', 'Low'], ['standard', 'Standard'], ['high', 'High']].map(([k, l]) => `<option value="${k}"${(RECS?.settings.recordQuality || 'standard') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    <p class="muted" style="margin:0;font-size:12.5px">The recording runs on the controller until someone stops it, also when nobody has this page open.</p>`,
+    <p class="muted" style="margin:0;font-size:12.5px">The recording runs on the controller, also when nobody has this page open.</p>`,
     async () => {
       const k = $('#rcK .on').dataset.k, num = id => Math.max(0, Math.min(100, +$('#' + id).value || 0)) / 100;
-      const r = await api('POST', '/api/recordings', { kind: k, wall: $('#rcW')?.value || U.wallId || 'main', source: $('#rcS').value, x: num('rcx'), y: num('rcy'), w: num('rcw'), h: num('rch'), name: $('#rcN').value.trim() || null, quality: $('#rcQ').value });
+      const r = await api('POST', '/api/recordings', { kind: k, wall: $('#rcW')?.value || U.wallId || 'main', source: $('#rcS').value, x: num('rcx'), y: num('rcy'), w: num('rcw'), h: num('rch'), name: $('#rcN').value.trim() || null, quality: $('#rcQ').value, minutes: +$('#rcM').value || null });
       toast('Recording: ' + r.name);
       if (U.page !== 'recordings') { location.hash = 'recordings'; }
       else loadRecordings();

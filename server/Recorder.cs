@@ -33,13 +33,145 @@ public class Recorder
         _link.RecordingStatus += OnStatus;
         _link.HelloReceived += () => _connectedSince = DateTime.UtcNow;
         _link.StatusChanged += () => { if (!_link.Connected) { _connectedSince = DateTime.MaxValue; _live.Clear(); } };
+        _timer = new Timer(_ => { try { Tick(); } catch { } }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(15));
+    }
+    readonly Timer _timer;
+    DateTime _lastClean = DateTime.MinValue;
+    int _ticking;
+
+    /// <summary>Every 15 s: stop recordings whose time is up, and keep the recordings drive from filling up.</summary>
+    public void Tick(bool cleanNow = false)
+    {
+        if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
+        try
+        {
+            var now = DateTime.UtcNow;
+            foreach (var r in _store.Recordings.Where(r => r.State == "recording" && r.StopAt is DateTime t && t <= now).ToList())
+                Stop(Actor.System, r, r.Trigger == "manual" ? " (time is up)" : $" ({r.Trigger} time is up)");
+            if (cleanNow || now - _lastClean > TimeSpan.FromMinutes(10)) { _lastClean = now; Clean(); }
+            CheckSpace();
+        }
+        finally { Interlocked.Exchange(ref _ticking, 0); }
     }
 
-    public record StartRequest(string? Kind, string? Source, string? Wall, double? X, double? Y, double? W, double? H, string? Name, int? Fps, string? Quality);
+    /// <summary>Clean-up rules for finished recordings that are not marked Keep: older than RecordKeepDays, then the
+    /// oldest while the folder is over RecordMaxGB.</summary>
+    public int Clean()
+    {
+        var st = _store.Settings; int n = 0;
+        var done = _store.Recordings.Where(r => r.State != "recording" && !r.Keep).OrderBy(r => r.Started).ToList();
+        if (st.RecordKeepDays > 0)
+            foreach (var r in done.Where(r => (r.Ended ?? r.Started) < DateTime.UtcNow.AddDays(-st.RecordKeepDays)).ToList())
+            { Remove(r, $"older than {st.RecordKeepDays} days"); done.Remove(r); n++; }
+        if (st.RecordMaxGB > 0)
+        {
+            long limit = st.RecordMaxGB * 1024L * 1024 * 1024;
+            long used = _store.Recordings.Sum(r => Files(r).Sum(f => f.Length));
+            foreach (var r in done.ToList())
+            {
+                if (used <= limit) break;
+                used -= Files(r).Sum(f => f.Length);
+                Remove(r, $"the recordings folder was over {st.RecordMaxGB} GB"); n++;
+            }
+        }
+        return n;
+    }
+
+    /// <summary>Low space on the recordings drive while recording: make room (oldest first) if allowed; below 500 MB
+    /// stop the recordings so the drive does not fill up; tell the alerts either way.</summary>
+    void CheckSpace()
+    {
+        var running = _store.Recordings.Where(r => r.State == "recording").ToList();
+        if (running.Count == 0) { _store.RecordProblem = null; return; }
+        var dir = _store.RecordDir;
+        var free = FreeBytes(dir);
+        if (free < 0 || free >= 1L * 1024 * 1024 * 1024) { _store.RecordProblem = null; return; }
+        if (_store.Settings.RecordMakeRoom)
+            foreach (var r in _store.Recordings.Where(r => r.State != "recording" && !r.Keep).OrderBy(r => r.Started).ToList())
+            {
+                Remove(r, "the recordings drive was nearly full");
+                free = FreeBytes(dir);
+                if (free >= 4L * 1024 * 1024 * 1024) break;
+            }
+        if (free >= 1L * 1024 * 1024 * 1024) { _store.RecordProblem = null; return; }
+        if (free < 500L * 1024 * 1024)
+        {
+            foreach (var r in running) { _link.Send(new { type = "rec-stop", id = r.Id }); Finish(r, "The recordings drive is full."); }
+            _store.RecordProblem = $"Recording stopped: the drive of {dir} is full";
+            _store.Log(Actor.System, "Recording", $"Stopped {running.Count} recording(s): the drive of {dir} is full", "Warning");
+        }
+        else _store.RecordProblem = $"Less than 1 GB free on the drive of {dir}; recordings will stop at 500 MB";
+    }
+
+    void Remove(Recording r, string why)
+    {
+        foreach (var f in Files(r)) { try { f.Delete(); } catch { } }
+        _store.DeleteRecording(r.Id);
+        _store.Log(Actor.System, "Recording", $"Deleted recording \"{r.Name}\": {why}");
+    }
+
+    /// <summary>An alarm cleared: stop the recordings it started that run "until cleared".</summary>
+    public void AlarmCleared(AlarmRule rule)
+    {
+        if (rule.RecordMin > 0) return;   // a fixed time runs to its end
+        foreach (var r in _store.Recordings.Where(r => r.State == "recording" && r.Alarm == rule.Id).ToList())
+            Stop(Actor.System, r, " (alarm cleared)");
+    }
+
+    /// <summary>Scheduled recordings: one whose window (start time to start + RecMin) is open now and that has no
+    /// recording from this window yet is started for the time left, so a controller that was off at the start time
+    /// catches up when it comes back. Called by the scheduler every 15 s.</summary>
+    public async Task RunSchedules(DateTime nowLocal)
+    {
+        if (!_link.Connected || DateTime.UtcNow - _connectedSince < TimeSpan.FromSeconds(10)) return;
+        foreach (var s in _store.Schedules.Where(s => s.On && s.Action == "record" && s.Rec != null).ToList())
+        {
+            if (!TimeSpan.TryParse(s.Time, out var at)) continue;
+            var mins = Math.Clamp(s.RecMin, 1, 24 * 60);
+            foreach (var day in new[] { nowLocal.Date, nowLocal.Date.AddDays(-1) })
+            {
+                if (!Scheduler.DayMatches(s.Days, day)) continue;
+                var start = day + at; var end = start.AddMinutes(mins);
+                if (nowLocal < start || nowLocal >= end) continue;
+                var startUtc = start.ToUniversalTime();
+                if (_store.Recordings.Any(r => r.Sched == s.Id && r.Started >= startUtc.AddMinutes(-1))) break;   // this window has one
+                var left = (int)Math.Ceiling((end - nowLocal).TotalMinutes);
+                var who = new Actor("schedule", "Schedule", Roles.Admin);
+                var (rec, err) = await Start(who, From(s.Rec!, left), "schedule", null, s.Id);
+                if (rec != null) { _store.Log(who, "Schedule", $"Started recording \"{rec.Name}\" for {left} min ({s.Days} {s.Time})"); }
+                else
+                {
+                    _store.Log(who, "Schedule", $"Could not start the scheduled recording ({s.Days} {s.Time}): {err}", "Warning");
+                    // Do not retry every 15 s: mark this window as tried with a failed entry.
+                    _store.SaveRecording(new Recording { Id = Store.NewId("r"), Name = s.Rec!.Name ?? "Scheduled recording", Kind = s.Rec.Kind, Src = s.Rec.Source, Wall = s.Rec.Wall ?? "main",
+                        Started = DateTime.UtcNow, Ended = DateTime.UtcNow, By = "Schedule", State = "failed", Error = err, Trigger = "schedule", Sched = s.Id, Dir = _store.RecordDir });
+                }
+                break;
+            }
+        }
+    }
+
+    /// <summary>An alarm went on: record what the rule asks for. "Until cleared" stops at the latest after 2 hours.</summary>
+    public async Task AlarmRaised(AlarmRule rule, string? sourceId, string? wallId)
+    {
+        if (string.IsNullOrEmpty(rule.Record)) return;
+        if (_store.Recordings.Any(r => r.State == "recording" && r.Alarm == rule.Id)) return;   // already recording this alarm
+        var src = rule.Record == "source" ? (sourceId ?? rule.Source) : null;
+        var kind = src != null ? "source" : "wall";
+        var q = new StartRequest(kind, src, wallId, null, null, null, null, "Alarm: " + rule.Name, null, null, rule.RecordMin > 0 ? rule.RecordMin : 120);
+        var (rec, err) = await Start(Actor.System, q, "alarm", rule.Id);
+        if (rec == null) _store.Log(Actor.System, "Recording", $"Alarm \"{rule.Name}\" could not start recording: {err}", "Warning");
+    }
+
+    /// <summary>Minutes: stop by itself after this long (null or 0 = until someone stops it).</summary>
+    public record StartRequest(string? Kind, string? Source, string? Wall, double? X, double? Y, double? W, double? H, string? Name, int? Fps, string? Quality, int? Minutes = null);
+
+    public static StartRequest From(RecordWhat w, int minutes) => new(w.Kind, w.Source, w.Wall, w.X, w.Y, w.W, w.H, w.Name, null, null, minutes);
 
     /// <summary>Starts a recording. Returns it, or an error for the person who asked.</summary>
-    public async Task<(Recording? rec, string? error)> Start(Actor who, StartRequest q, string trigger = "manual")
+    public async Task<(Recording? rec, string? error)> Start(Actor who, StartRequest q, string trigger = "manual", string? alarm = null, string? sched = null)
     {
+        if (!who.CanRecord) return (null, "You may not start recordings.");
         if (!_link.Connected) return (null, "The wall engine is not running.");
         var kind = (q.Kind ?? "wall").ToLowerInvariant();
         if (kind is not ("wall" or "region" or "source")) return (null, "Record a wall, a region of a wall or a source.");
@@ -47,7 +179,8 @@ public class Recorder
         var r = new Recording
         {
             Id = Store.NewId("r"), Kind = kind, Started = DateTime.UtcNow, By = who.Name, Trigger = trigger,
-            Fps = Math.Clamp(q.Fps ?? st.RecordFps, 1, 60),
+            Fps = Math.Clamp(q.Fps ?? st.RecordFps, 1, 60), Alarm = alarm, Sched = sched,
+            StopAt = q.Minutes is int mins && mins > 0 ? DateTime.UtcNow.AddMinutes(Math.Min(mins, 7 * 24 * 60)) : null,
         };
         Source? src = null;
         if (kind == "source")
@@ -134,7 +267,7 @@ public class Recorder
         return new
         {
             r.Id, r.Name, r.Kind, r.Src, r.Wall, r.X, r.Y, r.W, r.H, r.Width, r.Height, r.Fps, r.Started, r.Ended, r.By, r.State, r.Error,
-            r.Encoder, r.Trigger, frames,
+            r.Encoder, r.Trigger, frames, r.StopAt, r.Keep, r.Alarm, r.Sched,
             // The frame rate actually reached by the running part (the controller may be too busy for the asked rate).
             liveFps = r.State == "recording" && live.secs >= 3 ? Math.Round(live.frames / (double)live.secs, 1) : (double?)null,
             seconds = (int)Math.Max(0, (end - r.Started).TotalSeconds),

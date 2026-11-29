@@ -75,6 +75,13 @@ public class Alarms : BackgroundService
             Task.Run(() => { try { var r = cmds.Run(c, Actor.System); _log.LogInformation("Alarm {Name} ran {Cmd}: {Reply}", rule.Name, c, r); } catch (Exception e) { _log.LogWarning("Alarm command {Cmd}: {Msg}", c, e.Message); } });
         if (rule.Notify) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", rule.Name, false, reason, DateTime.UtcNow));
         if (rule.Message is { Length: > 0 } m) WallMessages.Set(_store, Actor.System, _store.Layouts.FirstOrDefault(l => l.Id == rule.Layout)?.WallId, m, "emergency", "middle", true, 0);
+        // 1.3: record while the alarm is on.
+        if (!string.IsNullOrEmpty(rule.Record))
+        {
+            var rec = _sp.GetRequiredService<Recorder>();
+            var wall = _store.Layouts.FirstOrDefault(l => l.Id == rule.Layout)?.WallId;
+            _ = Task.Run(async () => { try { await rec.AlarmRaised(rule, rule.Source, wall); } catch (Exception e) { _log.LogWarning("Alarm recording: {Msg}", e.Message); } });
+        }
         _store.Touch("alarms");
         return a;
     }
@@ -114,6 +121,7 @@ public class Alarms : BackgroundService
         if (rule is { Notify: true }) _sp.GetRequiredService<Alerts>().Notify(new Alerts.AlertEvent("Alarm", a.Name, true, how, DateTime.UtcNow));
         // 1.2: take the alarm's message down, unless someone has put up another one since.
         if (rule?.Message is { Length: > 0 } m && _store.Settings.Messages.Any(x => Store.SameWall(x.Wall, ruleWall) && x.Text == m)) WallMessages.Clear(_store, Actor.System, ruleWall);
+        if (rule != null && !string.IsNullOrEmpty(rule.Record)) _sp.GetRequiredService<Recorder>().AlarmCleared(rule);
         _store.Touch("alarms");
         return true;
     }

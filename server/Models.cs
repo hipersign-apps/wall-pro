@@ -266,6 +266,14 @@ public class Recording
     public string Trigger { get; set; } = "manual";
     /// <summary>The folder it was recorded into (the setting may change later).</summary>
     public string? Dir { get; set; }
+    /// <summary>1.3 step 2: stop by itself at this time (schedules, alarms).</summary>
+    public DateTime? StopAt { get; set; }
+    /// <summary>The alarm rule that started it; stopped when that alarm clears (if StopAt is not set).</summary>
+    public string? Alarm { get; set; }
+    /// <summary>The schedule that started it.</summary>
+    public string? Sched { get; set; }
+    /// <summary>Kept: never deleted by the clean-up rules (evidence).</summary>
+    public bool Keep { get; set; }
 }
 
 public class AlarmRule
@@ -296,6 +304,11 @@ public class AlarmRule
     public bool ClearOnBack { get; set; } = true;
     /// <summary>Higher wins the wall when several alarms are on.</summary>
     public int Priority { get; set; } = 1;
+    /// <summary>1.3: record while the alarm is on: "" (no), wall (the alarm layout's wall, else the main wall),
+    /// source (the source that raised it, for signal triggers). RecordMin: 0 = until it is cleared (at most 2 hours),
+    /// otherwise that many minutes.</summary>
+    public string Record { get; set; } = "";
+    public int RecordMin { get; set; }
 }
 
 public class Schedule
@@ -311,6 +324,23 @@ public class Schedule
     public string Time { get; set; } = "08:00";
     public bool On { get; set; } = true;
     public string? LastRun { get; set; }
+    /// <summary>1.3, Action "record": what to record and for how many minutes.</summary>
+    public RecordWhat? Rec { get; set; }
+    public int RecMin { get; set; } = 60;
+}
+
+/// <summary>1.3: what a schedule or an alarm rule records.</summary>
+public class RecordWhat
+{
+    /// <summary>wall, region or source.</summary>
+    public string Kind { get; set; } = "wall";
+    public string? Source { get; set; }
+    public string? Wall { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; } = 1;
+    public double H { get; set; } = 1;
+    public string? Name { get; set; }
 }
 
 public static class Roles
@@ -346,6 +376,8 @@ public class User
     public DateTime? PwChanged { get; set; }
     /// <summary>1.1: this person's favourite sources and layouts (ids), shown first.</summary>
     public List<string> Favs { get; set; } = new();
+    /// <summary>1.3: may not start recordings (operators and editors; administrators always may).</summary>
+    public bool NoRecord { get; set; }
 }
 
 /// <summary>0.8: a directory (Active Directory / LDAP) group and what its members may do in Wall Pro.</summary>
@@ -359,6 +391,8 @@ public class AccessGroup
     public List<string>? Sources { get; set; }
     public List<string>? Layouts { get; set; }
     public List<string>? Walls { get; set; }
+    /// <summary>1.3: members may not start recordings.</summary>
+    public bool NoRecord { get; set; }
 }
 
 public class Settings
@@ -517,6 +551,12 @@ public class Settings
     public int RecordFps { get; set; } = 25;
     public string RecordQuality { get; set; } = "standard";
     public int RecordPieceMin { get; set; } = 10;
+    /// <summary>1.3 clean-up: delete finished recordings older than this many days (0 = keep), keep the folder under
+    /// this many GB (0 = no limit, oldest first), and make room by deleting the oldest when the drive is nearly full.
+    /// Recordings marked Keep are never deleted by these rules.</summary>
+    public int RecordKeepDays { get; set; } = 30;
+    public int RecordMaxGB { get; set; }
+    public bool RecordMakeRoom { get; set; } = true;
     /// <summary>1.1 maintenance: regular windows, and maintenance started by hand until this time (UTC).</summary>
     public List<MaintWindow> Maint { get; set; } = new();
     public DateTime? MaintUntil { get; set; }
@@ -576,6 +616,9 @@ public record Actor(string Id, string Name, string Role)
     public bool IsPanel { get; init; }
     public bool CanSource(string id) => Level >= 3 || Srcs == null || Srcs.Contains(id);
     public bool CanLayout(string id) => Level >= 3 || Lays == null || Lays.Contains(id);
+    /// <summary>1.3: may start recordings.</summary>
+    public bool NoRecord { get; init; }
+    public bool CanRecord => Level >= 3 || (Level >= 1 && !NoRecord && !IsPanel);
     public bool Restricted => Level < 3 && (Srcs != null || Lays != null || WallIds != null);
     public static readonly Actor System = new("system", "System", Roles.Admin);
 }

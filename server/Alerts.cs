@@ -82,6 +82,8 @@ public class Alerts : BackgroundService
             foreach (var x in _store.Screens.Where(x => x.State == "error"))
                 problems["scr:" + x.Id] = ("Screen", x.Name, "Does not answer: " + x.Detail);
         }
+        // 1.3: recordings stopped or about to stop because the recordings drive is full.
+        if (_store.RecordProblem is string rp) problems["rec"] = ("Recording", "Recordings", rp);
         if (st.AlertHardware)
             foreach (var (key, hp) in _health.Problems()) problems[key] = ("Hardware", hp.name, hp.detail);
         foreach (var (key, p) in problems)
@@ -100,12 +102,13 @@ public class Alerts : BackgroundService
             var name = key == "engine" ? "Wall engine" : key.StartsWith("src:") || key.StartsWith("pic:") ? _store.Sources.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A source"
                 : key.StartsWith("out:") ? key[4..] : _store.Screens.FirstOrDefault(x => x.Id == key[4..])?.Name ?? "A screen";
             if (key.StartsWith("hw:")) name = HwName(key);
-            Raise(new AlertEvent(Kind(key), name, true, key.StartsWith("hw:") ? "Back within limits" : key.StartsWith("pic:") ? "Picture moving again" : key.StartsWith("out:") ? "Connected again" : "Working again", now));
+            if (key == "rec") name = "Recordings";
+            Raise(new AlertEvent(Kind(key), name, true, key.StartsWith("hw:") ? "Back within limits" : key.StartsWith("pic:") ? "Picture moving again" : key.StartsWith("out:") ? "Connected again" : key == "rec" ? "Enough space again" : "Working again", now));
         }
         Active = _bad.Where(kv => kv.Value.alerted).Select(kv => new AlertEvent(Kind(kv.Key), Name(kv.Key, problems), false, kv.Value.detail, kv.Value.since)).ToList();
     }
 
-    static string Kind(string key) => key == "engine" ? "Engine" : key.StartsWith("src:") || key.StartsWith("pic:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : key.StartsWith("out:") ? "Display" : "Screen";
+    static string Kind(string key) => key == "engine" ? "Engine" : key == "rec" ? "Recording" : key.StartsWith("src:") || key.StartsWith("pic:") ? "Source" : key.StartsWith("hw:") ? "Hardware" : key.StartsWith("out:") ? "Display" : "Screen";
     static string Name(string key, Dictionary<string, (string kind, string name, string detail)> p) => p.TryGetValue(key, out var x) ? x.name : key;
     string HwName(string key) => key.StartsWith("hw:disk:") ? "Disk " + key[8..] : key.StartsWith("hw:gputemp") ? (_health.Now.Gpus.FirstOrDefault()?.Name ?? "Graphics card") : key == "hw:mem" ? "Memory" : "Processor";
 

@@ -140,6 +140,7 @@ public class Auth
         u.Sources = groups.Any(g => g.Sources == null) ? null : groups.SelectMany(g => g.Sources!).Distinct().ToList();
         u.Layouts = groups.Any(g => g.Layouts == null) ? null : groups.SelectMany(g => g.Layouts!).Distinct().ToList();
         u.Walls = groups.Any(g => g.Walls == null) ? null : groups.SelectMany(g => g.Walls!).Distinct().ToList();
+        u.NoRecord = groups.All(g => g.NoRecord);
         u.Hash = ""; u.MustChange = false;
         _store.SaveUser(u);
         return (u, null);
@@ -215,6 +216,7 @@ public class Auth
                     Srcs = u.Sources == null ? null : new HashSet<string>(u.Sources),
                     Lays = u.Layouts == null ? null : new HashSet<string>(u.Layouts),
                     WallIds = u.Walls == null ? null : new HashSet<string>(u.Walls),
+                    NoRecord = u.NoRecord,
                     Needs2fa = s.Needs2fa && !u.TotpOn
                 };
             }

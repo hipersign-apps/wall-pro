@@ -433,11 +433,12 @@ app.MapGet("/api/recordings", (HttpContext c, Recorder rec) =>
     var a = Who(c); if (a == null) return Deny(null);
     var list = store.Recordings.Where(r => a.Level >= 2 || (r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall)))
         .OrderByDescending(r => r.Started).Select(rec.View).ToList();
-    return Results.Ok(new { recordings = list, storage = rec.Summary(), settings = new { dir = store.Settings.RecordDir ?? "", store.Settings.RecordFps, store.Settings.RecordQuality, store.Settings.RecordPieceMin } });
+    return Results.Ok(new { recordings = list, storage = rec.Summary(), settings = new { dir = store.Settings.RecordDir ?? "", store.Settings.RecordFps, store.Settings.RecordQuality, store.Settings.RecordPieceMin, store.Settings.RecordKeepDays, store.Settings.RecordMaxGB, store.Settings.RecordMakeRoom }, canRecord = a.CanRecord });
 });
 app.MapPost("/api/recordings", async (HttpContext c, Recorder rec, Recorder.StartRequest q) =>
 {
     var a = Who(c); if (a == null || a.Level < 1 || a.IsPanel) return Deny(a);
+    if (!a.CanRecord) return Results.Json(new { error = "You may not start recordings. An administrator can allow it in Users and access." }, statusCode: 403);
     var (r, err) = await rec.Start(a, q);
     return r == null ? Bad(err!) : Results.Ok(rec.View(r));
 });
@@ -453,9 +454,18 @@ app.MapPost("/api/recordings/{id}", (HttpContext c, string id, JsonObject body) 
 {
     var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
     var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
-    var name = ((string?)body["name"])?.Trim();
-    if (string.IsNullOrEmpty(name)) return Bad("Give the recording a name.");
-    r.Name = name; store.SaveRecording(r);
+    if (body["name"] != null)
+    {
+        var name = ((string?)body["name"])?.Trim();
+        if (string.IsNullOrEmpty(name)) return Bad("Give the recording a name.");
+        r.Name = name;
+    }
+    if ((bool?)body["keep"] is bool keep && keep != r.Keep)
+    {
+        r.Keep = keep;
+        store.Log(a, "Recording", $"{(keep ? "Marked" : "Unmarked")} recording \"{r.Name}\" to keep");
+    }
+    store.SaveRecording(r);
     return Results.Ok();
 });
 app.MapDelete("/api/recordings/{id}", (HttpContext c, Recorder rec, string id) =>
@@ -490,6 +500,9 @@ app.MapPost("/api/recordings/settings", (HttpContext c, JsonObject body) =>
     st.RecordFps = Math.Clamp((int?)body["fps"] ?? st.RecordFps, 1, 60);
     var q = (string?)body["quality"] ?? st.RecordQuality; st.RecordQuality = q is "low" or "high" ? q : "standard";
     st.RecordPieceMin = Math.Clamp((int?)body["pieceMin"] ?? st.RecordPieceMin, 1, 120);
+    st.RecordKeepDays = Math.Clamp((int?)body["keepDays"] ?? st.RecordKeepDays, 0, 3650);
+    st.RecordMaxGB = Math.Clamp((int?)body["maxGB"] ?? st.RecordMaxGB, 0, 100000);
+    st.RecordMakeRoom = (bool?)body["makeRoom"] ?? st.RecordMakeRoom;
     store.SaveSettings(st);
     store.Log(a, "Settings", "Changed the recording settings");
     return Results.Ok();
@@ -743,6 +756,9 @@ app.MapPost("/api/alarms", (HttpContext c, JsonElement b) =>
     r.On = Bo("on", true); r.ScreensOn = Bo("screensOn", true); r.Notify = Bo("notify", true); r.ClearOnBack = Bo("clearOnBack", true);
     r.ClearAfterSec = b.TryGetProperty("clearAfterSec", out var ca) && ca.ValueKind == JsonValueKind.Number ? Math.Clamp(ca.GetInt32(), 0, 86400) : 0;
     r.Priority = b.TryGetProperty("priority", out var pr) && pr.ValueKind == JsonValueKind.Number ? Math.Clamp(pr.GetInt32(), 1, 9) : 1;
+    r.Record = Str(b, "record") is "wall" or "source" ? Str(b, "record")! : "";
+    if (r.Record == "source" && r.Source == null) return Bad("Recording the alarm's source needs a source trigger (signal, frozen or black picture).");
+    r.RecordMin = b.TryGetProperty("recordMin", out var rm) && rm.ValueKind == JsonValueKind.Number ? Math.Clamp(rm.GetInt32(), 0, 24 * 60) : 0;
     store.SaveAlarm(r); store.Log(a, "Alarm", $"{(id == null ? "Added" : "Edited")} alarm rule {r.Name}");
     return Results.Ok(new { ok = true, id = r.Id });
 });
@@ -1799,7 +1815,19 @@ app.MapDelete("/api/walls/{id}", (HttpContext c, string id) =>
 app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
-    if (s.Action is not ("layout" or "screens-on" or "screens-off" or "restart" or "shutdown" or "command")) s.Action = "layout";
+    if (s.Action is not ("layout" or "screens-on" or "screens-off" or "restart" or "shutdown" or "command" or "record")) s.Action = "layout";
+    if (s.Action == "record")
+    {
+        if (s.Rec == null) return Bad("Choose what to record.");
+        s.Rec.Kind = s.Rec.Kind is "region" or "source" ? s.Rec.Kind : "wall";
+        if (s.Rec.Kind == "source" && store.Sources.All(x => x.Id != s.Rec.Source)) return Bad("Pick the source to record.");
+        if (s.Rec.Kind != "source" && !string.IsNullOrEmpty(s.Rec.Wall) && s.Rec.Wall != "main" && store.ExtraWalls.All(w => w.Id != s.Rec.Wall)) return Bad("Pick the wall to record.");
+        s.Rec.W = Math.Clamp(s.Rec.W, 0.02, 1); s.Rec.H = Math.Clamp(s.Rec.H, 0.02, 1);
+        s.Rec.X = Math.Clamp(s.Rec.X, 0, 1 - s.Rec.W); s.Rec.Y = Math.Clamp(s.Rec.Y, 0, 1 - s.Rec.H);
+        s.Rec.Name = string.IsNullOrWhiteSpace(s.Rec.Name) ? null : Clean(s.Rec.Name, 80);
+        if (s.RecMin < 1 || s.RecMin > 24 * 60) return Bad("Record for 1 minute to 24 hours.");
+    }
+    else s.Rec = null;
     if (s.Action is "restart" or "shutdown" && a.Level < 3) return Deny(a);
     if (s.Action == "layout" && store.Layouts.All(l => l.Id != s.Lay)) return Bad("Pick a layout.");
     if (s.Action == "command") { s.Cmd = Clean(s.Cmd, 300); if (s.Cmd.Length == 0) return Bad("Enter the command, e.g. WEB Dashboard RELOAD."); } else s.Cmd = null;
@@ -1807,7 +1835,7 @@ app.MapPost("/api/schedules", (HttpContext c, Schedule s) =>
     s.Id = string.IsNullOrEmpty(s.Id) || store.Schedules.All(x => x.Id != s.Id) ? Store.NewId("sc") : s.Id;
     s.Days = Clean(s.Days, 60); if (!Scheduler.ValidDays(s.Days)) return Bad("Days: Daily, Mon–Fri, Sat–Sun, a list like Mon,Wed, monthly like M:1,15,L or M:2Tue, or one date like Date:2026-12-24.");
     s.LastRun = store.Schedules.FirstOrDefault(x => x.Id == s.Id)?.LastRun;
-    var what = s.Action switch { "screens-on" => "screens on", "screens-off" => "screens off", "restart" => "restart the controller", "shutdown" => "shut down the controller", "command" => s.Cmd!, _ => store.Layouts.First(l => l.Id == s.Lay).Name };
+    var what = s.Action switch { "screens-on" => "screens on", "screens-off" => "screens off", "restart" => "restart the controller", "shutdown" => "shut down the controller", "command" => s.Cmd!, "record" => $"record {(s.Rec!.Kind == "source" ? store.Sources.First(x => x.Id == s.Rec.Source).Name : s.Rec.Kind == "region" ? "part of a wall" : "a wall")} for {s.RecMin} min", _ => store.Layouts.First(l => l.Id == s.Lay).Name };
     store.SaveSchedule(s); store.Log(a, "Schedule", $"Saved {s.Days} {s.Time} → {what}{(s.On ? "" : " (off)")}");
     return Results.Ok(s);
 });
@@ -1872,6 +1900,7 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     u.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
     u.Walls = Ids("walls", wid => store.Walls.Any(w => w.Id == wid));
     u.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
+    if (b.TryGetProperty("noRecord", out var nrec) && nrec.ValueKind is JsonValueKind.True or JsonValueKind.False) u.NoRecord = nrec.GetBoolean();
     u.Name = Clean(b.GetProperty("name").GetString(), 80);
     u.Username = Clean(b.GetProperty("username").GetString(), 40);
     u.Role = b.GetProperty("role").GetString() ?? Roles.Operator;
@@ -1921,6 +1950,7 @@ app.MapPost("/api/groups", (HttpContext c, JsonElement b) =>
     g.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
     g.Walls = Ids("walls", wid => store.Walls.Any(w => w.Id == wid));
     g.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
+    if (b.TryGetProperty("noRecord", out var gnr) && gnr.ValueKind is JsonValueKind.True or JsonValueKind.False) g.NoRecord = gnr.GetBoolean();
     store.SaveGroup(g); store.Log(a, "User", $"{(id == null ? "Added" : "Edited")} directory group {g.Name} ({g.Role})");
     return Results.Ok(new { ok = true, id = g.Id });
 });

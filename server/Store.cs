@@ -209,6 +209,8 @@ public class Store
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Peaks = new();
     /// <summary>1.2: display outputs seen before that the engine no longer reports.</summary>
     public List<string> MissingOutputs { get; set; } = new();
+    /// <summary>1.3: a recordings-drive problem for the alerts (null = fine).</summary>
+    public string? RecordProblem { get; set; }
     /// <summary>Engine state updates are frequent; they skip the database.</summary>
     public void SetSourceState(string id, string state, string? fmt)
     {
