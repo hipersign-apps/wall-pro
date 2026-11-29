@@ -404,6 +404,52 @@ Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -O
 $ws = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $web.id }; Write-Host "web page status: $($ws.state) $($ws.fmt)"
 foreach ($act in 'zoomreset', 'resume', 'home') { Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/web" -ContentType 'application/json' -WebSession $s -Body (@{ action = $act } | ConvertTo-Json) | Out-Null }
 
+Write-Host "=== web page control: mouse and keyboard on a busy page"
+# The self-test page repaints all the time (like a video) and reports clicks, typed text and focus in its title,
+# which comes back in the source detail of each picture.
+$kt = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Control test page'; type = 'web'; addr = "$base/selftest/web-control.html"; width = 1920; height = 1080 } | ConvertTo-Json)
+$kw = [Diagnostics.Stopwatch]::StartNew()
+function KvmDetail { $r = Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=320" -WebSession $s; [uri]::UnescapeDataString([string]$r.Headers['X-Source-Detail']) }
+function KvmSend($events) { Invoke-RestMethod -Method Post "$base/api/sources/$($kt.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = $events } | ConvertTo-Json -Depth 5) | Out-Null }
+$d = ''
+for ($i = 0; $i -lt 60 -and $d -notmatch 'clicks='; $i++) { $d = KvmDetail; if ($d -notmatch 'clicks=') { Start-Sleep -Milliseconds 500 } }
+Write-Host ("page loaded after {0:N1} s: {1}" -f ($kw.ElapsedMilliseconds / 1000), $d)
+$kw.Restart(); for ($i = 0; $i -lt 5; $i++) { KvmDetail | Out-Null }; Write-Host ("one picture round trip: {0} ms" -f [int]($kw.ElapsedMilliseconds / 5))
+$lat = @()
+for ($i = 1; $i -le 5; $i++) {
+  $kw.Restart()
+  KvmSend @(@{ k = 'move'; x = 0.15; y = 0.18 }, @{ k = 'down'; b = 0; x = 0.15; y = 0.18 }, @{ k = 'up'; b = 0; x = 0.15; y = 0.18 })
+  $got = $false
+  while ($kw.ElapsedMilliseconds -lt 10000) { if ((KvmDetail) -match "clicks=$i ") { $got = $true; break } }
+  $lat += $(if ($got) { $kw.ElapsedMilliseconds } else { -1 })
+}
+Write-Host ("click seen by the page after: {0} ms (-1 = not seen in 10 s)" -f ($lat -join ', '))
+KvmSend @(@{ k = 'down'; b = 0; x = 0.2; y = 0.4 }, @{ k = 'up'; b = 0; x = 0.2; y = 0.4 })
+Start-Sleep -Milliseconds 300
+$kw.Restart()
+$evs = @(); foreach ($ch in 'wallpro'.ToCharArray()) { $c = [string]$ch; $evs += @{ k = 'key'; code = 'Key' + $c.ToUpper(); key = $c; down = $true }; $evs += @{ k = 'key'; code = 'Key' + $c.ToUpper(); key = $c; down = $false } }
+KvmSend $evs
+$d = ''; while ($kw.ElapsedMilliseconds -lt 10000 -and $d -notmatch 'text=wallpro ') { $d = KvmDetail }
+Write-Host ("typing seen after {0} ms: {1}" -f $kw.ElapsedMilliseconds, $d)
+Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=960" -WebSession $s -OutFile wall-snapshot-19-web-control.jpg
+Invoke-RestMethod -Method Delete "$base/api/sources/$($kt.id)" -WebSession $s | Out-Null
+# A real YouTube player (needs the internet): pictures before and after a click on the video and the K key (play/pause).
+try {
+  $yt = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'YouTube test'; type = 'web'; addr = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'; width = 1920; height = 1080 } | ConvertTo-Json)
+  $ytPic = { param($n) Invoke-WebRequest "$base/api/sources/$($yt.id)/picture?w=960" -WebSession $s -OutFile "wall-snapshot-$n.jpg" }
+  for ($i = 0; $i -lt 40; $i++) { $r = Invoke-WebRequest "$base/api/sources/$($yt.id)/picture?w=320" -WebSession $s; if ($r.Headers['X-Source-State'] -eq 'playing') { break }; Start-Sleep -Milliseconds 500 }
+  Start-Sleep -Seconds 12
+  & $ytPic '20-youtube-loaded'
+  Write-Host ("YouTube: {0}" -f [uri]::UnescapeDataString([string](Invoke-WebRequest "$base/api/sources/$($yt.id)/picture?w=320" -WebSession $s).Headers['X-Source-Detail']))
+  Invoke-RestMethod -Method Post "$base/api/sources/$($yt.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'move'; x = 0.33; y = 0.35 }, @{ k = 'down'; b = 0; x = 0.33; y = 0.35 }, @{ k = 'up'; b = 0; x = 0.33; y = 0.35 }) } | ConvertTo-Json -Depth 5) | Out-Null
+  Start-Sleep -Seconds 3
+  & $ytPic '21-youtube-after-click'
+  Invoke-RestMethod -Method Post "$base/api/sources/$($yt.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'key'; code = 'KeyK'; key = 'k'; down = $true }, @{ k = 'key'; code = 'KeyK'; key = 'k'; down = $false }) } | ConvertTo-Json -Depth 5) | Out-Null
+  Start-Sleep -Seconds 3
+  & $ytPic '22-youtube-after-k'
+  Invoke-RestMethod -Method Delete "$base/api/sources/$($yt.id)" -WebSession $s | Out-Null
+} catch { Write-Host "YouTube test skipped: $($_.Exception.Message)" }
+
 Write-Host "=== 1.1: folders, favourites, duplicate, lock, export and import"
 Invoke-RestMethod -Method Post "$base/api/folders" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; ids = @($web.id); folder = 'Lobby/Screens' } | ConvertTo-Json) | Out-Null
 $fav = Invoke-RestMethod -Method Post "$base/api/me/favs" -ContentType 'application/json' -WebSession $s -Body (@{ id = $web.id; on = $true } | ConvertTo-Json); Write-Host "favourites: $($fav.favs -join ',')"
@@ -486,7 +532,7 @@ $sw.Restart(); Invoke-RestMethod "$base/api/state" -WebSession $s | Out-Null; Wr
 $recR = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"region","x":0.5,"y":0,"w":0.5,"h":0.5,"name":"Smoke region"}'
 $recS = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; source = $bgimg.id; name = 'Smoke source' } | ConvertTo-Json)
 Start-Sleep -Seconds 8
-$sw.Restart(); $live = Invoke-RestMethod "$base/api/recordings" -WebSession $s; Write-Host ("recordings list: {0} ms" -f $sw.ElapsedMilliseconds)
+$sw.Restart(); $lr = Invoke-WebRequest "$base/api/recordings" -WebSession $s; $live = $lr.Content | ConvertFrom-Json; Write-Host ("recordings list: {0} ms, of which the server {1} ms" -f $sw.ElapsedMilliseconds, $lr.Headers['X-Elapsed-Ms'])
 Write-Host ("engine CPU {0:N1} s, server CPU {1:N1} s, cores {2}" -f (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, (Get-Process WallPro.Server -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, [Environment]::ProcessorCount)
 (Invoke-RestMethod "$base/api/logs?cat=Recording&limit=10" -WebSession $s) | ForEach-Object { Write-Host ("  log {0} {1}" -f $_.t, $_.ev) }
 Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording' | ForEach-Object { "{0} {1} frames" -f $_.name, $_.frames }) -join '; '))

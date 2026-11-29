@@ -7,6 +7,8 @@
 #include <objidl.h>
 #include "../third_party/webview2/WebView2.h"
 #include <chrono>
+#include <condition_variable>
+#include <string_view>
 
 // ---------- JPEG decode (shared with the RDP and web sources) ----------
 bool decodeJpeg(const uint8_t* data, size_t n, std::vector<uint8_t>& bgra, int& w, int& h) {
@@ -67,6 +69,38 @@ struct WebState {
     SourceDef def;
     FrameStore fs;
     std::atomic<bool> gone{false}, mute{true};
+    // Screencast frames are decoded on their own thread so the web thread (shared by every page) stays free for
+    // mouse and keyboard; only the newest frame waits, older ones are dropped.
+    std::mutex decMu;
+    std::condition_variable decCv;
+    std::string decData, decInfo;   // newest frame (base64 JPEG) and the status text to show with it
+    bool decHave = false, decStop = false;
+    std::thread decTh;
+    void startDecoder() {
+        decTh = std::thread([this] {
+            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            std::vector<uint8_t> px;
+            while (true) {
+                std::string data, info;
+                {
+                    std::unique_lock<std::mutex> g(decMu);
+                    decCv.wait(g, [this] { return decHave || decStop; });
+                    if (decStop) break;
+                    data.swap(decData); info.swap(decInfo); decHave = false;
+                }
+                auto bytes = unbase64(data);
+                int w = 0, h = 0;
+                if (decodeJpeg(bytes.data(), bytes.size(), px, w, h)) { fs.put(px.data(), w, h, w * 4); fs.set("playing", info); }
+            }
+            CoUninitialize();
+        });
+    }
+    ~WebState() { stopDecoder(); }
+    void stopDecoder() {
+        { std::lock_guard<std::mutex> g(decMu); decStop = true; }
+        decCv.notify_all();
+        if (decTh.joinable()) decTh.join();
+    }
     // web thread only
     HWND hwnd = nullptr;
     ICoreWebView2Controller* ctl = nullptr;
@@ -122,7 +156,7 @@ private:
         // (WebRtcHideLocalIpsWithMdns off: wireless shares see this PC's real address, not a hidden .local name.)
         startEnvironment();
         while (true) {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+            MsgWaitForMultipleObjects(1, &wake_, FALSE, 50, QS_ALLINPUT);
             MSG m;
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             tick();
@@ -172,6 +206,7 @@ private:
 
     void create(const std::shared_ptr<WebState>& s) {
         s->created = true;
+        s->startDecoder();
         int w = std::max(320, s->def.width), h = std::max(180, s->def.height);
         int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 200;
         s->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"HipersignWallWeb", L"", WS_POPUP, x, 0, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -240,19 +275,25 @@ private:
                     IID_ICoreWebView2DevToolsProtocolEventReceivedEventHandler, [sp, wv](ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* a) -> HRESULT {
                         LPWSTR js = nullptr;
                         if (FAILED(a->get_ParameterObjectAsJson(&js)) || !js) return S_OK;
-                        std::string s8 = narrow(js); CoTaskMemFree(js);
-                        try {
-                            json j = json::parse(s8);
-                            std::string ack = "{\"sessionId\":" + std::to_string(j.value("sessionId", 0)) + "}";
-                            wv->CallDevToolsProtocolMethod(L"Page.screencastFrameAck", widen(ack).c_str(), nullptr);
-                            auto bytes = unbase64(j.value("data", std::string()));
-                            std::vector<uint8_t> px; int w = 0, h = 0;
-                            if (decodeJpeg(bytes.data(), bytes.size(), px, w, h)) {
-                                sp->fs.put(px.data(), w, h, w * 4);
-                                sp->fs.set("playing", sp->info(w, h));
-                                sp->screencast = true;
-                            }
-                        } catch (...) {}
+                        // {"data":"<base64>","metadata":{...},"sessionId":N}: take the two fields without parsing the
+                        // whole (large) object, acknowledge at once and leave the decoding to the decoder thread.
+                        std::wstring_view v(js);
+                        long long session = 0;
+                        if (auto i = v.find(L"\"sessionId\":"); i != std::wstring_view::npos) session = wcstoll(js + i + 12, nullptr, 10);
+                        std::string data;
+                        if (auto i = v.find(L"\"data\":\""); i != std::wstring_view::npos) {
+                            auto e = v.find(L'"', i + 8);
+                            if (e != std::wstring_view::npos) { data.reserve(e - i - 8); for (size_t k = i + 8; k < e; ++k) data.push_back(char(js[k])); }
+                        }
+                        CoTaskMemFree(js);
+                        wv->CallDevToolsProtocolMethod(L"Page.screencastFrameAck", widen("{\"sessionId\":" + std::to_string(session) + "}").c_str(), nullptr);
+                        if (data.empty()) return S_OK;
+                        {
+                            std::lock_guard<std::mutex> g(sp->decMu);
+                            sp->decData.swap(data); sp->decInfo = sp->info(sp->def.width, sp->def.height); sp->decHave = true;
+                        }
+                        sp->decCv.notify_one();
+                        sp->screencast = true;
                         return S_OK;
                     }), &tok);
             rcv->Release();
@@ -261,6 +302,9 @@ private:
         s.navAt = s.lastReload = now();
         std::string params = "{\"format\":\"jpeg\",\"quality\":85,\"maxWidth\":" + std::to_string(w) + ",\"maxHeight\":" + std::to_string(h) + ",\"everyNthFrame\":1}";
         s.wv->CallDevToolsProtocolMethod(L"Page.enable", L"{}", nullptr);
+        // The page's window is hidden and never has the keyboard focus; without this, sites that check for focus
+        // (video players, search boxes, keyboard shortcuts) ignore what the operator does from the console.
+        s.wv->CallDevToolsProtocolMethod(L"Emulation.setFocusEmulationEnabled", L"{\"enabled\":true}", nullptr);
         s.wv->CallDevToolsProtocolMethod(L"Page.startScreencast", widen(params).c_str(), nullptr);
         s.fs.set("connecting", "Loading " + s.def.uri);
     }
@@ -356,8 +400,14 @@ private:
         if (s.wv) { s.wv->Release(); s.wv = nullptr; }
         if (s.ctl) { s.ctl->Close(); s.ctl->Release(); s.ctl = nullptr; }
         if (s.hwnd) { DestroyWindow(s.hwnd); s.hwnd = nullptr; }
+        s.stopDecoder();
     }
 
+public:
+    /// Mouse, keyboard and page controls were queued: handle them now, not at the next 50 ms tick.
+    void wake() { SetEvent(wake_); }
+private:
+    HANDLE wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     std::mutex mu_;
     std::thread th_;
     std::vector<std::shared_ptr<WebState>> incoming_, all_;
@@ -386,6 +436,7 @@ public:
         if (ev.value("k", "") == "web") {   // 1.1 page control, carried out on the web thread
             std::lock_guard<std::mutex> g(st_->inMu);
             if (st_->acts.size() < 64) st_->acts.push_back(ev);
+            WebHost::get().wake();
             return;
         }
         const double z = std::max(25, int(st_->zoom)) / 100.0;
@@ -413,8 +464,14 @@ public:
                  {"windowsVirtualKeyCode", kvmVirtualKey(code, key)}};
             if (down && printable) { p["text"] = key; p["unmodifiedText"] = key; }
         } else return;
-        std::lock_guard<std::mutex> g(st_->inMu);
-        if (st_->cdp.size() < 512) st_->cdp.emplace_back(widen(method), widen(p.dump()));
+        {
+            std::lock_guard<std::mutex> g(st_->inMu);
+            // Mouse moves that have not been sent yet are replaced by the newest one: only where the pointer is now matters.
+            if (k == "move" && !st_->cdp.empty() && st_->cdp.back().first == L"Input.dispatchMouseEvent" && st_->cdp.back().second.find(L"\"mouseMoved\"") != std::wstring::npos)
+                st_->cdp.back().second = widen(p.dump());
+            else if (st_->cdp.size() < 512) st_->cdp.emplace_back(widen(method), widen(p.dump()));
+        }
+        WebHost::get().wake();
     }
 private:
     std::shared_ptr<WebState> st_;

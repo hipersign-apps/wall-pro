@@ -186,6 +186,14 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+// How long the server itself took for an API call (diagnostics: tells a slow server from a slow network or client).
+app.Use(async (ctx, next) =>
+{
+    if (!ctx.Request.Path.StartsWithSegments("/api")) { await next(); return; }
+    var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+    ctx.Response.OnStarting(() => { ctx.Response.Headers["X-Elapsed-Ms"] = ((int)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds).ToString(); return Task.CompletedTask; });
+    await next();
+});
 if (Directory.Exists(consoleDir))
 {
     var fp = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(consoleDir);
