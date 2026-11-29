@@ -414,7 +414,9 @@ function KvmSend($events) { Invoke-RestMethod -Method Post "$base/api/sources/$(
 $d = ''
 for ($i = 0; $i -lt 60 -and $d -notmatch 'clicks='; $i++) { $d = KvmDetail; if ($d -notmatch 'clicks=') { Start-Sleep -Milliseconds 500 } }
 Write-Host ("page loaded after {0:N1} s: {1}" -f ($kw.ElapsedMilliseconds / 1000), $d)
-$kw.Restart(); for ($i = 0; $i -lt 5; $i++) { KvmDetail | Out-Null }; Write-Host ("one picture round trip: {0} ms" -f [int]($kw.ElapsedMilliseconds / 5))
+$kw.Restart(); $srv = @(); for ($i = 0; $i -lt 5; $i++) { $r = Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=320" -WebSession $s; $srv += ($r.Headers['X-Elapsed-Ms'] -join '') }
+Write-Host ("one picture round trip: {0} ms (server: {1} ms)" -f [int]($kw.ElapsedMilliseconds / 5), ($srv -join ', '))
+Write-Host ("machine: {0} cores, engine CPU {1:N0} s" -f [Environment]::ProcessorCount, (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU)
 $lat = @()
 for ($i = 1; $i -le 5; $i++) {
   $kw.Restart()
@@ -532,7 +534,7 @@ $sw.Restart(); Invoke-RestMethod "$base/api/state" -WebSession $s | Out-Null; Wr
 $recR = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"region","x":0.5,"y":0,"w":0.5,"h":0.5,"name":"Smoke region"}'
 $recS = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; source = $bgimg.id; name = 'Smoke source' } | ConvertTo-Json)
 Start-Sleep -Seconds 8
-$sw.Restart(); $lr = Invoke-WebRequest "$base/api/recordings" -WebSession $s; $live = $lr.Content | ConvertFrom-Json; Write-Host ("recordings list: {0} ms, of which the server {1} ms" -f $sw.ElapsedMilliseconds, $lr.Headers['X-Elapsed-Ms'])
+$sw.Restart(); $lr = Invoke-WebRequest "$base/api/recordings" -WebSession $s; $live = $lr.Content | ConvertFrom-Json; Write-Host ("recordings list: {0} ms, of which the server {1} ms" -f $sw.ElapsedMilliseconds, ($lr.Headers['X-Elapsed-Ms'] -join ''))
 Write-Host ("engine CPU {0:N1} s, server CPU {1:N1} s, cores {2}" -f (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, (Get-Process WallPro.Server -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, [Environment]::ProcessorCount)
 (Invoke-RestMethod "$base/api/logs?cat=Recording&limit=10" -WebSession $s) | ForEach-Object { Write-Host ("  log {0} {1}" -f $_.t, $_.ev) }
 Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording' | ForEach-Object { "{0} {1} frames" -f $_.name, $_.frames }) -join '; '))

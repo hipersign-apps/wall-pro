@@ -489,6 +489,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             link.send({{"type", "rec-end"}, {"id", it->id}, {"frames", it->wr->frames()}, {"error", it->error}});
             it = closing.erase(it);
         }
+        // A loop that took over a second means the wall, input and pictures all waited: say so in the log.
+        {
+            static double lastLoop = 0;
+            const double end = nowSeconds();
+            if (lastLoop > 0 && end - lastLoop > 1.0) logLine("Slow engine loop: " + std::to_string(int((end - lastLoop) * 1000)) + " ms");
+            lastLoop = end;
+        }
         ++frames;
         if (now - fpsT >= 1.0) { fps = frames / (now - fpsT); frames = 0; fpsT = now; }
         if (link.connected() && now - lastStatus >= 1.0) {

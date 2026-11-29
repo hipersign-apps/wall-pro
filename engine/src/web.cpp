@@ -109,7 +109,8 @@ struct WebState {
     // Soft KVM: DevTools calls queued by the render thread, sent on the web thread.
     std::mutex inMu;
     std::vector<std::pair<std::wstring, std::wstring>> cdp;
-    double navAt = 0, lastReload = 0, lastShot = 0;
+    double navAt = 0, lastReload = 0, lastShot = 0, logMin = 0;
+    int logN = 0;
     // 1.1 page controls from the console: refresh, home, back, zoom, scroll, open another address.
     std::vector<json> acts;                 // under inMu
     std::atomic<int> zoom{100};             // current zoom in %, read by the mouse mapping
@@ -185,6 +186,11 @@ private:
         }
     }
 
+    static bool logBudget(WebState& s) {
+        const double t = now();
+        if (t - s.logMin > 60) { s.logMin = t; s.logN = 0; }
+        return ++s.logN <= 40;
+    }
     static std::string hex(HRESULT h) { char b[16]; snprintf(b, sizeof b, "%08lx", static_cast<unsigned long>(h)); return b; }
     static double now() { return nowSeconds(); }
 
@@ -327,7 +333,22 @@ private:
         {
             std::vector<std::pair<std::wstring, std::wstring>> q;
             { std::lock_guard<std::mutex> g(s.inMu); q.swap(s.cdp); }
-            for (auto& [m, p] : q) s.wv->CallDevToolsProtocolMethod(m.c_str(), p.c_str(), nullptr);
+            for (auto& [m, p] : q) {
+                // Clicks and keys (not pointer moves) are logged when sent and when the browser answers, at most 40 a
+                // minute, so a page that ignores the console can be told from input that never arrives.
+                const bool note = p.find(L"\"mouseMoved\"") == std::wstring::npos && logBudget(s);
+                std::string what = note ? narrow(p.substr(0, 90)) : "";
+                const double sent = t;
+                if (note) logLine("Web input to " + s.def.id + ": " + what);
+                s.wv->CallDevToolsProtocolMethod(m.c_str(), p.c_str(), !note ? nullptr :
+                    cb<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT(HRESULT, LPCWSTR)>(
+                        IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, [id = s.def.id, what, sent](HRESULT hr, LPCWSTR res) -> HRESULT {
+                            if (FAILED(hr) || (res && std::wstring_view(res).find(L"error") != std::wstring_view::npos))
+                                logLine("Web input to " + id + " refused (0x" + hex(hr) + "): " + (res ? narrow(res).substr(0, 200) : std::string()));
+                            else logLine("Web input to " + id + " done in " + std::to_string(int((now() - sent) * 1000)) + " ms");
+                            return S_OK;
+                        }));
+            }
         }
         // A page that never repaints sends no screencast frames: take a still picture once a second.
         if (!s.screencast && !s.capturing && t - s.navAt > 3 && t - s.lastShot > 1) {
