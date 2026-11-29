@@ -489,7 +489,8 @@ Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording
 foreach ($r in @($recW, $recR, $recS)) { Invoke-RestMethod -Method Post "$base/api/recordings/$($r.id)/stop" -WebSession $s | Out-Null }
 Start-Sleep -Seconds 3
 $list = Invoke-RestMethod "$base/api/recordings" -WebSession $s
-$disc = Get-ChildItem -Path @($env:GSTREAMER_1_0_ROOT_MSVC_X86_64, 'C:\Program Files\gstreamer\1.0\msvc_x86_64', 'C:\gstreamer\1.0\msvc_x86_64') -Filter gst-discoverer-1.0.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+$gstRoots = @($env:GSTREAMER_1_0_ROOT_MSVC_X86_64, 'C:\Program Files\gstreamer\1.0\msvc_x86_64', 'C:\gstreamer\1.0\msvc_x86_64') | Where-Object { $_ -and (Test-Path $_) }
+$disc = if ($gstRoots) { Get-ChildItem -Path $gstRoots -Filter gst-discoverer-1.0.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
 $recOk = $true
 foreach ($r in @($recW, $recR, $recS)) {
   $x = $list.recordings | Where-Object id -eq $r.id
