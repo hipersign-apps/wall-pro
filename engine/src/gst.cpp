@@ -754,7 +754,7 @@ void exportRecording(const std::string& glob, const std::string& out, double sta
         if (!a.ok) return fail("GStreamer is not available: " + a.why);
         // splitmuxsrc reads the pieces written by splitmuxsink back as one stream; the streams are copied, not re-encoded.
         std::string desc = "splitmuxsrc name=s location=" + quote(fwd(glob)) +
-                           " s.video ! queue ! h264parse ! mp4mux name=m faststart=true ! filesink location=" + quote(fwd(out));
+                           " s.video_0 ! queue ! h264parse ! mp4mux name=m faststart=true ! filesink location=" + quote(fwd(out));
         if (sound) desc += " s.audio_0 ! queue ! aacparse ! m.";
         GError* err = nullptr;
         GstElement* p = a.parse_launch(desc.c_str(), &err);
@@ -789,9 +789,17 @@ void exportRecording(const std::string& glob, const std::string& out, double sta
         if (e.empty()) {
             a.set_state(p, GST_STATE_PLAYING);
             bool eos = false;
+            int64_t lastPos = -1; int still = 0;
             for (int i = 0; i < 36000 && !eos; ++i) {   // at most an hour of copying
                 if (!(e = errorOn(0)).empty()) break;
-                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; }
+                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; break; }
+                if (i % 10 == 9) {   // once a second: the copy must move on, or it is stuck (a stream that cannot be linked)
+                    int64_t pos = -1;
+                    if (a.query_position) a.query_position(p, GST_FORMAT_TIME, &pos);
+                    still = pos == lastPos ? still + 1 : 0;
+                    lastPos = pos;
+                    if (still >= 30) { e = "the copy stopped moving (the pieces may be damaged)"; break; }
+                }
             }
             if (!eos && e.empty()) e = "the export took too long";
         }

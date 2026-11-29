@@ -1002,7 +1002,9 @@ std::vector<uint8_t> Renderer::snapshot(const Scene& sc, int width) {
 
 void Renderer::input(const SourceDef& d, const json& events) {
     if (!needsSlotPublic(d)) return;
-    sideUse_[d.id] = nowSeconds();
+    // A page someone is controlling stays open 2 minutes after the last input, not the usual 20 s, so a pause while
+    // reading does not close and reload it (sources on the wall are never closed anyway).
+    sideUse_[d.id] = nowSeconds() + 100;
     Slot& sl = slot(d);
     if (!sl.live || !sl.live->controllable() || !events.is_array()) return;
     for (const json& ev : events) if (ev.is_object()) sl.live->input(ev);
@@ -1013,7 +1015,7 @@ std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& 
     std::string state = "playing", detail;
     bool ctl = false;
     if (needsSlotPublic(d)) {
-        sideUse_[d.id] = nowSeconds();
+        sideUse_[d.id] = std::max(sideUse_[d.id], nowSeconds());
         Slot& sl = slot(d);
         if (sl.live) { state = sl.live->state(); detail = sl.live->detail(); ctl = sl.live->controllable(); }
         if (dc_) bitmapFor(dc_.get(), d);
@@ -1095,7 +1097,7 @@ std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::fu
 bool Renderer::recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use) {
     if (t.kind == "source") {
         if (needsSlotPublic(t.src)) {
-            sideUse_[t.src.id] = nowSeconds();   // keep it running while it is recorded, on the wall or not
+            sideUse_[t.src.id] = std::max(sideUse_[t.src.id], nowSeconds());   // keep it running while it is recorded, on the wall or not
             slot(t.src);
             if (dc_) bitmapFor(dc_.get(), t.src);
         }

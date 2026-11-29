@@ -584,7 +584,7 @@ foreach ($r in @($recR, $recW)) {
     $dur = if ($disc -and (Test-Path $path)) { ((& $disc.FullName $path 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Duration' } | Select-Object -First 1) } else { '' }
     Write-Host ("export {0}: {1} {2} bytes {3} {4}" -f $x.name, $x.state, $x.bytes, ("$dur").Trim(), $x.error)
     if ($x.state -ne 'done') { $recOk = $false }
-    if ($x.forWall) {
+    if ($x.forWall -and $x.state -eq 'done' -and $x.sourceId) {
       $src = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object id -eq $x.sourceId
       Write-Host ("  as a video source: {0} ({1})" -f $src.name, $src.type)
       Invoke-WebRequest "$base/api/sources/$($x.sourceId)/picture?w=640" -WebSession $s -OutFile recording-replay-source.jpg

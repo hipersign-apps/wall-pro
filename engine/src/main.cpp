@@ -333,6 +333,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     struct Closing { std::string id, error; std::unique_ptr<VideoWriter> wr; std::thread th; std::shared_ptr<std::atomic<bool>> done; };
     std::vector<Closing> closing;
     std::mutex exportsMu; std::vector<json> exportsDone;   // finished exports, sent from the main loop
+    struct Opening { Rec rec; std::unique_ptr<VideoWriter> wr; std::string error; std::atomic<bool> done{false}; std::thread th; };
+    std::map<std::string, std::shared_ptr<Opening>> opening;   // recordings whose writer is being opened
     auto closeRec = [&](Rec& r, const std::string& error) {
         Closing c{r.id, error, std::move(r.wr), {}, std::make_shared<std::atomic<bool>>(false)};
         VideoWriter* w = c.wr.get(); auto done = c.done;
@@ -412,14 +414,24 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 r.h = UINT32(std::clamp(m.value("height", 1080), 90, 4320)) & ~1u;
                 r.fps = std::clamp(m.value("fps", 25), 1, 60);
                 std::string err;
+                (void)err;
                 if (auto have = recs.find(r.id); have != recs.end())   // the server restarted: this one is still running
                     link.send({{"type", "rec"}, {"id", r.id}, {"ok", true}, {"error", ""}, {"encoder", have->second.wr->encoder()}, {"sound", have->second.wr->sound()}});
-                else if (!r.id.empty()) {
-                    r.wr = makeVideoWriter(widen(m.value("pattern", std::string())), int(r.w), int(r.h), r.fps, m.value("seg", 600), m.value("kbps", 8000), err,
-                                           m.value("sound", false), m.value("soundDevice", std::string()));
-                    r.started = r.next = nowSeconds();
-                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", err}, {"encoder", r.wr ? r.wr->encoder() : ""}, {"sound", r.wr && r.wr->sound()}});
-                    if (r.wr) recs.emplace(r.id, std::move(r));
+                else if (!r.id.empty() && !opening.count(r.id)) {
+                    // Opening a writer can take seconds (the first time each encoder is tried; opening the sound device),
+                    // so it happens on its own thread and the wall keeps drawing; the main loop picks the result up.
+                    auto op = std::make_shared<Opening>();
+                    op->rec = std::move(r);
+                    const std::wstring pat = widen(m.value("pattern", std::string()));
+                    const int seg = m.value("seg", 600), kbps = m.value("kbps", 8000);
+                    const bool snd = m.value("sound", false); const std::string dev = m.value("soundDevice", std::string());
+                    op->th = std::thread([op, pat, seg, kbps, snd, dev] {
+                        std::string e;
+                        op->wr = makeVideoWriter(pat, int(op->rec.w), int(op->rec.h), op->rec.fps, seg, kbps, e, snd, dev);
+                        op->error = e;
+                        op->done = true;
+                    });
+                    opening.emplace(op->rec.id, op);
                 }
             } else if (type == "rec-export") {
                 // 1.3 step 3: join (and cut) a recording into one MP4 on another thread; the answer comes back below.
@@ -490,6 +502,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             }
             ++it;
         }
+        for (auto it = opening.begin(); it != opening.end();) {
+            auto op = it->second;
+            if (!op->done) { ++it; continue; }
+            op->th.join();
+            Rec r = std::move(op->rec);
+            r.wr = std::move(op->wr);
+            r.started = r.next = nowSeconds();
+            link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", op->error}, {"encoder", r.wr ? r.wr->encoder() : ""}, {"sound", r.wr && r.wr->sound()}});
+            if (r.wr) recs.emplace(r.id, std::move(r));
+            it = opening.erase(it);
+        }
         {
             std::vector<json> ex;
             { std::lock_guard<std::mutex> g(exportsMu); ex.swap(exportsDone); }
@@ -521,6 +544,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     for (auto& [id, r] : recs) closeRec(r, "");   // close the last pieces so they play
     recs.clear();
     for (auto& c : closing) if (c.th.joinable()) c.th.join();
+    for (auto& [id, op] : opening) if (op->th.joinable()) op->th.join();
     closing.clear();
     logLine("Wall Engine stopping");
     timeEndPeriod(1);
