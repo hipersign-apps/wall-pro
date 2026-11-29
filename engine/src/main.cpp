@@ -391,7 +391,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 info["type"] = "srcsnap"; info["id"] = m.value("id", ""); info["jpeg"] = base64(jpg); info["png"] = g_r.png; g_r.png = false;
                 link.send(info);
             } else if (type == "rec-start") {
-                Rec r; r.id = m.value("id", std::string());
+                Rec r; r.id = m.value("id", std::string()); r.t.key = "rec:" + r.id;
                 r.t.kind = m.value("kind", std::string("wall"));
                 r.t.wallId = m.value("wall", std::string());
                 if (m.contains("src") && m["src"].is_object()) r.t.src = parseSourceDef(m["src"], scene.audioOut);

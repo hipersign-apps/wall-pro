@@ -115,6 +115,10 @@ var room = app.Services.GetRequiredService<Room>();
 var screens = app.Services.GetRequiredService<ScreenControl>();
 var airplay = app.Services.GetRequiredService<AirPlay>();
 var recorder = app.Services.GetRequiredService<Recorder>();   // 1.3: listens to the engine from the start
+// 1.3: the console, API and control commands must answer even when the engine keeps every core busy (software
+// encoding of a 4K recording on a PC without a hardware encoder). The server needs little CPU, so the wall loses nothing.
+if (OperatingSystem.IsWindows())
+    try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal; } catch { }
 var miracast = app.Services.GetRequiredService<Miracast>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);

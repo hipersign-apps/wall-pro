@@ -293,12 +293,16 @@ public:
     bool png = false;
     // 1.3 recording: one frame w×h, BGRA, handed to `use` while mapped. A wall (or a region of it, x/y/w/h as
     // 0..1 of the wall) or a source on its own. Keeps a source that is not on the wall running.
-    struct RecTarget { std::string kind, wallId; SourceDef src; float rx = 0, ry = 0, rw = 1, rh = 1; };
+    struct RecTarget { std::string key, kind, wallId; SourceDef src; float rx = 0, ry = 0, rw = 1, rh = 1; };
     bool recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use);
 private:
     std::vector<uint8_t> encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw);
-    bool drawOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, const std::function<void(const uint8_t*, UINT32)>& use);
-    Com<ID2D1Bitmap1> offT_, offC_; UINT32 offW_ = 0, offH_ = 0;   // reused off-screen pair (recording draws often)
+    // Off-screen drawing. `key` names a reusable buffer set (one per recording; "snap:WxH" for pictures). With `late`
+    // the frame is read back one call later, so the CPU never waits for the graphics card (recording); otherwise at once.
+    bool drawOffscreen(const std::string& key, UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw,
+                       const std::function<void(const uint8_t*, UINT32)>& use, bool late = false);
+    struct OffBuf { Com<ID2D1Bitmap1> target, cpu[2]; bool full[2] = {false, false}; int next = 0; UINT32 w = 0, h = 0; double used = 0; };
+    std::map<std::string, OffBuf> off_;
     D2D1_MATRIX_3X2_F snapBase_ = D2D1::Matrix3x2F::Identity(); // region recording: shifts the wall in off-screen drawing
     std::map<std::string, double> sideUse_;
     Scene fadeFrom_;
