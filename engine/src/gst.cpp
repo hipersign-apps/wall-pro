@@ -56,6 +56,7 @@ struct Api {
     int (*appsrc_push)(GstElement*, GstBuffer*) = nullptr;
     int (*appsrc_eos)(GstElement*) = nullptr;
     GstBuffer* (*buffer_new)(void*, size_t, void*) = nullptr;
+    int (*seek)(GstElement*, double, int, int, int, int64_t, int, int64_t) = nullptr;
 };
 
 Api& api() {
@@ -95,6 +96,7 @@ Api& api() {
         BIND(message_structure, core, "gst_message_get_structure");
         BIND(query_position, core, "gst_element_query_position"); BIND(query_duration, core, "gst_element_query_duration"); BIND(structure_string, core, "gst_structure_to_string");
         BIND(appsrc_push, app, "gst_app_src_push_buffer"); BIND(appsrc_eos, app, "gst_app_src_end_of_stream"); BIND(buffer_new, core, "gst_buffer_new_allocate");
+        BIND(seek, core, "gst_element_seek");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -596,7 +598,48 @@ bool encoderWorks(const EncChoice& e) {
 
 class GstWriter : public VideoWriter {
 public:
-    bool open(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error) {
+    bool open(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error, bool sound, const std::string& dev) {
+        if (sound) {
+            const char* aac = aacEncoder();
+            if (aac) {
+                std::string tail = " wasapi2src loopback=true low-latency=true";
+                if (!dev.empty()) tail += " device=" + quote(dev);
+                tail += " ! queue max-size-time=2000000000 leaky=downstream ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! " +
+                        std::string(aac) + " ! aacparse ! mux.audio_0";
+                std::string err;
+                if (openWith(pattern, w, h, fps, segSec, kbps, err, tail)) { sound_ = true; return true; }
+                logLine("Recording without sound: " + (err.empty() ? std::string("the sound could not be captured") : err));
+            } else logLine("Recording without sound: no AAC encoder in GStreamer");
+        }
+        return openWith(pattern, w, h, fps, segSec, kbps, error, "");
+    }
+    bool sound() const override { return sound_; }
+
+    static const char* aacEncoder() {
+        static const char* found = nullptr; static bool tried = false;
+        if (tried) return found;
+        tried = true;
+        Api& a = api();
+        for (const char* e : {"mfaacenc", "avenc_aac", "voaacenc", "fdkaacenc"}) {
+            if (!a.factory_find(e)) continue;
+            std::string desc = std::string("audiotestsrc num-buffers=20 ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! ") + e + " ! aacparse ! fakesink";
+            GError* err = nullptr; GstElement* p = a.parse_launch(desc.c_str(), &err);
+            if (err) a.error_free(err);
+            if (!p) continue;
+            GstBus* bus = a.get_bus(p); bool ok = false;
+            a.set_state(p, GST_STATE_PLAYING);
+            for (int i = 0; i < 50; ++i) {
+                if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
+                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); ok = true; break; }
+            }
+            a.set_state(p, GST_STATE_NULL); a.object_unref(bus); a.object_unref(p);
+            logLine(std::string("Recording sound encoder ") + e + (ok ? ": works" : ": not usable here"));
+            if (ok) { found = e; break; }
+        }
+        return found;
+    }
+
+    bool openWith(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error, const std::string& soundTail) {
         Api& a = api();
         if (!a.ok) { error = "GStreamer is not available: " + a.why; return false; }
         w_ = w & ~1; h_ = h & ~1;
@@ -607,14 +650,33 @@ public:
                 " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
                 " ! queue max-size-buffers=8 leaky=downstream ! videoconvert ! " + e.element + " " + e.props +
                 " ! h264parse ! splitmuxsink name=mux muxer-factory=mp4mux send-keyframe-requests=true max-size-time=" +
-                std::to_string(uint64_t(std::max(10, segSec)) * 1000000000ull) + " location=" + quote(fwd(narrow(pattern)));
+                std::to_string(uint64_t(std::max(10, segSec)) * 1000000000ull) + " location=" + quote(fwd(narrow(pattern))) + soundTail;
             GError* err = nullptr;
             GstElement* p = a.parse_launch(desc.c_str(), &err);
             if (err) { error = err->message ? err->message : "pipeline error"; a.error_free(err); if (p) a.object_unref(p); continue; }
             if (!p) continue;
             GstElement* src = a.bin_get_by_name(p, "src");
-            if (!src || a.set_state(p, GST_STATE_PLAYING) == 0) { if (src) a.object_unref(src); a.set_state(p, GST_STATE_NULL); a.object_unref(p); continue; }
-            pipe_ = p; src_ = src; bus_ = a.get_bus(p); enc_ = e.element;
+            if (!src || a.set_state(p, GST_STATE_PLAYING) == 0) {
+                if (src) a.object_unref(src);
+                a.set_state(p, GST_STATE_NULL); a.object_unref(p);
+                if (!soundTail.empty()) { error = "the sound device could not be opened"; return false; }   // try again without sound
+                continue;
+            }
+            GstBus* bus = a.get_bus(p);
+            if (!soundTail.empty()) {
+                // A sound device that fails tells so within a moment of starting.
+                GstMessage* m = a.bus_pop(bus, 400'000'000ull, GST_MESSAGE_ERROR);
+                if (m) {
+                    GError* ge = nullptr; char* dbg = nullptr; a.parse_error(m, &ge, &dbg);
+                    error = ge && ge->message ? ge->message : "sound error";
+                    if (ge) a.error_free(ge);
+                    if (dbg) a.gfree(dbg);
+                    a.mini_unref(m);
+                    a.set_state(p, GST_STATE_NULL); a.object_unref(src); a.object_unref(bus); a.object_unref(p);
+                    return false;
+                }
+            }
+            pipe_ = p; src_ = src; bus_ = bus; enc_ = e.element;
             logLine("Recording to " + narrow(pattern) + " with " + enc_);
             return true;
         }
@@ -669,7 +731,7 @@ private:
     GstElement* pipe_ = nullptr; GstElement* src_ = nullptr; GstBus* bus_ = nullptr;
     int w_ = 0, h_ = 0;
     std::atomic<uint64_t> frames_{0};
-    bool failed_ = false;
+    bool failed_ = false, sound_ = false;
     std::string enc_;
     mutable std::mutex mu_;
     std::string error_;
@@ -677,8 +739,69 @@ private:
 
 }  // namespace
 
-std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error) {
+std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error,
+                                             bool sound, const std::string& soundDevice) {
     auto wr = std::make_unique<GstWriter>();
-    if (!wr->open(pattern, w, h, fps, segmentSec, kbps, error)) return nullptr;
+    if (!wr->open(pattern, w, h, fps, segmentSec, kbps, error, sound, soundDevice)) return nullptr;
     return wr;
+}
+
+void exportRecording(const std::string& glob, const std::string& out, double startSec, double endSec, bool sound,
+                     std::function<void(const json&)> done) {
+    std::thread([=] {
+        Api& a = api();
+        auto fail = [&](const std::string& why) { logLine("Recording export failed: " + why); done({{"ok", false}, {"error", why}}); };
+        if (!a.ok) return fail("GStreamer is not available: " + a.why);
+        // splitmuxsrc reads the pieces written by splitmuxsink back as one stream; the streams are copied, not re-encoded.
+        std::string desc = "splitmuxsrc name=s location=" + quote(fwd(glob)) +
+                           " s.video ! queue ! h264parse ! mp4mux name=m faststart=true ! filesink location=" + quote(fwd(out));
+        if (sound) desc += " s.audio_0 ! queue ! aacparse ! m.";
+        GError* err = nullptr;
+        GstElement* p = a.parse_launch(desc.c_str(), &err);
+        if (err) { std::string e = err->message ? err->message : "pipeline error"; a.error_free(err); if (p) a.object_unref(p); return fail(e); }
+        if (!p) return fail("pipeline error");
+        GstBus* bus = a.get_bus(p);
+        auto errorOn = [&](uint64_t waitNs) -> std::string {
+            if (GstMessage* m = a.bus_pop(bus, waitNs, GST_MESSAGE_ERROR)) {
+                GError* ge = nullptr; char* dbg = nullptr; a.parse_error(m, &ge, &dbg);
+                std::string e = ge && ge->message ? ge->message : "error";
+                if (ge) a.error_free(ge);
+                if (dbg) a.gfree(dbg);
+                a.mini_unref(m);
+                return e;
+            }
+            return "";
+        };
+        std::string e;
+        if (startSec > 0 || endSec > 0) {
+            // Paused first (the pieces are opened), then the range, then play to its end.
+            a.set_state(p, GST_STATE_PAUSED);
+            for (int i = 0; i < 100; ++i) {
+                if (!(e = errorOn(0)).empty()) break;
+                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, 1 << 21 /* ASYNC_DONE */)) { a.mini_unref(m); break; }
+            }
+            if (e.empty() && a.seek) {
+                const int64_t s0 = int64_t(std::max(0.0, startSec) * 1e9), s1 = endSec > 0 ? int64_t(endSec * 1e9) : -1;
+                // rate 1, TIME format, FLUSH|KEY_UNIT, start SET, stop SET or NONE
+                if (!a.seek(p, 1.0, 3, 1 | 4, 1, s0, s1 >= 0 ? 1 : 0, s1)) e = "the start or end time is outside the recording";
+            }
+        }
+        if (e.empty()) {
+            a.set_state(p, GST_STATE_PLAYING);
+            bool eos = false;
+            for (int i = 0; i < 36000 && !eos; ++i) {   // at most an hour of copying
+                if (!(e = errorOn(0)).empty()) break;
+                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; }
+            }
+            if (!eos && e.empty()) e = "the export took too long";
+        }
+        a.set_state(p, GST_STATE_NULL);
+        a.object_unref(bus); a.object_unref(p);
+        if (!e.empty()) { DeleteFileW(widen(out).c_str()); return fail(e); }
+        long long bytes = 0;
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        if (GetFileAttributesExW(widen(out).c_str(), GetFileExInfoStandard, &fa)) bytes = (static_cast<long long>(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
+        logLine("Recording exported to " + out + " (" + std::to_string(bytes) + " bytes)");
+        done({{"ok", true}, {"bytes", bytes}});
+    }).detach();
 }

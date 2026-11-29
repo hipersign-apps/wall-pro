@@ -445,7 +445,7 @@ app.MapGet("/api/recordings", (HttpContext c, Recorder rec) =>
     var a = Who(c); if (a == null) return Deny(null);
     var list = store.Recordings.Where(r => a.Level >= 2 || (r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall)))
         .OrderByDescending(r => r.Started).Select(rec.View).ToList();
-    return Results.Ok(new { recordings = list, storage = rec.Summary(), settings = new { dir = store.Settings.RecordDir ?? "", store.Settings.RecordFps, store.Settings.RecordQuality, store.Settings.RecordPieceMin, store.Settings.RecordKeepDays, store.Settings.RecordMaxGB, store.Settings.RecordMakeRoom }, canRecord = a.CanRecord });
+    return Results.Ok(new { recordings = list, storage = rec.Summary(), settings = new { dir = store.Settings.RecordDir ?? "", store.Settings.RecordFps, store.Settings.RecordQuality, store.Settings.RecordPieceMin, store.Settings.RecordKeepDays, store.Settings.RecordMaxGB, store.Settings.RecordMakeRoom, store.Settings.RecordSound }, canRecord = a.CanRecord });
 });
 app.MapPost("/api/recordings", async (HttpContext c, Recorder rec, Recorder.StartRequest q) =>
 {
@@ -515,9 +515,38 @@ app.MapPost("/api/recordings/settings", (HttpContext c, JsonObject body) =>
     st.RecordKeepDays = Math.Clamp((int?)body["keepDays"] ?? st.RecordKeepDays, 0, 3650);
     st.RecordMaxGB = Math.Clamp((int?)body["maxGB"] ?? st.RecordMaxGB, 0, 100000);
     st.RecordMakeRoom = (bool?)body["makeRoom"] ?? st.RecordMakeRoom;
+    st.RecordSound = (bool?)body["sound"] ?? st.RecordSound;
     store.SaveSettings(st);
     store.Log(a, "Settings", "Changed the recording settings");
     return Results.Ok();
+});
+// 1.3 step 3: one MP4 from a recording (whole or a time range), to download or to show on the wall as a video source.
+app.MapPost("/api/recordings/{id}/export", (HttpContext c, Recorder rec, string id, JsonObject body) =>
+{
+    var a = Who(c); if (a == null || a.Level < 1 || a.IsPanel) return Deny(a);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    if (a.Level < 2 && !(r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall))) return NoRight("recording");
+    var forWall = (bool?)body["toWall"] == true;
+    if (forWall && a.Level < 2) return Results.Json(new { error = "Editors and administrators add sources to the wall." }, statusCode: 403);
+    var (x, err) = rec.Export(a, r, (double?)body["start"] ?? 0, (double?)body["end"] ?? 0, forWall, (string?)body["name"]);
+    return x == null ? Bad(err!) : Results.Ok(rec.View(r));
+});
+app.MapGet("/api/recordings/{id}/exports/{xid}", (HttpContext c, Recorder rec, string id, string xid) =>
+{
+    var a = Who(c); if (a == null) return Deny(null);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    if (a.Level < 2 && !(r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall))) return NoRight("recording");
+    var x = r.Exports.FirstOrDefault(e => e.Id == xid); if (x == null || x.State != "done") return Results.NotFound();
+    var path = rec.ExportPath(r, x); if (!File.Exists(path)) return Results.NotFound();
+    return Results.File(path, "video/mp4", $"{string.Concat(x.Name.Split(Path.GetInvalidFileNameChars()))}.mp4", enableRangeProcessing: true);
+});
+app.MapDelete("/api/recordings/{id}/exports/{xid}", (HttpContext c, Recorder rec, string id, string xid) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    var x = r.Exports.FirstOrDefault(e => e.Id == xid); if (x == null) return Results.NotFound();
+    var why = rec.DeleteExport(r, x);
+    return why == null ? Results.Ok() : Bad(why);
 });
 // PNG pictures at full quality: a wall (as it is now) or one source.
 app.MapGet("/api/snapshot.png", async (HttpContext c, string? wall, string? source, int? w) =>

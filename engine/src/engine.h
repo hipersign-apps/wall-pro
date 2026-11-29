@@ -202,8 +202,17 @@ public:
     virtual std::string error() const = 0;
     virtual std::string encoder() const = 0;
     virtual uint64_t frames() const = 0;
+    virtual bool sound() const { return false; }   // 1.3 step 3: the file carries what the controller plays
 };
-std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error);
+// sound: also record what plays on the speakers `soundDevice` (empty = default) through Windows loopback, as AAC.
+// If that cannot start (no sound device, no AAC encoder), the recording runs without sound.
+std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error,
+                                             bool sound = false, const std::string& soundDevice = "");
+// 1.3 step 3: join a recording's pieces (a glob pattern of its MP4 files) into one MP4 without re-encoding, optionally
+// only from `startSec` to `endSec` (cut at the nearest key frames). Runs on its own thread; `done` gets
+// {ok, error, bytes} and is called on that thread.
+void exportRecording(const std::string& glob, const std::string& out, double startSec, double endSec, bool sound,
+                     std::function<void(const json&)> done);
 
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeVncSource(const SourceDef& d);

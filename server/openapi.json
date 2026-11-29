@@ -1462,7 +1462,7 @@
      "Recordings"
     ],
     "summary": "Start a recording",
-    "description": "`kind` wall, region or source; `wall` (id or name; main by default); for a region `x`, `y`, `w`, `h` as 0..1 of the wall; for a source `source` (id or name). Optional `name`, `quality` (low, standard, high), `fps`, `minutes` (stop by itself after this long). The controller records in H.264 MP4 on the graphics card where it can, in pieces of a few minutes. Telnet: `RECORD WALL|SOURCE|REGION \u2026`.\n\nNeeds: **Operator with the right to record and access to the wall or source**.",
+    "description": "`kind` wall, region or source; `wall` (id or name; main by default); for a region `x`, `y`, `w`, `h` as 0..1 of the wall; for a source `source` (id or name). Optional `name`, `quality` (low, standard, high), `fps`, `minutes` (stop by itself after this long), `sound` (record what the controller plays; `hasSound` in the answer says whether it could). The controller records in H.264 MP4 on the graphics card where it can, in pieces of a few minutes. Telnet: `RECORD WALL|SOURCE|REGION \u2026`.\n\nNeeds: **Operator with the right to record and access to the wall or source**.",
     "requestBody": {
      "required": true,
      "content": {
@@ -1512,6 +1512,9 @@
          },
          "minutes": {
           "type": "integer"
+         },
+         "sound": {
+          "type": "boolean"
          }
         },
         "required": [
@@ -1697,6 +1700,146 @@
      },
      "206": {
       "description": "Part of the file"
+     }
+    }
+   }
+  },
+  "/api/recordings/{id}/export": {
+   "post": {
+    "tags": [
+     "Recordings"
+    ],
+    "summary": "Export as one MP4",
+    "description": "Joins the recording's pieces into one MP4 without re-encoding: the whole recording, or `start` to `end` in seconds from its start (cut at the nearest key frames). `toWall: true` (editors) puts it in the media folder and adds a video source when it is ready. The export appears in the recording's `exports` (state working, done or failed).\n\nNeeds: **Operator with access; Editor for toWall**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "start": {
+          "type": "number"
+         },
+         "end": {
+          "type": "number"
+         },
+         "name": {
+          "type": "string"
+         },
+         "toWall": {
+          "type": "boolean"
+         }
+        }
+       },
+       "example": {
+        "start": 90,
+        "end": 165
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/recordings/{id}/exports/{xid}": {
+   "get": {
+    "tags": [
+     "Recordings"
+    ],
+    "summary": "Download an export",
+    "description": "MP4 with range requests.\n\nNeeds: **anyone with access to the recording**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "xid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "video/mp4"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Recordings"
+    ],
+    "summary": "Remove an export",
+    "description": "A copy made for the wall stays with its video source.\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "xid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
      }
     }
    }

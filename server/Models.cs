@@ -274,6 +274,31 @@ public class Recording
     public string? Sched { get; set; }
     /// <summary>Kept: never deleted by the clean-up rules (evidence).</summary>
     public bool Keep { get; set; }
+    /// <summary>1.3 step 3: sound asked for, and whether the files really carry it (no sound device = no sound).</summary>
+    public bool Sound { get; set; }
+    public bool HasSound { get; set; }
+    /// <summary>Joined (and cut) copies of this recording as single MP4 files.</summary>
+    public List<RecExport> Exports { get; set; } = new();
+}
+
+/// <summary>1.3 step 3: one MP4 made from a recording's pieces, the whole recording or a time range.</summary>
+public class RecExport
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>Seconds from the start of the recording; 0 = from the start / to the end.</summary>
+    public double Start { get; set; }
+    public double End { get; set; }
+    /// <summary>File name: in the recording's folder, or in the media folder when it was made for the wall.</summary>
+    public string File { get; set; } = "";
+    public bool ForWall { get; set; }
+    public string? SourceId { get; set; }
+    /// <summary>working, done or failed.</summary>
+    public string State { get; set; } = "working";
+    public string? Error { get; set; }
+    public long Bytes { get; set; }
+    public DateTime Created { get; set; }
+    public string By { get; set; } = "";
 }
 
 public class AlarmRule
@@ -551,6 +576,8 @@ public class Settings
     public int RecordFps { get; set; } = 25;
     public string RecordQuality { get; set; } = "standard";
     public int RecordPieceMin { get; set; } = 10;
+    /// <summary>1.3 step 3: record the sound the controller plays (on by default).</summary>
+    public bool RecordSound { get; set; } = true;
     /// <summary>1.3 clean-up: delete finished recordings older than this many days (0 = keep), keep the folder under
     /// this many GB (0 = no limit, oldest first), and make room by deleting the oldest when the drive is nearly full.
     /// Recordings marked Keep are never deleted by these rules.</summary>

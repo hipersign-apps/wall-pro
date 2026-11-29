@@ -564,6 +564,34 @@ foreach ($r in @($recW, $recR, $recS)) {
   Write-Host ("{0}: {1} frames, {2} bytes, closed={3}, state={4}, {5}" -f $r.name, $x.frames, $bytes.Length, $closed, $x.state, ("$dur").Trim())
   if (-not $closed -or $bytes.Length -lt 20000 -or $x.frames -lt 50) { $recOk = $false }
 }
+Write-Host ("sound: " + (($list.recordings | Where-Object { $_.id -in @($recW.id, $recR.id, $recS.id) } | ForEach-Object { "{0} asked={1} recorded={2}" -f $_.name, $_.sound, $_.hasSound }) -join '; '))
+# 1.3 step 3: one MP4 of the whole region recording, one of 2 s to 6 s, and a part of the wall recording as a video source.
+Invoke-RestMethod -Method Post "$base/api/recordings/$($recR.id)/export" -ContentType 'application/json' -WebSession $s -Body '{}' | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recordings/$($recR.id)/export" -ContentType 'application/json' -WebSession $s -Body '{"start":2,"end":6}' | Out-Null
+Invoke-RestMethod -Method Post "$base/api/recordings/$($recW.id)/export" -ContentType 'application/json' -WebSession $s -Body '{"start":1,"end":5,"toWall":true,"name":"Smoke replay"}' | Out-Null
+$sw.Restart()
+for ($i = 0; $i -lt 120; $i++) {
+  $list = Invoke-RestMethod "$base/api/recordings" -WebSession $s
+  $xs = @($list.recordings | Where-Object { $_.id -in @($recR.id, $recW.id) } | ForEach-Object { $_.exports })
+  if ($xs.Count -ge 3 -and -not ($xs | Where-Object state -eq 'working')) { break }
+  Start-Sleep -Milliseconds 500
+}
+Write-Host ("exports finished after {0:N1} s" -f ($sw.ElapsedMilliseconds / 1000))
+$recDir = $list.storage.dir
+foreach ($r in @($recR, $recW)) {
+  foreach ($x in @(($list.recordings | Where-Object id -eq $r.id).exports)) {
+    $path = if ($x.forWall) { Join-Path (Join-Path (Split-Path $recDir) 'media') "rec-$($r.id)-$($x.id).mp4" } else { Join-Path $recDir "$($r.id).export-$($x.id).mp4" }
+    $dur = if ($disc -and (Test-Path $path)) { ((& $disc.FullName $path 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Duration' } | Select-Object -First 1) } else { '' }
+    Write-Host ("export {0}: {1} {2} bytes {3} {4}" -f $x.name, $x.state, $x.bytes, ("$dur").Trim(), $x.error)
+    if ($x.state -ne 'done') { $recOk = $false }
+    if ($x.forWall) {
+      $src = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object id -eq $x.sourceId
+      Write-Host ("  as a video source: {0} ({1})" -f $src.name, $src.type)
+      Invoke-WebRequest "$base/api/sources/$($x.sourceId)/picture?w=640" -WebSession $s -OutFile recording-replay-source.jpg
+      Invoke-RestMethod -Method Delete "$base/api/sources/$($x.sourceId)" -WebSession $s | Out-Null
+    }
+  }
+}
 Copy-Item (Join-Path $list.storage.dir ($list.recordings | Where-Object id -eq $recR.id).files[0].name) recording-region.mp4 -ErrorAction SilentlyContinue
 Invoke-WebRequest "$base/api/snapshot.png" -WebSession $s -OutFile recording-wall.png
 $png = [IO.File]::ReadAllBytes((Resolve-Path recording-wall.png))

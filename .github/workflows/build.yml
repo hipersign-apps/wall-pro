@@ -276,6 +276,7 @@ jobs:
             *-picture*.jpg
             recording-*.mp4
             recording-*.png
+            recording-*.jpg
           if-no-files-found: ignore
 
       - name: Attach to release

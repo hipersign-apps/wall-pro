@@ -123,6 +123,7 @@ public class EngineLink : BackgroundService
                 break;
             case "rec":
             case "rec-end":
+            case "rec-exported":
                 RecordingMessage?.Invoke(msg);
                 break;
             case "status":
@@ -310,6 +311,8 @@ public class EngineLink : BackgroundService
             : null
     };
 
+    /// <summary>1.3: the speakers a source plays on (null = the default).</summary>
+    public string? SoundDeviceOf(string srcId) => SoundOf(srcId)?.AudioOut;
     Win? SoundOf(string srcId)
     {
         foreach (var w in _store.Walls)

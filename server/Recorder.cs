@@ -34,7 +34,7 @@ public class Recorder
         _store = store; _link = link;
         _link.RecordingMessage += OnMessage;
         _link.RecordingStatus += OnStatus;
-        _link.HelloReceived += () => _connectedSince = DateTime.UtcNow;
+        _link.HelloReceived += () => { _connectedSince = DateTime.UtcNow; FailWorkingExports("the wall engine restarted while it was being made", TimeSpan.Zero); };
         _link.StatusChanged += () => { if (!_link.Connected) { _connectedSince = DateTime.MaxValue; _live.Clear(); } };
         _timer = new Timer(_ => { try { Tick(); } catch { } }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(15));
     }
@@ -52,6 +52,7 @@ public class Recorder
             foreach (var r in _store.Recordings.Where(r => r.State == "recording" && r.StopAt is DateTime t && t <= now).ToList())
                 Stop(Actor.System, r, r.Trigger == "manual" ? " (time is up)" : $" ({r.Trigger} time is up)");
             if (cleanNow || now - _lastClean > TimeSpan.FromMinutes(10)) { _lastClean = now; Clean(); }
+            FailWorkingExports("it took more than an hour", TimeSpan.FromMinutes(65));
             CheckSpace();
         }
         finally { Interlocked.Exchange(ref _ticking, 0); }
@@ -108,8 +109,9 @@ public class Recorder
 
     void Remove(Recording r, string why)
     {
-        if (Closing(r.Id)) return;
+        if (Closing(r.Id) || r.Exports.Any(x => x.State == "working")) return;
         foreach (var f in Files(r)) { try { f.Delete(); } catch { } }
+        foreach (var x in r.Exports.Where(x => !x.ForWall)) { try { File.Delete(ExportPath(r, x)); } catch { } }
         _store.DeleteRecording(r.Id);
         _store.Log(Actor.System, "Recording", $"Deleted recording \"{r.Name}\": {why}");
     }
@@ -168,7 +170,7 @@ public class Recorder
     }
 
     /// <summary>Minutes: stop by itself after this long (null or 0 = until someone stops it).</summary>
-    public record StartRequest(string? Kind, string? Source, string? Wall, double? X, double? Y, double? W, double? H, string? Name, int? Fps, string? Quality, int? Minutes = null);
+    public record StartRequest(string? Kind, string? Source, string? Wall, double? X, double? Y, double? W, double? H, string? Name, int? Fps, string? Quality, int? Minutes = null, bool? Sound = null);
 
     public static StartRequest From(RecordWhat w, int minutes) => new(w.Kind, w.Source, w.Wall, w.X, w.Y, w.W, w.H, w.Name, null, null, minutes);
 
@@ -183,7 +185,7 @@ public class Recorder
         var r = new Recording
         {
             Id = Store.NewId("r"), Kind = kind, Started = DateTime.UtcNow, By = who.Name, Trigger = trigger,
-            Fps = Math.Clamp(q.Fps ?? st.RecordFps, 1, 60), Alarm = alarm, Sched = sched,
+            Fps = Math.Clamp(q.Fps ?? st.RecordFps, 1, 60), Alarm = alarm, Sched = sched, Sound = q.Sound ?? st.RecordSound,
             StopAt = q.Minutes is int mins && mins > 0 ? DateTime.UtcNow.AddMinutes(Math.Min(mins, 7 * 24 * 60)) : null,
         };
         Source? src = null;
@@ -233,6 +235,7 @@ public class Recorder
             return (null, "The recording could not start: " + ((string?)reply["error"] ?? "unknown error"));
         }
         r.Encoder = (string?)reply["encoder"];
+        r.HasSound = (bool?)reply["sound"] == true;
         _store.SaveRecording(r);
         _store.Log(who, "Recording", $"Started recording \"{r.Name}\" ({r.Kind}, {r.Width}×{r.Height}, {r.Encoder})");
         return (r, null);
@@ -254,8 +257,10 @@ public class Recorder
     {
         if (r.State == "recording") return "Stop the recording first.";
         if (Closing(r.Id)) return "The recording is still being saved. Try again in a few seconds.";
+        if (r.Exports.Any(x => x.State == "working")) return "An export of this recording is still being made. Try again when it is done.";
         var locked = new List<string>();
         foreach (var f in Files(r)) { try { File.Delete(f.FullName); } catch { locked.Add(f.Name); } }
+        foreach (var x in r.Exports.Where(x => !x.ForWall)) { try { File.Delete(ExportPath(r, x)); } catch { } }   // copies made for the wall belong to their sources
         if (locked.Count > 0) return $"{locked.Count} file(s) are in use (open in a player?): {string.Join(", ", locked)}";
         _store.DeleteRecording(r.Id);
         _store.Log(who, "Recording", $"Deleted recording \"{r.Name}\"");
@@ -281,7 +286,8 @@ public class Recorder
         return new
         {
             r.Id, r.Name, r.Kind, r.Src, r.Wall, r.X, r.Y, r.W, r.H, r.Width, r.Height, r.Fps, r.Started, r.Ended, r.By, r.State, r.Error,
-            r.Encoder, r.Trigger, frames, r.StopAt, r.Keep, r.Alarm, r.Sched, saving = Closing(r.Id),
+            r.Encoder, r.Trigger, frames, r.StopAt, r.Keep, r.Alarm, r.Sched, saving = Closing(r.Id), r.Sound, r.HasSound,
+            exports = r.Exports.Select(x => new { x.Id, x.Name, x.Start, x.End, x.ForWall, x.SourceId, x.State, x.Error, x.Bytes, x.Created, x.By }),
             // The frame rate actually reached by the running part (the controller may be too busy for the asked rate).
             liveFps = r.State == "recording" && live.secs >= 3 ? Math.Round(live.frames / (double)live.secs, 1) : (double?)null,
             seconds = (int)Math.Max(0, (end - r.Started).TotalSeconds),
@@ -303,14 +309,17 @@ public class Recorder
     async Task<JsonNode?> SendStart(Recording r)
     {
         var tcs = _starting[r.Id] = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pattern = Path.Combine(r.Dir ?? _store.RecordDir, $"{r.Id}_{r.Part}_%03d.mp4");
+        // Two-digit part numbers keep the pieces in order when they are read back as one stream (export).
+        var pattern = Path.Combine(r.Dir ?? _store.RecordDir, $"{r.Id}_{r.Part:D2}_%03d.mp4");
+        // Sound: what plays on the recorded source's speakers, or on the default speakers for a wall.
+        var soundDevice = r.Src != null ? _link.SoundDeviceOf(r.Src) : null;
         object? src = null;
         if (r.Src != null && _store.Sources.FirstOrDefault(s => s.Id == r.Src) is Source s) src = _link.SrcDef(s, true);
         var ok = _link.Send(new
         {
             type = "rec-start", id = r.Id, kind = r.Kind, wall = r.Wall == "main" ? "" : r.Wall, src,
             x = r.X, y = r.Y, w = r.W, h = r.H, width = r.Width, height = r.Height, fps = r.Fps, kbps = r.Kbps,
-            seg = Math.Clamp(_store.Settings.RecordPieceMin, 1, 120) * 60, pattern,
+            seg = Math.Clamp(_store.Settings.RecordPieceMin, 1, 120) * 60, pattern, sound = r.Sound, soundDevice = soundDevice ?? "",
         });
         if (!ok) return null;
         // The first recording tries the encoders once (a few seconds); later ones answer at once.
@@ -322,6 +331,7 @@ public class Recorder
 
     void OnMessage(JsonNode m)
     {
+        if ((string?)m["type"] == "rec-exported") { Exported(m); return; }
         var id = (string?)m["id"] ?? "";
         if ((string?)m["type"] == "rec") { if (_starting.TryGetValue(id, out var t)) t.TrySetResult(m); return; }
         // rec-end: the engine stopped it (asked to, or the encoder failed) and closed its last file.
@@ -392,6 +402,84 @@ public class Recorder
         _store.SaveRecording(r);
     }
 
+    // ---------- 1.3 step 3: export to one MP4, and play on the wall ----------
+
+    public string ExportPath(Recording r, RecExport x) => x.ForWall ? Path.Combine(_store.MediaDir, x.File) : Path.Combine(r.Dir ?? _store.RecordDir, x.File);
+
+    /// <summary>Starts joining the recording's pieces (from `start` to `end` seconds, 0 = whole) into one MP4. forWall puts
+    /// it in the media folder and adds a video source for it when it is done.</summary>
+    public (RecExport? x, string? error) Export(Actor who, Recording r, double start, double end, bool forWall, string? name)
+    {
+        if (r.State == "recording") return (null, "Stop the recording first.");
+        if (Closing(r.Id)) return (null, "The recording is still being saved. Try again in a few seconds.");
+        if (Files(r).Count == 0) return (null, "This recording has no video.");
+        if (r.Exports.Count(x => x.State == "working") >= 2) return (null, "Two exports of this recording are already being made.");
+        var len = Math.Max(0, ((r.Ended ?? DateTime.UtcNow) - r.Started).TotalSeconds);
+        start = Math.Max(0, start); end = Math.Max(0, end);
+        if (end > 0 && end <= start) return (null, "The end must be after the start.");
+        if (start >= len && len > 0) return (null, $"The recording is only {Hms(len)} long.");
+        if (end >= len) end = 0;
+        var x = new RecExport
+        {
+            Id = Store.NewId("x"), Start = start, End = end, ForWall = forWall, Created = DateTime.UtcNow, By = who.Name,
+            Name = string.IsNullOrWhiteSpace(name) ? r.Name + (start > 0 || end > 0 ? $" {Hms(start)}–{(end > 0 ? Hms(end) : "end")}" : "") : name.Trim(),
+        };
+        x.File = forWall ? $"rec-{r.Id}-{x.Id}.mp4" : $"{r.Id}.export-{x.Id}.mp4";
+        var glob = Path.Combine(r.Dir ?? _store.RecordDir, r.Id + "_*.mp4");
+        if (!_link.Send(new { type = "rec-export", job = r.Id + "/" + x.Id, glob, @out = ExportPath(r, x), start, end, sound = r.HasSound }))
+            return (null, "The wall engine is not running.");
+        r.Exports.Add(x);
+        _store.SaveRecording(r);
+        _store.Log(who, "Recording", $"Exporting \"{x.Name}\"{(forWall ? " to show on the wall" : "")}");
+        return (x, null);
+    }
+
+    void Exported(JsonNode m)
+    {
+        var job = ((string?)m["job"] ?? "").Split('/');
+        if (job.Length != 2) return;
+        var r = _store.Recordings.FirstOrDefault(y => y.Id == job[0]);
+        var x = r?.Exports.FirstOrDefault(y => y.Id == job[1]);
+        if (r == null || x == null) return;
+        if ((bool?)m["ok"] != true)
+        {
+            x.State = "failed"; x.Error = (string?)m["error"] ?? "unknown error";
+            _store.SaveRecording(r);
+            _store.Log(Actor.System, "Recording", $"Export \"{x.Name}\" failed: {x.Error}", "Warning");
+            return;
+        }
+        x.State = "done"; x.Bytes = (long?)m["bytes"] ?? 0;
+        if (x.ForWall)
+        {
+            var s = new Source { Id = Store.NewId("s"), Name = "Recording: " + x.Name, Type = SourceTypes.Media, Addr = x.File, Loop = false,
+                                 Fmt = $"Video · {x.Bytes / 1048576.0:0.0} MB · recorded {r.Started.ToLocalTime():yyyy-MM-dd HH:mm}" };
+            _store.SaveSource(s);
+            x.SourceId = s.Id;
+            _store.Log(Actor.System, "Source", $"Added {s.Name} from a recording");
+        }
+        _store.SaveRecording(r);
+    }
+
+    /// <summary>Exports the engine will not finish any more (it restarted, or its one-hour limit passed) are marked failed,
+    /// so they do not block deleting their recording.</summary>
+    void FailWorkingExports(string why, TimeSpan olderThan)
+    {
+        foreach (var r in _store.Recordings.Where(r => r.Exports.Any(x => x.State == "working" && DateTime.UtcNow - x.Created >= olderThan)).ToList())
+        {
+            foreach (var x in r.Exports.Where(x => x.State == "working" && DateTime.UtcNow - x.Created >= olderThan)) { x.State = "failed"; x.Error = "Not finished: " + why + "."; }
+            _store.SaveRecording(r);
+        }
+    }
+
+    public string? DeleteExport(Recording r, RecExport x)
+    {
+        if (x.State == "working") return "It is still being made.";
+        if (!x.ForWall || x.SourceId == null || _store.Sources.All(s => s.Id != x.SourceId)) { try { File.Delete(ExportPath(r, x)); } catch { } }
+        r.Exports.Remove(x);
+        _store.SaveRecording(r);
+        return null;
+    }
+
     // ---------- helpers ----------
 
     Wall? WallOf(string? id)
@@ -400,6 +488,7 @@ public class Recorder
         return _store.ExtraWalls.FirstOrDefault(w => w.Id == id || string.Equals(w.Name, id, StringComparison.OrdinalIgnoreCase));
     }
 
+    static string Hms(double sec) => TimeSpan.FromSeconds(sec).ToString(@"h\:mm\:ss");
     static int Even(double v) => ((int)Math.Round(v)) & ~1;
 
     /// <summary>H.264 bit rate for a picture size: about 0.1 bit per pixel per frame for "standard".</summary>

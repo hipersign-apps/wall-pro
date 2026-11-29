@@ -880,11 +880,13 @@ const ACT = {
   recnew: () => recModal(),
   recstop: async id => { try { await api('POST', `/api/recordings/${encodeURIComponent(id)}/stop`); toast('Recording stopped'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recplay: id => recPlay(id),
+  recexp: id => recExport(id),
+  recxdel: async v => { const [id, xid] = v.split('|'); try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}/exports/${encodeURIComponent(xid)}`); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   reckeep: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; try { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { keep: !r.keep }); toast(r.keep ? 'The clean-up rules may delete it' : 'Kept: never deleted automatically'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recdl: id => recDownload(id),
   recren: id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; modal('Rename recording', `<label class="f"><span>Name</span><input type="text" id="rnN" maxlength="80" value="${esc(r.name)}"></label>`, async () => { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { name: $('#rnN').value }); loadRecordings(); }); },
   recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !confirm(`Delete the recording "${r.name}" and its video files? This cannot be undone.`)) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
-  recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked, sound: $('#rsS').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
   wallmsg: () => {
@@ -2277,9 +2279,9 @@ async function loadRecordings() {
     ${r.liveFps != null && r.liveFps < r.fps * 0.8 ? `<div class="twarn">Recording at ${r.liveFps} frames a second instead of ${r.fps}: the controller is too busy. Record a smaller part, fewer frames a second, or fewer recordings at once.</div>` : ''}</div>
     ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join('');
   const done = list.filter(r => r.state !== 'recording');
-  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}${r.keep ? ' <span class="pill ok" title="Not deleted by the clean-up rules">Kept</span>' : ''}${r.trigger !== 'manual' ? ` <span class="pill">${r.trigger === 'alarm' ? 'Alarm' : 'Schedule'}</span>` : ''}</td>
+  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}${r.keep ? ' <span class="pill ok" title="Not deleted by the clean-up rules">Kept</span>' : ''}${r.hasSound ? ' <span class="pill" title="Has the sound the controller played">Sound</span>' : r.sound ? ' <span class="pill" title="No sound device could be recorded">No sound</span>' : ''}${recExportsHtml(r)}${r.trigger !== 'manual' ? ` <span class="pill">${r.trigger === 'alarm' ? 'Alarm' : 'Schedule'}</span>` : ''}</td>
     <td>${esc(recWhat(r))}</td><td>${esc(fmtTime(r.started))}</td><td>${fmtLen(r.seconds)}</td><td>${fmtBytes(r.bytes)}</td><td>${esc(r.by)}</td>
-    <td class="acts">${r.saving ? '<span class="muted">Saving…</span>' : r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="reckeep" data-id="${esc(r.id)}" title="${r.keep ? 'Let the clean-up rules delete it' : 'Never delete it automatically'}">${r.keep ? 'Unkeep' : 'Keep'}</button> <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
+    <td class="acts">${r.saving ? '<span class="muted">Saving…</span>' : r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button> <button class="btn sm" data-act="recexp" data-id="${esc(r.id)}" title="One MP4 of the whole recording or a part of it; or show it on the wall">Export…</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="reckeep" data-id="${esc(r.id)}" title="${r.keep ? 'Let the clean-up rules delete it' : 'Never delete it automatically'}">${r.keep ? 'Unkeep' : 'Keep'}</button> <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
     || `<tr><td colspan="7" class="muted">${on.length ? 'Finished recordings appear here.' : 'No recordings yet.'}${can(1) && !list.length ? ' Record the whole wall, part of it or one source; the video is saved as MP4 on this controller.' : ''}</td></tr>`;
   if (can(3) && !$('#recSet').dataset.on) {
     const s = RECS.settings;
@@ -2289,6 +2291,7 @@ async function loadRecordings() {
       <label class="f"><span>Quality</span><select id="rsQ">${[['low', 'Low (smallest files)'], ['standard', 'Standard'], ['high', 'High (sharp text, larger files)']].map(([k, l]) => `<option value="${k}"${s.recordQuality === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Frames per second</span><select id="rsF">${[10, 15, 25, 30, 50, 60].map(f => `<option${s.recordFps === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
       <label class="f"><span>Length of each file, minutes (a power cut loses at most the file being written)</span><input type="number" id="rsP" min="1" max="120" value="${s.recordPieceMin}"></label></div>
+      <label class="ck"><input type="checkbox" id="rsS"${s.recordSound ? ' checked' : ''}>Record the sound the controller plays (the recorded source's speakers, or the default speakers for a wall)</label>
       <h3 style="margin:6px 0 0">Clean-up</h3>
       <div class="g2"><label class="f"><span>Delete recordings older than, days (0 = never)</span><input type="number" id="rsK" min="0" max="3650" value="${s.recordKeepDays}"></label>
       <label class="f"><span>Keep the folder under, GB (0 = no limit; the oldest go first)</span><input type="number" id="rsG" min="0" max="100000" value="${s.recordMaxGB}"></label></div>
@@ -2296,6 +2299,37 @@ async function loadRecordings() {
       <p class="muted" style="margin:0;font-size:12.5px">Recordings marked Keep are never deleted by these rules. If the drive still fills up, recordings stop at 500 MB free and an alert is sent.</p>
       <div class="row"><button class="btn" data-act="recset">Save</button><span class="muted" style="font-size:12.5px">About ${fmtBytes(recRate(s.recordQuality, s.recordFps) * 3600)} an hour for a 1080p recording.</span></div></div>`;
   }
+}
+// Exports of a recording, under its name: being made, ready (download, on the wall), failed.
+function recExportsHtml(r) {
+  if (!r.exports?.length) return '';
+  return '<div class="recexps">' + r.exports.map(x => {
+    const url = `/api/recordings/${encodeURIComponent(r.id)}/exports/${encodeURIComponent(x.id)}`;
+    const st = x.state === 'working' ? '<span class="muted">being made…</span>'
+      : x.state === 'failed' ? `<span class="pill bad" title="${esc(x.error || '')}">Failed</span>`
+      : x.forWall ? (x.sourceId && src(x.sourceId) ? `<span class="pill ok">Source on the wall: ${esc(src(x.sourceId).name)}</span>` : '<span class="muted">source removed</span>')
+      : `<a class="btn sm" href="${url}" download>Download ${fmtBytes(x.bytes)}</a>`;
+    return `<div class="row"><span>${x.forWall ? 'For the wall' : 'Export'}: ${esc(x.name)}</span>${st}${can(2) && x.state !== 'working' ? ` <button class="btn sm ghost" data-act="recxdel" data-id="${esc(r.id)}|${esc(x.id)}" title="Remove this export">×</button>` : ''}</div>`;
+  }).join('') + '</div>';
+}
+const hmsParse = v => { const p = String(v || '').trim().split(':').map(Number); if (p.some(isNaN)) return NaN; return p.reduce((a, b) => a * 60 + b, 0); };
+function recExport(id) {
+  const r = RECS?.recordings.find(x => x.id === id); if (!r) return;
+  modal('Export ' + r.name, `<p class="muted" style="margin:0 0 8px">Makes one MP4 file (${r.files.length > 1 ? `the ${r.files.length} pieces joined, ` : ''}not re-encoded, so it is quick and keeps the full quality). The recording is ${fmtLen(r.seconds)} long.</p>
+    <div class="seg" id="exK"><button type="button" data-k="all" class="on">The whole recording</button><button type="button" data-k="part">A part of it</button></div>
+    <div class="g2" id="exT" hidden><label class="f"><span>From (h:mm:ss or m:ss)</span><input type="text" id="exS" value="0:00"></label><label class="f"><span>To</span><input type="text" id="exE" value="${fmtLen(r.seconds)}"></label></div>
+    <label class="f"><span>Name (optional)</span><input type="text" id="exN" maxlength="80" placeholder="${esc(r.name)}"></label>
+    ${can(2) ? '<label class="ck"><input type="checkbox" id="exW">Also show it on the wall: add it as a video source</label>' : ''}
+    <p class="muted" style="margin:0;font-size:12.5px">A part starts and ends at the nearest key frame (within about 2 seconds).</p>`,
+    async () => {
+      const part = $('#exK .on').dataset.k === 'part';
+      const start = part ? hmsParse($('#exS').value) : 0, end = part ? hmsParse($('#exE').value) : 0;
+      if (part && (isNaN(start) || isNaN(end) || end <= start)) throw new Error('Give a start and an end after it, like 1:30 and 2:45.');
+      await api('POST', `/api/recordings/${encodeURIComponent(id)}/export`, { start, end: part && end < r.seconds ? end : 0, name: $('#exN').value.trim() || null, toWall: !!$('#exW')?.checked });
+      toast($('#exW')?.checked ? 'Exporting; the video source appears in Sources when it is ready' : 'Exporting; the download appears under the recording');
+      loadRecordings();
+    }, 'Export');
+  $$('#exK button').forEach(b => b.onclick = () => { $$('#exK button').forEach(x => x.classList.toggle('on', x === b)); $('#exT').hidden = b.dataset.k !== 'part'; });
 }
 const recRate = (q, fps) => 1920 * 1080 * fps * ({ low: 0.05, high: 0.16 }[q] || 0.1) / 8;   // bytes a second, as the server picks the bit rate
 function recModal() {
@@ -2310,10 +2344,11 @@ function recModal() {
     <label class="f"><span>Name (optional)</span><input type="text" id="rcN" maxlength="80" placeholder="Named after what is recorded"></label>
     <div class="g2"><label class="f"><span>Stop after</span><select id="rcM">${[[0, 'Until someone stops it'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '24 hours']].map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select></label>
     <label class="f"><span>Quality</span><select id="rcQ">${[['low', 'Low'], ['standard', 'Standard'], ['high', 'High']].map(([k, l]) => `<option value="${k}"${(RECS?.settings.recordQuality || 'standard') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <label class="ck"><input type="checkbox" id="rcA"${RECS?.settings.recordSound !== false ? ' checked' : ''}>Record the sound the controller plays</label>
     <p class="muted" style="margin:0;font-size:12.5px">The recording runs on the controller, also when nobody has this page open.</p>`,
     async () => {
       const k = $('#rcK .on').dataset.k, num = id => Math.max(0, Math.min(100, +$('#' + id).value || 0)) / 100;
-      const r = await api('POST', '/api/recordings', { kind: k, wall: $('#rcW')?.value || U.wallId || 'main', source: $('#rcS').value, x: num('rcx'), y: num('rcy'), w: num('rcw'), h: num('rch'), name: $('#rcN').value.trim() || null, quality: $('#rcQ').value, minutes: +$('#rcM').value || null });
+      const r = await api('POST', '/api/recordings', { kind: k, wall: $('#rcW')?.value || U.wallId || 'main', source: $('#rcS').value, x: num('rcx'), y: num('rcy'), w: num('rcw'), h: num('rch'), name: $('#rcN').value.trim() || null, quality: $('#rcQ').value, minutes: +$('#rcM').value || null, sound: $('#rcA').checked });
       toast('Recording: ' + r.name);
       if (U.page !== 'recordings') { location.hash = 'recordings'; }
       else loadRecordings();

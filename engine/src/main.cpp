@@ -332,6 +332,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     // runs on its own thread; the wall keeps drawing. rec-end goes to the server when the file is closed.
     struct Closing { std::string id, error; std::unique_ptr<VideoWriter> wr; std::thread th; std::shared_ptr<std::atomic<bool>> done; };
     std::vector<Closing> closing;
+    std::mutex exportsMu; std::vector<json> exportsDone;   // finished exports, sent from the main loop
     auto closeRec = [&](Rec& r, const std::string& error) {
         Closing c{r.id, error, std::move(r.wr), {}, std::make_shared<std::atomic<bool>>(false)};
         VideoWriter* w = c.wr.get(); auto done = c.done;
@@ -412,13 +413,19 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 r.fps = std::clamp(m.value("fps", 25), 1, 60);
                 std::string err;
                 if (auto have = recs.find(r.id); have != recs.end())   // the server restarted: this one is still running
-                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", true}, {"error", ""}, {"encoder", have->second.wr->encoder()}});
+                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", true}, {"error", ""}, {"encoder", have->second.wr->encoder()}, {"sound", have->second.wr->sound()}});
                 else if (!r.id.empty()) {
-                    r.wr = makeVideoWriter(widen(m.value("pattern", std::string())), int(r.w), int(r.h), r.fps, m.value("seg", 600), m.value("kbps", 8000), err);
+                    r.wr = makeVideoWriter(widen(m.value("pattern", std::string())), int(r.w), int(r.h), r.fps, m.value("seg", 600), m.value("kbps", 8000), err,
+                                           m.value("sound", false), m.value("soundDevice", std::string()));
                     r.started = r.next = nowSeconds();
-                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", err}, {"encoder", r.wr ? r.wr->encoder() : ""}});
+                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", err}, {"encoder", r.wr ? r.wr->encoder() : ""}, {"sound", r.wr && r.wr->sound()}});
                     if (r.wr) recs.emplace(r.id, std::move(r));
                 }
+            } else if (type == "rec-export") {
+                // 1.3 step 3: join (and cut) a recording into one MP4 on another thread; the answer comes back below.
+                const std::string job = m.value("job", std::string());
+                exportRecording(m.value("glob", std::string()), m.value("out", std::string()), m.value("start", 0.0), m.value("end", 0.0), m.value("sound", false),
+                                [job, &exportsMu, &exportsDone](const json& r) { json x = r; x["type"] = "rec-exported"; x["job"] = job; std::lock_guard<std::mutex> g(exportsMu); exportsDone.push_back(x); });
             } else if (type == "rec-stop") {
                 auto it = recs.find(m.value("id", std::string()));
                 if (it != recs.end()) {
@@ -482,6 +489,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 }
             }
             ++it;
+        }
+        {
+            std::vector<json> ex;
+            { std::lock_guard<std::mutex> g(exportsMu); ex.swap(exportsDone); }
+            for (auto& x : ex) link.send(x);
         }
         for (auto it = closing.begin(); it != closing.end();) {
             if (!it->done->load()) { ++it; continue; }
