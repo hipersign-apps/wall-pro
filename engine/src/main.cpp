@@ -328,12 +328,23 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     struct Rec { std::string id; Renderer::RecTarget t; UINT32 w = 0, h = 0; int fps = 25; double next = 0, started = 0;
                  std::unique_ptr<VideoWriter> wr; std::string error; bool done = false; uint64_t skipped = 0; };
     std::map<std::string, Rec> recs;
+    // Closing a recording waits for the encoder to empty its queue and write the MP4 index (seconds under load), so it
+    // runs on its own thread; the wall keeps drawing. rec-end goes to the server when the file is closed.
+    struct Closing { std::string id, error; std::unique_ptr<VideoWriter> wr; std::thread th; std::shared_ptr<std::atomic<bool>> done; };
+    std::vector<Closing> closing;
+    auto closeRec = [&](Rec& r, const std::string& error) {
+        Closing c{r.id, error, std::move(r.wr), {}, std::make_shared<std::atomic<bool>>(false)};
+        VideoWriter* w = c.wr.get(); auto done = c.done;
+        c.th = std::thread([w, done] { w->finish(); done->store(true); });
+        closing.push_back(std::move(c));
+    };
     auto recJson = [&]() {
         json a = json::array();
         for (auto& [id, r] : recs) a.push_back({{"id", id}, {"frames", r.wr ? r.wr->frames() : 0}, {"encoder", r.wr ? r.wr->encoder() : ""},
                                                 {"error", r.error}, {"secs", int(nowSeconds() - r.started)}, {"w", r.w}, {"h", r.h}, {"skipped", r.skipped}});
         return a;
     };
+    auto closingJson = [&]() { json a = json::array(); for (auto& c : closing) a.push_back(c.id); return a; };
     double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
     int frames = 0;
     std::vector<std::string> devices;
@@ -411,8 +422,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             } else if (type == "rec-stop") {
                 auto it = recs.find(m.value("id", std::string()));
                 if (it != recs.end()) {
-                    it->second.wr->finish();
-                    link.send({{"type", "rec-end"}, {"id", it->first}, {"frames", it->second.wr->frames()}, {"error", it->second.error}});
+                    closeRec(it->second, it->second.error);
                     recs.erase(it);
                 }
             } else if (type == "quit") {
@@ -466,13 +476,18 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 g_r.recordFrame(scene, r.t, r.w, r.h, [&](const uint8_t* px, UINT32 pitch) { pushed = r.wr->push(px, int(pitch)); });
                 if (!pushed) {
                     r.error = r.wr->error();
-                    r.wr->finish();
-                    link.send({{"type", "rec-end"}, {"id", r.id}, {"frames", r.wr->frames()}, {"error", r.error.empty() ? "The encoder stopped." : r.error}});
+                    closeRec(r, r.error.empty() ? "The encoder stopped." : r.error);
                     it = recs.erase(it);
                     continue;
                 }
             }
             ++it;
+        }
+        for (auto it = closing.begin(); it != closing.end();) {
+            if (!it->done->load()) { ++it; continue; }
+            it->th.join();
+            link.send({{"type", "rec-end"}, {"id", it->id}, {"frames", it->wr->frames()}, {"error", it->error}});
+            it = closing.erase(it);
         }
         ++frames;
         if (now - fpsT >= 1.0) { fps = frames / (now - fpsT); frames = 0; fpsT = now; }
@@ -481,11 +496,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
                        {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()},
-                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}});
+                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}});
         }
     }
-    for (auto& [id, r] : recs) r.wr->finish();   // close the last pieces so they play
+    for (auto& [id, r] : recs) closeRec(r, "");   // close the last pieces so they play
     recs.clear();
+    for (auto& c : closing) if (c.th.joinable()) c.th.join();
+    closing.clear();
     logLine("Wall Engine stopping");
     timeEndPeriod(1);
     DestroyWindow(g_hwnd);

@@ -490,9 +490,12 @@ $sw.Restart(); $live = Invoke-RestMethod "$base/api/recordings" -WebSession $s; 
 Write-Host ("engine CPU {0:N1} s, server CPU {1:N1} s, cores {2}" -f (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, (Get-Process WallPro.Server -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, [Environment]::ProcessorCount)
 (Invoke-RestMethod "$base/api/logs?cat=Recording&limit=10" -WebSession $s) | ForEach-Object { Write-Host ("  log {0} {1}" -f $_.t, $_.ev) }
 Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording' | ForEach-Object { "{0} {1} frames" -f $_.name, $_.frames }) -join '; '))
+$sw.Restart()
 foreach ($r in @($recW, $recR, $recS)) { Invoke-RestMethod -Method Post "$base/api/recordings/$($r.id)/stop" -WebSession $s | Out-Null }
-Start-Sleep -Seconds 3
-$list = Invoke-RestMethod "$base/api/recordings" -WebSession $s
+Write-Host ("stop calls: {0} ms" -f $sw.ElapsedMilliseconds)
+# The engine closes the files in the background (the wall keeps drawing); wait until they are saved.
+for ($i = 0; $i -lt 60; $i++) { $list = Invoke-RestMethod "$base/api/recordings" -WebSession $s; if (-not ($list.recordings | Where-Object saving)) { break }; Start-Sleep -Milliseconds 500 }
+Write-Host ("saved after {0:N1} s" -f ($sw.ElapsedMilliseconds / 1000))
 $gstRoots = @($env:GSTREAMER_1_0_ROOT_MSVC_X86_64, 'C:\Program Files\gstreamer\1.0\msvc_x86_64', 'C:\gstreamer\1.0\msvc_x86_64') | Where-Object { $_ -and (Test-Path $_) }
 $disc = if ($gstRoots) { Get-ChildItem -Path $gstRoots -Filter gst-discoverer-1.0.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
 $recOk = $true

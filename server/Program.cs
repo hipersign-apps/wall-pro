@@ -476,8 +476,8 @@ app.MapDelete("/api/recordings/{id}", (HttpContext c, Recorder rec, string id) =
 {
     var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
     var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
-    rec.Delete(a, r);
-    return Results.Ok();
+    var why = rec.Delete(a, r);
+    return why == null ? Results.Ok() : Bad(why);
 });
 app.MapGet("/api/recordings/{id}/files/{name}", (HttpContext c, Recorder rec, string id, string name, bool? download) =>
 {

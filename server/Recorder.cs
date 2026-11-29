@@ -23,6 +23,9 @@ public class Recorder
     /// <summary>When the engine's list first lacked a recording the server wants (a status written just before a start
     /// does not have it yet, so it must be missing for a while before it counts as lost).</summary>
     readonly ConcurrentDictionary<string, DateTime> _missingSince = new();
+    /// <summary>Stopped recordings whose last file the engine is still closing (from rec-stop until rec-end).</summary>
+    readonly ConcurrentDictionary<string, DateTime> _closing = new();
+    public bool Closing(string id) => _closing.TryGetValue(id, out var t) && DateTime.UtcNow - t < TimeSpan.FromMinutes(2);
 
     public const long MinFreeBytes = 2L * 1024 * 1024 * 1024;
 
@@ -96,7 +99,7 @@ public class Recorder
         if (free >= 1L * 1024 * 1024 * 1024) { _store.RecordProblem = null; return; }
         if (free < 500L * 1024 * 1024)
         {
-            foreach (var r in running) { _link.Send(new { type = "rec-stop", id = r.Id }); Finish(r, "The recordings drive is full."); }
+            foreach (var r in running) { _closing[r.Id] = DateTime.UtcNow; _link.Send(new { type = "rec-stop", id = r.Id }); Finish(r, "The recordings drive is full."); }
             _store.RecordProblem = $"Recording stopped: the drive of {dir} is full";
             _store.Log(Actor.System, "Recording", $"Stopped {running.Count} recording(s): the drive of {dir} is full", "Warning");
         }
@@ -105,6 +108,7 @@ public class Recorder
 
     void Remove(Recording r, string why)
     {
+        if (Closing(r.Id)) return;
         foreach (var f in Files(r)) { try { f.Delete(); } catch { } }
         _store.DeleteRecording(r.Id);
         _store.Log(Actor.System, "Recording", $"Deleted recording \"{r.Name}\": {why}");
@@ -239,17 +243,23 @@ public class Recorder
     public void Stop(Actor who, Recording r, string why = "")
     {
         if (r.State != "recording") return;
+        _closing[r.Id] = DateTime.UtcNow;
         _link.Send(new { type = "rec-stop", id = r.Id });
         Finish(r, null);
         _store.Log(who, "Recording", $"Stopped recording \"{r.Name}\"{why}");
     }
 
-    public void Delete(Actor who, Recording r)
+    /// <summary>Deletes a finished recording and its files; null, or why it cannot be deleted yet.</summary>
+    public string? Delete(Actor who, Recording r)
     {
-        if (r.State == "recording") { _link.Send(new { type = "rec-stop", id = r.Id }); Thread.Sleep(500); }
-        foreach (var f in Files(r)) { try { File.Delete(f.FullName); } catch { } }
+        if (r.State == "recording") return "Stop the recording first.";
+        if (Closing(r.Id)) return "The recording is still being saved. Try again in a few seconds.";
+        var locked = new List<string>();
+        foreach (var f in Files(r)) { try { File.Delete(f.FullName); } catch { locked.Add(f.Name); } }
+        if (locked.Count > 0) return $"{locked.Count} file(s) are in use (open in a player?): {string.Join(", ", locked)}";
         _store.DeleteRecording(r.Id);
         _store.Log(who, "Recording", $"Deleted recording \"{r.Name}\"");
+        return null;
     }
 
     public List<FileInfo> Files(Recording r)
@@ -271,7 +281,7 @@ public class Recorder
         return new
         {
             r.Id, r.Name, r.Kind, r.Src, r.Wall, r.X, r.Y, r.W, r.H, r.Width, r.Height, r.Fps, r.Started, r.Ended, r.By, r.State, r.Error,
-            r.Encoder, r.Trigger, frames, r.StopAt, r.Keep, r.Alarm, r.Sched,
+            r.Encoder, r.Trigger, frames, r.StopAt, r.Keep, r.Alarm, r.Sched, saving = Closing(r.Id),
             // The frame rate actually reached by the running part (the controller may be too busy for the asked rate).
             liveFps = r.State == "recording" && live.secs >= 3 ? Math.Round(live.frames / (double)live.secs, 1) : (double?)null,
             seconds = (int)Math.Max(0, (end - r.Started).TotalSeconds),
@@ -314,7 +324,8 @@ public class Recorder
     {
         var id = (string?)m["id"] ?? "";
         if ((string?)m["type"] == "rec") { if (_starting.TryGetValue(id, out var t)) t.TrySetResult(m); return; }
-        // rec-end: the engine stopped it (asked to, or the encoder failed).
+        // rec-end: the engine stopped it (asked to, or the encoder failed) and closed its last file.
+        _closing.TryRemove(id, out _);
         var r = _store.Recordings.FirstOrDefault(x => x.Id == id);
         var err = (string?)m["error"];
         if (r == null) return;
@@ -327,6 +338,12 @@ public class Recorder
 
     void OnStatus(JsonArray list)
     {
+        if (_link.Status?["closing"] is JsonArray cl)
+        {
+            var still = cl.Select(x => (string?)x ?? "").ToHashSet();
+            foreach (var k in _closing.Keys.Where(k => !still.Contains(k) && DateTime.UtcNow - _closing[k] > TimeSpan.FromSeconds(5)).ToList()) _closing.TryRemove(k, out _);
+            foreach (var k in still) _closing.TryAdd(k, DateTime.UtcNow);
+        }
         var running = new HashSet<string>();
         foreach (var x in list)
         {
