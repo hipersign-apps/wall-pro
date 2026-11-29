@@ -587,6 +587,7 @@ foreach ($r in @($recR, $recW)) {
     if ($x.forWall -and $x.state -eq 'done' -and $x.sourceId) {
       $src = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object id -eq $x.sourceId
       Write-Host ("  as a video source: {0} ({1})" -f $src.name, $src.type)
+      for ($k = 0; $k -lt 30; $k++) { $rp = Invoke-WebRequest "$base/api/sources/$($x.sourceId)/picture?w=640" -WebSession $s; if ($rp.Headers['X-Source-State'] -in 'playing', 'paused', 'ended') { break }; Start-Sleep -Milliseconds 500 }
       Invoke-WebRequest "$base/api/sources/$($x.sourceId)/picture?w=640" -WebSession $s -OutFile recording-replay-source.jpg
       Invoke-RestMethod -Method Delete "$base/api/sources/$($x.sourceId)" -WebSession $s | Out-Null
     }
