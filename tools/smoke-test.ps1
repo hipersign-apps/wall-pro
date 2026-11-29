@@ -417,22 +417,27 @@ Write-Host ("page loaded after {0:N1} s: {1}" -f ($kw.ElapsedMilliseconds / 1000
 $kw.Restart(); $srv = @(); for ($i = 0; $i -lt 5; $i++) { $r = Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=320" -WebSession $s; $srv += ($r.Headers['X-Elapsed-Ms'] -join '') }
 Write-Host ("one picture round trip: {0} ms (server: {1} ms)" -f [int]($kw.ElapsedMilliseconds / 5), ($srv -join ', '))
 Write-Host ("machine: {0} cores, engine CPU {1:N0} s" -f [Environment]::ProcessorCount, (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU)
+# Exact delays on the server clock: the input call returns `at`, the page reports each click and key to /selftest/hit.
+function KvmAt($events) { (Invoke-RestMethod -Method Post "$base/api/sources/$($kt.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = $events } | ConvertTo-Json -Depth 5)).at }
+function Hits { @(Invoke-RestMethod "$base/selftest/hits") }
 $lat = @()
 for ($i = 1; $i -le 5; $i++) {
-  $kw.Restart()
-  KvmSend @(@{ k = 'move'; x = 0.15; y = 0.18 }, @{ k = 'down'; b = 0; x = 0.15; y = 0.18 }, @{ k = 'up'; b = 0; x = 0.15; y = 0.18 })
-  $got = $false
-  while ($kw.ElapsedMilliseconds -lt 10000) { if ((KvmDetail) -match "clicks=$i ") { $got = $true; break } }
-  $lat += $(if ($got) { $kw.ElapsedMilliseconds } else { -1 })
+  $at = KvmAt @(@{ k = 'move'; x = 0.15; y = 0.18 }, @{ k = 'down'; b = 0; x = 0.15; y = 0.18 }, @{ k = 'up'; b = 0; x = 0.15; y = 0.18 })
+  $h = $null; $kw.Restart()
+  while (-not $h -and $kw.ElapsedMilliseconds -lt 15000) { $h = Hits | Where-Object { $_.kind -eq 'click' -and $_.at -ge $at } | Select-Object -First 1; if (-not $h) { Start-Sleep -Milliseconds 100 } }
+  $lat += $(if ($h) { $h.at - $at } else { -1 })
 }
-Write-Host ("click seen by the page after: {0} ms (-1 = not seen in 10 s)" -f ($lat -join ', '))
+Write-Host ("click reached the page after: {0} ms (server clock; -1 = not in 15 s)" -f ($lat -join ', '))
 KvmSend @(@{ k = 'down'; b = 0; x = 0.2; y = 0.4 }, @{ k = 'up'; b = 0; x = 0.2; y = 0.4 })
-Start-Sleep -Milliseconds 300
-$kw.Restart()
+Start-Sleep -Milliseconds 500
 $evs = @(); foreach ($ch in 'wallpro'.ToCharArray()) { $c = [string]$ch; $evs += @{ k = 'key'; code = 'Key' + $c.ToUpper(); key = $c; down = $true }; $evs += @{ k = 'key'; code = 'Key' + $c.ToUpper(); key = $c; down = $false } }
-KvmSend $evs
-$d = ''; while ($kw.ElapsedMilliseconds -lt 10000 -and $d -notmatch 'text=wallpro ') { $d = KvmDetail }
-Write-Host ("typing seen after {0} ms: {1}" -f $kw.ElapsedMilliseconds, $d)
+$at = KvmAt $evs
+$kw.Restart(); $keys = @()
+while ($keys.Count -lt 7 -and $kw.ElapsedMilliseconds -lt 15000) { $keys = @(Hits | Where-Object { $_.kind -eq 'key' -and $_.at -ge $at }); if ($keys.Count -lt 7) { Start-Sleep -Milliseconds 100 } }
+Write-Host ("typing: {0} of 7 keys reached the page, the last after {1} ms (server clock)" -f $keys.Count, $(if ($keys.Count) { ($keys | Measure-Object -Property at -Maximum).Maximum - $at } else { -1 }))
+Start-Sleep -Seconds 1
+Write-Host ("page says: {0}" -f (KvmDetail))
+Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-String 'Web input|Slow engine loop|Web page frames' | Select-Object -Last 14 | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
 Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=960" -WebSession $s -OutFile wall-snapshot-19-web-control.jpg
 Invoke-RestMethod -Method Delete "$base/api/sources/$($kt.id)" -WebSession $s | Out-Null
 # A real YouTube player (needs the internet): pictures before and after a click on the video and the K key (play/pause).

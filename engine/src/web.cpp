@@ -76,6 +76,14 @@ struct WebState {
     std::string decData, decInfo;   // newest frame (base64 JPEG) and the status text to show with it
     bool decHave = false, decStop = false;
     std::thread decTh;
+    // Flow control: the browser sends the next screencast frame only after the last one is acknowledged. Acknowledging at
+    // once let a busy page (a 60 fps video) fill the DevTools channel with pictures, and mouse and keyboard calls waited
+    // behind them for seconds. Now a frame is acknowledged once it is decoded, and at most kMaxFps times a second.
+    static constexpr double kMaxFps = 30;
+    std::atomic<long long> ackSession{-1};   // frame waiting for its acknowledgement
+    std::atomic<bool> decBusy{false};
+    double ackWaitSince = 0, lastAck = 0;    // web thread
+    int framesMin = 0; double framesT = 0;   // web thread: frames in the current minute, for the log
     void startDecoder() {
         decTh = std::thread([this] {
             CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -91,10 +99,13 @@ struct WebState {
                 auto bytes = unbase64(data);
                 int w = 0, h = 0;
                 if (decodeJpeg(bytes.data(), bytes.size(), px, w, h)) { fs.put(px.data(), w, h, w * 4); fs.set("playing", info); }
+                decBusy = false;
+                if (onDecoded) onDecoded();   // the web thread may acknowledge the next frame now
             }
             CoUninitialize();
         });
     }
+    std::function<void()> onDecoded;
     ~WebState() { stopDecoder(); }
     void stopDecoder() {
         { std::lock_guard<std::mutex> g(decMu); decStop = true; }
@@ -157,7 +168,8 @@ private:
         // (WebRtcHideLocalIpsWithMdns off: wireless shares see this PC's real address, not a hidden .local name.)
         startEnvironment();
         while (true) {
-            MsgWaitForMultipleObjects(1, &wake_, FALSE, 50, QS_ALLINPUT);
+            MsgWaitForMultipleObjects(1, &wake_, FALSE, pendingAck_ ? 5 : 50, QS_ALLINPUT);
+            pendingAck_ = false;
             MSG m;
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             tick();
@@ -212,6 +224,7 @@ private:
 
     void create(const std::shared_ptr<WebState>& s) {
         s->created = true;
+        s->onDecoded = [this] { wake(); };
         s->startDecoder();
         int w = std::max(320, s->def.width), h = std::max(180, s->def.height);
         int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 200;
@@ -292,13 +305,16 @@ private:
                             if (e != std::wstring_view::npos) { data.reserve(e - i - 8); for (size_t k = i + 8; k < e; ++k) data.push_back(char(js[k])); }
                         }
                         CoTaskMemFree(js);
-                        wv->CallDevToolsProtocolMethod(L"Page.screencastFrameAck", widen("{\"sessionId\":" + std::to_string(session) + "}").c_str(), nullptr);
+                        // Not acknowledged here: service() does it once the decoder is free (flow control, see WebState).
+                        sp->ackSession = session; sp->ackWaitSince = now();
                         if (data.empty()) return S_OK;
                         {
                             std::lock_guard<std::mutex> g(sp->decMu);
                             sp->decData.swap(data); sp->decInfo = sp->info(sp->def.width, sp->def.height); sp->decHave = true;
                         }
+                        sp->decBusy = true;
                         sp->decCv.notify_one();
+                        ++sp->framesMin;
                         sp->screencast = true;
                         return S_OK;
                     }), &tok);
@@ -306,7 +322,7 @@ private:
         }
         s.wv->Navigate(widen(s.def.uri).c_str());
         s.navAt = s.lastReload = now();
-        std::string params = "{\"format\":\"jpeg\",\"quality\":85,\"maxWidth\":" + std::to_string(w) + ",\"maxHeight\":" + std::to_string(h) + ",\"everyNthFrame\":1}";
+        std::string params = "{\"format\":\"jpeg\",\"quality\":80,\"maxWidth\":" + std::to_string(w) + ",\"maxHeight\":" + std::to_string(h) + ",\"everyNthFrame\":1}";
         s.wv->CallDevToolsProtocolMethod(L"Page.enable", L"{}", nullptr);
         // The page's window is hidden and never has the keyboard focus; without this, sites that check for focus
         // (video players, search boxes, keyboard shortcuts) ignore what the operator does from the console.
@@ -349,6 +365,19 @@ private:
                             return S_OK;
                         }));
             }
+        }
+        // Screencast flow control: acknowledge the waiting frame when the decoder is free and the frame rate allows it;
+        // after 1 s acknowledge anyway so a stuck decoder can never stop the picture.
+        if (long long sid = s.ackSession; sid >= 0) {
+            const bool due = (!s.decBusy && t - s.lastAck >= 1.0 / WebState::kMaxFps) || t - s.ackWaitSince > 1.0;
+            if (due) {
+                s.ackSession = -1; s.lastAck = t;
+                s.wv->CallDevToolsProtocolMethod(L"Page.screencastFrameAck", widen("{\"sessionId\":" + std::to_string(sid) + "}").c_str(), nullptr);
+            } else if (!s.decBusy) pendingAck_ = true;   // only the frame-rate limit holds it: come back soon
+        }
+        if (t - s.framesT >= 60) {
+            if (s.framesT > 0 && s.framesMin > 0) logLine("Web page frames " + s.def.id + ": " + std::to_string(s.framesMin / 60) + " a second");
+            s.framesT = t; s.framesMin = 0;
         }
         // A page that never repaints sends no screencast frames: take a still picture once a second.
         if (!s.screencast && !s.capturing && t - s.navAt > 3 && t - s.lastShot > 1) {
@@ -429,6 +458,7 @@ public:
     void wake() { SetEvent(wake_); }
 private:
     HANDLE wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    bool pendingAck_ = false;   // web thread: a frame waits only for the frame-rate limit
     std::mutex mu_;
     std::thread th_;
     std::vector<std::shared_ptr<WebState>> incoming_, all_;

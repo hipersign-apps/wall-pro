@@ -1439,8 +1439,19 @@ app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b)
     // One log line per person and source every 10 minutes is enough to see who took control.
     var key = a.Id + "|" + id;
     if (!kvmLogged.TryGetValue(key, out var last) || DateTime.UtcNow - last > TimeSpan.FromMinutes(10)) { kvmLogged[key] = DateTime.UtcNow; store.Log(a, "Control", $"Took keyboard and mouse control of {s.Name}"); }
-    return link.Input(s, ev) ? Results.Ok(new { ok = true }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
+    // `at` (server clock, ms) lets the self-test measure how long input takes to reach a page without the caller's own delays.
+    return link.Input(s, ev) ? Results.Ok(new { ok = true, at = Environment.TickCount64 }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
 });
+// Self-test page (selftest/web-control.html) reports clicks and keys here, stamped with the server clock; the smoke test
+// and support staff compare that with the `at` of the input call. Kept in memory, last 100 only, nothing private.
+var selfHits = new System.Collections.Concurrent.ConcurrentQueue<object>();
+app.MapPost("/selftest/hit", (JsonElement b) =>
+{
+    selfHits.Enqueue(new { at = Environment.TickCount64, kind = b.TryGetProperty("kind", out var k) ? k.GetString() : "?", n = b.TryGetProperty("n", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0 });
+    while (selfHits.Count > 100) selfHits.TryDequeue(out _);
+    return Results.Ok();
+});
+app.MapGet("/selftest/hits", () => Results.Ok(selfHits.ToArray()));
 
 // ---------- operate ----------
 app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>

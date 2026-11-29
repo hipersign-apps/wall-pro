@@ -22,9 +22,11 @@
     const s = `clicks=${n} text=${t.value} focus=${document.hasFocus()} keys=${keys}${last}`;
     document.title = s; document.getElementById('st').textContent = s;
   };
-  b.addEventListener('click', e => { n++; last = ` trusted=${e.isTrusted}`; st(); });
+  // Each click and key is also reported to the controller with its own clock, so the delay can be measured exactly.
+  const hit = (kind, n) => fetch('/selftest/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, n }) }).catch(() => {});
+  b.addEventListener('click', e => { n++; last = ` trusted=${e.isTrusted}`; st(); hit('click', n); });
   t.addEventListener('input', st);
-  t.addEventListener('keydown', () => { keys++; });
+  t.addEventListener('keydown', () => { keys++; hit('key', keys); });
   setInterval(st, 400); st();
   const g = c.getContext('2d');
   (function f() { const h = (Date.now() / 8) % 360; g.fillStyle = `hsl(${h},55%,32%)`; g.fillRect(0, 0, 960, 540);
