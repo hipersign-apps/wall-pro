@@ -18,7 +18,7 @@ public class Recorder
     readonly EngineLink _link;
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonNode>> _starting = new();
     /// <summary>Running part per recording: frames so far and seconds, from the engine.</summary>
-    readonly ConcurrentDictionary<string, (long frames, int secs)> _live = new();
+    readonly ConcurrentDictionary<string, (long frames, int secs, long skipped)> _live = new();
     DateTime _connectedSince = DateTime.MaxValue;
     /// <summary>When the engine's list first lacked a recording the server wants (a status written just before a start
     /// does not have it yet, so it must be missing for a while before it counts as lost).</summary>
@@ -135,6 +135,8 @@ public class Recorder
         {
             r.Id, r.Name, r.Kind, r.Src, r.Wall, r.X, r.Y, r.W, r.H, r.Width, r.Height, r.Fps, r.Started, r.Ended, r.By, r.State, r.Error,
             r.Encoder, r.Trigger, frames,
+            // The frame rate actually reached by the running part (the controller may be too busy for the asked rate).
+            liveFps = r.State == "recording" && live.secs >= 3 ? Math.Round(live.frames / (double)live.secs, 1) : (double?)null,
             seconds = (int)Math.Max(0, (end - r.Started).TotalSeconds),
             bytes = files.Sum(f => f.Length),
             files = files.Select(f => new { name = f.Name, bytes = f.Length, at = f.LastWriteTimeUtc }),
@@ -191,7 +193,7 @@ public class Recorder
         foreach (var x in list)
         {
             var id = (string?)x?["id"] ?? ""; running.Add(id);
-            _live[id] = ((long?)x?["frames"] ?? 0, (int?)x?["secs"] ?? 0);
+            _live[id] = ((long?)x?["frames"] ?? 0, (int?)x?["secs"] ?? 0, (long?)x?["skipped"] ?? 0);
         }
         foreach (var k in _live.Keys.Where(k => !running.Contains(k)).ToList()) _live.TryRemove(k, out _);
         // Not wanted any more (deleted, or stopped while the link was down): stop it.

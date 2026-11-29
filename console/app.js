@@ -2243,7 +2243,8 @@ async function loadRecordings() {
   const st = RECS.storage, list = RECS.recordings, on = list.filter(r => r.state === 'recording');
   $('#recSum').textContent = `${on.length ? on.length + ' recording now · ' : ''}${list.length} recording${list.length === 1 ? '' : 's'} · ${fmtBytes(st.used)} used · ${st.free >= 0 ? fmtBytes(st.free) + ' free' : 'free space unknown'} in ${st.dir}`;
   $('#recLive').innerHTML = on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
-    <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)}${r.trigger !== 'manual' ? ' · started by ' + esc(r.trigger) : ' · started by ' + esc(r.by)}</div></div>
+    <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)}${r.trigger !== 'manual' ? ' · started by ' + esc(r.trigger) : ' · started by ' + esc(r.by)}</div>
+    ${r.liveFps != null && r.liveFps < r.fps * 0.8 ? `<div class="twarn">Recording at ${r.liveFps} frames a second instead of ${r.fps}: the controller is too busy. Record a smaller part, fewer frames a second, or fewer recordings at once.</div>` : ''}</div>
     ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join('');
   const done = list.filter(r => r.state !== 'recording');
   $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}</td>

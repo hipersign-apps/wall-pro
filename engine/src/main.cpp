@@ -326,12 +326,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
     // 1.3 recording: each one draws its wall, region or source off-screen at its own frame rate and encodes it.
     struct Rec { std::string id; Renderer::RecTarget t; UINT32 w = 0, h = 0; int fps = 25; double next = 0, started = 0;
-                 std::unique_ptr<VideoWriter> wr; std::string error; bool done = false; };
+                 std::unique_ptr<VideoWriter> wr; std::string error; bool done = false; uint64_t skipped = 0; };
     std::map<std::string, Rec> recs;
     auto recJson = [&]() {
         json a = json::array();
         for (auto& [id, r] : recs) a.push_back({{"id", id}, {"frames", r.wr ? r.wr->frames() : 0}, {"encoder", r.wr ? r.wr->encoder() : ""},
-                                                {"error", r.error}, {"secs", int(nowSeconds() - r.started)}, {"w", r.w}, {"h", r.h}});
+                                                {"error", r.error}, {"secs", int(nowSeconds() - r.started)}, {"w", r.w}, {"h", r.h}, {"skipped", r.skipped}});
         return a;
     };
     double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
@@ -458,7 +458,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             Rec& r = it->second;
             if (now >= r.next) {
                 r.next += 1.0 / r.fps;
-                if (r.next < now) r.next = now + 1.0 / r.fps;   // fell behind: skip frames rather than pile up
+                if (r.next < now) {   // fell behind: skip frames rather than pile up
+                    r.skipped += uint64_t((now - r.next) * r.fps) + 1;
+                    r.next = now + 1.0 / r.fps;
+                }
                 bool pushed = true;
                 g_r.recordFrame(scene, r.t, r.w, r.h, [&](const uint8_t* px, UINT32 pitch) { pushed = r.wr->push(px, int(pitch)); });
                 if (!pushed) {
