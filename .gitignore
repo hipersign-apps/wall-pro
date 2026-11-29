@@ -11,3 +11,4 @@ server/data/
 connect-app/RoomConnect/bin/
 connect-app/RoomConnect/obj/
 connect-app/Output/
+__pycache__/
