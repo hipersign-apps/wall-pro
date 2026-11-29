@@ -479,12 +479,16 @@ Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wal
 Invoke-RestMethod -Method Put "$base/api/room/signage" -ContentType 'application/json' -WebSession $s -Body '{"on":false}' | Out-Null
 
 Write-Host "=== 1.3: recording"
+$sw = [Diagnostics.Stopwatch]::StartNew()
 $recW = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"wall","name":"Smoke wall"}'
-Write-Host ("wall: {0}x{1} at {2} fps with {3}" -f $recW.width, $recW.height, $recW.fps, $recW.encoder)
+Write-Host ("wall: {0}x{1} at {2} fps with {3} (answered in {4} ms)" -f $recW.width, $recW.height, $recW.fps, $recW.encoder, $sw.ElapsedMilliseconds)
+$sw.Restart(); Invoke-RestMethod "$base/api/state" -WebSession $s | Out-Null; Write-Host ("state while recording 4K: {0} ms; server CPU {1:N1} s" -f $sw.ElapsedMilliseconds, (Get-Process WallPro.Server -ErrorAction SilentlyContinue | Select-Object -First 1).CPU)
 $recR = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"region","x":0.5,"y":0,"w":0.5,"h":0.5,"name":"Smoke region"}'
 $recS = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; source = $bgimg.id; name = 'Smoke source' } | ConvertTo-Json)
 Start-Sleep -Seconds 8
-$live = Invoke-RestMethod "$base/api/recordings" -WebSession $s
+$sw.Restart(); $live = Invoke-RestMethod "$base/api/recordings" -WebSession $s; Write-Host ("recordings list: {0} ms" -f $sw.ElapsedMilliseconds)
+Write-Host ("engine CPU {0:N1} s, server CPU {1:N1} s, cores {2}" -f (Get-Process WallEngine -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, (Get-Process WallPro.Server -ErrorAction SilentlyContinue | Select-Object -First 1).CPU, [Environment]::ProcessorCount)
+(Invoke-RestMethod "$base/api/logs?cat=Recording&limit=10" -WebSession $s) | ForEach-Object { Write-Host ("  log {0} {1}" -f $_.t, $_.ev) }
 Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording' | ForEach-Object { "{0} {1} frames" -f $_.name, $_.frames }) -join '; '))
 foreach ($r in @($recW, $recR, $recS)) { Invoke-RestMethod -Method Post "$base/api/recordings/$($r.id)/stop" -WebSession $s | Out-Null }
 Start-Sleep -Seconds 3

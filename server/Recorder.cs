@@ -220,6 +220,8 @@ public class Recorder
         if (free >= 0 && free < MinFreeBytes) return (null, $"Less than 2 GB free on the drive of {dir}. Delete old recordings or choose another folder.");
 
         var reply = await SendStart(r);
+        try
+        {
         if (reply == null) return (null, "The wall engine did not answer.");
         if ((bool?)reply["ok"] != true)
         {
@@ -230,6 +232,8 @@ public class Recorder
         _store.SaveRecording(r);
         _store.Log(who, "Recording", $"Started recording \"{r.Name}\" ({r.Kind}, {r.Width}×{r.Height}, {r.Encoder})");
         return (r, null);
+        }
+        finally { _starting.TryRemove(r.Id, out _); }
     }
 
     public void Stop(Actor who, Recording r, string why = "")
@@ -298,10 +302,11 @@ public class Recorder
             x = r.X, y = r.Y, w = r.W, h = r.H, width = r.Width, height = r.Height, fps = r.Fps, kbps = r.Kbps,
             seg = Math.Clamp(_store.Settings.RecordPieceMin, 1, 120) * 60, pattern,
         });
-        if (!ok) { _starting.TryRemove(r.Id, out _); return null; }
+        if (!ok) return null;
         // The first recording tries the encoders once (a few seconds); later ones answer at once.
         var done = await Task.WhenAny(tcs.Task, Task.Delay(20000));
-        _starting.TryRemove(r.Id, out _);
+        // The caller removes the id from _starting once the recording is saved: until then a status from the engine
+        // that lists it must not look like an unwanted recording.
         return done == tcs.Task ? tcs.Task.Result : null;
     }
 
@@ -351,6 +356,7 @@ public class Recorder
         r.Part++;
         _store.SaveRecording(r);
         var reply = await SendStart(r);
+        _starting.TryRemove(r.Id, out _);
         if (reply == null || (bool?)reply["ok"] != true)
         {
             Finish(r, "The recording could not continue after the engine restarted: " + ((string?)reply?["error"] ?? "no answer"));
