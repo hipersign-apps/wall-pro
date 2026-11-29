@@ -38,6 +38,7 @@ public class Store
     public List<Device> Devices { get; private set; } = new();
     public List<EnrolCode> EnrolCodes { get; private set; } = new();
     public List<UsageDay> Usage { get; private set; } = new();
+    public List<Recording> Recordings { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -118,6 +119,7 @@ public class Store
                 case "device": Devices.Add(JsonSerializer.Deserialize<Device>(json, Json.Opts)!); break;
                 case "enrol": EnrolCodes.Add(JsonSerializer.Deserialize<EnrolCode>(json, Json.Opts)!); break;
                 case "usage": Usage.Add(JsonSerializer.Deserialize<UsageDay>(json, Json.Opts)!); break;
+                case "recording": Recordings.Add(JsonSerializer.Deserialize<Recording>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -235,6 +237,10 @@ public class Store
     public void SaveUser(User u) { lock (_lock) { Upsert(Users, u, x => x.Id); Put("user", u.Id, u); } Done("users"); }
     public void DeleteUser(string id) { lock (_lock) { Users.RemoveAll(x => x.Id == id); Del("user", id); } Done("users"); }
     public void SaveGroup(AccessGroup g) { lock (_lock) { Upsert(Groups, g, x => x.Id); Put("group", g.Id, g); } Done("users"); }
+    public void SaveRecording(Recording r) { lock (_lock) { Upsert(Recordings, r, x => x.Id); Put("recording", r.Id, r); } Done("recordings"); }
+    public void DeleteRecording(string id) { lock (_lock) { Recordings.RemoveAll(x => x.Id == id); Del("recording", id); } Done("recordings"); }
+    /// <summary>1.3: where recordings go (created on first use).</summary>
+    public string RecordDir => string.IsNullOrWhiteSpace(Settings.RecordDir) ? Path.Combine(DataDir, "recordings") : Settings.RecordDir!;
     public void SaveAlarm(AlarmRule r) { lock (_lock) { Upsert(AlarmRules, r, x => x.Id); Put("alarm", r.Id, r); } Done("alarms"); }
     public void SaveDevice(Device d) { lock (_lock) { Upsert(Devices, d, x => x.Id); Put("device", d.Id, d); } Done("fleet"); }
     public void DeleteDevice(string id) { lock (_lock) { Devices.RemoveAll(x => x.Id == id); Del("device", id); foreach (var u in Usage.Where(u => u.Device == id).ToList()) { Usage.Remove(u); Del("usage", u.Id); } } Done("fleet"); }

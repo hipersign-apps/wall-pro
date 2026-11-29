@@ -274,6 +274,8 @@ jobs:
             wall-snapshot*.jpg
             wall-desktop*.png
             *-picture*.jpg
+            recording-*.mp4
+            recording-*.png
           if-no-files-found: ignore
 
       - name: Attach to release

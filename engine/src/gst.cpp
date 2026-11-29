@@ -20,7 +20,7 @@ struct GError { uint32_t domain; int code; char* message; };
 struct GstMapInfo { void* memory; int flags; uint8_t* data; size_t size; size_t maxsize; void* user_data[4]; void* reserved[4]; };
 enum { GST_STATE_NULL = 1, GST_STATE_READY = 2, GST_STATE_PAUSED = 3, GST_STATE_PLAYING = 4 };
 enum { GST_MESSAGE_EOS = 1 << 0, GST_MESSAGE_ERROR = 1 << 1, GST_MESSAGE_ELEMENT = 1 << 15 };
-enum { GST_MAP_READ = 1 };
+enum { GST_MAP_READ = 1, GST_MAP_WRITE = 2 };
 enum { GST_FORMAT_TIME = 3 };
 enum { GST_SEEK_FLAG_FLUSH = 1 << 0, GST_SEEK_FLAG_KEY_UNIT = 1 << 2 };
 
@@ -52,6 +52,10 @@ struct Api {
     int (*query_position)(GstElement*, int, int64_t*) = nullptr;
     int (*query_duration)(GstElement*, int, int64_t*) = nullptr;
     char* (*structure_string)(GstStructure*) = nullptr;
+    // 1.3 recording
+    int (*appsrc_push)(GstElement*, GstBuffer*) = nullptr;
+    int (*appsrc_eos)(GstElement*) = nullptr;
+    GstBuffer* (*buffer_new)(void*, size_t, void*) = nullptr;
 };
 
 Api& api() {
@@ -90,6 +94,7 @@ Api& api() {
         BIND(factory_find, core, "gst_element_factory_find");
         BIND(message_structure, core, "gst_message_get_structure");
         BIND(query_position, core, "gst_element_query_position"); BIND(query_duration, core, "gst_element_query_duration"); BIND(structure_string, core, "gst_structure_to_string");
+        BIND(appsrc_push, app, "gst_app_src_push_buffer"); BIND(appsrc_eos, app, "gst_app_src_end_of_stream"); BIND(buffer_new, core, "gst_buffer_new_allocate");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -541,4 +546,139 @@ std::vector<std::pair<std::string, std::string>> listAudioDevices(bool capture) 
     }
     en->Release();
     return out;
+}
+
+// ---------- 1.3 recording ----------
+namespace {
+
+std::string fwd(std::string s) { for (char& c : s) if (c == '\\') c = '/'; return s; }
+
+// Encoders in order of preference. Each is tried once on a tiny test picture; the result is kept for the run.
+struct EncChoice { const char* element; std::string props; };
+std::vector<EncChoice> encoderList(int fps, int kbps) {
+    const std::string g = std::to_string(std::max(1, fps * 2)), b = std::to_string(kbps);
+    return {
+        {"nvh264enc", "bitrate=" + b + " gop-size=" + g},
+        {"nvd3d11h264enc", "bitrate=" + b + " gop-size=" + g},
+        {"qsvh264enc", "bitrate=" + b + " gop-size=" + g},
+        {"mfh264enc", "bitrate=" + b + " gop-size=" + g},
+        {"x264enc", "bitrate=" + b + " key-int-max=" + g + " speed-preset=veryfast tune=zerolatency"},
+    };
+}
+
+bool encoderWorks(const EncChoice& e) {
+    static std::mutex mu; static std::map<std::string, bool> known;
+    std::lock_guard<std::mutex> g(mu);
+    auto it = known.find(e.element);
+    if (it != known.end()) return it->second;
+    Api& a = api();
+    bool ok = false;
+    if (a.factory_find(e.element)) {
+        std::string desc = "videotestsrc num-buffers=10 ! video/x-raw,width=640,height=360,framerate=25/1 ! videoconvert ! " +
+                           std::string(e.element) + " " + e.props + " ! h264parse ! fakesink";
+        GError* err = nullptr;
+        GstElement* p = a.parse_launch(desc.c_str(), &err);
+        if (err) { a.error_free(err); }
+        if (p) {
+            GstBus* bus = a.get_bus(p);
+            a.set_state(p, GST_STATE_PLAYING);
+            for (int i = 0; i < 80; ++i) {
+                if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
+                if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); ok = true; break; }
+            }
+            a.set_state(p, GST_STATE_NULL);
+            a.object_unref(bus); a.object_unref(p);
+        }
+    }
+    logLine(std::string("Recording encoder ") + e.element + (ok ? ": works" : ": not usable here"));
+    return known[e.element] = ok;
+}
+
+class GstWriter : public VideoWriter {
+public:
+    bool open(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error) {
+        Api& a = api();
+        if (!a.ok) { error = "GStreamer is not available: " + a.why; return false; }
+        w_ = w & ~1; h_ = h & ~1;
+        for (const EncChoice& e : encoderList(fps, kbps)) {
+            if (!encoderWorks(e)) continue;
+            const std::string desc =
+                "appsrc name=src is-live=true do-timestamp=true format=time block=false max-bytes=" + std::to_string(size_t(w_) * h_ * 4 * 6) +
+                " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
+                " ! queue max-size-buffers=8 leaky=downstream ! videoconvert ! " + e.element + " " + e.props +
+                " ! h264parse ! splitmuxsink name=mux muxer-factory=mp4mux send-keyframe-requests=true max-size-time=" +
+                std::to_string(uint64_t(std::max(10, segSec)) * 1000000000ull) + " location=" + quote(fwd(narrow(pattern)));
+            GError* err = nullptr;
+            GstElement* p = a.parse_launch(desc.c_str(), &err);
+            if (err) { error = err->message ? err->message : "pipeline error"; a.error_free(err); if (p) a.object_unref(p); continue; }
+            if (!p) continue;
+            GstElement* src = a.bin_get_by_name(p, "src");
+            if (!src || a.set_state(p, GST_STATE_PLAYING) == 0) { if (src) a.object_unref(src); a.set_state(p, GST_STATE_NULL); a.object_unref(p); continue; }
+            pipe_ = p; src_ = src; bus_ = a.get_bus(p); enc_ = e.element;
+            logLine("Recording to " + narrow(pattern) + " with " + enc_);
+            return true;
+        }
+        if (error.empty()) error = "No video encoder works on this PC (GStreamer plug-ins missing?).";
+        return false;
+    }
+    ~GstWriter() override { finish(); }
+
+    bool push(const uint8_t* bgra, int pitch) override {
+        if (!pipe_ || failed_) return false;
+        Api& a = api();
+        if (GstMessage* m = a.bus_pop(bus_, 0, GST_MESSAGE_ERROR)) {
+            GError* e = nullptr; char* dbg = nullptr; a.parse_error(m, &e, &dbg);
+            std::lock_guard<std::mutex> g(mu_);
+            error_ = e && e->message ? e->message : "encoder error";
+            if (e) a.error_free(e);
+            if (dbg) a.gfree(dbg);
+            a.mini_unref(m);
+            failed_ = true; logLine("Recording failed: " + error_);
+            return false;
+        }
+        const size_t row = size_t(w_) * 4, size = row * h_;
+        GstBuffer* b = a.buffer_new(nullptr, size, nullptr);
+        if (!b) return true;
+        GstMapInfo mi{};
+        if (!a.buffer_map(b, &mi, GST_MAP_WRITE)) { a.mini_unref(b); return true; }
+        for (int y = 0; y < h_; ++y) memcpy(mi.data + y * row, bgra + size_t(y) * pitch, row);
+        a.buffer_unmap(b, &mi);
+        a.appsrc_push(src_, b);   // takes the buffer
+        ++frames_;
+        return true;
+    }
+
+    void finish() override {
+        if (!pipe_) return;
+        Api& a = api();
+        a.appsrc_eos(src_);
+        // Wait for the last piece to be closed properly (the MP4 index is written at the end).
+        for (int i = 0; i < 100; ++i) {
+            if (GstMessage* m = a.bus_pop(bus_, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
+            if (GstMessage* m = a.bus_pop(bus_, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); break; }
+        }
+        a.set_state(pipe_, GST_STATE_NULL);
+        a.object_unref(src_); a.object_unref(bus_); a.object_unref(pipe_);
+        pipe_ = src_ = bus_ = nullptr;
+        logLine("Recording ended after " + std::to_string(frames_) + " frames");
+    }
+    std::string error() const override { std::lock_guard<std::mutex> g(mu_); return error_; }
+    std::string encoder() const override { return enc_; }
+    uint64_t frames() const override { return frames_; }
+private:
+    GstElement* pipe_ = nullptr; GstElement* src_ = nullptr; GstBus* bus_ = nullptr;
+    int w_ = 0, h_ = 0;
+    std::atomic<uint64_t> frames_{0};
+    bool failed_ = false;
+    std::string enc_;
+    mutable std::mutex mu_;
+    std::string error_;
+};
+
+}  // namespace
+
+std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error) {
+    auto wr = std::make_unique<GstWriter>();
+    if (!wr->open(pattern, w, h, fps, segmentSec, kbps, error)) return nullptr;
+    return wr;
 }

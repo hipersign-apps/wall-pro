@@ -38,6 +38,9 @@ public class Commands
         "  MAINTENANCE ON <minutes> | OFF    hold alerts and signal alarms;  MAINTENANCE?  says if maintenance is on\n" +
         "  MESSAGE \"<text>\" [EMERGENCY|WARNING|INFO] [minutes] [TOP|MIDDLE|BOTTOM|FULL]   a message across the wall;  MESSAGE CLEAR\n" +
         "  TEXT <ticker> \"<text>\"        new text for a text ticker\n" +
+        "  RECORD WALL [<wall>] | RECORD SOURCE <source> | RECORD REGION <x> <y> <w> <h> [<wall>]   start recording (region in % of the wall)\n" +
+        "  RECORD STOP <id> | RECORD STOP ALL;  RECORD?  lists the recordings running now\n" +
+        "  SNAPSHOT [<wall>]                save a PNG of the wall in the recordings folder\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
@@ -75,6 +78,55 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "RECORD":
+            case "RECORDINGS":
+            {
+                var rec = _sp.GetRequiredService<Recorder>();
+                var sub = args.Count > 0 ? args[0].ToUpperInvariant() : "?";
+                if (line.TrimEnd().EndsWith("?") || sub == "?" || w0 == "RECORDINGS")
+                {
+                    var on = _store.Recordings.Where(r => r.State == "recording").ToList();
+                    return on.Count == 0 ? "OK RECORD NONE" : "OK RECORD " + on.Count + "\n" + string.Join("\n", on.Select(r => $"{r.Id} \"{r.Name}\" {r.Kind.ToUpperInvariant()} since {r.Started.ToLocalTime():HH:mm:ss}"));
+                }
+                if (who.Level < 1) return "ERR NotAllowed";
+                if (sub == "STOP")
+                {
+                    if (args.Count < 2) return "ERR Usage: RECORD STOP <id> | ALL";
+                    var all = args[1].Equals("ALL", StringComparison.OrdinalIgnoreCase);
+                    var list = _store.Recordings.Where(r => r.State == "recording" && (all || r.Id == args[1] || r.Name.Equals(args[1], StringComparison.OrdinalIgnoreCase))).ToList();
+                    if (list.Count == 0) return all ? "OK RECORD STOP 0" : $"ERR NoRecording \"{args[1]}\"";
+                    foreach (var r in list) rec.Stop(who, r, " (control command)");
+                    return "OK RECORD STOP " + list.Count;
+                }
+                Recorder.StartRequest? q = sub switch
+                {
+                    "WALL" => new(  "wall", null, args.Count > 1 ? args[1] : null, null, null, null, null, null, null, null),
+                    "SOURCE" when args.Count > 1 => new("source", args[1], null, null, null, null, null, null, null, null),
+                    "REGION" when args.Count > 4 && double.TryParse(args[1], out var x) && double.TryParse(args[2], out var y) && double.TryParse(args[3], out var ww) && double.TryParse(args[4], out var hh)
+                        => new("region", null, args.Count > 5 ? args[5] : null, x / 100, y / 100, ww / 100, hh / 100, null, null, null),
+                    _ => null,
+                };
+                if (q == null) return "ERR Usage: RECORD WALL [<wall>] | RECORD SOURCE <source> | RECORD REGION <x> <y> <w> <h> [<wall>] | RECORD STOP <id>";
+                var (started, err) = rec.Start(who, q).GetAwaiter().GetResult();
+                return started == null ? "ERR " + err : $"OK RECORD {started.Id} \"{started.Name}\"";
+            }
+            case "SNAPSHOT":
+            {
+                var wall = args.Count > 0 ? args[0] : null;
+                if (wall != null && wall != "main") wall = _store.ExtraWalls.FirstOrDefault(x => x.Id == wall || x.Name.Equals(wall, StringComparison.OrdinalIgnoreCase))?.Id;
+                if (args.Count > 0 && wall == null) return $"ERR NoWall \"{args[0]}\"";
+                if (!who.CanWall(wall)) return "ERR NotAllowed";
+                var png = _link.Png(wall, null, 3840).GetAwaiter().GetResult();
+                if (png == null) return "ERR The wall engine did not send a picture";
+                try
+                {
+                    Directory.CreateDirectory(_store.RecordDir);
+                    var path = Path.Combine(_store.RecordDir, $"snapshot-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+                    File.WriteAllBytes(path, png);
+                    return "OK SNAPSHOT " + path;
+                }
+                catch (Exception e) { return "ERR " + e.Message; }
+            }
             case "MESSAGE":
             {
                 if (args.Count == 0) return "OK MESSAGE " + (_store.Settings.Messages.FirstOrDefault(m => m.Wall == "main") is WallMessage cm ? $"\"{cm.Text}\" {cm.Style.ToUpperInvariant()}" : "NONE");

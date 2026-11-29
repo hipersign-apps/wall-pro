@@ -68,7 +68,7 @@ bool Renderer::init(HWND hwnd) {
     D2D1_FACTORY_OPTIONS fo{}; fo.debugLevel = D2D1_DEBUG_LEVEL_NONE;
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, reinterpret_cast<void**>(d2f_.put())))) return false;
     if (FAILED(d2f_->CreateDevice(dxdev.get(), d2dev_.put()))) return false;
-    fx_.clear();   // 1.2: effects belong to the old drawing contexts
+    fx_.clear(); offT_.reset(); offC_.reset(); offW_ = offH_ = 0;   // 1.2: effects belong to the old drawing contexts
     if (FAILED(d2dev_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc_.put()))) return false;
     dc_->SetDpi(96, 96);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_.put()));
@@ -246,7 +246,7 @@ std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const s
         sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
         if (!f2 || FAILED(f2->CreateSwapChainForHwnd(s->dev.get(), hwnd, &sd, nullptr, nullptr, s->swap.put()))) { logLine("Second graphics card: no swap chain"); continue; }
         f2->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
-        fx_.clear();
+        fx_.clear(); offT_.reset(); offC_.reset(); offW_ = offH_ = 0;
         if (FAILED(d2f_->CreateDevice(dxdev.get(), s->d2dev.put())) || FAILED(s->d2dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, s->dc.put()))) continue;
         s->dc->SetDpi(96, 96);
         s->dc->CreateSolidColorBrush(kWhite, s->brush.put());
@@ -276,7 +276,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     const float W = float(sc.width()), H = float(sc.height());
     const float s = std::min(t.width / W, t.height / H);
     const float ox = (t.width - W * s) / 2, oy = (t.height - H * s) / 2;
-    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy) * (forSnapshot ? D2D1::Matrix3x2F::Identity() : base_);
+    const D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(ox, oy) * (forSnapshot ? snapBase_ : base_);
     dc->SetTransform(m);
     drawBackground(dc, sc, W, H);
     if (sc.bezel > 0 && (sc.cols > 1 || sc.rows > 1) && !forSnapshot) {
@@ -1026,42 +1026,79 @@ std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& 
     return encodeOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawWindow(dc, sc, wd, D2D1::RectF(0, 0, float(w), float(h))); });
 }
 
-std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw) {
-    std::vector<uint8_t> jpeg;
-    if (!dc_ || !wic_) return jpeg;
+bool Renderer::drawOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, const std::function<void(const uint8_t*, UINT32)>& use) {
+    if (!dc_) return false;
     cur_ = 0;
-    Com<ID2D1Bitmap1> off, cpu;
-    auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
-    D2D1_BITMAP_PROPERTIES1 p1 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);
-    D2D1_BITMAP_PROPERTIES1 p2 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, fmt);
-    if (FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p1, off.put())) || FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p2, cpu.put()))) return jpeg;
-    dc_->SetTarget(off.get());
+    if (!offT_ || !offC_ || offW_ != w || offH_ != h) {
+        offT_.reset(); offC_.reset(); offW_ = offH_ = 0;
+        auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
+        D2D1_BITMAP_PROPERTIES1 p1 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);
+        D2D1_BITMAP_PROPERTIES1 p2 = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, fmt);
+        if (FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p1, offT_.put())) || FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &p2, offC_.put()))) {
+            offT_.reset(); offC_.reset(); return false;
+        }
+        offW_ = w; offH_ = h;
+    }
+    dc_->SetTarget(offT_.get());
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
     draw(dc_.get());
-    dc_->EndDraw();
+    HRESULT hr = dc_->EndDraw();
     dc_->SetTarget(target_.get());
+    if (FAILED(hr)) return false;
     D2D1_POINT_2U origin = D2D1::Point2U(0, 0);
     D2D1_RECT_U all = D2D1::RectU(0, 0, w, h);
-    if (FAILED(cpu->CopyFromBitmap(&origin, off.get(), &all))) return jpeg;
+    if (FAILED(offC_->CopyFromBitmap(&origin, offT_.get(), &all))) return false;
     D2D1_MAPPED_RECT mr{};
-    if (FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) return jpeg;
-    Com<IWICBitmap> wb; Com<IWICFormatConverter> conv; Com<IStream> stm; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> fr;
-    bool ok = SUCCEEDED(wic_->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGR, mr.pitch, mr.pitch * h, mr.bits, wb.put()));
-    cpu->Unmap();
-    ok = ok && SUCCEEDED(wic_->CreateFormatConverter(conv.put())) &&
-         SUCCEEDED(conv->Initialize(wb.get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
-         SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) &&
-         SUCCEEDED(wic_->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, enc.put())) &&
-         SUCCEEDED(enc->Initialize(stm.get(), WICBitmapEncoderNoCache)) &&
-         SUCCEEDED(enc->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h));
-    if (ok) { WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR; ok = SUCCEEDED(fr->SetPixelFormat(&pf)); }
-    ok = ok && SUCCEEDED(fr->WriteSource(conv.get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
-    if (!ok) return jpeg;
-    STATSTG stat{}; stm->Stat(&stat, STATFLAG_NONAME);
-    LARGE_INTEGER zero{}; stm->Seek(zero, STREAM_SEEK_SET, nullptr);
-    jpeg.resize(size_t(stat.cbSize.QuadPart));
-    ULONG got = 0; stm->Read(jpeg.data(), ULONG(jpeg.size()), &got); jpeg.resize(got);
-    return jpeg;
+    if (FAILED(offC_->Map(D2D1_MAP_OPTIONS_READ, &mr))) return false;
+    use(mr.bits, mr.pitch);
+    offC_->Unmap();
+    return true;
+}
+
+std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw) {
+    std::vector<uint8_t> out;
+    if (!wic_) return out;
+    const bool asPng = png;
+    drawOffscreen(w, h, draw, [&](const uint8_t* bits, UINT32 pitch) {
+        Com<IWICBitmap> wb; Com<IWICFormatConverter> conv; Com<IStream> stm; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> fr;
+        bool ok = SUCCEEDED(wic_->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGR, pitch, pitch * h, const_cast<BYTE*>(bits), wb.put()));
+        ok = ok && SUCCEEDED(wic_->CreateFormatConverter(conv.put())) &&
+             SUCCEEDED(conv->Initialize(wb.get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+             SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) &&
+             SUCCEEDED(wic_->CreateEncoder(asPng ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg, nullptr, enc.put())) &&
+             SUCCEEDED(enc->Initialize(stm.get(), WICBitmapEncoderNoCache)) &&
+             SUCCEEDED(enc->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h));
+        if (ok) { WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR; ok = SUCCEEDED(fr->SetPixelFormat(&pf)); }
+        ok = ok && SUCCEEDED(fr->WriteSource(conv.get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+        if (!ok) return;
+        STATSTG stat{}; stm->Stat(&stat, STATFLAG_NONAME);
+        LARGE_INTEGER zero{}; stm->Seek(zero, STREAM_SEEK_SET, nullptr);
+        out.resize(size_t(stat.cbSize.QuadPart));
+        ULONG got = 0; stm->Read(out.data(), ULONG(out.size()), &got); out.resize(got);
+    });
+    return out;
+}
+
+bool Renderer::recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use) {
+    if (t.kind == "source") {
+        if (needsSlotPublic(t.src)) {
+            sideUse_[t.src.id] = nowSeconds();   // keep it running while it is recorded, on the wall or not
+            slot(t.src);
+            if (dc_) bitmapFor(dc_.get(), t.src);
+        }
+        WinDef wd; wd.id = "rec:" + t.src.id; wd.src = t.src; wd.fit = "fit";
+        return drawOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawWindow(dc, sc, wd, D2D1::RectF(0, 0, float(w), float(h))); }, use);
+    }
+    const Scene* wall = &sc;
+    for (const Scene& x : sc.walls) if (!t.wallId.empty() && x.wallId == t.wallId) wall = &x;
+    const float rw = std::clamp(t.rw, 0.02f, 1.f), rh = std::clamp(t.rh, 0.02f, 1.f);
+    const float rx = std::clamp(t.rx, 0.f, 1.f - rw), ry = std::clamp(t.ry, 0.f, 1.f - rh);
+    // The whole wall is drawn at a size where the region becomes w×h, shifted so the region starts at 0,0.
+    const D2D1_SIZE_F full = D2D1::SizeF(float(w) / rw, float(h) / rh);
+    snapBase_ = D2D1::Matrix3x2F::Translation(-rx * full.width, -ry * full.height);
+    const bool ok = drawOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawScene(dc, *wall, full, true); }, use);
+    snapBase_ = D2D1::Matrix3x2F::Identity();
+    return ok;
 }

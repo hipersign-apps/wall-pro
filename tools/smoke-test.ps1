@@ -478,6 +478,38 @@ Start-Sleep -Seconds 12
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-12-idle-screen.jpg
 Invoke-RestMethod -Method Put "$base/api/room/signage" -ContentType 'application/json' -WebSession $s -Body '{"on":false}' | Out-Null
 
+Write-Host "=== 1.3: recording"
+$recW = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"wall","name":"Smoke wall"}'
+Write-Host ("wall: {0}x{1} at {2} fps with {3}" -f $recW.width, $recW.height, $recW.fps, $recW.encoder)
+$recR = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body '{"kind":"region","x":0.5,"y":0,"w":0.5,"h":0.5,"name":"Smoke region"}'
+$recS = Invoke-RestMethod -Method Post "$base/api/recordings" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; source = $bgimg.id; name = 'Smoke source' } | ConvertTo-Json)
+Start-Sleep -Seconds 8
+$live = Invoke-RestMethod "$base/api/recordings" -WebSession $s
+Write-Host ("running: " + (($live.recordings | Where-Object state -eq 'recording' | ForEach-Object { "{0} {1} frames" -f $_.name, $_.frames }) -join '; '))
+foreach ($r in @($recW, $recR, $recS)) { Invoke-RestMethod -Method Post "$base/api/recordings/$($r.id)/stop" -WebSession $s | Out-Null }
+Start-Sleep -Seconds 3
+$list = Invoke-RestMethod "$base/api/recordings" -WebSession $s
+$disc = Get-ChildItem -Path @($env:GSTREAMER_1_0_ROOT_MSVC_X86_64, 'C:\Program Files\gstreamer\1.0\msvc_x86_64', 'C:\gstreamer\1.0\msvc_x86_64') -Filter gst-discoverer-1.0.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+$recOk = $true
+foreach ($r in @($recW, $recR, $recS)) {
+  $x = $list.recordings | Where-Object id -eq $r.id
+  $file = $x.files | Select-Object -First 1
+  if (-not $file) { Write-Host ("{0}: NO FILE ({1})" -f $r.name, $x.error); $recOk = $false; continue }
+  $path = Join-Path $list.storage.dir $file.name
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $text = [Text.Encoding]::ASCII.GetString($bytes)
+  $closed = $text.Contains('moov')
+  $dur = if ($disc) { ((& $disc.FullName $path 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Duration' } | Select-Object -First 1) } else { 'no gst-discoverer' }
+  Write-Host ("{0}: {1} frames, {2} bytes, closed={3}, state={4}, {5}" -f $r.name, $x.frames, $bytes.Length, $closed, $x.state, ("$dur").Trim())
+  if (-not $closed -or $bytes.Length -lt 20000 -or $x.frames -lt 50) { $recOk = $false }
+}
+Copy-Item (Join-Path $list.storage.dir ($list.recordings | Where-Object id -eq $recR.id).files[0].name) recording-region.mp4 -ErrorAction SilentlyContinue
+Invoke-WebRequest "$base/api/snapshot.png" -WebSession $s -OutFile recording-wall.png
+$png = [IO.File]::ReadAllBytes((Resolve-Path recording-wall.png))
+Write-Host ("wall PNG: {0} bytes, PNG={1}" -f $png.Length, ($png[1] -eq 0x50 -and $png[2] -eq 0x4E -and $png[3] -eq 0x47))
+foreach ($r in @($recW, $recR, $recS)) { Invoke-RestMethod -Method Delete "$base/api/recordings/$($r.id)" -WebSession $s | Out-Null }
+if (-not $recOk) { throw "A recording did not produce a playable MP4." }
+
 Write-Host "=== 1.0: central management (this server reports to itself)"
 Invoke-RestMethod -Method Put "$base/api/central" -ContentType 'application/json' -WebSession $s -Body '{"on":true,"name":"Smoke HQ"}' | Out-Null
 $code = Invoke-RestMethod -Method Post "$base/api/fleet/codes" -ContentType 'application/json' -WebSession $s -Body '{"site":"Smoke site"}'

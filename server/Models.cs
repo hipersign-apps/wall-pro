@@ -234,6 +234,40 @@ public class DeviceAction
 }
 
 /// <summary>0.8: an alarm rule: what starts it and what it does (see Alarms.cs).</summary>
+/// <summary>1.3: one recording: a wall, a region of a wall or a source, written by the engine as MP4 pieces
+/// (`{Id}_{part}_{nnn}.mp4` in the recordings folder). A new part starts when the engine had to restart.</summary>
+public class Recording
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>wall, region or source.</summary>
+    public string Kind { get; set; } = "wall";
+    public string? Src { get; set; }
+    public string Wall { get; set; } = "main";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; } = 1;
+    public double H { get; set; } = 1;
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int Fps { get; set; } = 25;
+    public int Kbps { get; set; }
+    public DateTime Started { get; set; }
+    public DateTime? Ended { get; set; }
+    public string By { get; set; } = "";
+    /// <summary>recording, done or failed.</summary>
+    public string State { get; set; } = "recording";
+    public string? Error { get; set; }
+    public string? Encoder { get; set; }
+    /// <summary>Frames of the finished parts; the running part's count comes from the engine.</summary>
+    public long Frames { get; set; }
+    public int Part { get; set; }
+    /// <summary>manual, schedule or alarm.</summary>
+    public string Trigger { get; set; } = "manual";
+    /// <summary>The folder it was recorded into (the setting may change later).</summary>
+    public string? Dir { get; set; }
+}
+
 public class AlarmRule
 {
     public string Id { get; set; } = "";
@@ -477,6 +511,12 @@ public class Settings
     public bool AlertDisplays { get; set; } = true;
     public int AlertFrozenSec { get; set; }
     public int AlertBlackSec { get; set; }
+    /// <summary>1.3 recording: folder (empty = "recordings" in the data folder), frame rate, quality
+    /// (low, standard, high) and the length of each MP4 piece in minutes.</summary>
+    public string? RecordDir { get; set; }
+    public int RecordFps { get; set; } = 25;
+    public string RecordQuality { get; set; } = "standard";
+    public int RecordPieceMin { get; set; } = 10;
     /// <summary>1.1 maintenance: regular windows, and maintenance started by hand until this time (UTC).</summary>
     public List<MaintWindow> Maint { get; set; } = new();
     public DateTime? MaintUntil { get; set; }

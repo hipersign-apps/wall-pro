@@ -324,6 +324,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     link.onConnect = [&] { needHello = true; };
     link.start();
 
+    // 1.3 recording: each one draws its wall, region or source off-screen at its own frame rate and encodes it.
+    struct Rec { std::string id; Renderer::RecTarget t; UINT32 w = 0, h = 0; int fps = 25; double next = 0, started = 0;
+                 std::unique_ptr<VideoWriter> wr; std::string error; bool done = false; };
+    std::map<std::string, Rec> recs;
+    auto recJson = [&]() {
+        json a = json::array();
+        for (auto& [id, r] : recs) a.push_back({{"id", id}, {"frames", r.wr ? r.wr->frames() : 0}, {"encoder", r.wr ? r.wr->encoder() : ""},
+                                                {"error", r.error}, {"secs", int(nowSeconds() - r.started)}, {"w", r.w}, {"h", r.h}});
+        return a;
+    };
     double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
     int frames = 0;
     std::vector<std::string> devices;
@@ -369,17 +379,42 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                     g_r.ink.strokes.erase(std::remove_if(g_r.ink.strokes.begin(), g_r.ink.strokes.end(), [&](const InkStroke& k) { return k.id == s; }), g_r.ink.strokes.end());
                 }
             } else if (type == "snapshot") {
-                g_r.noInk = m.value("noink", false);
+                g_r.noInk = m.value("noink", false); g_r.png = m.value("png", false);
                 auto jpg = g_r.snapshotWall(scene, m.value("wall", std::string()), m.value("width", 960));
-                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}, {"noink", g_r.noInk}});
-                g_r.noInk = false;
+                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}, {"noink", g_r.noInk}, {"png", g_r.png}});
+                g_r.noInk = false; g_r.png = false;
             } else if (type == "input" && m.contains("src")) {
                 g_r.input(parseSourceDef(m["src"], scene.audioOut), m.value("events", json::array()));
             } else if (type == "srcsnap" && m.contains("src")) {
-                json info;
+                json info; g_r.png = m.value("png", false);
                 auto jpg = g_r.sourceSnapshot(scene, parseSourceDef(m["src"], scene.audioOut), m.value("width", 960), info);
-                info["type"] = "srcsnap"; info["id"] = m.value("id", ""); info["jpeg"] = base64(jpg);
+                info["type"] = "srcsnap"; info["id"] = m.value("id", ""); info["jpeg"] = base64(jpg); info["png"] = g_r.png; g_r.png = false;
                 link.send(info);
+            } else if (type == "rec-start") {
+                Rec r; r.id = m.value("id", std::string());
+                r.t.kind = m.value("kind", std::string("wall"));
+                r.t.wallId = m.value("wall", std::string());
+                if (m.contains("src") && m["src"].is_object()) r.t.src = parseSourceDef(m["src"], scene.audioOut);
+                r.t.rx = m.value("x", 0.f); r.t.ry = m.value("y", 0.f); r.t.rw = m.value("w", 1.f); r.t.rh = m.value("h", 1.f);
+                r.w = UINT32(std::clamp(m.value("width", 1920), 160, 7680)) & ~1u;
+                r.h = UINT32(std::clamp(m.value("height", 1080), 90, 4320)) & ~1u;
+                r.fps = std::clamp(m.value("fps", 25), 1, 60);
+                std::string err;
+                if (auto have = recs.find(r.id); have != recs.end())   // the server restarted: this one is still running
+                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", true}, {"error", ""}, {"encoder", have->second.wr->encoder()}});
+                else if (!r.id.empty()) {
+                    r.wr = makeVideoWriter(widen(m.value("pattern", std::string())), int(r.w), int(r.h), r.fps, m.value("seg", 600), m.value("kbps", 8000), err);
+                    r.started = r.next = nowSeconds();
+                    link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", err}, {"encoder", r.wr ? r.wr->encoder() : ""}});
+                    if (r.wr) recs.emplace(r.id, std::move(r));
+                }
+            } else if (type == "rec-stop") {
+                auto it = recs.find(m.value("id", std::string()));
+                if (it != recs.end()) {
+                    it->second.wr->finish();
+                    link.send({{"type", "rec-end"}, {"id", it->first}, {"frames", it->second.wr->frames()}, {"error", it->second.error}});
+                    recs.erase(it);
+                }
             } else if (type == "quit") {
                 logLine("Quit requested by the control server");
                 g_quit = true;
@@ -419,6 +454,23 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             logLine("Graphics device lost; restarting so the supervisor brings us back");
             break;
         }
+        for (auto it = recs.begin(); it != recs.end();) {
+            Rec& r = it->second;
+            if (now >= r.next) {
+                r.next += 1.0 / r.fps;
+                if (r.next < now) r.next = now + 1.0 / r.fps;   // fell behind: skip frames rather than pile up
+                bool pushed = true;
+                g_r.recordFrame(scene, r.t, r.w, r.h, [&](const uint8_t* px, UINT32 pitch) { pushed = r.wr->push(px, int(pitch)); });
+                if (!pushed) {
+                    r.error = r.wr->error();
+                    r.wr->finish();
+                    link.send({{"type", "rec-end"}, {"id", r.id}, {"frames", r.wr->frames()}, {"error", r.error.empty() ? "The encoder stopped." : r.error}});
+                    it = recs.erase(it);
+                    continue;
+                }
+            }
+            ++it;
+        }
         ++frames;
         if (now - fpsT >= 1.0) { fps = frames / (now - fpsT); frames = 0; fpsT = now; }
         if (link.connected() && now - lastStatus >= 1.0) {
@@ -426,9 +478,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
                        {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()},
-                       {"surfaces", g_r.surfaces()}});
+                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}});
         }
     }
+    for (auto& [id, r] : recs) r.wr->finish();   // close the last pieces so they play
+    recs.clear();
     logLine("Wall Engine stopping");
     timeEndPeriod(1);
     DestroyWindow(g_hwnd);

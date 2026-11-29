@@ -40,6 +40,9 @@ public class EngineLink : BackgroundService
     public event Action? HelloReceived;
     /// <summary>0.9: a touch on the room screen while drawing is on (ev down/move/up, id, x, y 0..1).</summary>
     public event Action<JsonNode>? InkInput;
+    /// <summary>1.3 recording: the engine's replies (rec, rec-end) and its list of running recordings in each status.</summary>
+    public event Action<JsonNode>? RecordingMessage;
+    public event Action<JsonArray>? RecordingStatus;
 
     /// <summary>0.8 licensing: small text shown on every display (null when licensed).</summary>
     public static Func<string?>? Watermark;
@@ -118,8 +121,13 @@ public class EngineLink : BackgroundService
             case "inkinput":   // 0.9: a touch on the room's screen
                 InkInput?.Invoke(msg);
                 break;
+            case "rec":
+            case "rec-end":
+                RecordingMessage?.Invoke(msg);
+                break;
             case "status":
                 Status = msg;
+                if (msg["recordings"] is JsonArray recs) RecordingStatus?.Invoke(recs);
                 // 1.2: remember every display output seen; one that disappears (cable out, screen dead) is reported.
                 if (msg["outputs"] is JsonArray outs)
                 {
@@ -177,6 +185,15 @@ public class EngineLink : BackgroundService
                         _store.Log(Actor.System, "Source", $"Found capture input \"{name}\"");
                     }
                 break;
+            case "snapshot" when (bool?)msg["png"] == true:
+            case "srcsnap" when (bool?)msg["png"] == true:
+            {
+                var key = (string?)msg["type"] == "srcsnap" ? "src:" + (string?)msg["id"] : "wall:" + (string.IsNullOrEmpty((string?)msg["wall"]) ? "main" : (string?)msg["wall"]);
+                byte[]? b = null;
+                try { b = Convert.FromBase64String((string?)msg["jpeg"] ?? ""); } catch { }
+                lock (_pngs) if (_pngs.Remove(key, out var t)) t.TrySetResult(b is { Length: > 0 } ? b : null);
+                break;
+            }
             case "snapshot":
             {
                 var wid = (string?)msg["wall"]; if (string.IsNullOrEmpty(wid)) wid = "main";
@@ -279,7 +296,7 @@ public class EngineLink : BackgroundService
         return list;
     }
 
-    object SrcDef(Source s, bool withItems) => new
+    public object SrcDef(Source s, bool withItems) => new
     {
         s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom,
         s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice,
@@ -336,6 +353,31 @@ public class EngineLink : BackgroundService
         var done = await Task.WhenAny(tcs.Task, Task.Delay(2000));
         if (done == tcs.Task) return tcs.Task.Result;
         lock (_srcSnaps) { _srcSnaps.Remove(s.Id); return _srcSnapCache.TryGetValue(s.Id, out var c) ? c.pic : null; }
+    }
+
+    readonly Dictionary<string, TaskCompletionSource<byte[]?>> _pngs = new();
+    /// <summary>1.3: a full-quality PNG of a wall (source == null) or of one source.</summary>
+    public async Task<byte[]?> Png(string? wallId, Source? source, int width)
+    {
+        var wid = string.IsNullOrEmpty(wallId) ? "main" : wallId;
+        var key = source != null ? "src:" + source.Id : "wall:" + wid;
+        TaskCompletionSource<byte[]?> tcs;
+        lock (_pngs)
+        {
+            if (!_pngs.TryGetValue(key, out tcs!))
+            {
+                tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _pngs[key] = tcs;
+                object m = source != null
+                    ? new { type = "srcsnap", id = source.Id, width = Math.Clamp(width, 160, 1920), src = SrcDef(source, true), png = true }
+                    : new { type = "snapshot", width = Math.Clamp(width, 160, 3840), wall = wid == "main" ? "" : wid, noink = false, png = true };
+                if (!Send(m)) { _pngs.Remove(key); return null; }
+            }
+        }
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(6000));
+        if (done == tcs.Task) return tcs.Task.Result;
+        lock (_pngs) _pngs.Remove(key);
+        return null;
     }
 
     /// <summary>Keyboard and mouse events for a VNC, RDP or web source.</summary>

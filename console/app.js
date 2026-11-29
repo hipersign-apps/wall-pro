@@ -24,10 +24,11 @@ const ICON = {
   audio: '<path d="M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
   room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>',
   alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  recordings: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 1.0: the Sites page exists only on a central console.
 const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn));
 
@@ -209,6 +210,7 @@ function renderTop() {
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
   const myMsg = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
   if (myMsg) $('#stats').insertAdjacentHTML('afterbegin', `<button class="stat ${myMsg.style === 'emergency' ? 'bad' : 'warn'}" data-act="wallmsg" title="${esc(myMsg.text)}"><i></i>Message on the wall</button>`);
+  if (D.recordingNow) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad recstat" href="#recordings" title="Recordings running now"><i></i>REC${D.recordingNow > 1 ? ' ' + D.recordingNow : ''}</a>`);
   if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
   if ((D.alarms || []).length) {
     const a = D.alarms[0], n = D.alarms.length;
@@ -235,7 +237,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, sites: renderSites }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -875,6 +877,13 @@ function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const 
 
 // ---------- actions ----------
 const ACT = {
+  recnew: () => recModal(),
+  recstop: async id => { try { await api('POST', `/api/recordings/${encodeURIComponent(id)}/stop`); toast('Recording stopped'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  recplay: id => recPlay(id),
+  recdl: id => recDownload(id),
+  recren: id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; modal('Rename recording', `<label class="f"><span>Name</span><input type="text" id="rnN" maxlength="80" value="${esc(r.name)}"></label>`, async () => { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { name: $('#rnN').value }); loadRecordings(); }); },
+  recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !confirm(`Delete the recording "${r.name}" and its video files? This cannot be undone.`)) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
   wallmsg: () => {
@@ -2203,6 +2212,116 @@ function alarmModal(r) {
     }, ed ? 'Save' : 'Add rule');
   const sync = () => { const t = $('#arT').value; $('#arSw').hidden = !(t.startsWith('signal') || t === 'frozen' || t === 'black'); $('#arSs').hidden = !(t === 'frozen' || t === 'black'); $('#arBw').hidden = !(t === 'signal-lost' || t === 'frozen' || t === 'black' || t === 'display-lost'); };
   $('#arT').onchange = sync; sync();
+}
+
+// ---------- 1.3 recordings ----------
+let RECS = null;
+const fmtBytes = b => b == null || b < 0 ? '—' : b >= 1e12 ? (b / 1e12).toFixed(2) + ' TB' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : b === 0 ? '0 kB' : Math.max(1, Math.round(b / 1e3)) + ' kB';
+const fmtLen = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const recWall = id => (D.walls || []).find(w => w.id === id) || { ...D.wall, id: 'main' };
+function recWhat(r) {
+  if (r.kind === 'source') return 'Source: ' + (src(r.src)?.name || 'removed source');
+  const w = recWall(r.wall).name;
+  if (r.kind === 'wall') return 'Whole wall' + ((D.walls || []).length > 1 ? ': ' + w : '');
+  return `Part of ${w}: ${Math.round(r.x * 100)}, ${Math.round(r.y * 100)} · ${Math.round(r.w * 100)} × ${Math.round(r.h * 100)} %`;
+}
+async function renderRecordings(v) {
+  if (!$('#recB')) {
+    v.innerHTML = `<div class="pghead"><div><h1>Recordings</h1><p id="recSum">&nbsp;</p></div><div class="row">
+      <a class="btn" href="/api/snapshot.png${U.wallId && U.wallId !== 'main' ? '?wall=' + encodeURIComponent(U.wallId) : ''}" download title="A full-quality picture of what the wall shows now">Picture of the wall (PNG)</a>
+      ${can(1) ? '<button class="btn pri" data-act="recnew">Record…</button>' : ''}</div></div>
+      <div id="recLive"></div>
+      <div class="panel scroll"><table class="stack"><thead><tr><th>Recording</th><th>What</th><th>Started</th><th>Length</th><th>Size</th><th>By</th><th></th></tr></thead><tbody id="recB"><tr><td colspan="7"><div class="spin"></div></td></tr></tbody></table></div>
+      <div id="recSet"></div>`;
+    clearInterval(snapTimer); snapTimer = setInterval(() => { if (U.page === 'recordings' && $('#recB')) loadRecordings(); else { clearInterval(snapTimer); snapTimer = null; } }, 2000);
+  }
+  await loadRecordings();
+}
+async function loadRecordings() {
+  try { RECS = await api('GET', '/api/recordings'); } catch (e) { return; }
+  if (!$('#recB')) return;
+  const st = RECS.storage, list = RECS.recordings, on = list.filter(r => r.state === 'recording');
+  $('#recSum').textContent = `${on.length ? on.length + ' recording now · ' : ''}${list.length} recording${list.length === 1 ? '' : 's'} · ${fmtBytes(st.used)} used · ${st.free >= 0 ? fmtBytes(st.free) + ' free' : 'free space unknown'} in ${st.dir}`;
+  $('#recLive').innerHTML = on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
+    <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)}${r.trigger !== 'manual' ? ' · started by ' + esc(r.trigger) : ' · started by ' + esc(r.by)}</div></div>
+    ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join('');
+  const done = list.filter(r => r.state !== 'recording');
+  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}</td>
+    <td>${esc(recWhat(r))}</td><td>${esc(fmtTime(r.started))}</td><td>${fmtLen(r.seconds)}</td><td>${fmtBytes(r.bytes)}</td><td>${esc(r.by)}</td>
+    <td class="acts">${r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
+    || `<tr><td colspan="7" class="muted">${on.length ? 'Finished recordings appear here.' : 'No recordings yet.'}${can(1) && !list.length ? ' Record the whole wall, part of it or one source; the video is saved as MP4 on this controller.' : ''}</td></tr>`;
+  if (can(3) && !$('#recSet').dataset.on) {
+    const s = RECS.settings;
+    $('#recSet').dataset.on = '1';
+    $('#recSet').innerHTML = `<div class="panel card" style="margin-top:16px"><h3>Where and how recordings are saved</h3>
+      <div class="g2"><label class="f"><span>Folder (empty = recordings in the Wall Pro data folder). A second drive is best.</span><input type="text" id="rsD" value="${esc(s.dir)}" placeholder="D:\\Recordings"></label>
+      <label class="f"><span>Quality</span><select id="rsQ">${[['low', 'Low (smallest files)'], ['standard', 'Standard'], ['high', 'High (sharp text, larger files)']].map(([k, l]) => `<option value="${k}"${s.recordQuality === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Frames per second</span><select id="rsF">${[10, 15, 25, 30, 50, 60].map(f => `<option${s.recordFps === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+      <label class="f"><span>Length of each file, minutes (a power cut loses at most the file being written)</span><input type="number" id="rsP" min="1" max="120" value="${s.recordPieceMin}"></label></div>
+      <div class="row"><button class="btn" data-act="recset">Save</button><span class="muted" style="font-size:12.5px">About ${fmtBytes(recRate(s.recordQuality, s.recordFps) * 3600)} an hour for a 1080p recording.</span></div></div>`;
+  }
+}
+const recRate = (q, fps) => 1920 * 1080 * fps * ({ low: 0.05, high: 0.16 }[q] || 0.1) / 8;   // bytes a second, as the server picks the bit rate
+function recModal() {
+  const walls = (D.walls || []).length ? D.walls : [recWall('main')];
+  const sources = D.sources.filter(s => !['share', 'welcome'].includes(s.type));
+  modal('Record', `<div class="seg" id="rcK" role="radiogroup"><button type="button" data-k="wall" class="on">Whole wall</button><button type="button" data-k="region">Part of the wall</button><button type="button" data-k="source">One source</button></div>
+    <div id="rcWall">${walls.length > 1 ? `<label class="f"><span>Wall</span><select id="rcW">${walls.map(w => `<option value="${esc(w.id)}"${w.id === (U.wallId || 'main') ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : ''}</div>
+    <div id="rcReg" hidden><p class="muted" style="margin:0 0 6px">Click a display, or drag on the picture to mark the part to record.</p>
+      <div class="recpick" id="rcPick"><img id="rcImg" alt=""><div class="recgrid" id="rcGrid"></div><div class="recbox" id="rcBox"></div></div>
+      <div class="g4" style="margin-top:8px">${['X', 'Y', 'Width', 'Height'].map((l, i) => `<label class="f"><span>${l} %</span><input type="number" id="rc${'xywh'[i]}" min="0" max="100" value="${[0, 0, 50, 50][i]}"></label>`).join('')}</div></div>
+    <label class="f" id="rcSrc" hidden><span>Source</span><select id="rcS">${sources.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
+    <div class="g2"><label class="f"><span>Name (optional)</span><input type="text" id="rcN" maxlength="80" placeholder="Named after what is recorded"></label>
+    <label class="f"><span>Quality</span><select id="rcQ">${[['low', 'Low'], ['standard', 'Standard'], ['high', 'High']].map(([k, l]) => `<option value="${k}"${(RECS?.settings.recordQuality || 'standard') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <p class="muted" style="margin:0;font-size:12.5px">The recording runs on the controller until someone stops it, also when nobody has this page open.</p>`,
+    async () => {
+      const k = $('#rcK .on').dataset.k, num = id => Math.max(0, Math.min(100, +$('#' + id).value || 0)) / 100;
+      const r = await api('POST', '/api/recordings', { kind: k, wall: $('#rcW')?.value || U.wallId || 'main', source: $('#rcS').value, x: num('rcx'), y: num('rcy'), w: num('rcw'), h: num('rch'), name: $('#rcN').value.trim() || null, quality: $('#rcQ').value });
+      toast('Recording: ' + r.name);
+      if (U.page !== 'recordings') { location.hash = 'recordings'; }
+      else loadRecordings();
+    }, 'Start recording');
+  const show = k => { $$('#rcK button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); $('#rcWall').hidden = k === 'source'; $('#rcReg').hidden = k !== 'region'; $('#rcSrc').hidden = k !== 'source'; if (k === 'region') pickInit(); };
+  $$('#rcK button').forEach(b => b.onclick = () => show(b.dataset.k));
+  let inited = false;
+  function pickInit() {
+    const w = recWall($('#rcW')?.value || U.wallId || 'main');
+    const cols = w.cols || 1, rows = w.rows || 1;
+    $('#rcPick').style.aspectRatio = `${(w.cols || 1) * (w.dw || 16)} / ${(w.rows || 1) * (w.dh || 9)}`;
+    $('#rcImg').src = `/api/engine/snapshot?w=640${w.id !== 'main' ? '&wall=' + encodeURIComponent(w.id) : ''}&t=${Date.now()}`;
+    $('#rcGrid').style.gridTemplate = `repeat(${rows}, 1fr) / repeat(${cols}, 1fr)`;
+    $('#rcGrid').innerHTML = Array.from({ length: cols * rows }, (_, i) => `<button type="button" data-c="${i % cols}" data-r="${Math.floor(i / cols)}">${i + 1}</button>`).join('');
+    $$('#rcGrid button').forEach(b => b.onclick = () => setBox(+b.dataset.c / cols * 100, +b.dataset.r / rows * 100, 100 / cols, 100 / rows));
+    if (!inited) { inited = true; if (cols * rows > 1) setBox(0, 0, 100 / cols, 100 / rows); else draw(); }
+    let st = null;
+    const at = e => { const b = $('#rcPick').getBoundingClientRect(); return [Math.max(0, Math.min(100, (e.clientX - b.left) / b.width * 100)), Math.max(0, Math.min(100, (e.clientY - b.top) / b.height * 100))]; };
+    $('#rcPick').onpointerdown = e => { if (e.target.closest('button')) return; st = at(e); $('#rcPick').setPointerCapture(e.pointerId); };
+    $('#rcPick').onpointermove = e => { if (!st) return; const p = at(e); setBox(Math.min(st[0], p[0]), Math.min(st[1], p[1]), Math.abs(p[0] - st[0]), Math.abs(p[1] - st[1])); };
+    $('#rcPick').onpointerup = () => { st = null; };
+  }
+  function setBox(x, y, w, h) { [x, y, w, h].forEach((v, i) => $('#rc' + 'xywh'[i]).value = Math.round(v * 10) / 10); draw(); }
+  function draw() { const v = 'xywh'.split('').map(c => +$('#rc' + c).value || 0); Object.assign($('#rcBox').style, { left: v[0] + '%', top: v[1] + '%', width: v[2] + '%', height: v[3] + '%' }); }
+  'xywh'.split('').forEach(c => $('#rc' + c).oninput = draw);
+  if ($('#rcW')) $('#rcW').onchange = () => { if (!$('#rcReg').hidden) pickInit(); };
+}
+function recPlay(id) {
+  const r = RECS?.recordings.find(x => x.id === id); if (!r) return;
+  const url = f => `/api/recordings/${encodeURIComponent(r.id)}/files/${encodeURIComponent(f.name)}`;
+  modal(r.name, `<video id="rpV" class="recvideo" controls autoplay playsinline src="${url(r.files[0])}"></video>
+    ${r.files.length > 1 ? `<div class="row recparts">${r.files.map((f, i) => `<button type="button" class="btn sm${i ? '' : ' on'}" data-rp="${i}">Part ${i + 1}</button>`).join('')}</div>` : ''}
+    <p class="muted" style="margin:0;font-size:12.5px">${esc(recWhat(r))} · ${esc(fmtTime(r.started))} · ${fmtLen(r.seconds)}${r.files.length > 1 ? ' · the parts play one after another' : ''}</p>`, null, 'Close');
+  let i = 0;
+  const go = n => { i = n; $('#rpV').src = url(r.files[n]); $('#rpV').play().catch(() => { }); $$('[data-rp]').forEach(b => b.classList.toggle('on', +b.dataset.rp === n)); };
+  $$('[data-rp]').forEach(b => b.onclick = () => go(+b.dataset.rp));
+  $('#rpV').onended = () => { if (i + 1 < r.files.length) go(i + 1); };
+  $('#rpV').onerror = () => { if ($('#merr')) $('#merr').textContent = 'This browser cannot play the file. Download it and play it in VLC or Windows Media Player.'; };
+}
+function recDownload(id) {
+  const r = RECS?.recordings.find(x => x.id === id); if (!r) return;
+  const url = f => `/api/recordings/${encodeURIComponent(r.id)}/files/${encodeURIComponent(f.name)}?download=true`;
+  if (r.files.length === 1) { location.href = url(r.files[0]); return; }
+  modal('Download ' + r.name, `<p class="muted" style="margin:0">The recording is saved in ${r.files.length} files of up to ${RECS.settings.recordPieceMin} minutes each.</p>
+    <div class="fclist">${r.files.map((f, i) => `<div class="row" style="justify-content:space-between"><span>Part ${i + 1} · ${fmtBytes(f.bytes)}</span><a class="btn sm" href="${url(f)}" download>Download</a></div>`).join('')}</div>`, null, 'Close');
 }
 
 // ---------- ONVIF cameras: find and add; pan, tilt, zoom and presets ----------

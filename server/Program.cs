@@ -78,6 +78,7 @@ builder.Services.AddSingleton<Health>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
 builder.Services.AddSingleton<Onvif>();
 builder.Services.AddSingleton<Alarms>();
+builder.Services.AddSingleton<Recorder>();
 builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
@@ -113,6 +114,7 @@ var room = app.Services.GetRequiredService<Room>();
 { var sgn = app.Services.GetRequiredService<Signage>(); room.StayOn = () => store.Settings.SignageOn && store.Settings.SignageItems.Count > 0 && sgn.InHours(DateTime.Now); }
 var screens = app.Services.GetRequiredService<ScreenControl>();
 var airplay = app.Services.GetRequiredService<AirPlay>();
+var recorder = app.Services.GetRequiredService<Recorder>();   // 1.3: listens to the engine from the start
 var miracast = app.Services.GetRequiredService<Miracast>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
@@ -245,6 +247,7 @@ object StateFor(Actor a)
     maintenance = Scheduler.MaintenanceNow(store), maintWindows = store.Settings.Maint,
     messages = store.Settings.Messages.Where(m => a.CanWall(m.Wall) && (m.Until == null || m.Until > DateTime.UtcNow)),
     missingOutputs = store.MissingOutputs,
+    recordingNow = store.Recordings.Count(r => r.State == "recording"),
     picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
@@ -420,6 +423,92 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
     if (!a.CanWall(wall)) return NoRight("wall");
     var b = await link.Snapshot(w ?? 960, wall);
     return b == null ? Results.NoContent() : Results.File(b, "image/jpeg");
+});
+
+// ---------- 1.3 recording ----------
+// Operators may record the walls and sources they can use; editors and administrators delete recordings and
+// change where and how they are recorded.
+app.MapGet("/api/recordings", (HttpContext c, Recorder rec) =>
+{
+    var a = Who(c); if (a == null) return Deny(null);
+    var list = store.Recordings.Where(r => a.Level >= 2 || (r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall)))
+        .OrderByDescending(r => r.Started).Select(rec.View).ToList();
+    return Results.Ok(new { recordings = list, storage = rec.Summary(), settings = new { dir = store.Settings.RecordDir ?? "", store.Settings.RecordFps, store.Settings.RecordQuality, store.Settings.RecordPieceMin } });
+});
+app.MapPost("/api/recordings", async (HttpContext c, Recorder rec, Recorder.StartRequest q) =>
+{
+    var a = Who(c); if (a == null || a.Level < 1 || a.IsPanel) return Deny(a);
+    var (r, err) = await rec.Start(a, q);
+    return r == null ? Bad(err!) : Results.Ok(rec.View(r));
+});
+app.MapPost("/api/recordings/{id}/stop", (HttpContext c, Recorder rec, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 1 || a.IsPanel) return Deny(a);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    if (a.Level < 2 && !(r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall))) return NoRight("recording");
+    rec.Stop(a, r);
+    return Results.Ok(rec.View(r));
+});
+app.MapPost("/api/recordings/{id}", (HttpContext c, string id, JsonObject body) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    var name = ((string?)body["name"])?.Trim();
+    if (string.IsNullOrEmpty(name)) return Bad("Give the recording a name.");
+    r.Name = name; store.SaveRecording(r);
+    return Results.Ok();
+});
+app.MapDelete("/api/recordings/{id}", (HttpContext c, Recorder rec, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    rec.Delete(a, r);
+    return Results.Ok();
+});
+app.MapGet("/api/recordings/{id}/files/{name}", (HttpContext c, Recorder rec, string id, string name, bool? download) =>
+{
+    var a = Who(c); if (a == null) return Deny(null);
+    var r = store.Recordings.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    if (a.Level < 2 && !(r.Src != null ? a.CanSource(r.Src) : a.CanWall(r.Wall))) return NoRight("recording");
+    var f = rec.Files(r).FirstOrDefault(x => x.Name == Path.GetFileName(name));
+    if (f == null) return Results.NotFound();
+    var nice = $"{string.Concat(r.Name.Split(Path.GetInvalidFileNameChars()))} {r.Started.ToLocalTime():yyyy-MM-dd HHmm} {f.Name[(r.Id.Length + 1)..]}";
+    return Results.File(f.FullName, "video/mp4", download == true ? nice : null, enableRangeProcessing: true);
+});
+app.MapPost("/api/recordings/settings", (HttpContext c, JsonObject body) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var st = store.Settings;
+    var dir = ((string?)body["dir"])?.Trim() ?? "";
+    if (dir.Length > 0)
+    {
+        if (!Path.IsPathFullyQualified(dir)) return Bad("Give the full path of the folder, for example D:\\Recordings.");
+        try { Directory.CreateDirectory(dir); var t = Path.Combine(dir, ".wallpro-test"); File.WriteAllText(t, "ok"); File.Delete(t); }
+        catch (Exception e) { return Bad($"Wall Pro cannot write to {dir}: {e.Message}"); }
+    }
+    st.RecordDir = dir.Length > 0 ? dir : null;
+    st.RecordFps = Math.Clamp((int?)body["fps"] ?? st.RecordFps, 1, 60);
+    var q = (string?)body["quality"] ?? st.RecordQuality; st.RecordQuality = q is "low" or "high" ? q : "standard";
+    st.RecordPieceMin = Math.Clamp((int?)body["pieceMin"] ?? st.RecordPieceMin, 1, 120);
+    store.SaveSettings(st);
+    store.Log(a, "Settings", "Changed the recording settings");
+    return Results.Ok();
+});
+// PNG pictures at full quality: a wall (as it is now) or one source.
+app.MapGet("/api/snapshot.png", async (HttpContext c, string? wall, string? source, int? w) =>
+{
+    var a = Who(c); if (a == null) return Deny(null);
+    Source? s = null;
+    if (!string.IsNullOrEmpty(source))
+    {
+        s = store.Sources.FirstOrDefault(x => x.Id == source); if (s == null) return Results.NotFound();
+        if (!a.CanSource(s.Id)) return NoRight("source");
+    }
+    else if (!a.CanWall(wall)) return NoRight("wall");
+    var b = await link.Png(wall, s, w ?? (s != null ? 1920 : 3840));
+    if (b == null) return Results.Json(new { error = "The wall engine did not send a picture." }, statusCode: 503);
+    var label = s?.Name ?? (string.IsNullOrEmpty(wall) || wall == "main" ? store.Wall.Name : store.ExtraWalls.FirstOrDefault(x => x.Id == wall)?.Name ?? "Wall");
+    return Results.File(b, "image/png", $"{string.Concat(label.Split(Path.GetInvalidFileNameChars()))} {DateTime.Now:yyyy-MM-dd HHmmss}.png");
 });
 
 // ---------- PDF documents ----------

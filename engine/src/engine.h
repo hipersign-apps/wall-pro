@@ -191,6 +191,20 @@ private:
     std::string state_ = "connecting", detail_;
 };
 
+// 1.3 recording: BGRA frames in, H.264 MP4 files out (GStreamer: NVIDIA, Intel or Windows encoder, else software).
+// Files are written in pieces of `segmentSec` seconds (pattern must contain %03d), so a power cut loses at most
+// the piece being written. Frames come from the render thread; encoding runs on GStreamer's threads.
+class VideoWriter {
+public:
+    virtual ~VideoWriter() = default;
+    virtual bool push(const uint8_t* bgra, int pitch) = 0;   // false once the writer has failed
+    virtual void finish() = 0;                                 // ends the last piece cleanly (waits up to 10 s)
+    virtual std::string error() const = 0;
+    virtual std::string encoder() const = 0;
+    virtual uint64_t frames() const = 0;
+};
+std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error);
+
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeVncSource(const SourceDef& d);
 std::unique_ptr<LiveSource> makeWebSource(const SourceDef& d);
@@ -275,8 +289,17 @@ public:
     // Cross-fade from the scene that was on the wall to the next one (sources of both keep running meanwhile).
     void beginFade(const Scene& from, int ms);
     std::vector<uint8_t> sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info);
+    // 1.3: still pictures as PNG instead of JPEG (snapshot, snapshotWall and sourceSnapshot).
+    bool png = false;
+    // 1.3 recording: one frame w×h, BGRA, handed to `use` while mapped. A wall (or a region of it, x/y/w/h as
+    // 0..1 of the wall) or a source on its own. Keeps a source that is not on the wall running.
+    struct RecTarget { std::string kind, wallId; SourceDef src; float rx = 0, ry = 0, rw = 1, rh = 1; };
+    bool recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use);
 private:
     std::vector<uint8_t> encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw);
+    bool drawOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, const std::function<void(const uint8_t*, UINT32)>& use);
+    Com<ID2D1Bitmap1> offT_, offC_; UINT32 offW_ = 0, offH_ = 0;   // reused off-screen pair (recording draws often)
+    D2D1_MATRIX_3X2_F snapBase_ = D2D1::Matrix3x2F::Identity(); // region recording: shifts the wall in off-screen drawing
     std::map<std::string, double> sideUse_;
     Scene fadeFrom_;
     double fadeStart_ = 0;
