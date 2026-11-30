@@ -39,6 +39,7 @@ public class Store
     public List<EnrolCode> EnrolCodes { get; private set; } = new();
     public List<UsageDay> Usage { get; private set; } = new();
     public List<Recording> Recordings { get; private set; } = new();
+    public List<Rollout> Rollouts { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -120,6 +121,7 @@ public class Store
                 case "enrol": EnrolCodes.Add(JsonSerializer.Deserialize<EnrolCode>(json, Json.Opts)!); break;
                 case "usage": Usage.Add(JsonSerializer.Deserialize<UsageDay>(json, Json.Opts)!); break;
                 case "recording": Recordings.Add(JsonSerializer.Deserialize<Recording>(json, Json.Opts)!); break;
+                case "rollout": Rollouts.Add(JsonSerializer.Deserialize<Rollout>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -248,6 +250,8 @@ public class Store
     public void DeleteDevice(string id) { lock (_lock) { Devices.RemoveAll(x => x.Id == id); Del("device", id); foreach (var u in Usage.Where(u => u.Device == id).ToList()) { Usage.Remove(u); Del("usage", u.Id); } } Done("fleet"); }
     public void SaveEnrolCode(EnrolCode c) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Expires < DateTime.UtcNow); Upsert(EnrolCodes, c, x => x.Id); Put("enrol", c.Id, c); } }
     public void DeleteEnrolCode(string id) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Id == id); Del("enrol", id); } }
+    public void SaveRollout(Rollout r) { lock (_lock) { Upsert(Rollouts, r, x => x.Id); Put("rollout", r.Id, r); } Done("fleet"); }
+    public void DeleteRollout(string id) { lock (_lock) { Rollouts.RemoveAll(x => x.Id == id); Del("rollout", id); } Done("fleet"); }
     public void SaveUsage(UsageDay u) { lock (_lock) { Upsert(Usage, u, x => x.Id); Put("usage", u.Id, u); } }
     public void SavePanel(Panel p) { lock (_lock) { Upsert(Panels, p, x => x.Id); Put("panel", p.Id, p); } Done("panels"); }
     public void SaveBooking(LocalBooking b) { lock (_lock) { Upsert(Bookings, b, x => x.Id); Put("booking", b.Id, b); } Done("room"); }

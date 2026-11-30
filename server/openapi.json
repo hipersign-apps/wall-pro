@@ -47,6 +47,9 @@
    "name": "Meeting room"
   },
   {
+   "name": "Sites"
+  },
+  {
    "name": "System"
   },
   {
@@ -2071,6 +2074,190 @@
     ],
     "summary": "Leave recovery mode",
     "description": "After several quick crashes the server starts in recovery mode (only the console, no wall, schedules or sharing). This restarts it normally.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/fleet/rollouts": {
+   "get": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Update rollouts",
+    "description": "The last 50, newest first: `version`, `state` (running, paused, done, cancelled), `note`, options, and `targets` (controller, site, `from` version, `state` waiting/sending/downloading/installing/done/failed/skipped, `pct`, `message`).\n\nNeeds: **Administrator (central console)**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Send an update to controllers",
+    "description": "`file` (a package uploaded with /api/updates/upload), `devices` (controller ids), `batch` (controllers at the same time, 1-50), `stopOnFail` (pause when one fails, default true), `waitIdle` (wait while a room is in use, a meeting is on or a recording runs, default true), `fromHour`/`toHour` (only start updates between these hours, central console's time). Each controller downloads the package from the central console over its fleet connection, checks it and installs it; a version that does not start properly is undone on the controller. Offline controllers are updated when they come back.\n\nNeeds: **Administrator (central console)**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         },
+         "devices": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "batch": {
+          "type": "integer"
+         },
+         "stopOnFail": {
+          "type": "boolean"
+         },
+         "waitIdle": {
+          "type": "boolean"
+         },
+         "fromHour": {
+          "type": "integer"
+         },
+         "toHour": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "file",
+         "devices"
+        ]
+       },
+       "example": {
+        "file": "HipersignWallPro-0.9.90.wpu",
+        "devices": [
+         "dev-1",
+         "dev-2"
+        ],
+        "batch": 2,
+        "fromHour": 22,
+        "toHour": 6
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/fleet/rollouts/{id}/{act}": {
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Pause, resume, cancel; retry or skip one controller",
+    "description": "`act`: pause, resume (failed controllers are then skipped), cancel (controllers still waiting are skipped), retry or skip with body `{device}`.\n\nNeeds: **Administrator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "act",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/fleet/rollouts/{id}": {
+   "delete": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Remove a finished rollout",
+    "description": "\n\nNeeds: **Administrator**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Done",

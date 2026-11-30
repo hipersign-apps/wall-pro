@@ -92,6 +92,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
+builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
@@ -106,6 +107,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 var app = builder.Build();
 var auth = app.Services.GetRequiredService<Auth>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
+RemoteUpdate.BeforeExit = () => auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
+RolloutRunner.PackageDir = Path.Combine(store.DataDir, "updates");
 var link = app.Services.GetRequiredService<EngineLink>();
 var licence = app.Services.GetRequiredService<Licence>();
 EngineLink.Watermark = () => licence.Current().Watermark;
@@ -516,12 +519,10 @@ app.MapDelete("/api/updates/files/{name}", (HttpContext c, string name) =>
 });
 async Task<IResult> HandOver(Actor a, object request, string what)
 {
-    var r = await HelperClient.Call(request, 120000);
+    // The helper waits for this server to exit before it touches the files; the keeper starts the right version afterwards.
+    var r = await RemoteUpdate.HandOver(request);
     if (r["error"] != null) return Bad((string)r["error"]!);
     store.Log(a, "System", what);
-    auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
-    // The helper waits for this server to exit before it touches the files; the keeper starts the right version afterwards.
-    _ = Task.Run(async () => { await Task.Delay(1500); Environment.Exit(0); });
     return Results.Ok(r);
 }
 app.MapPost("/api/updates/apply", async (HttpContext c, JsonObject body) =>
@@ -1229,6 +1230,62 @@ app.MapPost("/api/fleet/codes", (HttpContext c, JsonElement b, Fleet fleet) =>
     var (code, exp) = fleet.NewCode(Clean(Str(b, "site"), 60), a);
     var lan = Room.LanAddresses().FirstOrDefault() ?? Environment.MachineName;
     return Results.Ok(new { code, expires = exp.ToString("o"), address = Room.HttpsPort > 0 ? $"https://{lan}:{Room.HttpsPort}" : $"http://{lan}:{EngineLink.HttpPort}" });
+});
+// ---------- 1.4: update rollouts (central console) ----------
+object RolloutView(Rollout r) => new
+{
+    r.Id, r.File, r.Version, r.Bytes, created = r.Created.ToString("o"), finished = r.Finished?.ToString("o"), r.By, r.State, r.Note, r.Batch, r.StopOnFail, r.WaitIdle, r.FromHour, r.ToHour,
+    problem = r.State is "running" or "paused" ? RolloutRunner.Problem(r) : null,
+    targets = r.Targets.Select(t => new { t.Device, t.Name, t.Site, t.State, t.Pct, t.Message, t.From, started = t.Started?.ToString("o"), changed = t.Changed.ToString("o"), online = app.Services.GetRequiredService<Fleet>().IsOnline(t.Device) }),
+};
+app.MapGet("/api/fleet/rollouts", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    return Results.Ok(store.Rollouts.OrderByDescending(r => r.Created).Take(50).Select(RolloutView));
+});
+app.MapPost("/api/fleet/rollouts", (HttpContext c, JsonElement b, RolloutRunner runner) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!store.Settings.CentralOn) return Bad("This server is not a central console.");
+    var file = Path.GetFileName(Str(b, "file") ?? "");
+    var path = Path.Combine(UpdIn(), file);
+    if (file.Length == 0 || !File.Exists(path)) return Bad("Choose an update package (upload it first).");
+    var m = Updates.Open(path, out var err); if (m == null) return Bad(err!);
+    var ids = b.TryGetProperty("devices", out var dv) && dv.ValueKind == JsonValueKind.Array ? dv.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet() : new HashSet<string>();
+    var devs = store.Devices.Where(d => ids.Contains(d.Id)).ToList();
+    if (devs.Count == 0) return Bad("Choose at least one controller.");
+    var busy = store.Rollouts.Where(r => r.State is "running" or "paused").SelectMany(r => r.Targets.Where(t => t.State is not ("done" or "failed" or "skipped")).Select(t => t.Name)).Where(n => devs.Any(d => d.Name == n)).ToList();
+    if (busy.Count > 0) return Bad($"Already in another rollout that has not finished: {string.Join(", ", busy.Distinct().Take(5))}.");
+    int? H(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
+    bool Bo(string k, bool def) => b.TryGetProperty(k, out var v) && (v.ValueKind is JsonValueKind.True or JsonValueKind.False) ? v.GetBoolean() : def;
+    var r = runner.Create(file, m, devs, H("batch") ?? 1, Bo("stopOnFail", true), Bo("waitIdle", true), H("fromHour"), H("toHour"), a);
+    return Results.Ok(RolloutView(r));
+});
+app.MapPost("/api/fleet/rollouts/{id}/{act}", async (HttpContext c, string id, string act, RolloutRunner runner) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var r = store.Rollouts.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    string? dev = null;   // the body ({device}) is optional
+    try { var txt = await new StreamReader(c.Request.Body).ReadToEndAsync(); if (txt.Trim().Length > 0 && JsonNode.Parse(txt) is JsonObject o) dev = (string?)o["device"]; } catch { return Bad("Send {\"device\": \"…\"} or nothing."); }
+    var err = runner.Act(r, act, dev, a);
+    return err == null ? Results.Ok(RolloutView(r)) : Bad(err);
+});
+app.MapDelete("/api/fleet/rollouts/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var r = store.Rollouts.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    if (r.State is "running" or "paused") return Bad("Cancel the rollout first.");
+    store.DeleteRollout(id); return Results.Ok();
+});
+// Controllers download the package of a rollout they are part of (fleet sign-in, as on the WebSocket).
+app.MapGet("/fleet/package/{id}", (HttpContext c, string id, Fleet fleet) =>
+{
+    var dev = fleet.Check(c.Request.Headers["X-Fleet-Id"], c.Request.Headers["X-Fleet-Token"]);
+    if (dev == null) return Results.Unauthorized();
+    var r = store.Rollouts.FirstOrDefault(x => x.Id == id && x.Targets.Any(t => t.Device == dev.Id));
+    if (r == null) return Results.NotFound();
+    var p = Path.Combine(UpdIn(), r.File);
+    return File.Exists(p) ? Results.File(p, "application/octet-stream", r.File, enableRangeProcessing: true) : Results.NotFound();
 });
 app.MapGet("/api/fleet/usage", (HttpContext c, int? days, string? format) =>
 {

@@ -17,7 +17,9 @@ namespace WallPro;
 /// </summary>
 public static class Helper
 {
-    public const string PipeName = "HipersignWallPro.Helper", ServiceName = "HipersignWallProHelper";
+    public const string ServiceName = "HipersignWallProHelper";
+    // Tests with several controllers on one machine give each its own helper (WALLPRO_HELPER_PIPE).
+    public static readonly string PipeName = Environment.GetEnvironmentVariable("WALLPRO_HELPER_PIPE") is { Length: > 0 } pn ? pn : "HipersignWallPro.Helper";
 
     static bool ServiceMode;
     public static int Main(string[] args)

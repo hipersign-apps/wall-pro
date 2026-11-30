@@ -899,6 +899,14 @@ const ACT = {
         : `<div class="tbad" style="margin-top:8px">${r.problems.length} file${r.problems.length === 1 ? '' : 's'} differ from the installed version${r.version ? ' ' + esc(r.version) : ''}: ${r.problems.slice(0, 12).map(p => `<br><code>${esc(p.path)}</code> ${esc(p.problem)}`).join('')}${r.problems.length > 12 ? '<br>…' : ''}<br>Reinstall this version, or install an update, to repair it.</div>`;
     } catch (e) { $('#updChk').textContent = e.message; }
   },
+  ronew: name => roNew(name),
+  roupdel: async name => { if (!confirm('Remove this package from the central console?')) return; try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
+  roact: async v => {
+    const [id, act, device] = v.split('|');
+    if (act === 'cancel' && !confirm('Cancel this rollout? Controllers still waiting are skipped; updates already started finish.')) return;
+    try { await api('POST', `/api/fleet/rollouts/${encodeURIComponent(id)}/${act}`, device ? { device } : {}); roLoad(); } catch (e) { toast(e.message, 'bad'); }
+  },
+  rodel: async id => { try { await api('DELETE', '/api/fleet/rollouts/' + encodeURIComponent(id)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
   recexit: async () => { try { await api('POST', '/api/recovery/exit'); updWait('Restarting normally'); } catch (e) { toast(e.message, 'bad'); } },
   recexp: id => recExport(id),
   recxdel: async v => { const [id, xid] = v.split('|'); try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}/exports/${encodeURIComponent(xid)}`); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
@@ -1951,7 +1959,7 @@ function updWait(what) {
   };
   setTimeout(tick, 5000);
 }
-async function updUpload(f) {
+async function updUpload(f, after) {
   if (!f) return;
   const fd = new FormData(); fd.append('file', f);
   toast(`Uploading ${f.name}…`);
@@ -1959,7 +1967,7 @@ async function updUpload(f) {
     const r = await fetch('/api/updates/upload', { method: 'POST', body: fd });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Upload failed');
-    toast(`Package ${j.version} is ready to install`); loadUpdates();
+    toast(`Package ${j.version} is ready`); (after || loadUpdates)();
   } catch (e) { toast(e.message, 'bad'); }
 }
 async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
@@ -2148,10 +2156,83 @@ async function sitesLoad() { try { FLEET = await api('GET', '/api/fleet'); } cat
 function renderSites(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Sites</h1><p id="stSub">Loading…</p></div>
     <div class="row">${can(3) ? '<button class="btn pri" data-act="siteadd">Add a controller</button>' : ''}</div></div>
-    <div class="tabs" id="stTabs">${[['overview', 'Controllers'], ['usage', 'Room use'], ['events', 'Events']].map(([k, l]) => `<button class="tab${SITES.tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs" id="stTabs">${[['overview', 'Controllers'], ['usage', 'Room use'], ['events', 'Events'], ...(can(3) ? [['updates', 'Updates']] : [])].map(([k, l]) => `<button class="tab${SITES.tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
     <div id="stBody"></div>`;
   $$('#stTabs [data-tab]').forEach(b => b.onclick = () => { SITES.tab = b.dataset.tab; renderSites(v); });
-  if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else eventsLoad();
+  if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else if (SITES.tab === 'updates') roLoad(); else eventsLoad();
+}
+// ---------- 1.4: sending updates to controllers ----------
+let RO = null, roT = 0;
+const RO_STATE = { waiting: ['Waiting', 'off'], sending: ['Starting', 'warn'], downloading: ['Downloading', 'warn'], installing: ['Installing', 'warn'], done: ['Updated', 'ok'], failed: ['Failed', 'bad'], skipped: ['Skipped', 'off'] };
+const RO_PILL = { running: ['Running', 'warn'], paused: ['Paused', 'bad'], done: ['Finished', 'ok'], cancelled: ['Cancelled', 'off'] };
+async function roLoad() {
+  clearTimeout(roT);
+  try {
+    const [ro, upd, fl] = await Promise.all([api('GET', '/api/fleet/rollouts'), api('GET', '/api/updates'), api('GET', '/api/fleet')]);
+    RO = { list: ro, upd, fleet: fl };
+  } catch (e) { const b = $('#stBody'); if (b) b.textContent = e.message; return; }
+  if (U.page !== 'sites' || SITES.tab !== 'updates') return;
+  if (!$('#modalRoot .mask')) roDraw();
+  if (RO.list.some(r => r.state === 'running')) roT = setTimeout(roLoad, 4000);
+}
+const fMB = b => b == null ? '' : b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+function roDraw() {
+  const body = $('#stBody'); if (!body || !RO) return;
+  const pk = (RO.upd.packages || []).filter(p => !p.error);
+  const devs = RO.fleet.devices || [];
+  const vers = {}; devs.forEach(d => { const v = d.status?.update?.package || d.version || '?'; vers[v] = (vers[v] || 0) + 1; });
+  $('#stSub').textContent = `${devs.length} controller${devs.length === 1 ? '' : 's'} · ${Object.entries(vers).map(([v, n]) => `${n} on ${v}`).join(', ') || 'none yet'}`;
+  body.innerHTML = `<div class="panel card" style="margin:14px 0">
+      <h3>Update packages on this console</h3>
+      ${pk.length ? `<div class="ulist">${pk.map(p => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.version)}</b> <span class="muted">${esc(p.name)} · ${fMB(p.bytes)}</span></span>
+        <span class="row" style="gap:6px"><button class="btn sm pri" data-act="ronew" data-id="${esc(p.name)}">Send to controllers…</button><button class="btn sm ghost" data-act="roupdel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>`
+        : '<p class="muted" style="margin:0">No packages yet. Upload the .wpu file you received from Hipersign.</p>'}
+      <div class="row" style="margin-top:10px"><label class="btn"><input type="file" accept=".wpu" id="roUp" hidden>Upload a package (.wpu)…</label>
+      <span class="muted small">Each controller downloads it from this console and checks Hipersign's signature before installing. Its wall is off for about a minute; a version that does not start properly is undone on the controller by itself.</span></div></div>
+    ${RO.list.length ? RO.list.map(roCard).join('') : '<p class="muted">No updates sent yet.</p>'}`;
+  $('#roUp').onchange = e => updUpload(e.target.files[0], roLoad);
+}
+function roCard(r) {
+  const n = r.targets.length, done = r.targets.filter(t => t.state === 'done').length, bad = r.targets.filter(t => t.state === 'failed').length, p = RO_PILL[r.state] || [r.state, ''];
+  const hours = r.fromHour != null && r.toHour != null ? ` · only ${String(r.fromHour).padStart(2, '0')}:00–${String(r.toHour).padStart(2, '0')}:00` : '';
+  const acts = [r.state === 'running' ? `<button class="btn sm" data-act="roact" data-id="${r.id}|pause">Pause</button>` : '',
+    r.state === 'paused' ? `<button class="btn sm pri" data-act="roact" data-id="${r.id}|resume">Resume</button>` : '',
+    r.state === 'running' || r.state === 'paused' ? `<button class="btn sm dan" data-act="roact" data-id="${r.id}|cancel">Cancel</button>` : `<button class="btn sm ghost" data-act="rodel" data-id="${r.id}">Remove</button>`].join('');
+  return `<div class="panel card ro" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0">Update to ${esc(r.version)} <span class="pill ${p[1]}">${p[0]}</span></h3>
+      <div class="muted small">${esc(r.by)} · ${new Date(r.created).toLocaleString()} · ${r.batch} at a time${r.stopOnFail ? ' · pause on failure' : ''}${r.waitIdle ? ' · waits for free rooms' : ''}${hours}</div></div>
+      <div class="row" style="gap:6px">${acts}</div></div>
+    <div class="row" style="gap:10px;margin:10px 0"><span class="meter" style="width:260px"><i style="width:${n ? Math.round(done * 100 / n) : 0}%;background:#30a46c"></i></span><span>${done} of ${n} updated${bad ? `, <span class="tbad">${bad} failed</span>` : ''}</span></div>
+    ${r.note || r.problem ? `<p class="${r.state === 'paused' ? 'tbad' : 'muted'}" style="margin:0 0 8px">${esc(r.problem || r.note)}</p>` : ''}
+    <table class="stack"><thead><tr><th>Controller</th><th>Site</th><th>Was</th><th>State</th><th></th></tr></thead><tbody>${r.targets.map(t => {
+      const st = RO_STATE[t.state] || [t.state, ''], prog = t.state === 'downloading' ? ` <span class="meter"><i style="width:${t.pct || 0}%;background:#f5a524"></i></span> ${t.pct || 0}%` : '';
+      const tact = t.state === 'failed' || t.state === 'skipped' ? `<button class="btn sm" data-act="roact" data-id="${r.id}|retry|${esc(t.device)}">Try again</button>` : t.state === 'waiting' && (r.state === 'running' || r.state === 'paused') ? `<button class="btn sm ghost" data-act="roact" data-id="${r.id}|skip|${esc(t.device)}">Skip</button>` : '';
+      return `<tr><td><b>${esc(t.name)}</b>${t.online ? '' : ' <span class="muted small">offline</span>'}</td><td>${esc(t.site)}</td><td>${esc(t.from || '?')}</td>
+        <td><span class="pill ${st[1]}">${st[0]}</span>${prog}${t.message ? `<div class="muted small">${esc(t.message)}</div>` : ''}</td><td class="acts">${tact}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+function roNew(file) {
+  const p = (RO.upd.packages || []).find(x => x.name === file); if (!p) return;
+  const devs = (RO.fleet.devices || []), sites = [...new Set(devs.map(d => d.site))].sort();
+  const ver = d => d.status?.update?.package || d.version || '?';
+  const hrs = sel => `<option value="">any time</option>${[...Array(24).keys()].map(h => `<option value="${h}"${sel === h ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}`;
+  modal(`Send ${p.version} to controllers`, `
+    <div class="row" style="gap:8px;margin-bottom:6px"><button type="button" class="btn sm" id="roAll">All that need it</button><button type="button" class="btn sm ghost" id="roNone">None</button></div>
+    <div style="max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px">${sites.map(s => `<div class="muted small" style="margin:8px 0 2px;font-weight:600">${esc(s)}</div>${devs.filter(d => d.site === s).map(d => `<label class="ck" style="display:flex;gap:8px;padding:3px 0"><input type="checkbox" name="rodev" value="${esc(d.id)}"${ver(d) !== p.version ? ' checked' : ''}><span style="flex:1">${esc(d.name)}</span><span class="muted small">${esc(ver(d))}${ver(d) === p.version ? ' (already)' : ''}${d.online ? '' : ' · offline'}</span></label>`).join('')}`).join('') || '<p class="muted">No controllers have joined yet.</p>'}</div>
+    <div class="row" style="gap:16px;margin-top:12px;flex-wrap:wrap;align-items:flex-end"><div class="f" style="margin:0"><label for="roB">Controllers at the same time</label><select id="roB" style="width:90px">${[1, 2, 3, 5, 10, 20].map(n => `<option>${n}</option>`).join('')}</select></div>
+      <div class="f" style="margin:0"><label for="roF">Only start updates between</label><div class="row" style="gap:6px;flex-wrap:nowrap"><select id="roF" style="width:120px">${hrs(null)}</select><span>and</span><select id="roT" style="width:120px" aria-label="Until">${hrs(null)}</select></div></div></div>
+    <label class="ck"><input type="checkbox" id="roS" checked>Pause everything if one controller fails (recommended: update one first)</label>
+    <label class="ck"><input type="checkbox" id="roI" checked>Wait while a room is in use, a meeting is on, or a recording is running</label>
+    <p class="muted small">Offline controllers are updated when they come back. The controllers download ${fMB(p.bytes)} each from this console.</p>`, async () => {
+    const ids = $$('input[name=rodev]:checked').map(x => x.value);
+    if (!ids.length) throw new Error('Choose at least one controller.');
+    const f = $('#roF').value, t = $('#roT').value;
+    if ((f === '') !== (t === '')) throw new Error('Choose both hours, or neither.');
+    await api('POST', '/api/fleet/rollouts', { file, devices: ids, batch: +$('#roB').value, stopOnFail: $('#roS').checked, waitIdle: $('#roI').checked, fromHour: f === '' ? null : +f, toHour: t === '' ? null : +t });
+    toast(`Sending ${p.version} to ${ids.length} controller${ids.length === 1 ? '' : 's'}`); setTimeout(roLoad, 300);
+  }, 'Start');
+  $('#roAll').onclick = () => $$('input[name=rodev]').forEach(x => x.checked = ver(devs.find(d => d.id === x.value)) !== p.version);
+  $('#roNone').onclick = () => $$('input[name=rodev]').forEach(x => x.checked = false);
 }
 const fAgo = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 const fPct = x => x == null ? '' : Math.round(x) + '%';
@@ -2166,7 +2247,7 @@ function devCard(d) {
     <div class="dthumb">${d.thumb && d.online ? `<img src="/api/fleet/${encodeURIComponent(d.id)}/thumb?t=${Date.now() >> 14}" alt="">` : '<span>No picture</span>'}
       <span class="dstate"><i></i>${d.online ? 'Online' : 'Offline'}</span>${wall && wall.layout ? `<span class="dlay">${esc(wall.layout)}</span>` : ''}</div>
     <div class="dbody"><div class="dname">${esc(d.name)}</div>
-      <div class="muted small">${esc(d.version ? 'v' + d.version : '')}${d.ip ? ' · ' + esc(d.ip) : ''}${(s.walls || []).length > 1 ? ` · ${s.walls.length} walls` : ''}${s.panels ? ` · ${s.panels} panel${s.panels > 1 ? 's' : ''}` : ''}</div>
+      <div class="muted small">${esc((s.update?.package || d.version) ? 'v' + (s.update?.package || d.version) : '')}${d.ip ? ' · ' + esc(d.ip) : ''}${(s.walls || []).length > 1 ? ` · ${s.walls.length} walls` : ''}${s.panels ? ` · ${s.panels} panel${s.panels > 1 ? 's' : ''}` : ''}</div>
       ${roomLine ? `<div class="droom">${roomLine}</div>` : ''}
       ${chips.length ? `<div class="dchips">${chips.map(c => c.startsWith('<') ? c : `<span class="dchip">${c}</span>`).join('')}</div>` : ''}
       ${probs.length ? `<ul class="dprob">${probs.slice(0, 2).map(p => `<li>${esc(p)}</li>`).join('')}${probs.length > 2 ? `<li>+${probs.length - 2} more</li>` : ''}</ul>` : ''}

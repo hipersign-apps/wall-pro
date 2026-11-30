@@ -67,6 +67,10 @@ public class Fleet
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonNode?>> _waiting = new();
     readonly ConcurrentDictionary<string, DateTime> _saved = new();
     public static event Action<string, string>? Problem;   // device name, text: feeds the central console's own alerts
+    public static event Action<Device, JsonNode?>? Reported;      // 1.4: every status (rollouts follow updates with it)
+    public static event Action<Device, JsonNode>? UpdateProgress; // 1.4: a controller's download / install progress
+    /// <summary>1.4: adds a line to a controller's events.</summary>
+    public void Note(string id, string level, string text) { var d = _store.Devices.FirstOrDefault(x => x.Id == id); if (d != null) AddEvent(d, level, text); }
 
     public Fleet(Store store) { _store = store; }
 
@@ -138,7 +142,12 @@ public class Fleet
                             if (p != null && !prevProblems.Contains(p)) { AddEvent(dev, "problem", p); Problem?.Invoke(dev.Name, p); }
                         foreach (var p in prevProblems)
                             if (p != null && dev.Status?["problems"]?.AsArray().Any(x => (string?)x == p) != true) AddEvent(dev, "ok", "Solved: " + p);
-                        Save(dev); _store.Touch("fleet"); break;
+                        Save(dev); _store.Touch("fleet");
+                        try { Reported?.Invoke(dev, dev.Status); } catch { }
+                        break;
+                    case "upd":
+                        try { UpdateProgress?.Invoke(dev, m!); } catch { }
+                        _store.Touch("fleet"); break;
                     case "thumb":
                         try { _thumbs[dev.Id] = Convert.FromBase64String((string?)m!["jpeg"] ?? ""); } catch { }
                         break;
@@ -397,6 +406,11 @@ public class FleetAgent : BackgroundService
                     var on = (bool?)m["on"] ?? true;
                     var rs = await _sp.GetRequiredService<ScreenControl>().Power(on, Central);
                     res = new { ok = true, text = $"Screens {(on ? "on" : "off")}" }; break;
+                case "update":   // 1.4: install an update package sent by the central console
+                    var waitIdle = (bool?)m["waitIdle"] ?? true;
+                    res = RemoteUpdate.Start(m, S.CentralUrl!, S.CentralPin, S.CentralDevice ?? "", Secrets.Unprotect(S.CentralToken) ?? "",
+                        Path.Combine(_store.DataDir, "updates"), () => UpdateBusy(waitIdle), SendAsync, _store, Central);
+                    break;
                 default: throw new ArgumentException("Unknown command.");
             }
         }
@@ -434,9 +448,28 @@ public class FleetAgent : BackgroundService
                 next = next == null ? null : new { title = bk.Title(next), start = next.Start.ToString("o") }
             },
             licence = new { state = lic.State, edition = lic.Edition, customer = lic.Customer, displays = lic.Displays, expires = lic.Expires, daysLeft = lic.DaysLeft },
+            update = UpdateState(),
             panels = _store.Panels.Count(p => p.LastSeen > now.AddMinutes(-6)),
             alarms = alarms.Count
         };
+    }
+
+    static object UpdateState()
+    {
+        var st = Updates.ReadStatus();
+        return new { package = Updates.Installed()?.Version, state = st.State, from = st.From, to = st.To, message = st.Message, updated = st.Updated == default ? null : st.Updated.ToString("o") };
+    }
+
+    /// <summary>1.4: why an update must wait (recording, or a room in use when the rollout asks to wait for that).</summary>
+    string? UpdateBusy(bool waitIdle)
+    {
+        if (_sp.GetRequiredService<Recorder>().Busy) return "A recording is running or being saved.";
+        if (!waitIdle) return null;
+        var room = _sp.GetRequiredService<Room>();
+        if (room.InUse || _sp.GetRequiredService<Byom>().LaptopName != null || _sp.GetRequiredService<Ink>().Active) return "The room is in use.";
+        var bk = _sp.GetRequiredService<Booking>();
+        if (bk.On && (bk.Current(DateTime.UtcNow) != null || bk.Next(DateTime.UtcNow) is { } n && n.Start - DateTime.UtcNow < TimeSpan.FromMinutes(10))) return "A meeting is on or about to start.";
+        return null;
     }
 
     // ---------- room use, counted every minute ----------

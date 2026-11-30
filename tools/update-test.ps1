@@ -102,6 +102,22 @@ try {
   $st = WaitState @('rolledback', 'failed') 180; Check ($st.state -eq 'rolledback' -and $st.manual) "manual rollback done: $($st.message)"
   Check (WaitUp 120) "server up after going back"
   $u = (Api GET /api/updates).r; Check ($u.package -eq '0.9.1' -and -not (Test-Path "$app\console\new-in-092.txt")) "0.9.1 again, its files restored ($($u.package))"
+  # 5. central management: this server is its own central console and sends itself 0.9.2 through a rollout
+  Api PUT /api/central @{ on = $true; name = 'CI central' } | Out-Null
+  $code = (Api POST /api/fleet/codes @{ site = 'CI' }).r.code
+  $j = Api POST /api/central/join @{ url = '127.0.0.1:8443'; code = $code; site = '' }; Check ($j.code -eq 200) "joined its own central console"
+  Start-Sleep 20
+  $dev = @((Api GET /api/fleet).r.devices)[0]; Check ($dev -and $dev.online) "controller online on the central console"
+  $x = Api POST /api/fleet/rollouts @{ file = 'good.wpu'; devices = @($dev.id); batch = 1; waitIdle = $false }; Check ($x.code -eq 200) "rollout started $($x.r)"
+  $rid = $x.r.id; $t = Get-Date; $ro = $null
+  while (((Get-Date) - $t).TotalSeconds -lt 420) {
+    Start-Sleep 5
+    if (-not (WaitUp 30)) { continue }
+    $ro = @((Api GET /api/fleet/rollouts).r | Where-Object { $_.id -eq $rid })[0]
+    if ($ro -and $ro.state -ne 'running') { break }
+  }
+  Check ($ro.state -eq 'done' -and $ro.targets[0].state -eq 'done') "rollout finished: $($ro.state) $($ro.targets[0].state) $($ro.targets[0].message)"
+  $u = (Api GET /api/updates).r; Check ($u.package -eq '0.9.2') "0.9.2 installed by the rollout ($($u.package))"
 }
 finally {
   Write-Host "=== keeper.log"; Get-Content "$kdir\keeper.log" -ErrorAction SilentlyContinue | Write-Host
