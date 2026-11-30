@@ -12,7 +12,6 @@ import android.media.projection.MediaProjection
 import android.os.Build
 import android.util.Log
 import org.webrtc.audio.JavaAudioDeviceModule
-import org.webrtc.audio.WebRtcAudioRecord
 
 /**
  * Sends the phone's own sound (videos, music, games: what plays on the phone) to the room with the shared screen.
@@ -58,8 +57,10 @@ class PlaybackAudio(private val context: Context, private val projection: () -> 
         try {
             if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("needs Android 10")
             val p = projection() ?: throw IllegalStateException("no screen capture")
-            val f = WebRtcAudioRecord::class.java.getDeclaredField("audioRecord").apply { isAccessible = true }
-            val input = m.audioInput
+            // WebRtcAudioRecord is package-private: reach its recorder by reflection (the app is not minified).
+            val input = JavaAudioDeviceModule::class.java.getDeclaredField("audioInput").apply { isAccessible = true }.get(m)
+                ?: throw IllegalStateException("no WebRTC recorder")
+            val f = input.javaClass.getDeclaredField("audioRecord").apply { isAccessible = true }
             val mic = f.get(input) as AudioRecord
             val rate = mic.sampleRate; val channels = mic.channelCount
             val mask = if (channels == 2) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
