@@ -394,7 +394,7 @@ void Renderer::drawPointers(ID2D1DeviceContext* dc, const Scene& sc) {
     const std::string wall = sc.wallId.empty() ? "main" : sc.wallId;
     for (const WallPointer& p : pointers) {
         if (now - p.at > 10 || (p.wall.empty() ? "main" : p.wall) != wall) continue;
-        const float k = std::max(18.f, float(sc.dh) * 0.032f);   // arrow height
+        const float k = std::max(24.f, float(sc.dh) * 0.045f);   // arrow height: easy to find from across the room
         Com<ID2D1PathGeometry> g; Com<ID2D1GeometrySink> s;
         if (FAILED(d2f_->CreatePathGeometry(g.put())) || FAILED(g->Open(s.put()))) continue;
         const float x = p.x, y = p.y;
