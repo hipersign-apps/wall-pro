@@ -28,7 +28,7 @@ $d = "$T\dist"; Copy-Item dist $d -Recurse
 Remove-Item "$d\manifest.json", "$d\manifest.sig" -ErrorAction SilentlyContinue
 python tools/make-update.py --dist $d --version 0.9.1 --manifest-only --key "$T\key.pem"
 Copy-Item $d $app -Recurse
-if (Test-Path "$app\connect-setup") { Rename-Item "$app\connect-setup" 'connect' }   # as the installer lays it out
+if (Test-Path "$app\connect-setup") { Remove-Item -Recurse -Force "$app\connect" -ErrorAction SilentlyContinue; Rename-Item "$app\connect-setup" 'connect' }   # as the installer lays it out
 Add-Content "$d\console\extra.css" "/* 0.9.2 */"; Set-Content "$d\console\new-in-092.txt" "added in 0.9.2"
 python tools/make-update.py --dist $d --version 0.9.2 --out "$T\good.wpu" --key "$T\key.pem"
 Set-Content "$d\server\WallPro.Server.dll" "not a dll"
