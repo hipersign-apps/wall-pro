@@ -129,6 +129,7 @@ struct WebState {
     std::vector<json> acts;                 // under inMu
     std::atomic<int> zoom{100};             // current zoom in %, read by the mouse mapping
     bool reloadPaused = false, toHome = true;
+    std::atomic<bool> fullScreen{false};    // 1.4: the page has an element in (its own) full screen
     int homeZoom = 100;
     std::string title, url, home;           // web thread only; home = where the saved address really lands
     // Cut text to at most n bytes without splitting a UTF-8 character.
@@ -143,6 +144,7 @@ struct WebState {
         if (!url.empty() && !home.empty() && url != home) s += " \xC2\xB7 away from home: " + cut(url, 120);
         if (zoom != homeZoom) s += " \xC2\xB7 zoom " + std::to_string(int(zoom)) + "%";
         if (reloadPaused && def.reload > 0) s += " \xC2\xB7 auto-refresh paused";
+        if (fullScreen) s += " \xC2\xB7 video full screen";
         return s;
     }
 };
@@ -266,31 +268,17 @@ private:
             st->put_IsZoomControlEnabled(FALSE); st->put_AreDefaultScriptDialogsEnabled(FALSE);
             st->Release();
         }
-        // 1.4 full screen: pages on the wall cannot take over a screen, so a full-screen request (YouTube's button or
-        // its "f" key, any player, also in frames) makes the element fill the page instead; Escape or the same button
-        // ends it. window.__wpFsToggle() (the console's "Video full screen") does it for the biggest video.
-        s.wv->AddScriptToExecuteOnDocumentCreated(LR"JS((function(){if(window.__wpFsOn)return;window.__wpFsOn=1;
-var cur=null,css='[data-wpfs]{position:fixed!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;transform:none!important;z-index:2147483647!important;background:#000!important}[data-wpfs] video,video[data-wpfs]{object-fit:contain!important;width:100%!important;height:100%!important}html[data-wpfson],html[data-wpfson] body{overflow:hidden!important}';
-function sheet(){if(document.getElementById('__wpfscss'))return;var s=document.createElement('style');s.id='__wpfscss';s.textContent=css;(document.head||document.documentElement).appendChild(s)}
-function fire(el){['fullscreenchange','webkitfullscreenchange'].forEach(function(n){try{document.dispatchEvent(new Event(n,{bubbles:true}));if(el)el.dispatchEvent(new Event(n,{bubbles:true}))}catch(x){}})}
-function up(on){if(window.parent!==window)try{window.parent.postMessage({__wpFs:on},'*')}catch(x){}}
-function enter(el){if(!el)return Promise.resolve();sheet();if(cur&&cur!==el)cur.removeAttribute('data-wpfs');cur=el;el.setAttribute('data-wpfs','');document.documentElement.setAttribute('data-wpfson','');up(true);fire(el);setTimeout(function(){try{window.dispatchEvent(new Event('resize'))}catch(x){}},50);return Promise.resolve()}
-function leave(){if(!cur)return Promise.resolve();var el=cur;cur=null;el.removeAttribute('data-wpfs');document.documentElement.removeAttribute('data-wpfson');up(false);fire(el);setTimeout(function(){try{window.dispatchEvent(new Event('resize'))}catch(x){}},50);return Promise.resolve()}
-var E=Element.prototype;E.requestFullscreen=function(){return enter(this)};E.webkitRequestFullscreen=E.webkitRequestFullScreen=function(){enter(this)};
-try{HTMLVideoElement.prototype.webkitEnterFullscreen=function(){enter(this)}}catch(x){}
-var D=Document.prototype;D.exitFullscreen=function(){return leave()};D.webkitExitFullscreen=D.webkitCancelFullScreen=function(){leave()};
-function get(){return cur}
-try{Object.defineProperty(D,'fullscreenElement',{get:get,configurable:true});Object.defineProperty(D,'webkitFullscreenElement',{get:get,configurable:true});Object.defineProperty(D,'webkitCurrentFullScreenElement',{get:get,configurable:true});
-Object.defineProperty(D,'fullscreenEnabled',{get:function(){return true},configurable:true});Object.defineProperty(D,'webkitFullscreenEnabled',{get:function(){return true},configurable:true});
-Object.defineProperty(D,'webkitIsFullScreen',{get:function(){return !!cur},configurable:true});Object.defineProperty(D,'fullscreen',{get:function(){return !!cur},configurable:true})}catch(x){}
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&cur)leave()},true);
-window.addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
-if(typeof d.__wpFs==='boolean'){var fr=[].slice.call(document.querySelectorAll('iframe,frame')).filter(function(f){return f.contentWindow===e.source})[0];if(fr){if(d.__wpFs)enter(fr);else if(cur===fr)leave()}}
-if(d.__wpFsVideo){toggle(true)}});
-function biggest(){var best=null,a=0;[].slice.call(document.querySelectorAll('video')).forEach(function(v){var r=v.getBoundingClientRect(),s=r.width*r.height;if(s>a){a=s;best=v}});return best}
-function toggle(fromParent){if(cur){leave();return}var v=biggest();if(v){var p=v.closest('#movie_player,.html5-video-player,[class*=player]')||v;enter(p);return}
-for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage({__wpFsVideo:1},'*')}catch(x){}}
-window.__wpFsToggle=function(){toggle(false)};})();)JS", nullptr);
+        // 1.4 full screen: the page's own full screen (YouTube's button or "f" key, any player) is left to the browser: in
+        // WebView2 the element then fills this page's area on the wall, not a monitor. An earlier script that imitated
+        // full screen locked YouTube's player up (black picture), so none is injected any more.
+        s.wv->add_ContainsFullScreenElementChanged(
+            cb<ICoreWebView2ContainsFullScreenElementChangedEventHandler, HRESULT(ICoreWebView2*, IUnknown*)>(
+                IID_ICoreWebView2ContainsFullScreenElementChangedEventHandler, [sp = self](ICoreWebView2* w, IUnknown*) -> HRESULT {
+                    BOOL on = FALSE; if (w) w->get_ContainsFullScreenElement(&on);
+                    sp->fullScreen = on != FALSE;
+                    logLine("Web page full screen " + std::string(on ? "on" : "off") + ": " + sp->def.id);
+                    return S_OK;
+                }), nullptr);
         // 1.4 sound level: every frame keeps its players at the level the wall sets (reapplied when they start or
         // the page changes their volume); the top frame passes the level on to its frames with postMessage.
         s.wv->AddScriptToExecuteOnDocumentCreated(
@@ -494,7 +482,18 @@ window.__wpFsToggle=function(){toggle(false)};})();)JS", nullptr);
         else if (k == "zoomout") setZoom(int(s.zoom) - 10);
         else if (k == "zoomreset") setZoom(s.homeZoom);
         else if (k == "zoom") setZoom(a.value("zoom", 100));
-        else if (k == "fullvideo") js("window.__wpFsToggle&&window.__wpFsToggle()");
+        else if (k == "fullvideo") {
+            // Counts as a user action, which a real full screen needs: leave it, or press YouTube's own button (its player
+            // then lays itself out), or put the biggest video's player (or the biggest frame, for embedded players) full screen.
+            static const char* code =
+                "(function(){if(document.fullscreenElement){document.exitFullscreen();return 'off'}"
+                "var b=document.querySelector('.ytp-fullscreen-button');if(b&&b.offsetParent){b.click();return 'youtube'}"
+                "function big(sel){var best=null,a=0;document.querySelectorAll(sel).forEach(function(e){var r=e.getBoundingClientRect(),s=r.width*r.height;if(s>a){a=s;best=e}});return best}"
+                "var v=big('video');if(v){(v.closest('.html5-video-player,[class*=player]')||v).requestFullscreen();return 'video'}"
+                "var f=big('iframe');if(f){f.requestFullscreen();return 'frame'}return 'none'})()";
+            json p = {{"expression", code}, {"userGesture", true}, {"awaitPromise", false}};
+            s.wv->CallDevToolsProtocolMethod(L"Runtime.evaluate", widen(p.dump()).c_str(), nullptr);
+        }
         else if (k == "top") js("window.scrollTo({top:0,behavior:'smooth'})");
         else if (k == "bottom") js("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'})");
         else if (k == "scroll") js("window.scrollBy({top:" + std::to_string(std::max(-20000, std::min(20000, a.value("dy", 0)))) + ",behavior:'smooth'})");

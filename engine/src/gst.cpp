@@ -55,6 +55,8 @@ struct Api {
     // 1.3 recording
     int (*appsrc_push)(GstElement*, GstBuffer*) = nullptr;
     int (*appsrc_eos)(GstElement*) = nullptr;
+    int (*send_event)(GstElement*, void*) = nullptr;
+    void* (*event_new_eos)() = nullptr;
     GstBuffer* (*buffer_new)(void*, size_t, void*) = nullptr;
     int (*seek)(GstElement*, double, int, int, int, int64_t, int, int64_t) = nullptr;
 };
@@ -96,6 +98,7 @@ Api& api() {
         BIND(message_structure, core, "gst_message_get_structure");
         BIND(query_position, core, "gst_element_query_position"); BIND(query_duration, core, "gst_element_query_duration"); BIND(structure_string, core, "gst_structure_to_string");
         BIND(appsrc_push, app, "gst_app_src_push_buffer"); BIND(appsrc_eos, app, "gst_app_src_end_of_stream"); BIND(buffer_new, core, "gst_buffer_new_allocate");
+        BIND(send_event, core, "gst_element_send_event"); BIND(event_new_eos, core, "gst_event_new_eos");
         BIND(seek, core, "gst_element_seek");
 #undef BIND
         if (!all) return;
@@ -599,16 +602,20 @@ bool encoderWorks(const EncChoice& e) {
 class GstWriter : public VideoWriter {
 public:
     bool open(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error, bool sound, const std::string& dev) {
+        static std::mutex failMu; static std::map<std::string, double> failedAt;
+        if (sound) { std::lock_guard<std::mutex> g(failMu); auto f = failedAt.find(dev);
+            if (f != failedAt.end() && nowSeconds() - f->second < 600) { sound = false; logLine("Recording without sound: the sound device failed a moment ago"); } }
         if (sound) {
             const char* aac = aacEncoder();
             if (aac) {
-                std::string tail = " wasapi2src loopback=true low-latency=true";
+                std::string tail = " wasapi2src name=asrc loopback=true low-latency=true";
                 if (!dev.empty()) tail += " device=" + quote(dev);
                 tail += " ! queue max-size-time=2000000000 leaky=downstream ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! " +
                         std::string(aac) + " ! aacparse ! mux.audio_0";
                 std::string err;
                 if (openWith(pattern, w, h, fps, segSec, kbps, err, tail)) { sound_ = true; return true; }
                 logLine("Recording without sound: " + (err.empty() ? std::string("the sound could not be captured") : err));
+                { std::lock_guard<std::mutex> g(failMu); failedAt[dev] = nowSeconds(); }
             } else logLine("Recording without sound: no AAC encoder in GStreamer");
         }
         return openWith(pattern, w, h, fps, segSec, kbps, error, "");
@@ -655,7 +662,11 @@ public:
                 "appsrc name=src is-live=true do-timestamp=true format=time block=false max-bytes=" + std::to_string(size_t(w_) * h_ * 4 * 6) +
                 " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
                 " ! queue max-size-buffers=8 leaky=downstream" + out + " ! " + e.element + " " + e.props +
-                " ! h264parse ! splitmuxsink name=mux muxer-factory=mp4mux send-keyframe-requests=true max-size-time=" +
+                " ! h264parse ! splitmuxsink name=mux async-finalize=true muxer-factory=mp4mux sink-factory=filesink"
+                // Fragmented MP4: the index is written every second, so a piece plays even if the recording was cut off
+                // (PC switched off, engine restarted); browsers, VLC and Windows Media Player all play it.
+                " muxer-properties=\"properties,fragment-duration=(uint)1000\""
+                " send-keyframe-requests=true max-size-time=" +
                 std::to_string(uint64_t(std::max(10, segSec)) * 1000000000ull) + " location=" + quote(fwd(narrow(pattern))) + soundTail;
             GError* err = nullptr;
             GstElement* p = a.parse_launch(desc.c_str(), &err);
@@ -719,19 +730,23 @@ public:
     void finish() override {
         if (!pipe_) return;
         Api& a = api();
-        a.appsrc_eos(src_);
-        // Wait for the last piece to be closed properly (the MP4 index is written at the end): a hardware encoder still
-        // holding frames can take a while, and stopping early leaves a file no player can open.
+        GstElement *p = pipe_, *src = src_; GstBus* bus = bus_;
+        pipe_ = src_ = bus_ = nullptr;
+        const uint64_t frames = frames_;
+        a.appsrc_eos(src);
+        // The sound source runs on its own: it must be told to end too, or the recording never finishes (the cause of
+        // recordings with sound that no player could open).
+        if (sound_) if (GstElement* as = a.bin_get_by_name(p, "asrc")) { a.send_event(as, a.event_new_eos()); a.object_unref(as); }
+        // Wait for the last piece to be closed (main.cpp runs this on its own thread and tells the server when it is saved).
         bool eos = false;
         for (int i = 0; i < 300 && !eos; ++i) {
-            if (GstMessage* m = a.bus_pop(bus_, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
-            if (GstMessage* m = a.bus_pop(bus_, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; }
+            if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
+            if (GstMessage* m = a.bus_pop(bus, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; }
         }
-        if (!eos) logLine("Recording: the last piece was not closed in time; it may not play");
-        a.set_state(pipe_, GST_STATE_NULL);
-        a.object_unref(src_); a.object_unref(bus_); a.object_unref(pipe_);
-        pipe_ = src_ = bus_ = nullptr;
-        logLine("Recording ended after " + std::to_string(frames_) + " frames");
+        if (!eos) logLine("Recording: the last piece was not closed in time (it still plays up to its last second)");
+        a.set_state(p, GST_STATE_NULL);
+        a.object_unref(src); a.object_unref(bus); a.object_unref(p);
+        logLine("Recording ended after " + std::to_string(frames) + " frames");
     }
     std::string error() const override { std::lock_guard<std::mutex> g(mu_); return error_; }
     std::string encoder() const override { return enc_; }

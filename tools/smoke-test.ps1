@@ -446,6 +446,27 @@ Write-Host ("page says: {0}" -f (KvmDetail))
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-String 'Web input|Slow engine loop|Web page frames' | Select-Object -Last 14 | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
 Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=960" -WebSession $s -OutFile wall-snapshot-19-web-control.jpg
 Invoke-RestMethod -Method Delete "$base/api/sources/$($kt.id)" -WebSession $s | Out-Null
+Write-Host "=== 1.4: a page's own full screen (player button, console 'Video full screen')"
+# Fails at the end of the test (after every other section has run) if the page's full screen does not fill the page.
+$fsSrc = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Full-screen test page'; type = 'web'; addr = "$base/selftest/fullscreen.html"; width = 1920; height = 1080 } | ConvertTo-Json)
+$fsDetail = { [uri]::UnescapeDataString([string](Invoke-WebRequest "$base/api/sources/$($fsSrc.id)/picture?w=640" -WebSession $s).Headers['X-Source-Detail']) }
+for ($i = 0; $i -lt 30; $i++) { if ((& $fsDetail) -match 'fs=none') { break }; Start-Sleep -Milliseconds 500 }
+$fsSteps = @(
+  @{ n = 'console button on'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = 'fs=player w=(\d+) of \1\b' },
+  @{ n = 'console button off'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = 'fs=none' },
+  @{ n = 'page button (a click on the wall)'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'move'; x = 0.72; y = 0.37 }, @{ k = 'down'; b = 0; x = 0.72; y = 0.37 }, @{ k = 'up'; b = 0; x = 0.72; y = 0.37 }) } | ConvertTo-Json -Depth 5) | Out-Null }; want = 'fs=player w=(\d+) of \1\b' }
+)
+$fsOk = $true; $k = 24
+foreach ($st in $fsSteps) {
+  & $st.do; $d = ''
+  for ($i = 0; $i -lt 16; $i++) { Start-Sleep -Milliseconds 500; $d = & $fsDetail; if ($d -match $st.want) { break } }
+  $hit = $d -match $st.want
+  Write-Host ("full screen, {0}: {1} -> {2}" -f $st.n, $(if ($hit) { 'ok' } else { 'WRONG' }), $d)
+  Invoke-WebRequest "$base/api/sources/$($fsSrc.id)/picture?w=640" -WebSession $s -OutFile ("wall-snapshot-{0}-fullscreen-{1}.jpg" -f $k++, ($st.n -replace '[^a-z]+', '-'))
+  if (-not $hit) { $fsOk = $false }
+}
+Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-String 'Web page full screen' | Select-Object -Last 4 | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
+Invoke-RestMethod -Method Delete "$base/api/sources/$($fsSrc.id)" -WebSession $s | Out-Null
 # A real YouTube player (needs the internet): pictures before and after a click on the video and the K key (play/pause).
 try {
   $yt = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'YouTube test'; type = 'web'; addr = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'; width = 1920; height = 1080 } | ConvertTo-Json)
@@ -460,6 +481,11 @@ try {
   Invoke-RestMethod -Method Post "$base/api/sources/$($yt.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'key'; code = 'KeyK'; key = 'k'; down = $true }, @{ k = 'key'; code = 'KeyK'; key = 'k'; down = $false }) } | ConvertTo-Json -Depth 5) | Out-Null
   Start-Sleep -Seconds 3
   & $ytPic '22-youtube-after-k'
+  # YouTube's own full screen, from the console button: the page must keep answering (an earlier version locked it up).
+  Invoke-RestMethod -Method Post "$base/api/sources/$($yt.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null
+  Start-Sleep -Seconds 3
+  & $ytPic '27-youtube-full-screen'
+  Write-Host ("YouTube after 'Video full screen': {0}" -f [uri]::UnescapeDataString([string](Invoke-WebRequest "$base/api/sources/$($yt.id)/picture?w=320" -WebSession $s).Headers['X-Source-Detail']))
   Invoke-RestMethod -Method Delete "$base/api/sources/$($yt.id)" -WebSession $s | Out-Null
 } catch { Write-Host "YouTube test skipped: $($_.Exception.Message)" }
 
@@ -665,5 +691,6 @@ Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
+if (-not $fsOk) { throw "A page's own full screen did not fill the page (see 'full screen' above)." }
 # Checked on the state read at the start (later sections reuse other variables).
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

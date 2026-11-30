@@ -164,10 +164,10 @@ function renderThumbs() {
     if (it.img) { const im = document.createElement('img'); im.src = it.url; b.append(im); }
     else { const v = document.createElement('video'); v.src = it.url + '#t=0.5'; v.muted = true; v.playsInline = true; v.preload = 'metadata'; b.append(v); const tag = document.createElement('i'); tag.textContent = '▶'; b.append(tag); }
     b.onclick = () => show(i);
-    // Take an item out of the list (not the last one: something must stay on the screen).
+    // Take an item out of the list; taking out the last one ends the share.
     const box = document.createElement('div'); box.className = 'tb'; box.append(b);
-    if (items.length > 1) {
-      const x = document.createElement('span'); x.className = 'rm'; x.textContent = '×'; x.title = 'Remove'; x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Remove item ' + (i + 1));
+    {
+      const x = document.createElement('span'); x.className = 'rm'; x.textContent = '×'; x.title = items.length > 1 ? 'Remove' : 'Remove (ends the share)'; x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Remove item ' + (i + 1));
       x.onclick = e => { e.stopPropagation(); removeItem(i); };
       box.append(x);
     }
@@ -178,7 +178,7 @@ function renderThumbs() {
   const on = el.children[idx]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function removeItem(i) {
-  if (items.length <= 1) return;
+  if (items.length <= 1) { stopAll(); resetUi(); return; }
   const [it] = items.splice(i, 1);
   if (it.video) { it.video.pause(); it.video.removeAttribute('src'); it.video.load(); }
   try { URL.revokeObjectURL(it.url); } catch (e) { }

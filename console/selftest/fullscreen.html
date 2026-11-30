@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>fs=none</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#f1f5f9;font-family:Segoe UI,Arial,sans-serif}
+  h1{margin:3% 5% 1%;font-size:2.4vw;color:#0f172a}
+  .player{position:absolute;left:5%;top:20%;width:40%;height:45%;background:#dc2626}
+  .player video{width:100%;height:100%;display:block}
+  .player i{position:absolute;inset:0;display:grid;place-items:center;font:700 4vw Segoe UI,Arial;color:#fff}
+  #fs{position:absolute;left:60%;top:30%;width:25%;height:14%;font-size:2.2vw;border:0;border-radius:12px;background:#1d4ed8;color:#fff}
+</style></head>
+<body>
+<!-- Wall Pro self-test: a page's own full screen (a player's button, the console's "Video full screen"). The title reports
+     the full-screen element and the red player's width, which the smoke test reads from the source detail. -->
+<h1>Wall Pro full-screen test</h1>
+<div class="player" id="player"><video muted playsinline></video><i>PLAYER</i></div>
+<button id="fs">Full screen</button>
+<script>
+  const st = () => { const e = document.fullscreenElement; document.title = `fs=${e ? e.id : 'none'} w=${Math.round(player.getBoundingClientRect().width)} of ${innerWidth}`; };
+  fs.addEventListener('click', () => player.requestFullscreen().catch(x => { document.title = 'fs error ' + x.message; }));
+  document.addEventListener('fullscreenchange', st);
+  setInterval(st, 300); st();
+</script>
+</body></html>

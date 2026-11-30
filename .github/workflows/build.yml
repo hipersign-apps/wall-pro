@@ -333,3 +333,10 @@ jobs:
           files: |
             installer/Output/*.exe
             updates/*.wpu
+
+      - name: Mark the build failed when a test failed (the installer above is still kept for checking)
+        if: always() && (steps.smoke.outcome == 'failure' || steps.updtest.outcome == 'failure')
+        shell: pwsh
+        run: |
+          Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}"
+          exit 1
