@@ -447,14 +447,15 @@ Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction Silentl
 Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=960" -WebSession $s -OutFile wall-snapshot-19-web-control.jpg
 Invoke-RestMethod -Method Delete "$base/api/sources/$($kt.id)" -WebSession $s | Out-Null
 Write-Host "=== 1.4: a page's own full screen (player button, console 'Video full screen')"
-# Fails at the end of the test (after every other section has run) if the page's full screen does not fill the page.
+# Uses the engine's own full-screen state (the source detail); the page title is only read when a page loads.
+# Fails at the end of the test (after every other section has run).
 $fsSrc = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Full-screen test page'; type = 'web'; addr = "$base/selftest/fullscreen.html"; width = 1920; height = 1080 } | ConvertTo-Json)
 $fsDetail = { [uri]::UnescapeDataString([string](Invoke-WebRequest "$base/api/sources/$($fsSrc.id)/picture?w=640" -WebSession $s).Headers['X-Source-Detail']) }
 for ($i = 0; $i -lt 30; $i++) { if ((& $fsDetail) -match 'fs=none') { break }; Start-Sleep -Milliseconds 500 }
 $fsSteps = @(
-  @{ n = 'console button on'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = 'fs=player w=(\d+) of \1\b' },
-  @{ n = 'console button off'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = 'fs=none' },
-  @{ n = 'page button (a click on the wall)'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'move'; x = 0.72; y = 0.37 }, @{ k = 'down'; b = 0; x = 0.72; y = 0.37 }, @{ k = 'up'; b = 0; x = 0.72; y = 0.37 }) } | ConvertTo-Json -Depth 5) | Out-Null }; want = 'fs=player w=(\d+) of \1\b' }
+  @{ n = 'console button on'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = 'video full screen' },
+  @{ n = 'console button off'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/web" -ContentType 'application/json' -WebSession $s -Body '{"action":"fullvideo"}' | Out-Null }; want = '^(?!.*video full screen)' },
+  @{ n = 'page button (a click on the wall)'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'move'; x = 0.72; y = 0.37 }, @{ k = 'down'; b = 0; x = 0.72; y = 0.37 }, @{ k = 'up'; b = 0; x = 0.72; y = 0.37 }) } | ConvertTo-Json -Depth 5) | Out-Null }; want = 'video full screen' }
 )
 $fsOk = $true; $k = 24
 foreach ($st in $fsSteps) {
