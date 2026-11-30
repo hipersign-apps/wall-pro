@@ -95,7 +95,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
-builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>();
+builder.Services.AddSingleton<WallOwners>(); builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>();
 builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
@@ -251,6 +251,9 @@ if (Directory.Exists(consoleDir))
 
 // ---------- helpers ----------
 Actor? Who(HttpContext c) => auth.Resolve(c);
+var owners = app.Services.GetRequiredService<WallOwners>();
+// 1.4 control room: a wall taken by someone else answers 423 with who has it.
+IResult Taken(string why) => Results.Json(new { error = why, taken = true }, statusCode: 423);
 IResult Deny(Actor? a) => a == null ? Results.Json(new { error = "Sign in first." }, statusCode: 401) : Results.Json(new { error = "Your role cannot do that." }, statusCode: 403);
 IResult Bad(string msg) => Results.Json(new { error = msg }, statusCode: 400);
 string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "?";
@@ -306,6 +309,11 @@ object StateFor(Actor a)
     missingOutputs = store.MissingOutputs,
     recordingNow = store.Recordings.Count(r => r.State == "recording"),
     recovery,
+    // 1.4 control room: who controls each wall, and who is using a computer window
+    owners = owners.Walls.Select(kv => new { wall = kv.Key, key = kv.Value.Key, name = kv.Value.Name, role = kv.Value.Role, since = kv.Value.Since.ToString("o"), note = kv.Value.Note, mine = kv.Value.Key == owners.KeyOf(a), canTakeOver = owners.CanTakeOver(a, kv.Value) }),
+    kvm = owners.KvmView(),
+    control = new { idleMin = store.Settings.OwnIdleMin, takeover = store.Settings.OwnTakeover, controlSystems = store.Settings.OwnControlSystems, kvmLockSec = store.Settings.KvmLockSec },
+    meKey = owners.KeyOf(a),
     picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
@@ -409,6 +417,7 @@ IResult LoginReply(HttpContext c, Auth.LoginResult r)
 app.MapGet("/api/session", (HttpContext c) => Results.Ok(new { signedIn = Who(c) != null }));
 app.MapPost("/api/logout", (HttpContext c) =>
 {
+    if (Who(c) is Actor who) owners.SignedOut(who);   // 1.4: walls this person controlled are free again
     var t = c.Request.Cookies[Auth.Cookie]; if (t != null) auth.Logout(t);
     c.Response.Cookies.Delete(Auth.Cookie); return Results.Ok(new { ok = true });
 });
@@ -860,6 +869,8 @@ app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onv
 app.MapPost("/api/message", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    // An emergency message goes on whoever controls the wall.
+    if (Str(b, "style") != "emergency" && owners.Guard(a, Str(b, "wall")) is string tk) return Taken(tk);
     var mins = b.TryGetProperty("minutes", out var mi) && mi.TryGetInt32(out var mv) ? mv : 0;
     var err = WallMessages.Set(store, a, Str(b, "wall"), Str(b, "text") ?? "", Str(b, "style"), Str(b, "pos"), b.TryGetProperty("blink", out var bl) && bl.ValueKind == JsonValueKind.True, mins);
     return err == null ? Results.Ok(new { ok = true }) : Bad(err);
@@ -868,6 +879,7 @@ app.MapDelete("/api/message", (HttpContext c, string? wall) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     if (!a.CanWall(wall)) return NoRight("wall");
+    if (owners.Guard(a, wall) is string tk) return Taken(tk);
     return Results.Ok(new { cleared = WallMessages.Clear(store, a, wall) });
 });
 app.MapPost("/api/sources/{id}/text", (HttpContext c, string id, JsonElement b) =>
@@ -1673,6 +1685,7 @@ app.MapPost("/api/sources/{id}/web", (HttpContext c, string id, JsonElement b) =
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
     if (s.Type != SourceTypes.Web) return Bad("Only web page sources have page controls.");
+    if (owners.KvmGuard(a, s) is string kv) return Taken(kv);
     var ev = WebControl.Event(b, out var why, out var what); if (ev == null) return Bad(why);
     store.Log(a, "Control", $"Web page {s.Name}: {what}");
     using var doc = JsonDocument.Parse("[" + ev + "]");
@@ -1686,6 +1699,7 @@ app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b)
     if (!a.CanSource(id)) return NoRight("source");
     if (s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web)) return Bad("Only VNC, RDP and web sources can be controlled.");
     if (!b.TryGetProperty("events", out var ev) || ev.ValueKind != JsonValueKind.Array || ev.GetArrayLength() > 200) return Bad("Send up to 200 events.");
+    if (owners.KvmGuard(a, s) is string kv) return Taken(kv);   // 1.4: one person at a time on a computer window
     // One log line per person and source every 10 minutes is enough to see who took control.
     var key = a.Id + "|" + id;
     if (!kvmLogged.TryGetValue(key, out var last) || DateTime.UtcNow - last > TimeSpan.FromMinutes(10)) { kvmLogged[key] = DateTime.UtcNow; store.Log(a, "Control", $"Took keyboard and mouse control of {s.Name}"); }
@@ -1703,6 +1717,27 @@ app.MapPost("/selftest/hit", (JsonElement b) =>
 });
 app.MapGet("/selftest/hits", () => Results.Ok(selfHits.ToArray()));
 
+// ---------- 1.4 control room: who controls each wall ----------
+app.MapPost("/api/walls/{id}/control", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var err = owners.Act(a, id, Str(b, "action") ?? "", Str(b, "to"), Str(b, "note"));
+    return err == null ? Results.Ok(new { ok = true, owner = owners.Of(id) is { } o ? new { o.Name, since = o.Since.ToString("o") } : null }) : Bad(err);
+});
+// People a wall can be handed to (operators and up who may use it): names only.
+app.MapGet("/api/users/brief", (HttpContext c, string? wall) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var w = string.IsNullOrEmpty(wall) ? "main" : wall;
+    return Results.Ok(new { users = store.Users.Where(u => u.On && Roles.Level(u.Role) >= 1 && u.Role != Roles.Api && (Roles.Level(u.Role) >= 3 || u.Walls == null || u.Walls.Contains(w)))
+        .Select(u => new { u.Id, u.Name, u.Role, on = u.On }) });
+});
+app.MapPost("/api/sources/{id}/release", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    owners.KvmRelease(a, id); return Results.Ok(new { ok = true });
+});
+
 // ---------- operate ----------
 app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
 {
@@ -1711,6 +1746,7 @@ app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
     var name = b.TryGetProperty("layout", out var n) ? n.GetString() : null;
     var lay = store.Layouts.FirstOrDefault(l => l.Id == id) ?? store.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
     if (lay == null || !a.CanLayout(lay.Id) || !a.CanWall(lay.WallId)) return Results.Json(new { error = "Layout not found." }, statusCode: 404);
+    if (owners.Guard(a, lay.WallId) is string tk) return Taken(tk);
     if (Store.SameWall(lay.WallId, "main")) store.StopTour(a);
     store.SetOnWall(lay.Id); store.Log(a, "Layout", $"Recalled {lay.Name}");
     return Results.Ok(new { ok = true, layout = lay.Name });
@@ -1718,6 +1754,7 @@ app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
 app.MapPut("/api/tour", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    if (owners.Guard(a, "main") is string tk) return Taken(tk);
     var s = store.Settings;
     if (b.TryGetProperty("layouts", out var ls) && ls.ValueKind == JsonValueKind.Array)
         s.TourLayouts = ls.EnumerateArray().Select(x => x.GetString() ?? "").Where(id => store.Layouts.Any(l => l.Id == id) && a.CanLayout(id)).Distinct().ToList();
@@ -1899,6 +1936,7 @@ app.MapPut("/api/layouts/{id}", (HttpContext c, string id, Layout l) =>
     if ((l.Wins ?? new()).Any(w => !a.CanSource(w.Src) && !old.Wins.Any(o => o.Id == w.Id && o.Src == w.Src))) return NoRight("source");
     if (!a.CanWall(old.WallId)) return NoRight("wall");
     if (old.Locked && a.Level < 3) return Results.Json(new { error = "This layout is locked. An administrator can unlock it." }, statusCode: 403);
+    if (store.IsOnAnyWall(id) && owners.Guard(a, old.WallId) is string tk) return Taken(tk);
     var next = new Layout { Id = id, WallId = old.WallId, Name = old.Name, Desc = old.Desc, Wins = l.Wins ?? new(), Bg = old.Bg, BgImage = old.BgImage, Folder = old.Folder, Locked = old.Locked };
     if (a.Level >= 2) { if (Clean(l.Name, 80).Length > 0) next.Name = Clean(l.Name, 80); next.Desc = Clean(l.Desc, 200); next.Bg = l.Bg ?? ""; next.BgImage = l.BgImage; NormLayoutBg(next); if (l.Folder != null) next.Folder = CleanFolder(l.Folder); }
     foreach (var w in next.Wins) Norm(w, store.WallOf(next));
@@ -2325,6 +2363,11 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var s = store.Settings;
     if (b.TryGetProperty("autoStart", out var x1)) s.AutoStart = x1.GetBoolean();
+    // 1.4 control room
+    if (b.TryGetProperty("ownIdleMin", out var oi) && oi.TryGetInt32(out var oiv)) s.OwnIdleMin = Math.Clamp(oiv, 0, 1440);
+    if (Str(b, "ownTakeover") is "admins" or "higher" or "anyone") s.OwnTakeover = Str(b, "ownTakeover")!;
+    if (b.TryGetProperty("ownControlSystems", out var oc) && oc.ValueKind is JsonValueKind.True or JsonValueKind.False) s.OwnControlSystems = oc.GetBoolean();
+    if (b.TryGetProperty("kvmLockSec", out var kl) && kl.TryGetInt32(out var klv)) s.KvmLockSec = Math.Clamp(klv, 0, 3600);
     if (b.TryGetProperty("kiosk", out var x2)) s.Kiosk = x2.GetBoolean();
     if (b.TryGetProperty("ntp", out var x3)) s.Ntp = Clean(x3.GetString(), 100);
     if (b.TryGetProperty("lang", out var x4)) s.Lang = Clean(x4.GetString(), 30);

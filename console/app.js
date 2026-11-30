@@ -208,6 +208,13 @@ function renderTop() {
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
+  const ownNow = Object.fromEntries((D.owners || []).map(o => [o.wall, o]));
+  if (U.ownSeen) for (const [w, o] of Object.entries(ownNow)) {
+    const was = U.ownSeen[w], wn = (D.walls || []).find(x => x.id === w)?.name || 'the wall';
+    if (o.mine && (!was || !was.mine) && was) toast(`${was.name} handed ${wn} over to you${o.note ? ': ' + o.note : ''}`);
+    if (!o.mine && was?.mine) toast(`${o.name} took over ${wn}${o.note ? ': ' + o.note : ''}`, 'bad');
+  }
+  U.ownSeen = ownNow;
   const myMsg = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
   if (myMsg) $('#stats').insertAdjacentHTML('afterbegin', `<button class="stat ${myMsg.style === 'emergency' ? 'bad' : 'warn'}" data-act="wallmsg" title="${esc(myMsg.text)}"><i></i>Message on the wall</button>`);
   if (D.me?.kind === 'central') $('#stats').insertAdjacentHTML('afterbegin', `<span class="stat" title="You are using this controller's console through the central console."><i style="background:#3e63dd"></i>Via central console</span>`);
@@ -532,13 +539,25 @@ function renderTabs() {
   const t = $('#tabs'); if (!t) return;
   t.innerHTML = favFirst(D.layouts).map(l => `<button class="tab${l.id === U.active ? ' on' : ''}" role="tab" aria-selected="${l.id === U.active}" data-act="tab" data-id="${esc(l.id)}"${l.folder ? ` title="${esc(l.folder)}"` : ''}>${l.id === D.onWall ? '<i class="ow" title="On the wall now"></i>' : ''}${isFav(l.id) ? '<span class="tfav">★</span>' : ''}${esc(l.name)}${l.locked ? ' 🔒' : ''}</button>`).join('') + (can(2) ? `<button class="tab" data-act="newlay">+ New layout</button>` : '');
 }
+// 1.4 control room: who controls this wall. A wall someone has taken can only be changed by them (or after a takeover).
+const wallOwner = () => (D.owners || []).find(o => o.wall === (U.wallId || 'main'));
+function ownChip() {
+  if (!can(1) || !D.meKey) return '';
+  const o = wallOwner(), t = o ? new Date(o.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  if (!o) return '<button class="btn sm" data-act="owntake" title="Others cannot change this wall until you release it or hand it over">Take control</button>';
+  if (o.mine) return `<span class="ownchip mine" title="Since ${t}${o.note ? ' · ' + esc(o.note) : ''}. Released after ${D.control?.idleMin || 0} minutes without use.">You control this wall</span><button class="btn sm" data-act="ownhand">Hand over…</button><button class="btn sm" data-act="ownrel">Release</button>`;
+  return `<span class="ownchip other" title="${o.note ? esc(o.note) + ' · ' : ''}since ${t}">🔒 ${esc(o.name)} controls this wall</span>${o.canTakeOver ? '<button class="btn sm" data-act="owntakeover">Take over…</button>' : ''}`;
+}
+async function ownDo(action, body = {}) {
+  try { await api('POST', `/api/walls/${encodeURIComponent(U.wallId || 'main')}/control`, { action, ...body }); await reload(); } catch (e) { toast(e.message, "bad"); }
+}
 function renderTools() {
   const t = $('#tools'); if (!t) return;
   const dirty = U.pending || U.active !== D.onWall;
   t.innerHTML = `<button class="btn sm" data-act="undo" title="Undo (Ctrl+Z)" ${hist.some(h => h.lay === U.active) ? '' : 'disabled'}>Undo</button><button class="btn sm" data-act="redo" title="Redo (Ctrl+Y)" ${fut.some(h => h.lay === U.active) ? '' : 'disabled'}>Redo</button>
   <select id="snap" aria-label="Snap to grid">${[['off', 'Snap off'], ['display', 'Snap to displays'], ['half', 'Snap to halves'], ['quarter', 'Snap to quarters'], ...(U.grid ? [['grid', 'Snap to ' + gridName(U.grid)]] : [])].map(([k, l]) => `<option value="${k}"${U.snap === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
   <button class="btn sm" data-act="wallmsg" title="Show a message across the wall (emergency, warning or information)">Message…</button><button class="btn sm" data-act="gridm" title="Split the wall or each display into a grid, and fill it with sources">Grid…</button><button class="btn sm" data-act="clear">Clear wall</button>${can(2) ? '<button class="btn sm" data-act="saveas">Save as…</button>' : ''}<span class="sp"></span>
-  <label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
+  ${ownChip()}<label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
   ${U.live ? '' : `<button class="btn sm pri" data-act="take" ${dirty ? '' : 'disabled'}>Take to wall${U.pending ? ' (' + U.pending + ')' : ''}</button>`}`;
   $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); renderStage(); };
   $('#live').onchange = e => { U.live = e.target.checked; saveUi(); if (U.live && (U.pending || U.active !== D.onWall)) ACT.take(); else { refreshWall(); refreshSnap(); } };
@@ -933,6 +952,19 @@ const ACT = {
     const w = window.open('about:blank', '_blank');   // opened now, so pop-up blockers allow it
     try { const r = await api('POST', `/api/fleet/${encodeURIComponent(id)}/remote`); if (w) w.location = r.url; else location.href = r.url; }
     catch (e) { if (w) w.close(); toast(e.message, 'bad'); }
+  },
+  owntake: () => ownDo('take'),
+  ownrel: () => ownDo('release'),
+  owntakeover: () => {
+    const o = wallOwner(); if (!o) return ownDo('take');
+    modal('Take over the wall?', `<p style="margin:0 0 10px">${esc(o.name)} controls this wall. They see that you took over, and it is written in the event log.</p><label class="f"><span>Reason (optional)</span><input type="text" id="owN" maxlength="80" placeholder="Incident on screen 3"></label>`,
+      async () => { await api('POST', `/api/walls/${encodeURIComponent(U.wallId || 'main')}/control`, { action: "takeover", note: $("#owN").value }); await reload(); }, 'Take over');
+  },
+  ownhand: async () => {
+    let users = []; try { users = (await api('GET', '/api/users/brief?wall=' + encodeURIComponent(U.wallId || 'main'))).users; } catch (e) { }
+    const list = (users || []).filter(u => u.on !== false && u.id !== D.me.id && u.role !== 'API client');
+    modal('Hand the wall over', list.length ? `<label class="f"><span>To</span><select id="owTo">${list.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('')}</select></label><label class="f"><span>Note for them (optional)</span><input type="text" id="owN" maxlength="80" placeholder="Night shift: camera 4 is being repaired"></label>`
+      : '<p class="muted" style="margin:0">There is nobody else to hand it to.</p>', list.length ? async () => { await api('POST', `/api/walls/${encodeURIComponent(U.wallId || 'main')}/control`, { action: 'handover', to: $('#owTo').value, note: $("#owN").value }); await reload(); toast("Handed over"); } : null, 'Hand over');
   },
   ronew: name => roNew(name),
   roupdel: async name => { if (!confirm('Remove this package from the central console?')) return; try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
@@ -2034,6 +2066,12 @@ function renderSystem(v) {
     <div class="g2"><label class="f"><span>Telnet port (0 = off)</span><input type="number" id="tp" value="${s.telnetPort}" min="0" max="65535"></label><label class="f"><span>Telnet password (optional)</span><input type="text" id="tw" value="${esc(s.telnetPassword || '')}" autocomplete="off"></label>
     <label class="f"><span>RS232 port (empty = off)</span><input type="text" id="sp" value="${esc(s.serialPort || '')}" placeholder="COM1"></label><label class="f"><span>Baud rate</span><select id="sb">${[9600, 19200, 38400, 57600, 115200].map(b => `<option${b === s.serialBaud ? ' selected' : ''}>${b}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn pri">Save</button><span class="muted">Port changes apply after the server restarts.</span></div></form>
+  ${adm && D.control ? `<form class="panel card" id="crf"><h3>Control room</h3><p class="muted" style="margin:0">An operator can take control of a wall (Wall page → Take control): until they release it or hand it over, others cannot change what is on it. Emergency messages, schedules and alarms always go through.</p>
+    <div class="g2"><label class="f"><span>Release a taken wall after, minutes without use (0 = never)</span><input type="number" id="crI" value="${D.control.idleMin}" min="0" max="1440"></label>
+    <label class="f"><span>Who can take over a wall someone controls</span><select id="crT">${[['admins', 'Administrators only'], ['higher', 'Administrators, or a higher role'], ['anyone', 'Anyone who may use the wall']].map(([k, l]) => `<option value="${k}"${D.control.takeover === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Computer windows (VNC, RDP, web pages): one person at a time, seconds after their last input (0 = off)</span><input type="number" id="crK" value="${D.control.kvmLockSec}" min="0" max="3600"></label></div>
+    <label class="ck"><input type="checkbox" id="crC"${D.control.controlSystems ? ' checked' : ''}>Telnet, RS232 and the API key also wait while someone controls a wall</label>
+    <div class="row"><button class="btn pri">Save</button></div></form>` : ''}
   <div class="panel card"><h3>Backup and restore</h3><p class="muted" style="margin:0">Sources, layouts, schedules, the wall and settings in one file. Users are not included.</p><div class="row"><a class="btn" href="/api/backup">Download backup</a><label class="btn" for="imp">Restore from file</label><input type="file" id="imp" accept=".json,application/json" hidden></div></div>` : ''}</div>
   ${adm && s.alerts ? (() => { const a = s.alerts; return `<form class="panel card" id="alf" style="margin-top:16px"><h3>Alerts</h3><p class="muted" style="margin:0">Email or a webhook (Teams, Slack, your helpdesk) when something on the wall stops working, and again when it is back.</p>
   <div class="g2"><label class="f"><span>Send email to (comma between addresses)</span><input type="text" id="aTo" value="${esc(a.to)}" placeholder="support@hipersign.com"></label><label class="f"><span>Webhook address (optional)</span><input type="url" id="aWh" value="${esc(a.webhook)}" placeholder="https://…"></label>
@@ -2058,6 +2096,7 @@ function renderSystem(v) {
   const snf = $('#snf');
   if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };
   const f = $('#ctlf');
+  const crf = $('#crf'); if (crf) crf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/settings', { ownIdleMin: +$('#crI').value, ownTakeover: $('#crT').value, kvmLockSec: +$('#crK').value, ownControlSystems: $('#crC').checked }); toast('Saved'); } catch (err) { fail(err); } };
   if (f) f.onsubmit = async e => { e.preventDefault(); try { const r = await api('PUT', '/api/settings', { telnetPort: +$('#tp').value, telnetPassword: $('#tw').value, serialPort: $('#sp').value, serialBaud: +$('#sb').value }); toast(r.restartNeeded ? 'Saved. Restart the controller to apply port changes.' : 'Saved'); } catch (err) { fail(err); } };
   const alf = $('#alf');
   if (alf) alf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/alerts', { to: $('#aTo').value, webhook: $('#aWh').value, smtpHost: $('#aH').value, smtpPort: +$('#aP').value, smtpUser: $('#aU').value, secret: $('#aW').value || null, from: $('#aF').value, delaySec: +$('#aD').value, smtpTls: $('#aT').checked, sources: $('#aS').checked, engine: $('#aE').checked, screens: $('#aC').checked,
@@ -2140,7 +2179,9 @@ async function flush() {
   if (!KVM.q.length) return;
   const events = KVM.q.splice(0, 200);
   KVM.sending = true;
-  try { await api('POST', `/api/sources/${KVM.id}/input`, { events }); } catch (e) { $('#kvmHint').textContent = e.message; }
+  const h = $('#kvmHint'); if (h && KVM.hint0 == null) KVM.hint0 = h.textContent;
+  try { await api('POST', `/api/sources/${KVM.id}/input`, { events }); if (h && h.textContent !== KVM.hint0) { h.textContent = KVM.hint0; h.classList.remove('tbad'); } }
+  catch (e) { if (h) { h.textContent = e.message; h.classList.toggle('tbad', !!e.taken || /using/.test(e.message)); } }
   KVM.sending = false;
   if (KVM.q.length || KVM.move) setTimeout(flush, 25);
 }

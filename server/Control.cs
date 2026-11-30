@@ -20,6 +20,8 @@ public class Commands
     readonly Health _health;
     readonly Onvif _onvif;
     readonly IServiceProvider _sp;
+    /// <summary>1.4: the reason a wall-changing command must wait (someone else controls the wall), or null.</summary>
+    string? Owned(Actor who, string? wall) => _sp.GetRequiredService<WallOwners>().Guard(who, wall) is string g ? "ERR WallTaken " + g : null;
     public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health, Onvif onvif, IServiceProvider sp) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; _onvif = onvif; _sp = sp; }
 
     public const string Help =
@@ -130,7 +132,7 @@ public class Commands
             case "MESSAGE":
             {
                 if (args.Count == 0) return "OK MESSAGE " + (_store.Settings.Messages.FirstOrDefault(m => m.Wall == "main") is WallMessage cm ? $"\"{cm.Text}\" {cm.Style.ToUpperInvariant()}" : "NONE");
-                if (args[0].Equals("CLEAR", StringComparison.OrdinalIgnoreCase)) { WallMessages.Clear(_store, who, "main"); return "OK MESSAGE CLEAR"; }
+                if (args[0].Equals("CLEAR", StringComparison.OrdinalIgnoreCase)) { if (Owned(who, "main") is string oc) return oc; WallMessages.Clear(_store, who, "main"); return "OK MESSAGE CLEAR"; }
                 string style = "info", pos = "bottom"; int mins = 0;
                 foreach (var x in args.Skip(1))
                 {
@@ -139,6 +141,7 @@ public class Commands
                     else if (u is "TOP" or "MIDDLE" or "BOTTOM" or "FULL") pos = u.ToLowerInvariant();
                     else if (int.TryParse(x, out var m)) mins = m;
                 }
+                if (style != "emergency" && Owned(who, "main") is string om) return om;
                 var err = WallMessages.Set(_store, who, "main", args[0], style, pos, style == "emergency", mins);
                 return err == null ? "OK MESSAGE" : "ERR " + err;
             }
@@ -371,6 +374,7 @@ public class Commands
                 if (who.Level < 1) return "ERR NotAllowed";
                 var on = args.FirstOrDefault()?.ToUpperInvariant();
                 if (on is not ("START" or "STOP")) return "ERR usage: TOUR START | TOUR STOP";
+                if (Owned(who, "main") is string ot) return ot;
                 if (on == "START" && _store.Settings.TourLayouts.Count(id => _store.Layouts.Any(l => l.Id == id)) < 2) return "ERR choose at least two tour layouts first";
                 _store.Settings.TourOn = on == "START"; _store.SaveSettings(_store.Settings);
                 _store.Log(who, "Layout", on == "START" ? "Layout tour started" : "Layout tour stopped");
@@ -395,6 +399,7 @@ public class Commands
                     : mine.FirstOrDefault(l => l.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
                       ?? mine.FirstOrDefault(l => l.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase));
                 if (lay == null || q.Length == 0) return $"ERR LayoutNotFound \"{q}\"";
+                if (Owned(who, lay.WallId) is string or) return or;
                 _store.StopTour(who);
                 _store.SetOnWall(lay.Id);
                 _store.Log(who, "Layout", $"Recalled {lay.Name}");
@@ -414,6 +419,7 @@ public class Commands
                 if (disp < 1 || disp > cells) return $"ERR display must be 1 to {cells}";
                 var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
                 if (!who.CanLayout(lay.Id)) return "ERR NotAllowed";
+                if (Owned(who, "main") is string oa) return oa;
                 var i = disp - 1;
                 lay.Wins.Add(new Win
                 {
@@ -429,6 +435,7 @@ public class Commands
                 if (who.Level < 1) return "ERR NotAllowed";
                 var lay = _store.OnWallLayout; if (lay == null) return "ERR NoLayout";
                 if (!who.CanLayout(lay.Id)) return "ERR NotAllowed";
+                if (Owned(who, "main") is string ox) return ox;
                 lay.Wins.Clear(); _store.SaveLayout(lay);
                 _store.Log(who, "Window", "Cleared all windows");
                 return "OK wall cleared";

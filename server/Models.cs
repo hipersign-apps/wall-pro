@@ -442,6 +442,14 @@ public class Settings
     public List<string> TourLayouts { get; set; } = new();
     public int TourSec { get; set; } = 30;
     public bool TourOn { get; set; }
+    /// <summary>1.4 control room: a taken wall is released after this many minutes without use (0 = never).</summary>
+    public int OwnIdleMin { get; set; } = 30;
+    /// <summary>Who may take over a wall someone else controls: admins, higher (a higher role, or an administrator) or anyone.</summary>
+    public string OwnTakeover { get; set; } = "higher";
+    /// <summary>Telnet, RS232 and the API key also wait for a taken wall (off: control systems always work).</summary>
+    public bool OwnControlSystems { get; set; }
+    /// <summary>A computer window (KVM) belongs to the last person who used its mouse or keyboard for this many seconds (0 = off).</summary>
+    public int KvmLockSec { get; set; } = 30;
 
     // ---------- meeting room ----------
     public string RoomName { get; set; } = "Meeting room";
