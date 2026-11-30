@@ -2255,6 +2255,109 @@
     }
    }
   },
+  "/api/fleet/library": {
+   "get": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Every controller's sources",
+    "description": "Per online controller: its sources (`routable`, or `why` not: capture inputs, its own screen and room sharing stay on their controller; `needsPassword`) and the windows of the layout on each of its walls (numbered in reading order, with what they show). `fresh=true` reads again (otherwise up to 20 s old).\n\nNeeds: **Editor (central console)**.",
+    "parameters": [
+     {
+      "name": "fresh",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/fleet/route": {
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Show a source of one controller on another controller's wall",
+    "description": "`from`, `source`, `to`, `wall`, `window`. Network sources (cameras and streams, web pages, VNC, RDP, clocks, tickers) are added to the target with the same address (reused if it has one); videos, pictures and PDFs are copied. Passwords are never copied: `note` says when one must be entered there. Done through the target's own API as this person.\n\nNeeds: **Editor (central console)**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "source": {
+          "type": "string"
+         },
+         "to": {
+          "type": "string"
+         },
+         "wall": {
+          "type": "string"
+         },
+         "window": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "from",
+         "source",
+         "to",
+         "window"
+        ]
+       },
+       "example": {
+        "from": "dev-1",
+        "source": "s-cam",
+        "to": "dev-2",
+        "wall": "main",
+        "window": "w1a2b3"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/fleet/rollouts": {
    "get": {
     "tags": [

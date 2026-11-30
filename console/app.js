@@ -949,6 +949,7 @@ const ACT = {
         : `<div class="tbad" style="margin-top:8px">${r.problems.length} file${r.problems.length === 1 ? '' : 's'} differ from the installed version${r.version ? ' ' + esc(r.version) : ''}: ${r.problems.slice(0, 12).map(p => `<br><code>${esc(p.path)}</code> ${esc(p.problem)}`).join('')}${r.problems.length > 12 ? '<br>…' : ''}<br>Reinstall this version, or install an update, to repair it.</div>`;
     } catch (e) { $('#updChk').textContent = e.message; }
   },
+  libroute: v => libRoute(v),
   devremote: async id => {
     const w = window.open('about:blank', '_blank');   // opened now, so pop-up blockers allow it
     try { const r = await api('POST', `/api/fleet/${encodeURIComponent(id)}/remote`); if (w) w.location = r.url; else location.href = r.url; }
@@ -2233,10 +2234,10 @@ async function sitesLoad() { try { FLEET = await api('GET', '/api/fleet'); } cat
 function renderSites(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Sites</h1><p id="stSub">Loading…</p></div>
     <div class="row">${can(3) ? '<button class="btn pri" data-act="siteadd">Add a controller</button>' : ''}</div></div>
-    <div class="tabs" id="stTabs">${[['overview', 'Controllers'], ['usage', 'Room use'], ['events', 'Events'], ...(can(3) ? [['updates', 'Updates']] : [])].map(([k, l]) => `<button class="tab${SITES.tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs" id="stTabs">${[['overview', 'Controllers'], ['usage', 'Room use'], ['events', 'Events'], ...(can(2) ? [['library', 'Sources']] : []), ...(can(3) ? [['updates', 'Updates']] : [])].map(([k, l]) => `<button class="tab${SITES.tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
     <div id="stBody"></div>`;
   $$('#stTabs [data-tab]').forEach(b => b.onclick = () => { SITES.tab = b.dataset.tab; renderSites(v); });
-  if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else if (SITES.tab === 'updates') roLoad(); else eventsLoad();
+  if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else if (SITES.tab === 'updates') roLoad(); else if (SITES.tab === 'library') libLoad(); else eventsLoad();
 }
 // ---------- 1.4 control room: routing matrix ----------
 // Sources down the side, the windows of the layout on each wall across the top (numbered in reading order, as Telnet
@@ -2272,6 +2273,44 @@ function renderRouting(v) {
     const d = e.target.closest('[data-rtdest]'); if (d) { U.rtDest = U.rtDest === d.dataset.rtdest ? null : d.dataset.rtdest; return renderRouting(v); }
     const r = e.target.closest('[data-rtsrc]'); if (r && U.rtDest) { const [wall, win] = U.rtDest.split('|'); return go(wall, win, r.dataset.rtsrc); }
   });
+}
+// ---------- 1.4 control room: every controller's sources, and routing between rooms ----------
+let LIB = null;
+async function libLoad(fresh) {
+  const body = $('#stBody'); if (!LIB) body.innerHTML = '<p class="muted">Reading the controllers…</p>';
+  try { LIB = await api('GET', '/api/fleet/library' + (fresh ? '?fresh=true' : '')); } catch (e) { body.textContent = e.message; return; }
+  if (U.page === 'sites' && SITES.tab === 'library') libDraw();
+}
+function libDraw() {
+  const body = $('#stBody'); if (!body || !LIB) return;
+  const q = (SITES.libQ || '').toLowerCase(), C = LIB.controllers;
+  const n = C.reduce((a, c) => a + c.sources.length, 0);
+  $('#stSub').textContent = `${n} sources on ${C.filter(c => c.ok).length} controller${C.length === 1 ? '' : 's'} · show any network source or uploaded file on another controller's wall`;
+  body.innerHTML = `<div class="row" style="margin:14px 0;gap:10px"><input type="search" id="libQ" placeholder="Search all sources" value="${esc(SITES.libQ || '')}" style="max-width:340px;flex:1"><label class="ck"><input type="checkbox" id="libR"${SITES.libR ? ' checked' : ''}>Only those that can go to another controller</label><button class="btn sm" id="libF">Refresh</button></div>
+    ${C.map(c => {
+      const list = c.sources.filter(x => (!q || (x.name + ' ' + x.typeLabel + ' ' + (x.addr || '') + ' ' + c.name + ' ' + c.site).toLowerCase().includes(q)) && (!SITES.libR || x.routable));
+      if (c.ok && !list.length && q) return '';
+      return `<div class="panel" style="margin-bottom:14px"><div class="row" style="padding:10px 14px;justify-content:space-between"><b>${esc(c.name)} <span class="muted small">· ${esc(c.site)}</span></b>${c.ok ? `<span class="muted small">${c.sources.length} sources</span>` : `<span class="pill bad">${esc(c.why)}</span>`}</div>
+        ${c.ok ? `<table class="stack"><tbody>${list.map(x => `<tr><td style="width:44px"><span class="tile" style="background:${TCOL[x.type]};width:36px;height:24px;display:inline-grid;place-items:center;border-radius:5px"><b style="font-size:8px;color:#fff">${TSHORT[x.type] || ''}</b></span></td><td><b>${esc(x.name)}</b><div class="muted small">${esc(x.typeLabel || x.type)}${x.addr ? ' · ' + esc(x.addr) : ''}${x.folder ? ' · ' + esc(x.folder) : ''}</div></td>
+          <td class="acts">${x.routable ? `<button class="btn sm" data-act="libroute" data-id="${esc(c.id)}|${esc(x.id)}">Show on a wall…</button>` : `<span class="muted small" title="It cannot be sent to another controller">${esc(x.why)}</span>`}</td></tr>`).join('') || '<tr><td class="muted">No sources.</td></tr>'}</tbody></table>` : ''}</div>`;
+    }).join('')}`;
+  const qi = $('#libQ'); qi.oninput = () => { SITES.libQ = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { libDraw(); const n2 = $('#libQ'); n2.focus(); n2.setSelectionRange(n2.value.length, n2.value.length); }, 200); };
+  $('#libR').onchange = e => { SITES.libR = e.target.checked; libDraw(); };
+  $('#libF').onclick = () => libLoad(true);
+}
+function libRoute(v) {
+  const [cid, sid] = v.split('|'), from = LIB.controllers.find(c => c.id === cid), s0 = from?.sources.find(x => x.id === sid); if (!s0) return;
+  const targets = LIB.controllers.filter(c => c.ok && c.walls.some(w => w.windows.length));
+  const winOpts = c => c.walls.filter(w => w.windows.length).map(w => `<optgroup label="${esc(w.name)}${w.layout ? ' · ' + esc(w.layout) : ''}">${w.windows.map(x => `<option value="${esc(w.id)}|${esc(x.id)}"${x.locked ? ' disabled' : ''}>Window ${x.n}${x.source ? ' · now ' + esc(x.source) : ''}${x.locked ? ' (locked)' : ''}</option>`).join('')}</optgroup>`).join('');
+  modal(`Show ${s0.name}`, targets.length ? `<p class="muted" style="margin:0 0 10px">From ${esc(from.name)}. ${['media', 'image', 'document'].includes(s0.type) ? 'The file is copied to the other controller.' : 'The other controller adds the same source (same address).'}${s0.needsPassword ? ' Its password is not copied: enter it there.' : ''}</p>
+    <label class="f"><span>Controller</span><select id="lrC">${targets.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(c.name)} · ${esc(c.site)}</option>`).join('')}</select></label>
+    <label class="f"><span>Window (of the layout on its wall)</span><select id="lrW"></select></label>` : '<p class="muted" style="margin:0">No controller has a layout with windows on its wall.</p>', targets.length ? async () => {
+      const [wall, window] = $('#lrW').value.split('|');
+      const r = await api('POST', '/api/fleet/route', { from: cid, source: sid, to: $('#lrC').value, wall, window });
+      toast(r.note || `${s0.name} is on ${targets.find(c => c.id === $('#lrC').value)?.name}`); setTimeout(() => libLoad(true), 300);
+    } : null, 'Show');
+  const fill = () => { const c = targets.find(x => x.id === $('#lrC').value); $('#lrW').innerHTML = c ? winOpts(c) : ''; };
+  if ($('#lrC')) { $('#lrC').onchange = fill; fill(); }
 }
 // ---------- 1.4: sending updates to controllers ----------
 let RO = null, roT = 0;

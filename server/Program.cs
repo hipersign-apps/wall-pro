@@ -95,7 +95,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
-builder.Services.AddSingleton<WallOwners>(); builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>();
+builder.Services.AddSingleton<WallOwners>(); builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>(); builder.Services.AddSingleton<FleetLibrary>();
 builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
@@ -1290,6 +1290,19 @@ app.MapGet("/api/fleet/copy", (HttpContext c, FleetCopy fc) =>
 {
     var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
     return Results.Ok(fc.Jobs.Values.OrderByDescending(j => j.Created).Take(20).Select(CopyView));
+});
+// ---------- 1.4 control room: source library and routing between rooms (central console) ----------
+app.MapGet("/api/fleet/library", async (HttpContext c, bool? fresh, FleetLibrary lib) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    if (!store.Settings.CentralOn) return Bad("This server is not a central console.");
+    return Results.Ok(await lib.Library(a, fresh == true));
+});
+app.MapPost("/api/fleet/route", async (HttpContext c, JsonElement b, FleetLibrary lib) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    var (err, note) = await lib.Route(a, Str(b, "from") ?? "", Str(b, "source") ?? "", Str(b, "to") ?? "", Str(b, "wall"), Str(b, "window") ?? "");
+    return err == null ? Results.Ok(new { ok = true, note }) : Bad(err);
 });
 // ---------- 1.4: update rollouts (central console) ----------
 object RolloutView(Rollout r) => new

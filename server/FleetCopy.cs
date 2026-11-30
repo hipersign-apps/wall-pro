@@ -182,7 +182,7 @@ public class FleetCopy
         }
     }
 
-    async Task<string> Upload(string device, Actor who, string path, string name)
+    public async Task<string> Upload(string device, Actor who, string path, string name)
     {
         var boundary = "----wallpro" + Guid.NewGuid().ToString("N");
         var multi = path + ".form";
