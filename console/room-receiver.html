@@ -19,6 +19,9 @@ const q = new URLSearchParams(location.search), slot = q.get('slot'), t = q.get(
 const v = document.getElementById('v'), idle = document.getElementById('idle'), tag = document.getElementById('tag');
 document.getElementById('title').textContent = 'Screen ' + slot;
 let ws = null, pc = null, tagTimer = null;
+// 1.4: the wall engine tells the page the picture shape of its window: stretch fills it, fill crops to fill it,
+// fit keeps the whole picture with bars. The window then shows the page the same way, so no bars are left over.
+window.__wpFit = f => { v.style.objectFit = f === 'stretch' ? 'fill' : f === 'fill' ? 'cover' : 'contain'; };
 function showIdle(text) { v.hidden = true; v.srcObject = null; idle.hidden = false; document.getElementById('sub').textContent = text || 'Free · waiting for a presenter'; }
 function showTag(name) { tag.textContent = name; tag.hidden = false; tag.style.opacity = 1; clearTimeout(tagTimer); tagTimer = setTimeout(() => tag.style.opacity = 0, 5000); }
 function closePc() { if (pc) { pc.close(); pc = null; } }

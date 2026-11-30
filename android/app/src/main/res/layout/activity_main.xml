@@ -50,6 +50,18 @@
             android:textColor="@color/muted"
             android:textSize="15sp" />
 
+        <Button
+            android:id="@+id/scan"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/field"
+            android:text="Scan the QR code on the room screen"
+            android:textAllCaps="false"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
         <TextView style="@style/Label" android:text="Room address" />
         <EditText
             android:id="@+id/host"
@@ -126,7 +138,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"
-            android:text="Your phone and the room must be on the same Wi-Fi network. Android asks what to share: pick the entire screen, or one app. Sound stays on your phone."
+            android:text="Your phone and the room must be on the same Wi-Fi network. Android asks what to share: pick the entire screen, or one app. On Android 10 and later the phone\'s sound plays in the room too."
             android:textColor="@color/muted"
             android:textSize="13sp" />
     </LinearLayout>

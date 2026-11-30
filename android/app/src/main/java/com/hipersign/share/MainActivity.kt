@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var stop: Button
     private lateinit var status: TextView
     private lateinit var trust: Button
+    private lateinit var scan: Button
     private var pending: RoomAddress? = null
 
     private val prefs get() = getSharedPreferences("main", MODE_PRIVATE)
@@ -43,6 +44,16 @@ class MainActivity : ComponentActivity() {
         startForegroundService(i)
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // The room screen's QR code holds its share page (https://<room>:8443/share?code=1234): fill both in and start.
+    private val scanner = registerForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+        val text = r.contents ?: return@registerForActivityResult
+        val u = android.net.Uri.parse(text)
+        val room = (if (u.scheme == "hipersignshare") RoomAddress.fromLink(u) else RoomAddress.parse(text))
+        if (room == null) { ShareState.set(ShareState.Phase.ERROR, "That QR code is not a Hipersign room. Scan the code on the room screen."); return@registerForActivityResult }
+        host.setText(room.hostPort.removeSuffix(":${RoomAddress.SHARE_PORT}"))
+        room.code?.let { code.setText(it) }
+        if (!code.text.isNullOrBlank()) start() else code.requestFocus()
+    }
     // Asked once, before the first share: without it the screen is shared without sound.
     private val askSound = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
         prefs.edit().putBoolean("askedSound", true).apply()
@@ -61,6 +72,13 @@ class MainActivity : ComponentActivity() {
         name.setText(prefs.getString("name", null) ?: deviceName())
         handleLink(intent)
 
+        scan = findViewById(R.id.scan)
+        scan.setOnClickListener {
+            scanner.launch(com.journeyapps.barcodescanner.ScanOptions()
+                .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                .setPrompt("Point at the QR code on the room screen")
+                .setBeepEnabled(false).setOrientationLocked(false))
+        }
         share.setOnClickListener { start() }
         stop.setOnClickListener { startService(Intent(this, ShareService::class.java).setAction(ShareService.ACTION_STOP)) }
         trust.setOnClickListener {
@@ -111,6 +129,7 @@ class MainActivity : ComponentActivity() {
         share.visibility = if (busy) View.GONE else View.VISIBLE
         stop.visibility = if (busy) View.VISIBLE else View.GONE
         listOf(host, code, name).forEach { it.isEnabled = !busy }
+        scan.visibility = if (busy) View.GONE else View.VISIBLE
         status.visibility = if (s.message.isEmpty()) View.GONE else View.VISIBLE
         status.text = s.message
         status.setTextColor(getColor(when (s.phase) {

@@ -165,6 +165,8 @@ public:
     virtual std::string detail() const = 0;  // format or error text
     // Audio of this source: on/off and level 0..1 (already multiplied by the master level).
     virtual void setAudio(bool on, double level) { (void)on; (void)level; }
+    /// 1.4: the picture shape of the window showing it (pages such as the wireless share fit their video to match).
+    virtual void setFit(const std::string& fit) { (void)fit; }
     virtual bool hasAudio() const { return false; }
     // 1.2: the loudest channel's peak in dB (below -99 = silence or unknown), for the meters in the console.
     virtual int audioPeak() const { return -100; }

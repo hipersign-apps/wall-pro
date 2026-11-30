@@ -189,7 +189,10 @@ class ShareService : Service() {
             override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
                 work.post {
                     when (s) {
-                        PeerConnection.PeerConnectionState.CONNECTED -> ShareState.set(ShareState.Phase.SHARING, "Your screen is on the room display.")
+                        PeerConnection.PeerConnectionState.CONNECTED -> {
+                            ShareState.set(ShareState.Phase.SHARING, "Your screen is on the room display.")
+                            work.postDelayed({ if (!ended) ShareState.set(ShareState.Phase.SHARING, "Your screen is on the room display. " + soundText()) }, 4000)
+                        }
                         PeerConnection.PeerConnectionState.FAILED -> ShareState.set(ShareState.Phase.ERROR, "The connection to the room screen failed. Check that your phone is on the same network as the room.")
                         else -> {}
                     }
@@ -311,6 +314,18 @@ class ShareService : Service() {
         val mic = Build.VERSION.SDK_INT >= 30 && PlaybackAudio.possible(this)
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
         else startForeground(NOTE_ID, n)
+    }
+
+    /** What happens to the phone's sound, in words for the person sharing. */
+    private fun soundText(): String {
+        val pa = sound
+        return when {
+            Build.VERSION.SDK_INT < 29 -> "Sound stays on the phone (sending it needs Android 10 or later)."
+            pa == null -> "Sound stays on the phone: allow Hipersign Share to record audio (Android Settings > Apps > Hipersign Share > Permissions > Microphone), then share again."
+            pa.sending -> "Your phone's sound plays in the room. Apps that block recording (some streaming apps) stay silent."
+            pa.problem != null -> "Sound is not sent: ${pa.problem}"
+            else -> "Sound starts when something plays."
+        }
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

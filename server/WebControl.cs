@@ -6,13 +6,13 @@ namespace WallPro;
 /// <summary>1.1: page controls for web page sources, shared by the REST API and Telnet.</summary>
 public static class WebControl
 {
-    public static readonly string[] Actions = { "reload", "hard", "home", "back", "forward", "pause", "resume", "zoomin", "zoomout", "zoomreset", "zoom", "top", "bottom", "scroll", "open" };
+    public static readonly string[] Actions = { "reload", "hard", "home", "back", "forward", "pause", "resume", "zoomin", "zoomout", "zoomreset", "zoom", "top", "bottom", "scroll", "open", "fullvideo" };
 
     static readonly Dictionary<string, string> Words = new()
     {
         ["reload"] = "refresh", ["hard"] = "hard refresh (cache cleared)", ["home"] = "back to its own address", ["back"] = "back", ["forward"] = "forward",
         ["pause"] = "auto-refresh paused", ["resume"] = "auto-refresh resumed", ["zoomin"] = "zoom in", ["zoomout"] = "zoom out", ["zoomreset"] = "zoom reset",
-        ["top"] = "scroll to the top", ["bottom"] = "scroll to the bottom",
+        ["top"] = "scroll to the top", ["fullvideo"] = "video full screen on/off", ["bottom"] = "scroll to the bottom",
     };
 
     /// <summary>The engine event for one control, or null with the reason.</summary>

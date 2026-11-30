@@ -91,6 +91,9 @@ static SourceDef parseSource(const json& sj, const std::string& audioOut) {
         for (const json& c : *it) if (c.is_object() && str(c, "type") != "cycle") d.items.push_back(parseSource(c, audioOut));
     d.audioOut = audioOut;
     if (auto o = str(sj, "audioOut"); !o.empty()) d.audioOut = o;   // 1.2: this source's own speakers
+    // Pages (web, wireless share, welcome, PDF) play through Windows' default output: the browser cannot be routed,
+    // and a changed output must not restart them (that dropped a running wireless share).
+    if (d.type == "web" || d.type == "document" || d.type == "share" || d.type == "welcome") d.audioOut.clear();
     d.audioDelay = std::max(0, std::min(5000, int(num(sj, "audioDelay", 0))));
     return d;
 }

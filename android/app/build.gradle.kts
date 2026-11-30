@@ -47,4 +47,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")          // WebSocket to the room (Apache 2.0)
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")  // QR scanner for the room screen's code (Apache 2.0)
 }

@@ -69,6 +69,8 @@ struct WebState {
     SourceDef def;
     FrameStore fs;
     std::atomic<bool> gone{false}, mute{true};
+    std::atomic<int> vol{100};              // 1.4: wall volume x window level, applied to the page's players
+    std::mutex fitMu; std::string fit, appliedFit;   // 1.4: picture shape of the window showing this page
     // Screencast frames are decoded on their own thread so the web thread (shared by every page) stays free for
     // mouse and keyboard; only the newest frame waits, older ones are dropped.
     std::mutex decMu;
@@ -117,6 +119,7 @@ struct WebState {
     ICoreWebView2Controller* ctl = nullptr;
     ICoreWebView2* wv = nullptr;
     bool created = false, screencast = false, capturing = false, applied = false, appliedMute = true;
+    int appliedVol = -1;
     // Soft KVM: DevTools calls queued by the render thread, sent on the web thread.
     std::mutex inMu;
     std::vector<std::pair<std::wstring, std::wstring>> cdp;
@@ -263,6 +266,48 @@ private:
             st->put_IsZoomControlEnabled(FALSE); st->put_AreDefaultScriptDialogsEnabled(FALSE);
             st->Release();
         }
+        // 1.4 full screen: pages on the wall cannot take over a screen, so a full-screen request (YouTube's button or
+        // its "f" key, any player, also in frames) makes the element fill the page instead; Escape or the same button
+        // ends it. window.__wpFsToggle() (the console's "Video full screen") does it for the biggest video.
+        s.wv->AddScriptToExecuteOnDocumentCreated(LR"JS((function(){if(window.__wpFsOn)return;window.__wpFsOn=1;
+var cur=null,css='[data-wpfs]{position:fixed!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;transform:none!important;z-index:2147483647!important;background:#000!important}[data-wpfs] video,video[data-wpfs]{object-fit:contain!important;width:100%!important;height:100%!important}html[data-wpfson],html[data-wpfson] body{overflow:hidden!important}';
+function sheet(){if(document.getElementById('__wpfscss'))return;var s=document.createElement('style');s.id='__wpfscss';s.textContent=css;(document.head||document.documentElement).appendChild(s)}
+function fire(el){['fullscreenchange','webkitfullscreenchange'].forEach(function(n){try{document.dispatchEvent(new Event(n,{bubbles:true}));if(el)el.dispatchEvent(new Event(n,{bubbles:true}))}catch(x){}})}
+function up(on){if(window.parent!==window)try{window.parent.postMessage({__wpFs:on},'*')}catch(x){}}
+function enter(el){if(!el)return Promise.resolve();sheet();if(cur&&cur!==el)cur.removeAttribute('data-wpfs');cur=el;el.setAttribute('data-wpfs','');document.documentElement.setAttribute('data-wpfson','');up(true);fire(el);setTimeout(function(){try{window.dispatchEvent(new Event('resize'))}catch(x){}},50);return Promise.resolve()}
+function leave(){if(!cur)return Promise.resolve();var el=cur;cur=null;el.removeAttribute('data-wpfs');document.documentElement.removeAttribute('data-wpfson');up(false);fire(el);setTimeout(function(){try{window.dispatchEvent(new Event('resize'))}catch(x){}},50);return Promise.resolve()}
+var E=Element.prototype;E.requestFullscreen=function(){return enter(this)};E.webkitRequestFullscreen=E.webkitRequestFullScreen=function(){enter(this)};
+try{HTMLVideoElement.prototype.webkitEnterFullscreen=function(){enter(this)}}catch(x){}
+var D=Document.prototype;D.exitFullscreen=function(){return leave()};D.webkitExitFullscreen=D.webkitCancelFullScreen=function(){leave()};
+function get(){return cur}
+try{Object.defineProperty(D,'fullscreenElement',{get:get,configurable:true});Object.defineProperty(D,'webkitFullscreenElement',{get:get,configurable:true});Object.defineProperty(D,'webkitCurrentFullScreenElement',{get:get,configurable:true});
+Object.defineProperty(D,'fullscreenEnabled',{get:function(){return true},configurable:true});Object.defineProperty(D,'webkitFullscreenEnabled',{get:function(){return true},configurable:true});
+Object.defineProperty(D,'webkitIsFullScreen',{get:function(){return !!cur},configurable:true});Object.defineProperty(D,'fullscreen',{get:function(){return !!cur},configurable:true})}catch(x){}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&cur)leave()},true);
+window.addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
+if(typeof d.__wpFs==='boolean'){var fr=[].slice.call(document.querySelectorAll('iframe,frame')).filter(function(f){return f.contentWindow===e.source})[0];if(fr){if(d.__wpFs)enter(fr);else if(cur===fr)leave()}}
+if(d.__wpFsVideo){toggle(true)}});
+function biggest(){var best=null,a=0;[].slice.call(document.querySelectorAll('video')).forEach(function(v){var r=v.getBoundingClientRect(),s=r.width*r.height;if(s>a){a=s;best=v}});return best}
+function toggle(fromParent){if(cur){leave();return}var v=biggest();if(v){var p=v.closest('#movie_player,.html5-video-player,[class*=player]')||v;enter(p);return}
+for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage({__wpFsVideo:1},'*')}catch(x){}}
+window.__wpFsToggle=function(){toggle(false)};})();)JS", nullptr);
+        // 1.4 sound level: every frame keeps its players at the level the wall sets (reapplied when they start or
+        // the page changes their volume); the top frame passes the level on to its frames with postMessage.
+        s.wv->AddScriptToExecuteOnDocumentCreated(
+            L"(function(){if(window.__wpVolOn)return;window.__wpVolOn=1;var v=1,t=0;"
+            L"function ap(e){try{if(Math.abs(e.volume-v)>0.001)e.volume=v}catch(x){}}"
+            L"function all(){t=0;document.querySelectorAll('video,audio').forEach(ap)}"
+            L"function soon(){if(!t)t=setTimeout(all,400)}"
+            L"document.addEventListener('play',function(e){ap(e.target)},true);"
+            L"document.addEventListener('volumechange',function(e){ap(e.target)},true);"
+            L"window.addEventListener('message',function(e){var d=e.data;if(d&&typeof d.__wpVol==='number'){v=Math.max(0,Math.min(1,d.__wpVol));all();"
+            L"for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage({__wpVol:v},'*')}catch(x){}}});"
+            L"window.addEventListener('message',function(e){if(e.data&&e.data.__wpVolAsk&&e.source)try{e.source.postMessage({__wpVol:v},'*')}catch(x){}});"
+            L"if(window.parent!==window)try{window.parent.postMessage({__wpVolAsk:1},'*')}catch(x){}"
+            L"window.__wpVol=function(x){window.postMessage({__wpVol:x},'*')};"
+            L"var go=function(){try{new MutationObserver(soon).observe(document.documentElement,{childList:true,subtree:true})}catch(x){}};"
+            L"if(document.documentElement)go();else document.addEventListener('DOMContentLoaded',go);})();",
+            nullptr);
         // No scrollbars on the wall.
         s.wv->AddScriptToExecuteOnDocumentCreated(
             L"(function(){var f=function(){var s=document.createElement('style');s.textContent='::-webkit-scrollbar{display:none!important}html,body{scrollbar-width:none!important}';(document.head||document.documentElement).appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',f);else f();})();",
@@ -273,6 +318,8 @@ private:
             cb<ICoreWebView2NavigationCompletedEventHandler, HRESULT(ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*)>(
                 IID_ICoreWebView2NavigationCompletedEventHandler, [sp](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
                     BOOL ok = FALSE; a->get_IsSuccess(&ok);
+                    sp->appliedVol = -1;   // a new document starts at full level: set it again
+                    { std::lock_guard<std::mutex> g(sp->fitMu); sp->appliedFit.clear(); }
                     if (sp->wv) {
                         LPWSTR u = nullptr, t = nullptr;
                         if (SUCCEEDED(sp->wv->get_Source(&u)) && u) { sp->url = narrow(u); CoTaskMemFree(u); }
@@ -339,6 +386,16 @@ private:
             ICoreWebView2_8* w8 = nullptr;
             if (SUCCEEDED(s.wv->QueryInterface(IID_ICoreWebView2_8, reinterpret_cast<void**>(&w8))) && w8) { w8->put_IsMuted(mute ? TRUE : FALSE); w8->Release(); }
             s.applied = true; s.appliedMute = mute;
+        }
+        // 1.4: WebView2 has no volume of its own, so the level is set on the page's video and audio players
+        // (also in frames, e.g. an embedded YouTube player) by the script added to every document.
+        {   // 1.4: pages that can (the wireless share) fit their own video like the window does
+            std::string f; { std::lock_guard<std::mutex> g(s.fitMu); f = s.fit; }
+            if (!f.empty() && f != s.appliedFit) { s.wv->ExecuteScript(widen("window.__wpFit&&window.__wpFit('" + f + "')").c_str(), nullptr); s.appliedFit = f; }
+        }
+        if (int v = s.vol; v != s.appliedVol) {
+            s.wv->ExecuteScript(widen("window.__wpVol&&window.__wpVol(" + std::to_string(v / 100.0) + ")").c_str(), nullptr);
+            s.appliedVol = v;
         }
         if (s.def.reload > 0 && !s.reloadPaused && t - s.lastReload >= s.def.reload) { s.wv->Reload(); s.lastReload = t; }
         {
@@ -437,6 +494,7 @@ private:
         else if (k == "zoomout") setZoom(int(s.zoom) - 10);
         else if (k == "zoomreset") setZoom(s.homeZoom);
         else if (k == "zoom") setZoom(a.value("zoom", 100));
+        else if (k == "fullvideo") js("window.__wpFsToggle&&window.__wpFsToggle()");
         else if (k == "top") js("window.scrollTo({top:0,behavior:'smooth'})");
         else if (k == "bottom") js("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'})");
         else if (k == "scroll") js("window.scrollBy({top:" + std::to_string(std::max(-20000, std::min(20000, a.value("dy", 0)))) + ",behavior:'smooth'})");
@@ -477,7 +535,8 @@ public:
     bool latest(Frame& out, uint64_t have) override { return st_->fs.get(out, have); }
     std::string state() const override { return st_->fs.state(); }
     std::string detail() const override { return st_->fs.detail(); }
-    void setAudio(bool on, double) override { st_->mute = !on; }  // WebView2 can mute, not set a level
+    void setAudio(bool on, double level) override { st_->mute = !on; st_->vol = int(std::lround(std::clamp(level, 0.0, 1.0) * 100)); }
+    void setFit(const std::string& f) override { std::lock_guard<std::mutex> g(st_->fitMu); st_->fit = f; }
     bool hasAudio() const override { return true; }
     bool controllable() const override { return true; }
 

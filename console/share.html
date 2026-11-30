@@ -30,11 +30,13 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
 .preview canvas,.preview video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pager{display:flex;gap:10px;align-items:center}.pager b{flex:1;text-align:center;font-variant-numeric:tabular-nums}
 .pager button{padding:12px 18px}
-.thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.thumbs{display:flex;gap:10px;overflow-x:auto;padding:8px 6px 4px 0;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .thumbs button{flex:none;width:76px;height:76px;padding:0;border-radius:8px;overflow:hidden;background:#000;border:2px solid transparent;position:relative;scroll-snap-align:start}
 .thumbs button.on{border-color:var(--accent)}
 .thumbs img,.thumbs video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .thumbs button i{position:absolute;right:4px;bottom:3px;font-style:normal;font-size:12px;background:#000a;border-radius:4px;padding:0 4px;color:#fff}
+.thumbs .tb{position:relative;flex:none}
+.thumbs .rm{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:#e5484d;color:#fff;font-size:15px;line-height:21px;text-align:center;cursor:pointer;box-shadow:0 1px 3px #0006;z-index:2}
 .thumbs button.add{display:grid;place-items:center;background:var(--panel2);border:1px dashed var(--line);color:var(--ink);font-size:28px;font-weight:400}
 .row2{display:flex;gap:10px}.row2 button{flex:1}
 </style></head>
@@ -162,11 +164,27 @@ function renderThumbs() {
     if (it.img) { const im = document.createElement('img'); im.src = it.url; b.append(im); }
     else { const v = document.createElement('video'); v.src = it.url + '#t=0.5'; v.muted = true; v.playsInline = true; v.preload = 'metadata'; b.append(v); const tag = document.createElement('i'); tag.textContent = '▶'; b.append(tag); }
     b.onclick = () => show(i);
-    el.append(b);
+    // Take an item out of the list (not the last one: something must stay on the screen).
+    const box = document.createElement('div'); box.className = 'tb'; box.append(b);
+    if (items.length > 1) {
+      const x = document.createElement('span'); x.className = 'rm'; x.textContent = '×'; x.title = 'Remove'; x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Remove item ' + (i + 1));
+      x.onclick = e => { e.stopPropagation(); removeItem(i); };
+      box.append(x);
+    }
+    el.append(box);
   });
   const add = document.createElement('button'); add.className = 'add'; add.textContent = '+'; add.setAttribute('aria-label', 'Add from library'); add.onclick = () => $('more').click();
   el.append(add);
   const on = el.children[idx]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+function removeItem(i) {
+  if (items.length <= 1) return;
+  const [it] = items.splice(i, 1);
+  if (it.video) { it.video.pause(); it.video.removeAttribute('src'); it.video.load(); }
+  try { URL.revokeObjectURL(it.url); } catch (e) { }
+  if (i < idx) idx--;
+  idx = Math.min(idx, items.length - 1);
+  renderThumbs(); show(idx);
 }
 let slideTimer = null;
 function stopSlides() { clearInterval(slideTimer); slideTimer = null; $('play').textContent = 'Slideshow'; const it = items[idx]; if (it && it.video) it.video.loop = true; }

@@ -153,7 +153,7 @@ public class Operators
             if (only != null && s.Id != only) return null;
             // Where in the window, then in the visible (cropped) part of the source picture.
             double u = (pc.X - w.X) / w.W, v = (pc.Y - w.Y) / w.H;
-            if (w.Fit == "contain" && s.Width > 0 && s.Height > 0)
+            if (w.Fit == "fit" && s.Width > 0 && s.Height > 0)
             {
                 var c = w.Crop ?? new double[4];
                 double sw = s.Width * (100 - c[0] - c[2]) / 100, sh = s.Height * (100 - c[1] - c[3]) / 100;

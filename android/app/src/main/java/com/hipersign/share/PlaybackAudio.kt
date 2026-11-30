@@ -24,6 +24,8 @@ import org.webrtc.audio.JavaAudioDeviceModule
 class PlaybackAudio(private val context: Context, private val projection: () -> MediaProjection?) {
     var adm: JavaAudioDeviceModule? = null; private set
     @Volatile var problem: String? = null; private set
+    /** True once the phone's playback (not the microphone) is what WebRTC sends. */
+    @Volatile var sending = false; private set
 
     companion object {
         private const val TAG = "HipersignShare"
@@ -81,7 +83,7 @@ class PlaybackAudio(private val context: Context, private val projection: () -> 
             f.set(input, rec)
             try { mic.stop() } catch (_: Exception) {}
             try { mic.release() } catch (_: Exception) {}
-            problem = null
+            problem = null; sending = true
             Log.i(TAG, "Sending the phone's sound: ${rate} Hz, $channels channel(s)")
         } catch (t: Throwable) {
             problem = t.message ?: t.toString()

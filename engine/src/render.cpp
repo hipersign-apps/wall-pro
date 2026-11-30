@@ -109,6 +109,11 @@ void Renderer::applyAudio(const Scene& sc) {
         if (w->audioPrio > 0 && w->audioPrio != top) continue;
         auto& v = want[shown(*w).id]; v = std::max(v, w->vol);
     }
+    // 1.4: each page source learns the picture shape of (the first) window showing it.
+    std::map<std::string, std::string> fits;
+    for (const WinDef& w : sc.windows) fits.emplace(shown(w).id, w.fit);
+    for (const Scene& x : sc.walls) for (const WinDef& w : x.windows) fits.emplace(shown(w).id, w.fit);
+    for (auto& [id, f] : fits) if (auto it = slots_.find(id); it != slots_.end() && it->second.live) it->second.live->setFit(f);
     const double master = std::max(0, std::min(100, sc.masterVolume)) / 100.0;
     for (auto& [id, sl] : slots_) {
         if (!sl.live) continue;

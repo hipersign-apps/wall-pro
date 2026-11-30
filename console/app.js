@@ -50,6 +50,9 @@ async function api(method, url, body, headers = {}) {
   return data;
 }
 const can = lvl => D && D.me.level >= lvl;
+// A source as the server shows it, made fit to send back: without the fields that are only for display
+// ("onvif" is shown as yes/no, but stored as the camera's address and kept by the server).
+const srcBody = (x, change = {}) => { const { onvif, typeLabel, hasSecret, state, fmt, feedStatus, locked, ...rest } = x; return { ...rest, secret: null, ...change }; };
 const src = id => (D.allSources || D.sources).find(s => s.id === id);
 // Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
 const prep = d => {
@@ -390,7 +393,7 @@ function webCtl(s) {
   const b = (a, t, l) => `<button type="button" class="btn sm" data-web="${a}" data-id="${esc(s.id)}" title="${t}" aria-label="${t}">${l}</button>`;
   return `<div class="wctl"><div class="row vctl">${b('reload', 'Refresh', '⟳')}${b('hard', 'Hard refresh (clears the cache)', '⟳!')}${b('home', 'Back to its own address', '⌂')}${b('back', 'Back', '←')}${b('forward', 'Forward', '→')}</div>
   <div class="row vctl">${b('zoomout', 'Zoom out (10 %)', '−')}${wzSel(s)}${b('zoomin', 'Zoom in (10 %)', '+')}${s.reload ? '<i class="vsep"></i>' + b('pause', 'Pause auto-refresh', '❚❚') + b('resume', 'Resume auto-refresh', '▶') : ''}</div>
-  <div class="row vctl">${b('top', 'Scroll to the top', '⤒')}${b('up', 'Scroll up', '↑')}${b('down', 'Scroll down', '↓')}${b('bottom', 'Scroll to the bottom', '⤓')}${b('open', 'Show another address for now', 'Open…')}</div></div>`;
+  <div class="row vctl">${b('top', 'Scroll to the top', '⤒')}${b('up', 'Scroll up', '↑')}${b('down', 'Scroll down', '↓')}${b('bottom', 'Scroll to the bottom', '⤓')}${b('fullvideo', 'Video full screen on or off (the biggest video on the page fills it)', '⛶')}${b('open', 'Show another address for now', 'Open…')}</div></div>`;
 }
 document.addEventListener('click', async e => {
   const v = e.target.closest('[data-web]'); if (!v) return;
@@ -662,7 +665,9 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <div class="grp"><h4>Border</h4><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div>
   <label class="f"><span>Width, pixels (0 = automatic)</span><input type="number" id="pBw" min="0" max="60" value="${w.borderW || 0}"></label>
   <label class="ck"><input type="checkbox" id="pBl"${w.blink ? ' checked' : ''}>Flash the border (alarm)</label></div>
-  <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
+  <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>
+    <label class="f"><span>This window's level <b id="pVolV">${w.vol ?? 100}%</b></span><input type="range" id="pVol" min="0" max="100" step="1" value="${w.vol ?? 100}"${w.aud ? '' : ' disabled'}></label>
+    <label class="f"><span>Wall volume <b id="pMVolV">${D.settings?.masterVolume ?? 80}%</b>${D.settings?.masterMute ? ' <span class="tbad">(muted)</span>' : ''}</span><input type="range" id="pMVol" min="0" max="100" step="1" value="${D.settings?.masterVolume ?? 80}"></label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
   <div class="grp"><h4>Crop and zoom</h4><div class="row"><span class="muted">${esc(cropText(w.crop))}</span><span class="sp"></span><button class="btn sm" data-act="cropwin">Crop and zoom…</button>${w.crop.some(v => v > 0) ? '<button class="btn sm" data-act="cropreset">Whole picture</button>' : ''}</div></div>
   ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${src(w.src)?.ptz && can(1) ? `<button class="btn" data-act="ptz" data-id="${esc(w.src)}">Move this camera</button>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { fresh(); pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
@@ -691,6 +696,10 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   if ($('#pqKey')) $('#pqReset').onclick = () => upd(() => { w.bright = w.contrast = w.sat = w.hue = w.temp = w.sharp = 0; w.gamma = 1; w.key = null; }, `Picture of ${winName(w)} back to normal`);
   $('#pOp').onchange = e => upd(() => w.opacity = +e.target.value, `Opacity of ${winName(w)}: ${e.target.value}%`);
   $('#pAud').onchange = e => upd(() => w.aud = e.target.checked, `Sound ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  $('#pVol').oninput = e => { $('#pVolV').textContent = e.target.value + '%'; };
+  $('#pVol').onchange = e => upd(() => w.vol = +e.target.value, `Sound level of ${winName(w)}: ${e.target.value}%`);
+  $('#pMVol').oninput = e => { $('#pMVolV').textContent = e.target.value + '%'; };
+  $('#pMVol').onchange = async e => { try { await api('PUT', '/api/audio', { volume: +e.target.value }); } catch (err) { fail(err); } };
 }
 const edKeys = () => `<details class="kbd"><summary><b style="color:var(--ink)">Shortcuts</b></summary>Drag to move, corners to resize; <kbd>Shift</kbd> keeps the shape. Windows line up with each other and the displays; hold <kbd>Alt</kbd> to place freely.<br>
   Double-click fits a window to its display, again for the full wall. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
@@ -776,7 +785,9 @@ function addWin(id, col, row) {
   }
   pushHist();
   const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
-  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(id), aud: false, fit: 'stretch', opacity: 100, rotate: 0 };
+  // Shared screens, AirPlay and Miracast come in any shape (phones are tall): keep their shape unless changed.
+  const fit0 = ['share', 'airplay', 'miracast'].includes(src(id)?.type) ? 'fit' : 'stretch';
+  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(id), aud: false, fit: fit0, opacity: 100, rotate: 0 };
   l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
   commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
@@ -1847,7 +1858,7 @@ function renderAudio(v) {
   <div class="two"><div class="panel card"><h3>Wall output</h3>
     <label class="f"><span>Volume <b id="volv">${s.masterVolume}%</b></span><input type="range" id="vol" min="0" max="100" value="${s.masterVolume}"${can(1) ? '' : ' disabled'} style="width:100%;accent-color:var(--acc)"></label>
     <div class="row"><button class="btn${s.masterMute ? ' dan' : ''}" id="mute"${can(1) ? '' : ' disabled'}>${s.masterMute ? 'Unmute the wall' : 'Mute the wall'}</button></div>
-    <label class="f"><span>Plays through</span><select id="aout"${can(1) ? '' : ' disabled'}><option value="">Windows default output</option>${outs.map(o => `<option value="${esc(o.id)}"${o.id === s.audioOut ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+    <label class="f"><span>Plays through</span><select id="aout"${can(1) ? '' : ' disabled'}><option value="">Windows default output</option>${outs.map(o => `<option value="${esc(o.id)}"${o.id === s.audioOut ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label><span class="muted" style="font-size:12.5px">Web pages and wireless shares (phones, laptops) always play through the Windows default output; their level follows the wall volume and each window's level.</span>
     ${D.engine.connected ? '' : '<div class="off-note">The wall engine is not connected, so audio devices are unknown.</div>'}</div>
   <div class="panel card"><h3>Sound from windows on the wall</h3><p class="muted" style="margin:0">${esc(ow?.name || '')}: turn on the windows whose sound should play. Several at once are mixed; give windows a priority to have only the highest one with a picture play, the next taking over if it loses its signal.</p>
     <div class="scroll"><table><tbody>${rows || '<tr><td class="muted">No windows on the wall.</td></tr>'}</tbody></table></div></div></div>
@@ -1867,7 +1878,7 @@ function renderAudio(v) {
     const k = el.dataset.k; w[k] = k === 'audioOut' ? (el.value || null) : +el.value;
     api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: l.wins }, { 'X-Change': encodeURIComponent(`Sound ${({ vol: 'level', audioOut: 'speakers', audioDelay: 'delay', audioPrio: 'priority' })[k]} of ${winName(w)}`) }).catch(fail);
   });
-  $$('[data-ad]').forEach(sel => sel.onchange = () => { const x = src(sel.dataset.ad); api('PUT', '/api/sources/' + x.id, { ...x, audioDevice: sel.value, secret: null }).then(() => toast('Saved')).catch(fail); });
+  $$('[data-ad]').forEach(sel => sel.onchange = () => { const x = src(sel.dataset.ad); api('PUT', '/api/sources/' + x.id, srcBody(x, { audioDevice: sel.value })).then(() => toast('Saved')).catch(fail); });
 }
 
 // ---------- users ----------
