@@ -127,6 +127,8 @@ public class RolloutRunner : BackgroundService
                 var dev = _store.Devices.FirstOrDefault(d => d.Id == t.Device);
                 if (dev == null) { Set(t, "skipped", "The controller was removed."); changed = true; continue; }
                 if (!_fleet.IsOnline(dev.Id)) { if (t.Message != "Offline; it is updated when it comes back.") { t.Message = "Offline; it is updated when it comes back."; changed = true; } continue; }
+                if (dev.Status?["caps"]?.AsArray().Any(x => (string?)x == "update") != true)
+                { Set(t, "failed", "This controller runs a version before 1.4, which cannot be updated from here. Install 1.4 on it once with the installer."); changed = true; continue; }
                 var cur = Installed(dev);
                 if (cur == r.Version) { Set(t, "done", $"Already on {r.Version}.", 100); changed = true; continue; }
                 slots--;

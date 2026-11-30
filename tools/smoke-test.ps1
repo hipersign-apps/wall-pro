@@ -615,6 +615,14 @@ $r = Invoke-RestMethod -Method Post "$base/api/fleet/$($d.id)/cmd" -ContentType 
 $r = Invoke-RestMethod -Method Post "$base/api/fleet/$($d.id)/cmd" -ContentType 'application/json' -WebSession $s -Body '{"cmd":"recall","id":"L-ident"}'; Write-Host ("remote recall: " + $r.text)
 Invoke-WebRequest "$base/api/fleet/$($d.id)/thumb" -WebSession $s -OutFile wall-snapshot-11-central-thumb.jpg -ErrorAction SilentlyContinue
 Write-Host ("usage CSV: " + ((Invoke-WebRequest "$base/api/fleet/usage?days=7&format=csv" -WebSession $s).Content -split "`n")[0])
+Write-Host "=== 1.4: the controller's console through the central console (port 8090)"
+$ru = (Invoke-RestMethod -Method Post "$base/api/fleet/$($d.id)/remote" -WebSession $s).url
+$rs = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$page = Invoke-WebRequest $ru -WebSession $rs
+$rst = Invoke-RestMethod 'http://127.0.0.1:8090/api/state' -WebSession $rs
+$t0 = Get-Date; $js = Invoke-WebRequest 'http://127.0.0.1:8090/app.js' -WebSession $rs; $ms = [int]((Get-Date) - $t0).TotalMilliseconds
+Write-Host ("remote console: page {0}, signed in as {1} ({2}), app.js {3} KB in {4} ms" -f $page.StatusCode, $rst.me.name, $rst.me.kind, [int]($js.RawContentLength / 1024), $ms)
+if ($rst.me.kind -ne 'central') { throw "The remote console did not sign in through the central console." }
 Invoke-RestMethod -Method Post "$base/api/central/leave" -WebSession $s | Out-Null
 Invoke-RestMethod -Method Delete "$base/api/fleet/$($d.id)" -WebSession $s | Out-Null
 if (-not $d.online) { throw "The controller did not come online on the central console." }

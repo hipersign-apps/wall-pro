@@ -41,6 +41,9 @@ else
     builder.WebHost.ConfigureKestrel(k =>
     {
         k.ListenAnyIP(httpPort);
+        // 1.4: remote-console port of a central console (controllers' consoles, through their own connection).
+        RemoteConsole.Port = int.TryParse(cfg["RemotePort"], out var rp) ? rp : 8090;
+        if (RemoteConsole.Port > 0) k.ListenAnyIP(RemoteConsole.Port);
         // 1.1: the certificate can be swapped while running (Security → own certificate).
         if (cert != null) k.ListenAnyIP(httpsPort, l => l.UseHttps(o => o.ServerCertificateSelector = (_, _) => Certs.Current));
     });
@@ -92,6 +95,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
+builder.Services.AddSingleton<RemoteConsole>();
 builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
@@ -163,6 +167,9 @@ if (!recovery)
     });
 
 app.UseWebSockets();
+// 1.4: everything on the remote-console port goes to a controller's console.
+var remote = app.Services.GetRequiredService<RemoteConsole>();
+app.Use(async (c, next) => { if (RemoteConsole.Port > 0 && c.Connection.LocalPort == RemoteConsole.Port) await remote.Handle(c); else await next(); });
 // 1.2 QA: a request in the wrong shape (an array instead of an object, a number instead of text, a missing field)
 // is the caller's mistake: answer 400 with a plain message, never a bare 500. Real faults are logged.
 app.Use(async (ctx, next) =>
@@ -267,7 +274,7 @@ object EngineView() => new
 object MeView(Actor a)
 {
     var u = store.Users.FirstOrDefault(x => x.Id == a.Id);
-    return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? "api", totpOn = u?.TotpOn ?? false,
+    return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? (a.Id == "central" ? "central" : "api"), totpOn = u?.TotpOn ?? false,
         setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>(), idleMinutes = store.Settings.IdleMinutes,
         pwRules = new { min = Math.Clamp(store.Settings.PwMinLen, 8, 64), mix = store.Settings.PwMix, symbol = store.Settings.PwSymbol } };
 }
@@ -1230,6 +1237,17 @@ app.MapPost("/api/fleet/codes", (HttpContext c, JsonElement b, Fleet fleet) =>
     var (code, exp) = fleet.NewCode(Clean(Str(b, "site"), 60), a);
     var lan = Room.LanAddresses().FirstOrDefault() ?? Environment.MachineName;
     return Results.Ok(new { code, expires = exp.ToString("o"), address = Room.HttpsPort > 0 ? $"https://{lan}:{Room.HttpsPort}" : $"http://{lan}:{EngineLink.HttpPort}" });
+});
+// ---------- 1.4: a controller's console through the central console ----------
+app.MapPost("/api/fleet/{id}/remote", (HttpContext c, string id, Fleet fleet, RemoteConsole rc) =>
+{
+    var a = Who(c); if (a == null || a.Level < 2) return Deny(a);
+    var d = store.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound();
+    if (!fleet.IsOnline(id)) return Bad($"{d.Name} is offline.");
+    if (d.Status?["caps"]?.AsArray().Any(x => (string?)x == "tunnel") != true) return Bad($"{d.Name} runs a version before 1.4. Update it first (Sites → Updates), or open its console on its own network.");
+    if (RemoteConsole.Port <= 0) return Bad("The remote-console port is switched off on this server.");
+    var host = c.Request.Host.Host;
+    return Results.Ok(new { url = $"http://{(host.Contains(':') ? "[" + host + "]" : host)}:{RemoteConsole.Port}/_wallpro_open?t={rc.Open(d, a)}" });
 });
 // ---------- 1.4: update rollouts (central console) ----------
 object RolloutView(Rollout r) => new

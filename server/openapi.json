@@ -2094,6 +2094,43 @@
     }
    }
   },
+  "/api/fleet/{id}/remote": {
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Open a controller's console through the central console",
+    "description": "Returns a one-time `url` (valid 1 minute) on the central console's remote-console port (8090). Opening it signs the browser in to the controller's console as this person (\"name (central console)\") with their role here (Editor or Administrator); every request goes over the controller's own connection to the central console, so nothing needs opening at the site. Needs a 1.4 controller.\n\nNeeds: **Editor (central console)**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/fleet/rollouts": {
    "get": {
     "tags": [

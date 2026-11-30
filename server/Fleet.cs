@@ -69,6 +69,14 @@ public class Fleet
     public static event Action<string, string>? Problem;   // device name, text: feeds the central console's own alerts
     public static event Action<Device, JsonNode?>? Reported;      // 1.4: every status (rollouts follow updates with it)
     public static event Action<Device, JsonNode>? UpdateProgress; // 1.4: a controller's download / install progress
+    public static Func<Device, JsonNode, Task>? TunnelMessage;     // 1.4: remote console traffic (awaited: slows the controller down)
+    public static event Action<string>? WentOffline;
+    /// <summary>1.4: sends a raw message to a connected controller.</summary>
+    public async Task<bool> Send(string id, string json)
+    {
+        if (!_online.TryGetValue(id, out var p)) return false;
+        await p.Relay(json); return true;
+    }
     /// <summary>1.4: adds a line to a controller's events.</summary>
     public void Note(string id, string level, string text) { var d = _store.Devices.FirstOrDefault(x => x.Id == id); if (d != null) AddEvent(d, level, text); }
 
@@ -145,6 +153,9 @@ public class Fleet
                         Save(dev); _store.Touch("fleet");
                         try { Reported?.Invoke(dev, dev.Status); } catch { }
                         break;
+                    case "httpres": case "httpbody": case "wsmsg": case "wsclose":
+                        if (TunnelMessage != null) await TunnelMessage(dev, m!);
+                        break;
                     case "upd":
                         try { UpdateProgress?.Invoke(dev, m!); } catch { }
                         _store.Touch("fleet"); break;
@@ -167,6 +178,7 @@ public class Fleet
             if (_online.TryGetValue(dev.Id, out var cur) && cur == me)
             {
                 _online.TryRemove(dev.Id, out _);
+                try { WentOffline?.Invoke(dev.Id); } catch { }
                 AddEvent(dev, "problem", "Offline");
                 Problem?.Invoke(dev.Name, "Offline");
                 Save(dev, force: true); _store.Touch("fleet");
@@ -341,6 +353,7 @@ public class FleetAgent : BackgroundService
         catch (WebSocketException e) when (e.Message.Contains("401") || e.Message.Contains("403"))
         { throw new InvalidOperationException("The central console no longer knows this controller (it was removed). Join again with a new code."); }
         _ws = ws; Problem = null; ConnectedSince = DateTime.UtcNow; _store.Touch("settings");
+        var tunnel = new TunnelAgent(SendAsync);
         var lan = Room.LanAddresses().FirstOrDefault();
         await SendAsync(new { type = "hello", version = typeof(Store).Assembly.GetName().Version?.ToString(3), name = Environment.MachineName, console = lan == null ? null : $"http://{lan}:{EngineLink.HttpPort}" });
         using var loop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -366,9 +379,10 @@ public class FleetAgent : BackgroundService
                 JsonNode? m; try { m = JsonNode.Parse(msg); } catch { continue; }
                 if ((string?)m?["type"] == "removed") { _store.Log(Central, "Sites", "The central console removed this controller"); S.CentralToken = null; _store.SaveSettings(S); break; }
                 if ((string?)m?["type"] == "cmd") _ = Task.Run(() => Do(m!));
+                else if ((string?)m?["type"] is "http" or "httpin" or "httpcancel" or "wsopen" or "wsmsg" or "wsclose") tunnel.Handle(m!);
             }
         }
-        finally { loop.Cancel(); _ws = null; try { ws.Dispose(); } catch { } }
+        finally { loop.Cancel(); tunnel.Reset(); _ws = null; try { ws.Dispose(); } catch { } }
     }
 
     async Task SendThumb()
@@ -449,6 +463,7 @@ public class FleetAgent : BackgroundService
             },
             licence = new { state = lic.State, edition = lic.Edition, customer = lic.Customer, displays = lic.Displays, expires = lic.Expires, daysLeft = lic.DaysLeft },
             update = UpdateState(),
+            caps = new[] { "update", "tunnel" },   // 1.4: what the central console may ask of this controller
             panels = _store.Panels.Count(p => p.LastSeen > now.AddMinutes(-6)),
             alarms = alarms.Count
         };

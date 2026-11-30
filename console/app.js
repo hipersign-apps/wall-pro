@@ -210,6 +210,7 @@ function renderTop() {
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
   const myMsg = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
   if (myMsg) $('#stats').insertAdjacentHTML('afterbegin', `<button class="stat ${myMsg.style === 'emergency' ? 'bad' : 'warn'}" data-act="wallmsg" title="${esc(myMsg.text)}"><i></i>Message on the wall</button>`);
+  if (D.me?.kind === 'central') $('#stats').insertAdjacentHTML('afterbegin', `<span class="stat" title="You are using this controller's console through the central console."><i style="background:#3e63dd"></i>Via central console</span>`);
   if (D.recovery) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#system" title="The control server started in recovery mode after crashing: the wall is off. Open System to go back a version or restart normally."><i></i>RECOVERY MODE</a>`);
   if (D.recordingNow) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad recstat" href="#recordings" title="Recordings running now"><i></i>REC${D.recordingNow > 1 ? ' ' + D.recordingNow : ''}</a>`);
   if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
@@ -898,6 +899,11 @@ const ACT = {
       $('#updChk').innerHTML = r.ok ? `<p class="tok" style="margin:8px 0 0">All ${r.files} files are as installed (version ${esc(r.version)}).</p>`
         : `<div class="tbad" style="margin-top:8px">${r.problems.length} file${r.problems.length === 1 ? '' : 's'} differ from the installed version${r.version ? ' ' + esc(r.version) : ''}: ${r.problems.slice(0, 12).map(p => `<br><code>${esc(p.path)}</code> ${esc(p.problem)}`).join('')}${r.problems.length > 12 ? '<br>…' : ''}<br>Reinstall this version, or install an update, to repair it.</div>`;
     } catch (e) { $('#updChk').textContent = e.message; }
+  },
+  devremote: async id => {
+    const w = window.open('about:blank', '_blank');   // opened now, so pop-up blockers allow it
+    try { const r = await api('POST', `/api/fleet/${encodeURIComponent(id)}/remote`); if (w) w.location = r.url; else location.href = r.url; }
+    catch (e) { if (w) w.close(); toast(e.message, 'bad'); }
   },
   ronew: name => roNew(name),
   roupdel: async name => { if (!confirm('Remove this package from the central console?')) return; try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
@@ -2289,7 +2295,7 @@ async function devOpen(id) {
         ${row('Walls', (s.walls || []).map(w => `${esc(w.name)}: ${esc(w.layout || '—')}`).join('<br>'))}${row('Room', s.room ? esc(s.room.name) : '')}
         ${row('Licence', lic.state ? `${lic.edition && lic.edition !== lic.state ? esc(lic.edition) + ' · ' : ''}${esc(lic.state)}${lic.customer ? ' · ' + esc(lic.customer) : ''}${lic.daysLeft != null ? ` · ${lic.daysLeft} days left` : ''}` : '')}</dl>
       ${(s.problems || []).length ? `<div class="note warn">${s.problems.map(esc).join('<br>')}</div>` : ''}
-      ${ed && d.online ? `<div class="row wrap">${d.console ? `<a class="btn" href="${esc(d.console)}" target="_blank" rel="noopener">Open its console</a>` : ''}
+      ${ed && d.online ? `<div class="row wrap">${(d.status?.caps || []).includes('tunnel') ? `<button type="button" class="btn pri" data-act="devremote" data-id="${esc(d.id)}" title="Opens through the central console: works from anywhere this console can be reached">Open its console</button>` : ''}${d.console ? `<a class="btn${(d.status?.caps || []).includes('tunnel') ? ' ghost' : ''}" href="${esc(d.console)}" target="_blank" rel="noopener" title="Only works on the controller's own network">${(d.status?.caps || []).includes('tunnel') ? 'On its network' : 'Open its console'}</a>` : ''}
         <select id="ddLay"><option value="">Put a layout on the wall…</option></select>
         <button class="btn" data-dc="screens" data-on="1">Screens on</button><button class="btn" data-dc="screens" data-on="0">Screens off</button>
         <button class="btn" data-dc="endmeeting">End meeting</button><button class="btn" data-dc="restartengine">Restart engine</button></div>

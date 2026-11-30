@@ -231,6 +231,7 @@ public class Auth
     /// <summary>Who is calling: a signed-in user (cookie or bearer token) or a control system with the API key.</summary>
     public Actor? Resolve(HttpContext ctx)
     {
+        if (TunnelAgent.Resolve(ctx) is Actor tunnelled) return tunnelled;   // 1.4: the central console's remote console
         var token = Token(ctx);
         if (token != null && !_carried.IsEmpty && _carried.TryRemove(TokenHash(token), out var carried)) _sessions[token] = carried;
         if (token != null && _sessions.TryGetValue(token, out var s))
