@@ -395,6 +395,10 @@ Invoke-WebRequest "$base/api/sources/$($video.id)/picture?w=160&thumb=1" -WebSes
 Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $true } | ConvertTo-Json) | Out-Null
 
 Write-Host "=== 1.1: web page controls"
+$eng = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine
+Write-Host ("engine before web controls: connected={0} restarts={1}" -f $eng.connected, $eng.restarts)
+for ($i = 0; $i -lt 30 -and -not $eng.connected; $i++) { Start-Sleep 1; $eng = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine }
+if ($eng.restarts -gt 0) { Write-Host "::warning::The wall engine was restarted $($eng.restarts) time(s) during the smoke test" }
 for ($i = 0; $i -lt 20; $i++) { $ws0 = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $web.id }; if ($ws0.state -eq 'playing') { break }; Start-Sleep 1 }
 Start-Sleep -Seconds 3
 Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -OutFile wall-snapshot-15-web-before.jpg
