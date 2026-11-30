@@ -2131,6 +2131,130 @@
     }
    }
   },
+  "/api/fleet/copy": {
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Copy settings from one controller to others",
+    "description": "`from` (controller id), `to` (ids), and what: `signage` (idle screen settings and playlist), `alerts` (alert settings; each controller keeps its own e-mail password), `layouts` (layout ids on the source; a layout with the same name is replaced). Pictures and videos the slides and layouts use are copied too (reused when the target has one with the same name). Done through each controller's own API as this person, so it is checked and logged there. Needs 1.4 controllers.\n\nNeeds: **Administrator (central console)**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "to": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "signage": {
+          "type": "boolean"
+         },
+         "alerts": {
+          "type": "boolean"
+         },
+         "layouts": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "from",
+         "to"
+        ]
+       },
+       "example": {
+        "from": "dev-1",
+        "to": [
+         "dev-2",
+         "dev-3"
+        ],
+        "signage": true,
+        "layouts": [
+         "L1a2b3c"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "Sites"
+    ],
+    "summary": "Copies in progress and recent ones",
+    "description": "Per controller: `state` (waiting, working, done, failed) and `lines` (what was done).\n\nNeeds: **Administrator (central console)**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/sources/{id}/file": {
+   "get": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Download an uploaded video, image or PDF",
+    "description": "The stored file, with range requests.\n\nNeeds: **Editor**.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "the file"
+     }
+    }
+   }
+  },
   "/api/fleet/rollouts": {
    "get": {
     "tags": [

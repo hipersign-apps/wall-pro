@@ -2303,7 +2303,7 @@ async function devOpen(id) {
         <pre class="small" id="ddOut" hidden></pre>` : ''}
       <h3 style="margin:6px 0 0">Recent events</h3>
       <ul class="evl">${r.events.map(e => `<li class="${e.level}"><time>${new Date(e.at).toLocaleString()}</time>${esc(e.text)}</li>`).join('') || '<li class="muted">None</li>'}</ul>
-      ${adm ? `<div class="row"><button class="btn" id="ddEdit">Rename or move</button><button class="btn" id="ddDel">Remove from the console</button></div>` : ''}
+      ${adm ? `<div class="row">${d.online && (d.status?.caps || []).includes('tunnel') ? '<button class="btn" id="ddCopy">Copy to other controllers…</button>' : ''}<button class="btn" id="ddEdit">Rename or move</button><button class="btn" id="ddDel">Remove from the console</button></div>` : ''}
     </div>`, null);
   const out = t => { const o = $('#ddOut'); if (o) { o.hidden = false; o.textContent = t; } };
   const cmd = async (b, label) => { try { const x = await api('POST', `/api/fleet/${encodeURIComponent(id)}/cmd`, b); out(x.text || (x.ok ? 'Done' : 'Failed')); toast(`${d.name}: ${label || x.text || 'done'}`); sitesLoad(); } catch (e) { out(e.message); fail(e); } };
@@ -2319,8 +2319,36 @@ async function devOpen(id) {
   const e1 = $('#ddEdit'); if (e1) e1.onclick = () => modal('Rename or move ' + d.name, `<label class="f"><span>Name</span><input type="text" id="deN" value="${esc(d.name)}" maxlength="60"></label><label class="f"><span>Site</span><input type="text" id="deS" value="${esc(d.site)}" maxlength="60" list="deSites"></label><datalist id="deSites">${[...new Set((FLEET ? FLEET.devices : []).map(x => x.site))].map(s => `<option value="${esc(s)}">`).join('')}</datalist>`,
     async () => { await api('PUT', '/api/fleet/' + encodeURIComponent(id), { name: $('#deN').value, site: $('#deS').value }); sitesLoad(); });
   const e2 = $('#ddDel'); if (e2) e2.onclick = () => modal('Remove ' + d.name + '?', '<p style="margin:0">It stops reporting here and forgets this console; its usage history here is deleted. To add it again, make a new code.</p>', async () => { await api('DELETE', '/api/fleet/' + encodeURIComponent(id)); toast('Removed'); sitesLoad(); }, 'Remove');
+  const e3 = $('#ddCopy'); if (e3) e3.onclick = () => copyModal(d);
   // Fresh picture while the window is open.
   const it = setInterval(() => { const im = $('#ddImg'); if (!im) return clearInterval(it); im.src = `/api/fleet/${encodeURIComponent(id)}/thumb?t=${Date.now()}`; }, 15000);
+}
+// 1.4: copy the idle screen, layouts and alert settings from one controller to others.
+async function copyModal(d) {
+  let lw = []; try { lw = (await api('POST', `/api/fleet/${encodeURIComponent(d.id)}/cmd`, { cmd: 'layouts' })).walls || []; } catch (e) { }
+  const others = (FLEET?.devices || []).filter(x => x.id !== d.id), sites = [...new Set(others.map(x => x.site))].sort();
+  modal(`Copy from ${d.name}`, `
+    <p class="muted" style="margin:0 0 10px">Copied through each controller's own console, as you. Pictures and videos are copied with the slides and layouts that use them; passwords are never copied.</p>
+    <label class="ck"><input type="checkbox" id="cpS">Idle screen: settings and playlist</label>
+    <label class="ck"><input type="checkbox" id="cpA">Alert settings (e-mail, webhook, health limits)</label>
+    <div class="f" style="margin-top:8px"><span>Layouts (a layout with the same name is replaced)</span>
+      <div style="max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px">${lw.map(w => (lw.length > 1 ? `<div class="muted small" style="margin-top:6px">${esc(w.name)}</div>` : '') + (w.layouts || []).map(l => `<label class="ck" style="padding:2px 0"><input type="checkbox" name="cpL" value="${esc(l.id)}">${esc(l.name)}</label>`).join('')).join('') || '<span class="muted small">No layouts.</span>'}</div></div>
+    <div class="f" style="margin-top:8px"><span>Copy to</span>
+      <div style="max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px">${sites.map(s => `<div class="muted small" style="margin-top:6px;font-weight:600">${esc(s)}</div>${others.filter(x => x.site === s).map(x => `<label class="ck" style="padding:2px 0"><input type="checkbox" name="cpT" value="${esc(x.id)}"${x.online ? '' : ' disabled'}>${esc(x.name)}${x.online ? '' : ' <span class="muted small">(offline)</span>'}</label>`).join('')}`).join('') || '<span class="muted small">No other controllers.</span>'}</div></div>`, async () => {
+    const to = $$('input[name=cpT]:checked').map(x => x.value), layouts = $$('input[name=cpL]:checked').map(x => x.value);
+    if (!to.length) throw new Error('Choose the controllers to copy to.');
+    if (!$('#cpS').checked && !$('#cpA').checked && !layouts.length) throw new Error('Choose what to copy.');
+    const j = await api('POST', '/api/fleet/copy', { from: d.id, to, signage: $('#cpS').checked, alerts: $('#cpA').checked, layouts });
+    setTimeout(() => copyWatch(j.id), 50);
+  }, 'Copy');
+}
+async function copyWatch(id) {
+  let j; try { j = (await api('GET', '/api/fleet/copy')).find(x => x.id === id); } catch (e) { return; } if (!j) return;
+  const P = { waiting: ['Waiting', 'off'], working: ['Copying', 'warn'], done: ['Done', ''], failed: ['Failed', 'bad'] };
+  const html = `<p style="margin:0 0 8px">${esc([j.signage ? 'Idle screen' : '', j.layouts.length ? j.layouts.length + ' layout' + (j.layouts.length > 1 ? 's' : '') : '', j.alerts ? 'alert settings' : ''].filter(Boolean).join(', '))} from <b>${esc(j.fromName)}</b>${j.note ? ` · ${esc(j.note)}` : ''}</p>
+    ${j.targets.map(t => `<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(t.name)}</b> <span class="pill ${P[t.state][1]}">${P[t.state][0]}</span>${t.lines.length ? `<div class="muted small">${t.lines.map(esc).join('<br>')}</div>` : ''}</div>`).join('')}`;
+  if (!$('#cpW')) modal('Copying', `<div id="cpW"></div>`, null); $('#cpW').innerHTML = html;
+  if (j.state !== 'done') setTimeout(() => { if ($('#cpW')) copyWatch(id); }, 1500);
 }
 async function usageLoad() {
   const body = $('#stBody'); body.innerHTML = '<span class="muted">Loading…</span>';

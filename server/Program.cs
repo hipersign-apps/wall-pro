@@ -95,7 +95,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
-builder.Services.AddSingleton<RemoteConsole>();
+builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>();
 builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
@@ -1249,6 +1249,36 @@ app.MapPost("/api/fleet/{id}/remote", (HttpContext c, string id, Fleet fleet, Re
     var host = c.Request.Host.Host;
     return Results.Ok(new { url = $"http://{(host.Contains(':') ? "[" + host + "]" : host)}:{RemoteConsole.Port}/_wallpro_open?t={rc.Open(d, a)}" });
 });
+// ---------- 1.4: copy the idle screen, layouts and alert settings from one controller to others ----------
+object CopyView(CopyJob j) => new { j.Id, j.From, j.FromName, j.Signage, j.Alerts, layouts = j.LayoutNames, j.State, j.Note, j.By, created = j.Created.ToString("o"),
+    targets = j.Targets.Select(t => new { t.Device, t.Name, t.State, lines = t.Lines.ToList() }) };
+app.MapPost("/api/fleet/copy", async (HttpContext c, JsonElement b, Fleet fleet, FleetCopy fc) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var from = store.Devices.FirstOrDefault(d => d.Id == Str(b, "from")); if (from == null) return Bad("Choose the controller to copy from.");
+    if (!fleet.IsOnline(from.Id)) return Bad($"{from.Name} is offline.");
+    if (from.Status?["caps"]?.AsArray().Any(x => (string?)x == "tunnel") != true) return Bad($"{from.Name} runs a version before 1.4: update it first.");
+    var ids = b.TryGetProperty("to", out var tv) && tv.ValueKind == JsonValueKind.Array ? tv.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet() : new();
+    var to = store.Devices.Where(d => ids.Contains(d.Id) && d.Id != from.Id).ToList();
+    if (to.Count == 0) return Bad("Choose the controllers to copy to.");
+    bool Bo(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+    var lays = b.TryGetProperty("layouts", out var lv) && lv.ValueKind == JsonValueKind.Array ? lv.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).Distinct().Take(100).ToList() : new();
+    if (!Bo("signage") && !Bo("alerts") && lays.Count == 0) return Bad("Choose what to copy.");
+    var names = new List<string>();
+    if (lays.Count > 0)
+    {   // names for the record, from the controller's own list
+        var r = await fleet.Command(from.Id, new { cmd = "layouts" });
+        var all = r?["walls"]?.AsArray().SelectMany(w => w!["layouts"]?.AsArray() ?? new JsonArray()).ToList() ?? new();
+        names = lays.Select(id => (string?)all.FirstOrDefault(l => (string?)l!["id"] == id)?["name"] ?? id).ToList();
+    }
+    var job = fc.Start(from, to, Bo("signage"), Bo("alerts"), lays, a); job.LayoutNames = names;
+    return Results.Ok(CopyView(job));
+});
+app.MapGet("/api/fleet/copy", (HttpContext c, FleetCopy fc) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    return Results.Ok(fc.Jobs.Values.OrderByDescending(j => j.Created).Take(20).Select(CopyView));
+});
 // ---------- 1.4: update rollouts (central console) ----------
 object RolloutView(Rollout r) => new
 {
@@ -1827,18 +1857,21 @@ app.MapPost("/api/import", (HttpContext c, JsonElement b) =>
         var wallId = Str(b, "wallId"); wallId = string.IsNullOrEmpty(wallId) || wallId == "main" || !store.ExtraWalls.Any(x => x.Id == wallId) ? null : wallId;
         if (!a.CanWall(wallId)) return NoRight("wall");
         var name = Clean(l.Name, 80); if (name.Length == 0) name = "Imported layout";
-        var baseName = name; for (int i = 2; store.Layouts.Any(x => x.Name == name && x.WallId == wallId); i++) name = $"{baseName} ({i})";
+        // 1.4: copies from the central console replace a layout of the same name (unless it is locked) instead of adding "(2)".
+        var replace = b.TryGetProperty("replace", out var rp) && rp.ValueKind == JsonValueKind.True ? store.Layouts.FirstOrDefault(x => x.Name == name && x.WallId == wallId && !x.Locked) : null;
+        if (replace != null && !a.CanLayout(replace.Id)) replace = null;
+        var baseName = name; if (replace == null) for (int i = 2; store.Layouts.Any(x => x.Name == name && x.WallId == wallId); i++) name = $"{baseName} ({i})";
         var wins = l.Wins.Where(w => map.ContainsKey(w.Src) && a.CanSource(map[w.Src])).ToList();
         foreach (var w in wins) { w.Src = map[w.Src]; w.Id = Store.NewId("w"); }
-        var nl = new Layout { Id = Store.NewId("L"), WallId = wallId, Name = name, Desc = Clean(l.Desc, 200), Bg = l.Bg ?? "", BgImage = l.BgImage != null ? map.GetValueOrDefault(l.BgImage) : null, Folder = CleanFolder(l.Folder) ?? "", Wins = wins };
+        var nl = new Layout { Id = replace?.Id ?? Store.NewId("L"), WallId = wallId, Name = name, Desc = Clean(l.Desc, 200), Bg = l.Bg ?? "", BgImage = l.BgImage != null ? map.GetValueOrDefault(l.BgImage) : null, Folder = CleanFolder(l.Folder) ?? "", Wins = wins };
         NormLayoutBg(nl);
         // A layout made for a wall of another size is scaled to this one.
         var w0 = store.WallOf(nl); double fx = 1, fy = 1;
         if (b.TryGetProperty("wall", out var wj) && wj.TryGetProperty("cols", out var co) && wj.TryGetProperty("dw", out var dw) && wj.TryGetProperty("rows", out var ro) && wj.TryGetProperty("dh", out var dh))
         { var ow = co.GetDouble() * dw.GetDouble(); var oh = ro.GetDouble() * dh.GetDouble(); if (ow > 0 && oh > 0) { fx = w0.Cols * w0.Dw / ow; fy = w0.Rows * w0.Dh / oh; } }
         foreach (var w in nl.Wins) { w.X *= fx; w.W *= fx; w.Y *= fy; w.H *= fy; Norm(w, w0); }
-        store.SaveLayout(nl); Grant(a, layout: nl.Id);
-        layout = new { nl.Id, nl.Name, windows = nl.Wins.Count, left = l.Wins.Count - nl.Wins.Count };
+        store.SaveLayout(nl); if (replace == null) Grant(a, layout: nl.Id);
+        layout = new { nl.Id, nl.Name, windows = nl.Wins.Count, left = l.Wins.Count - nl.Wins.Count, replaced = replace != null };
     }
     store.Log(a, "Import", $"Imported {(layout != null ? "a layout and " : "")}{added.Count} new source{(added.Count == 1 ? "" : "s")}" + (skipped.Count > 0 ? $"; left out {string.Join(", ", skipped.Take(5))}" : ""));
     return Results.Ok(new { layout, added, reused, skipped });
@@ -1979,6 +2012,15 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
     foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(id)).ToList()) { cy.Items.Remove(id); store.SaveSource(cy); }
     return Results.Ok(new { ok = true });
+});
+// 1.4: the stored file of an uploaded video, image or PDF (editors), e.g. for copying it to other controllers.
+app.MapGet("/api/sources/{id}/file", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document);
+    if (s == null || !a.CanSource(s.Id)) return Results.NotFound();
+    var path = Path.Combine(store.MediaDir, Path.GetFileName(s.Addr));
+    return File.Exists(path) ? Results.File(path, "application/octet-stream", s.Name + Path.GetExtension(path), enableRangeProcessing: true) : Results.NotFound();
 });
 app.MapPost("/api/media", async (HttpContext c) =>
 {

@@ -125,6 +125,50 @@ public class RemoteConsole
         finally { _streams.TryRemove(sid, out _); }
     }
 
+    /// <summary>
+    /// 1.4: the central console itself calls a controller's API through the tunnel, as <paramref name="who"/>.
+    /// The answer's body goes to <paramref name="sink"/>. Returns the HTTP status, or 0 with an error.
+    /// </summary>
+    public async Task<(int status, string? error)> Call(string device, string method, string path, Actor who, System.IO.Stream? body, string? contentType, System.IO.Stream sink, CancellationToken ct = default)
+    {
+        var sid = Rand(); var st = new Stream { Device = device }; _streams[sid] = st;
+        try
+        {
+            var hdr = new JsonObject { ["Accept"] = "application/json, */*" };
+            if (contentType != null) hdr["Content-Type"] = contentType;
+            var head = new JsonObject { ["type"] = "http", ["sid"] = sid, ["method"] = method, ["path"] = path, ["headers"] = hdr, ["user"] = who.Name, ["role"] = who.Level >= 3 ? Roles.Admin : Roles.Editor, ["body"] = body != null };
+            if (!await _fleet.Send(device, head.ToJsonString())) return (0, "The controller is offline.");
+            if (body != null)
+            {
+                var buf = new byte[Piece]; int n;
+                while ((n = await ReadFull(body, buf, ct)) > 0)
+                    if (!await _fleet.Send(device, new JsonObject { ["type"] = "httpin", ["sid"] = sid, ["data"] = Convert.ToBase64String(buf, 0, n) }.ToJsonString())) return (0, "The controller went offline.");
+                await _fleet.Send(device, new JsonObject { ["type"] = "httpin", ["sid"] = sid, ["end"] = true }.ToJsonString());
+            }
+            var done = await Task.WhenAny(st.Head.Task, Task.Delay(120000, ct));
+            if (done != st.Head.Task) return (0, "The controller did not answer.");
+            var res = st.Head.Task.Result;
+            if ((string?)res["error"] is string err) return (0, err);
+            await foreach (var (data, end) in st.Body.Reader.ReadAllAsync(ct))
+            {
+                if (data.Length > 0) await sink.WriteAsync(data, ct);
+                if (end) break;
+            }
+            return ((int?)res["status"] ?? 0, null);
+        }
+        catch (Exception e) { return (0, e.Message); }
+        finally { _streams.TryRemove(sid, out _); }
+    }
+    /// <summary>A JSON call through the tunnel.</summary>
+    public async Task<(int status, JsonNode? json, string? error)> Json(string device, string method, string path, Actor who, object? body = null, CancellationToken ct = default)
+    {
+        using var ms = new MemoryStream();
+        using var bs = body == null ? null : new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body, WallPro.Json.Opts));
+        var (st, err) = await Call(device, method, path, who, bs, body == null ? null : "application/json", ms, ct);
+        JsonNode? j = null; try { if (ms.Length > 0) j = JsonNode.Parse(ms.ToArray()); } catch { }
+        return (st, j, err ?? (st is >= 200 and < 300 ? null : (string?)j?["error"] ?? $"The controller answered {st}."));
+    }
+
     static async Task<int> ReadFull(System.IO.Stream src, byte[] buf, CancellationToken ct)
     {
         int got = 0, n;
