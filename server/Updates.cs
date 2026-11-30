@@ -219,7 +219,7 @@ public static class Updates
         {
             StopWall(waitForServerSec: 60);
             Directory.CreateDirectory(backup);
-            using var z = ZipFile.OpenRead(own);
+            using (var z = ZipFile.OpenRead(own))   // closed before the package is deleted (Windows keeps open files)
             foreach (var f in m.Files.Append(new FileEntry { Path = "manifest.json" }).Append(new FileEntry { Path = "manifest.sig" }))
             {
                 var dest = Path.Combine(AppDir, f.Path.Replace('/', Path.DirectorySeparatorChar));
@@ -240,7 +240,7 @@ public static class Updates
                 File.WriteAllText(Path.Combine(backup, "undo.json"), JsonSerializer.Serialize(undo, Opts));   // kept current, so a crash can be undone
             }
             File.WriteAllText(Path.Combine(backup, "undo.json"), JsonSerializer.Serialize(undo, Opts));
-            File.Delete(own);
+            try { File.Delete(own); } catch (Exception ex) { Log("Could not remove the installed package: " + ex.Message); }
             WriteStatus(new Status { State = "started", From = from, To = m.Version, Backup = Path.GetFileName(backup), Deadline = DateTime.UtcNow.AddSeconds(HealthSec),
                                      Message = $"{undo.Replaced.Count + undo.Added.Count} files installed; waiting for the new version to start" });
             Log($"Update {from} → {m.Version}: {undo.Replaced.Count} files replaced, {undo.Added.Count} added; waiting {HealthSec} s for it to report healthy");

@@ -86,7 +86,7 @@ try {
   Check (@($u.backups).Count -eq 1) "backup kept for going back"
   $eng = (Api GET /api/state).r.engine; Check ($eng.connected) "wall engine running after the update"
   # 2. installation check
-  Add-Content "$app\console\app.css" "/* tampered */"; Remove-Item "$app\console\new-in-092.txt"
+  Add-Content "$app\console\app.css" "/* tampered */"; Remove-Item "$app\console\new-in-092.txt" -ErrorAction SilentlyContinue
   $c = (Api GET /api/updates/check).r
   Check ((-not $c.ok) -and (@($c.problems | Where-Object { $_.path -eq 'console/app.css' -and $_.problem -eq 'changed' }).Count -eq 1) -and (@($c.problems | Where-Object { $_.path -eq 'console/new-in-092.txt' -and $_.problem -eq 'missing' }).Count -eq 1)) "installation check finds a changed and a missing file"
   Set-Content "$app\console\new-in-092.txt" "added in 0.9.2"
