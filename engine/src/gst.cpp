@@ -576,7 +576,7 @@ bool encoderWorks(const EncChoice& e) {
     Api& a = api();
     bool ok = false;
     if (a.factory_find(e.element)) {
-        std::string desc = "videotestsrc num-buffers=10 ! video/x-raw,width=640,height=360,framerate=25/1 ! videoconvert ! " +
+        std::string desc = "videotestsrc num-buffers=10 ! video/x-raw,width=640,height=360,framerate=25/1 ! videoconvert ! video/x-raw,format=NV12 ! " +
                            std::string(e.element) + " " + e.props + " ! h264parse ! fakesink";
         GError* err = nullptr;
         GstElement* p = a.parse_launch(desc.c_str(), &err);
@@ -643,12 +643,18 @@ public:
         Api& a = api();
         if (!a.ok) { error = "GStreamer is not available: " + a.why; return false; }
         w_ = w & ~1; h_ = h & ~1;
+        // Players (browsers, Windows Media Player, phones, most VLC setups) need 4:2:0 colour and at most 4K. Without the
+        // NV12 step videoconvert hands the encoder full-colour 4:4:4 (High 4:4:4 profile), which they cannot play.
+        int ow = w_, oh = h_;
+        if (ow > 3840 || oh > 2160) { double k = std::min(3840.0 / ow, 2160.0 / oh); ow = int(ow * k) & ~1; oh = int(oh * k) & ~1; }
+        const std::string out = " ! videoconvert ! videoscale ! video/x-raw,format=NV12,width=" + std::to_string(ow) + ",height=" + std::to_string(oh) + ",pixel-aspect-ratio=1/1";
+        if (ow != w_) logLine("Recording at " + std::to_string(ow) + "x" + std::to_string(oh) + " (the wall is " + std::to_string(w_) + "x" + std::to_string(h_) + "; players need 4K or less)");
         for (const EncChoice& e : encoderList(fps, kbps)) {
             if (!encoderWorks(e)) continue;
             const std::string desc =
                 "appsrc name=src is-live=true do-timestamp=true format=time block=false max-bytes=" + std::to_string(size_t(w_) * h_ * 4 * 6) +
                 " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
-                " ! queue max-size-buffers=8 leaky=downstream ! videoconvert ! " + e.element + " " + e.props +
+                " ! queue max-size-buffers=8 leaky=downstream" + out + " ! " + e.element + " " + e.props +
                 " ! h264parse ! splitmuxsink name=mux muxer-factory=mp4mux send-keyframe-requests=true max-size-time=" +
                 std::to_string(uint64_t(std::max(10, segSec)) * 1000000000ull) + " location=" + quote(fwd(narrow(pattern))) + soundTail;
             GError* err = nullptr;
@@ -714,11 +720,14 @@ public:
         if (!pipe_) return;
         Api& a = api();
         a.appsrc_eos(src_);
-        // Wait for the last piece to be closed properly (the MP4 index is written at the end).
-        for (int i = 0; i < 100; ++i) {
+        // Wait for the last piece to be closed properly (the MP4 index is written at the end): a hardware encoder still
+        // holding frames can take a while, and stopping early leaves a file no player can open.
+        bool eos = false;
+        for (int i = 0; i < 300 && !eos; ++i) {
             if (GstMessage* m = a.bus_pop(bus_, 0, GST_MESSAGE_ERROR)) { a.mini_unref(m); break; }
-            if (GstMessage* m = a.bus_pop(bus_, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); break; }
+            if (GstMessage* m = a.bus_pop(bus_, 100'000'000ull, GST_MESSAGE_EOS)) { a.mini_unref(m); eos = true; }
         }
+        if (!eos) logLine("Recording: the last piece was not closed in time; it may not play");
         a.set_state(pipe_, GST_STATE_NULL);
         a.object_unref(src_); a.object_unref(bus_); a.object_unref(pipe_);
         pipe_ = src_ = bus_ = nullptr;

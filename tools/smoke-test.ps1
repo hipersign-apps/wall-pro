@@ -395,6 +395,8 @@ Invoke-WebRequest "$base/api/sources/$($video.id)/picture?w=160&thumb=1" -WebSes
 Invoke-RestMethod -Method Put "$base/api/sources/$($video.id)" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Sample video'; type = 'media'; addr = $video.addr; loop = $true } | ConvertTo-Json) | Out-Null
 
 Write-Host "=== 1.1: web page controls"
+for ($i = 0; $i -lt 20; $i++) { $ws0 = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $web.id }; if ($ws0.state -eq 'playing') { break }; Start-Sleep 1 }
+Start-Sleep -Seconds 3
 Invoke-WebRequest "$base/api/sources/$($web.id)/picture?w=640" -WebSession $s -OutFile wall-snapshot-15-web-before.jpg
 foreach ($b in @(@{ action = 'zoom'; zoom = 200 }, @{ action = 'scroll'; dy = 300 }, @{ action = 'pause' }, @{ action = 'hard' })) {
   $r = Invoke-RestMethod -Method Post "$base/api/sources/$($web.id)/web" -ContentType 'application/json' -WebSession $s -Body ($b | ConvertTo-Json); Write-Host "web $($b.action): $($r.ok)"
@@ -561,8 +563,10 @@ foreach ($r in @($recW, $recR, $recS)) {
   $text = [Text.Encoding]::ASCII.GetString($bytes)
   $closed = $text.Contains('moov')
   $dur = if ($disc) { ((& $disc.FullName $path 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Duration' } | Select-Object -First 1) } else { 'no gst-discoverer' }
-  Write-Host ("{0}: {1} frames, {2} bytes, closed={3}, state={4}, {5}" -f $r.name, $x.frames, $bytes.Length, $closed, $x.state, ("$dur").Trim())
-  if (-not $closed -or $bytes.Length -lt 20000 -or $x.frames -lt 50) { $recOk = $false }
+  # H.264 profile from the avcC box: 66 Baseline, 77 Main, 100 High play everywhere; 244 (High 4:4:4) does not.
+  $ai = $text.IndexOf('avcC'); $prof = if ($ai -gt 0) { [int]$bytes[$ai + 5] } else { -1 }
+  Write-Host ("{0}: {1} frames, {2} bytes, closed={3}, state={4}, H.264 profile {5}, {6}" -f $r.name, $x.frames, $bytes.Length, $closed, $x.state, $prof, ("$dur").Trim())
+  if (-not $closed -or $bytes.Length -lt 20000 -or $x.frames -lt 50 -or $prof -notin 66, 77, 100) { $recOk = $false }
 }
 Write-Host ("sound: " + (($list.recordings | Where-Object { $_.id -in @($recW.id, $recR.id, $recS.id) } | ForEach-Object { "{0} asked={1} recorded={2}" -f $_.name, $_.sound, $_.hasSound }) -join '; '))
 # 1.3 step 3: one MP4 of the whole region recording, one of 2 s to 6 s, and a part of the wall recording as a video source.

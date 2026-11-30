@@ -94,6 +94,11 @@ async def main():
             if pres and vid and vid[0] and vid[1] > 0 and vid[3] > 2:
                 ok = True
                 print(f'PASS: {pres[0]["name"]} on screen {pres[0]["slot"]}, room screen playing {vid[1]}x{vid[2]}', flush=True)
+                # The phone's sound comes as an audio track in the same stream (its level needs real sound: the emulator has none).
+                await asyncio.sleep(3)
+                au = await rx.evaluate("""(async()=>{const v=document.getElementById('v');const s=v&&v.srcObject;if(!s)return null;
+                  const a=s.getAudioTracks();return {tracks:a.length,state:a.map(t=>t.readyState),muted:v.muted}})()""")
+                print(f'{"PASS" if au and au["tracks"] > 0 else "FAIL"}: phone sound track on the room screen: {au}', flush=True)
                 break
         await rx.screenshot(path='e2e-room-screen.png')
         with open('e2e-phone.png', 'wb') as f:
@@ -135,7 +140,7 @@ async def main():
             with open('e2e-phone-after-stop.png', 'wb') as f:
                 f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
         await b.close()
-    print(adb('logcat', '-d', '-t', '300', '-s', 'org.webrtc.Logging:W', 'AndroidRuntime:E', 'ShareService:*')[-6000:], flush=True)
+    print(adb('logcat', '-d', '-t', '300', '-s', 'org.webrtc.Logging:W', 'AndroidRuntime:E', 'ShareService:*', 'HipersignShare:*')[-6000:], flush=True)
     srv.terminate()
     if not ok:
         raise SystemExit('FAIL: the phone did not reach the room screen')

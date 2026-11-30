@@ -35,6 +35,8 @@ import org.webrtc.RtpReceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.net.URLEncoder
@@ -71,6 +73,9 @@ class ShareService : Service() {
     private var helper: SurfaceTextureHelper? = null
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
+    private var sound: PlaybackAudio? = null
+    private var soundSource: AudioSource? = null
+    private var soundTrack: AudioTrack? = null
     private var pc: PeerConnection? = null
     private var ws: WebSocket? = null
     private var host = ""
@@ -102,9 +107,13 @@ class ShareService : Service() {
         try {
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext).createInitializationOptions())
             val e = EglBase.create(); egl = e
+            // The phone's sound goes with the screen (Android 10 and later, with the sound permission).
+            val pa = if (PlaybackAudio.possible(this)) PlaybackAudio(applicationContext) { capturer?.projection } else null
+            sound = pa
             factory = PeerConnectionFactory.builder()
                 .setVideoEncoderFactory(DefaultVideoEncoderFactory(e.eglBaseContext, true, true))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(e.eglBaseContext))
+                .apply { if (pa != null) setAudioDeviceModule(pa.create()) }
                 .createPeerConnectionFactory()
             val cap = ScreenCapture(data,
                 onStopped = { work.post { if (!ended) finish(ShareState.Phase.IDLE, "Screen sharing was stopped on the phone.") } },
@@ -116,6 +125,15 @@ class ShareService : Service() {
             val (w, h) = captureSize(); lastSize = Pair(w, h)
             cap.startCapture(w, h, 30)
             track = factory!!.createVideoTrack("screen", src)
+            if (pa != null) {
+                // Music and film sound, not a voice call: no echo cancelling, gain control or noise filtering.
+                val mc = MediaConstraints().apply {
+                    for (k in listOf("googEchoCancellation", "googAutoGainControl", "googNoiseSuppression", "googHighpassFilter", "googTypingNoiseDetection"))
+                        mandatory.add(MediaConstraints.KeyValuePair(k, "false"))
+                }
+                val asrc = factory!!.createAudioSource(mc); soundSource = asrc
+                soundTrack = factory!!.createAudioTrack("sound", asrc)
+            }
         } catch (t: Throwable) {
             finish(ShareState.Phase.ERROR, "Could not capture the screen: ${t.message}")
             return
@@ -180,6 +198,7 @@ class ShareService : Service() {
         }) ?: return
         pc = p
         val sender = p.addTrack(track, listOf("screen"))
+        soundTrack?.let { p.addTrack(it, listOf("screen")) }   // same stream: the wall plays it with the picture
         try {
             val params = sender.parameters
             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
@@ -254,12 +273,17 @@ class ShareService : Service() {
         capturer = null
         try { track?.dispose() } catch (_: Exception) {}
         track = null
+        try { soundTrack?.dispose() } catch (_: Exception) {}
+        soundTrack = null
+        try { soundSource?.dispose() } catch (_: Exception) {}
+        soundSource = null
         try { source?.dispose() } catch (_: Exception) {}
         source = null
         try { helper?.dispose() } catch (_: Exception) {}
         helper = null
         try { factory?.dispose() } catch (_: Exception) {}
         factory = null
+        sound?.release(); sound = null
         try { egl?.release() } catch (_: Exception) {}
         egl = null
     }
@@ -283,7 +307,9 @@ class ShareService : Service() {
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
             .build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        // With the sound permission the service also records (the phone's playback): Android 14 wants it declared.
+        val mic = Build.VERSION.SDK_INT >= 30 && PlaybackAudio.possible(this)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
         else startForeground(NOTE_ID, n)
     }
 

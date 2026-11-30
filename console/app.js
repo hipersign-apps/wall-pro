@@ -352,12 +352,36 @@ function thumbTile(s, big) {
   const u = U.thumbs !== false && THUMBS[s.id];
   return `<span class="tile lt${big ? ' xl' : ''}${u ? ' has' : ''}" data-th="${esc(s.id)}" style="background:${TCOL[s.type]}"${big ? ' title="Click for a bigger live picture"' : ''}>${u ? `<img src="${u}" alt="">` : ''}<b>${TSHORT[s.type]}</b></span>`;
 }
+// The zoom a web page is shown at now: what was just asked for (for a few seconds), otherwise what the wall reports
+// in the source's status ("· zoom 125%"), otherwise its saved zoom.
+const WZ = {};
+const ZSTEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400];
+function webZoom(s) {
+  const w = WZ[s.id]; if (w && Date.now() - w.at < 6000) return w.z;
+  const m = /zoom (\d+)%/.exec(s.fmt || ''); return m ? +m[1] : (s.zoom || 100);
+}
+function wzSel(s) {
+  const z = webZoom(s), saved = s.zoom || 100, list = [...new Set([...ZSTEPS, z, saved])].sort((a, b) => a - b);
+  return `<select class="wzsel" data-wz="${esc(s.id)}" title="Zoom of the page on the wall (saved: ${saved} %)" aria-label="Zoom">${list.map(v => `<option value="${v}"${v === z ? ' selected' : ''}>${v} %${v === saved ? ' (saved)' : ''}</option>`).join('')}</select>`;
+}
+function wzShow(id, z) {
+  WZ[id] = { z, at: Date.now() };
+  const s = src(id); if (!s) return;
+  $$(`select[data-wz="${CSS.escape(id)}"]`).forEach(el => { el.outerHTML = wzSel(s); });
+}
+// Keep the shown zoom in step with the wall (another person, Telnet or a schedule may change it).
+setInterval(() => $$('select[data-wz]').forEach(el => { if (document.activeElement === el) return; const s = src(el.dataset.wz); if (s && +el.value !== webZoom(s)) el.outerHTML = wzSel(s); }), 1500);
+document.addEventListener('change', async e => {
+  const el = e.target.closest('select[data-wz]'); if (!el) return;
+  const id = el.dataset.wz, z = +el.value, s = src(id);
+  try { await api('POST', `/api/sources/${encodeURIComponent(id)}/web`, { action: 'zoom', zoom: z }); wzShow(id, z); toast(`${s ? s.name : 'Web page'}: zoom ${z} %`); } catch (err) { fail(err); }
+});
 // 1.1 web page controls: the same row in the source preview, the bigger preview and a window's settings.
 function webCtl(s) {
   if (s.type !== 'web' || !can(1)) return '';
-  const b = (a, t, l) => `<button class="btn sm" data-web="${a}" data-id="${esc(s.id)}" title="${t}" aria-label="${t}">${l}</button>`;
+  const b = (a, t, l) => `<button type="button" class="btn sm" data-web="${a}" data-id="${esc(s.id)}" title="${t}" aria-label="${t}">${l}</button>`;
   return `<div class="wctl"><div class="row vctl">${b('reload', 'Refresh', '⟳')}${b('hard', 'Hard refresh (clears the cache)', '⟳!')}${b('home', 'Back to its own address', '⌂')}${b('back', 'Back', '←')}${b('forward', 'Forward', '→')}</div>
-  <div class="row vctl">${b('zoomout', 'Zoom out', '−')}${b('zoomreset', 'Reset zoom', '100%')}${b('zoomin', 'Zoom in', '+')}${s.reload ? '<i class="vsep"></i>' + b('pause', 'Pause auto-refresh', '❚❚') + b('resume', 'Resume auto-refresh', '▶') : ''}</div>
+  <div class="row vctl">${b('zoomout', 'Zoom out (10 %)', '−')}${wzSel(s)}${b('zoomin', 'Zoom in (10 %)', '+')}${s.reload ? '<i class="vsep"></i>' + b('pause', 'Pause auto-refresh', '❚❚') + b('resume', 'Resume auto-refresh', '▶') : ''}</div>
   <div class="row vctl">${b('top', 'Scroll to the top', '⤒')}${b('up', 'Scroll up', '↑')}${b('down', 'Scroll down', '↓')}${b('bottom', 'Scroll to the bottom', '⤓')}${b('open', 'Show another address for now', 'Open…')}</div></div>`;
 }
 document.addEventListener('click', async e => {
@@ -367,6 +391,11 @@ document.addEventListener('click', async e => {
   if (a === 'up' || a === 'down') return send({ action: 'scroll', dy: (a === 'up' ? -1 : 1) * Math.round((s?.height || 1080) * 0.8) }, a === 'up' ? 'scrolled up' : 'scrolled down');
   if (a === 'open') return modal('Show another address', `<p class="muted" style="margin:0 0 8px">Shown in this source until Home, a refresh of the saved address, or the next time the source starts. The saved address does not change.</p><label class="f"><span>Address</span><input type="url" id="wOpen" placeholder="https://" value="${esc(s?.addr || '')}"></label>`,
     async () => { await api('POST', `/api/sources/${encodeURIComponent(id)}/web`, { action: 'open', url: $('#wOpen').value.trim() }); toast('Showing the new address'); }, 'Show');
+  if (a === 'zoomin' || a === 'zoomout') {
+    const z = Math.max(25, Math.min(400, webZoom(s || { id }) + (a === 'zoomin' ? 10 : -10)));
+    try { await api('POST', `/api/sources/${encodeURIComponent(id)}/web`, { action: 'zoom', zoom: z }); wzShow(id, z); toast(`${s ? s.name : 'Web page'}: zoom ${z} %`); } catch (err) { fail(err); }
+    return;
+  }
   send({ action: a }, v.getAttribute('aria-label').toLowerCase());
 });
 // Wall page: the source list; Sources page: the table. Only tiles that are on screen are refreshed.
@@ -374,7 +403,7 @@ document.addEventListener('click', async e => {
 function bigPreview(id) {
   const s = D.sources.find(x => x.id === id); if (!s) return;
   modal(s.name, `<div class="pvpic big"><img id="bpImg" alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
-    <div class="row"><span class="muted small">${esc(s.typeLabel)}${s.fmt ? ' · ' + esc(s.fmt) : ''}</span><span class="sp"></span>${s.type === 'media' && can(1) ? `<button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button>` : ''}</div>${webCtl(s)}`, null);
+    <div class="row"><span class="muted small">${esc(s.typeLabel)}${s.fmt ? ' · ' + esc(s.fmt) : ''}</span><span class="sp"></span>${s.type === 'media' && can(1) ? `<button type="button" class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button type="button" class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button type="button" class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button>` : ''}</div>${webCtl(s)}`, null);
   let busy = false;
   const tick = async () => {
     const im = $('#bpImg'); if (!im) return clearInterval(it); if (busy || document.hidden) return; busy = true;
@@ -483,7 +512,7 @@ function renderPv() {
   const keep = $('#pvImg') && $('#pvImg').dataset.id === s.id ? $('#pvImg').dataset.u : (THUMBS[s.id] || '');
   $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
     <div class="pvpic${keep ? ' has' : ''}"><img id="pvImg" data-id="${esc(s.id)}"${keep ? ` src="${keep}" data-u="${keep}"` : ''} alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
-    ${s.type === 'media' && can(1) ? `<div class="row vctl"><button class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}${webCtl(s)}
+    ${s.type === 'media' && can(1) ? `<div class="row vctl"><button type="button" class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button type="button" class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button type="button" class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}${webCtl(s)}
     <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
     ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
 }

@@ -31,7 +31,8 @@ class ScreenCapture(
 ) : VideoCapturer, VideoSink {
     private var helper: SurfaceTextureHelper? = null
     private var observer: CapturerObserver? = null
-    private var projection: MediaProjection? = null
+    /** The running screen capture; also used to capture the phone's sound. */
+    @Volatile var projection: MediaProjection? = null; private set
     private var display: VirtualDisplay? = null
     private var surface: Surface? = null
     private var context: Context? = null

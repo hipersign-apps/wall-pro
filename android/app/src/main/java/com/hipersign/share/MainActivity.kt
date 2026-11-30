@@ -43,6 +43,11 @@ class MainActivity : ComponentActivity() {
         startForegroundService(i)
     }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // Asked once, before the first share: without it the screen is shared without sound.
+    private val askSound = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        prefs.edit().putBoolean("askedSound", true).apply()
+        askCapture.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+    }
 
     private val onState: (ShareState.State) -> Unit = { s -> render(s) }
 
@@ -93,6 +98,10 @@ class MainActivity : ComponentActivity() {
         if (code.text.isNullOrBlank()) { code.error = "Type the code shown on the room screen"; return }
         prefs.edit().putString("host", host.text.toString().trim()).putString("name", name.text.toString().trim()).apply()
         pending = room
+        if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("askedSound", false)) {
+            ShareState.set(ShareState.Phase.IDLE, "Allow audio recording so the sound of videos and music on your phone plays in the room.")
+            askSound.launch(Manifest.permission.RECORD_AUDIO); return
+        }
         val mpm = getSystemService(MediaProjectionManager::class.java)
         askCapture.launch(mpm.createScreenCaptureIntent())
     }

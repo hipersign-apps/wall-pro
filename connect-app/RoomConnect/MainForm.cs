@@ -15,6 +15,8 @@ public sealed class MainForm : Form
     readonly Label _cam = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f) };
     readonly Label _mic = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), Text = "Room microphone: arrives with the Hipersign audio driver (next update). Until then, your meeting app uses this laptop's microphone." };
     readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    CoreWebView2Environment? _env;
+    Form? _draw; WebView2? _drawWeb;
     readonly NotifyIcon _tray = new() { Text = "Hipersign Room Connect", Visible = true };
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     readonly FrameBridge _frames = new();
@@ -60,7 +62,7 @@ public sealed class MainForm : Form
     async Task Init()
     {
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hipersign", "RoomConnect", "WebView2");
-        var env = await CoreWebView2Environment.CreateAsync(null, data);
+        var env = _env = await CoreWebView2Environment.CreateAsync(null, data);
         await _web.EnsureCoreWebView2Async(env);
         var cw = _web.CoreWebView2;
         cw.Settings.AreDevToolsEnabled = false;
@@ -89,11 +91,55 @@ public sealed class MainForm : Form
             cw.PostSharedBufferToScript(_fbuf, CoreWebView2SharedBufferAccess.ReadWrite, "{\"type\":\"framebuffer\"}");
         };
         cw.WebMessageReceived += (_, e) => OnPage(e.WebMessageAsJson);
-        cw.NewWindowRequested += (_, e) => e.Handled = true;
+        // "Draw on the room screen" (and any other link meant for a new window): the room's drawing page opens in a
+        // window of this app, which trusts the room's certificate as this one does; other addresses open in the browser.
+        cw.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return;
+            if (string.Equals(u.Host, _host, StringComparison.OrdinalIgnoreCase) && u.AbsolutePath.StartsWith("/draw", StringComparison.OrdinalIgnoreCase)) { _ = OpenDraw(u); return; }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.ToString()) { UseShellExecute = true }); } catch { }
+        };
 
         _cam.Text = VirtualCamera.Start() ? "Room camera: \"Hipersign Room Camera\" is ready to choose in your meeting app" : "Room camera: " + VirtualCamera.Problem;
         _tick.Start();
         if (!string.IsNullOrWhiteSpace(_addr.Text)) OpenRoom(); else ShowStart(null);
+    }
+
+    /// <summary>The room's drawing page in its own window (full screen size, for a pen or touch screen).</summary>
+    async Task OpenDraw(Uri u)
+    {
+        if (_draw != null && !_draw.IsDisposed && _drawWeb?.CoreWebView2 != null)
+        {
+            _drawWeb.CoreWebView2.Navigate(u.ToString());
+            if (_draw.WindowState == FormWindowState.Minimized) _draw.WindowState = FormWindowState.Maximized;
+            _draw.Activate(); return;
+        }
+        _draw = new Form { Text = "Draw on the room screen - Hipersign Room Connect", Icon = Icon, WindowState = FormWindowState.Maximized, MinimumSize = new Size(640, 480) };
+        _drawWeb = new WebView2 { Dock = DockStyle.Fill };
+        _draw.Controls.Add(_drawWeb);
+        _draw.FormClosed += (_, _) => { _drawWeb?.Dispose(); _drawWeb = null; _draw = null; };
+        _draw.Show();
+        try
+        {
+            await _drawWeb.EnsureCoreWebView2Async(_env);
+            var dw = _drawWeb.CoreWebView2;
+            dw.Settings.AreDevToolsEnabled = false; dw.Settings.IsStatusBarEnabled = false; dw.Settings.AreDefaultContextMenusEnabled = false;
+            // Only the room this app is connected to, with the certificate it already trusts.
+            dw.ServerCertificateErrorDetected += (_, e) =>
+            {
+                var h = new Uri(e.RequestUri).Host;
+                e.Action = string.Equals(h, _host, StringComparison.OrdinalIgnoreCase) && _set.Pins.TryGetValue(h, out var pin) && pin == e.ServerCertificate.ToX509Certificate2().Thumbprint
+                    ? CoreWebView2ServerCertificateErrorAction.AlwaysAllow : CoreWebView2ServerCertificateErrorAction.Cancel;
+            };
+            dw.NewWindowRequested += (_, e) => e.Handled = true;
+            dw.NavigationCompleted += (_, e) =>
+            {
+                if (!e.IsSuccess) _drawWeb?.NavigateToString($"<!doctype html><body style=\"font:16px 'Segoe UI';margin:15vh auto;max-width:480px\"><h2>The drawing page did not open</h2><p>Check that this laptop is still connected to the room ({e.WebErrorStatus}), then press Draw again.</p>");
+            };
+            dw.Navigate(u.ToString());
+        }
+        catch (Exception ex) { MessageBox.Show(_draw, "The drawing page cannot be opened: " + ex.Message, "Hipersign Room Connect"); _draw?.Close(); }
     }
 
     void ShowStart(string? problem)
