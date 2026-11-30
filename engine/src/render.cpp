@@ -299,6 +299,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     dc->SetTransform(m);
     if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
     drawMessage(dc, sc);
+    drawPointers(dc, sc);
     if (!sc.watermark.empty()) {   // licensing: small, on every display, also in snapshots
         const std::wstring wm = widen(sc.watermark);
         const float fs = std::max(14.f, float(sc.dh) * 0.026f);
@@ -339,6 +340,7 @@ void Renderer::drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F
             dc->SetTransform(tm);
             if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
             drawMessage(dc, sc);
+            drawPointers(dc, sc);
             if (!sc.watermark.empty()) {
                 const float fs = std::max(12.f, float(sc.dh) * 0.04f);
                 const float x1 = float((col + 1) * sc.dw) - fs * 0.6f, y1 = float((row + 1) * sc.dh) - fs * 0.5f;
@@ -383,6 +385,33 @@ void Renderer::drawMessage(ID2D1DeviceContext* dc, const Scene& sc) {
             const float rh = r.bottom - r.top, fs = std::max(18.f, std::min(rh * (sc.msgPos == "full" ? 0.12f : 0.34f), w * 0.05f));
             drawText(dc, t, D2D1::RectF(r.left + w * 0.04f, r.top + rh * 0.06f, r.right - w * 0.04f, r.bottom - rh * 0.06f), fs, fg, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
+}
+
+// 1.4 control room: an arrow with the operator's name for each pointer on this wall; hidden 10 s after it last moved.
+void Renderer::drawPointers(ID2D1DeviceContext* dc, const Scene& sc) {
+    if (pointers.empty() || !d2f_) return;
+    const double now = nowSeconds();
+    const std::string wall = sc.wallId.empty() ? "main" : sc.wallId;
+    for (const WallPointer& p : pointers) {
+        if (now - p.at > 10 || (p.wall.empty() ? "main" : p.wall) != wall) continue;
+        const float k = std::max(18.f, float(sc.dh) * 0.032f);   // arrow height
+        Com<ID2D1PathGeometry> g; Com<ID2D1GeometrySink> s;
+        if (FAILED(d2f_->CreatePathGeometry(g.put())) || FAILED(g->Open(s.put()))) continue;
+        const float x = p.x, y = p.y;
+        s->BeginFigure(D2D1::Point2F(x, y), D2D1_FIGURE_BEGIN_FILLED);
+        const D2D1_POINT_2F pts[] = { {x, y + k}, {x + k * 0.27f, y + k * 0.75f}, {x + k * 0.47f, y + k * 1.15f}, {x + k * 0.62f, y + k * 1.08f},
+                                      {x + k * 0.43f, y + k * 0.68f}, {x + k * 0.78f, y + k * 0.68f} };
+        s->AddLines(pts, 6);
+        s->EndFigure(D2D1_FIGURE_END_CLOSED); s->Close();
+        brush_->SetColor(p.color); dc->FillGeometry(g.get(), brush_.get());
+        brush_->SetColor(D2D1::ColorF(1, 1, 1, 1)); dc->DrawGeometry(g.get(), brush_.get(), std::max(1.5f, k * 0.07f));
+        if (!p.name.empty()) {
+            const float fs = k * 0.5f; const std::wstring t = widen(p.name);
+            const D2D1_RECT_F r = D2D1::RectF(x + k * 0.7f, y + k * 1.05f, x + k * 0.7f + fs * 0.62f * float(t.size()) + fs, y + k * 1.05f + fs * 1.6f);
+            brush_->SetColor(p.color); dc->FillRoundedRectangle(D2D1::RoundedRect(r, fs * 0.35f, fs * 0.35f), brush_.get());
+            drawText(dc, t, D2D1::RectF(r.left + fs * 0.4f, r.top, r.right - fs * 0.2f, r.bottom), fs, D2D1::ColorF(1, 1, 1, 1), true, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+    }
 }
 
 void Renderer::drawInk(ID2D1DeviceContext* dc, float W, float H) {

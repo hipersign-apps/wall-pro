@@ -369,6 +369,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 scene = std::move(next);
                 applyMode(scene);
                 logLine("Layout: " + scene.layout + " (" + std::to_string(scene.windows.size()) + " windows)");
+            } else if (type == "pointer") {          // 1.4: an operator's mouse pointer on the wall
+                const std::string id = m.value("id", std::string());
+                auto& ps = g_r.pointers;
+                auto it = std::find_if(ps.begin(), ps.end(), [&](const Renderer::WallPointer& p) { return p.id == id; });
+                if (m.value("hide", false)) { if (it != ps.end()) ps.erase(it); }
+                else {
+                    if (it == ps.end()) { ps.push_back({}); it = ps.end() - 1; it->id = id; }
+                    it->wall = m.value("wall", std::string("main")); it->name = m.value("name", std::string());
+                    it->x = float(m.value("x", 0.0)); it->y = float(m.value("y", 0.0));
+                    it->color = hexColor(m.value("color", std::string("#3e63dd"))); it->at = nowSeconds();
+                }
             } else if (type == "ink") {                    // 0.9: the whole drawing (page change, undo, clear, board)
                 Ink ink;
                 ink.board = m.value("board", false); ink.input = m.value("input", false);

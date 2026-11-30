@@ -95,7 +95,7 @@ builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
-builder.Services.AddSingleton<WallOwners>(); builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>(); builder.Services.AddSingleton<FleetLibrary>();
+builder.Services.AddSingleton<WallOwners>(); builder.Services.AddSingleton<Operators>(); builder.Services.AddSingleton<RemoteConsole>(); builder.Services.AddSingleton<FleetCopy>(); builder.Services.AddSingleton<FleetLibrary>();
 builder.Services.AddSingleton<RolloutRunner>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<RolloutRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
@@ -1749,6 +1749,21 @@ app.MapPost("/api/sources/{id}/release", (HttpContext c, string id) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     owners.KvmRelease(a, id); return Results.Ok(new { ok = true });
+});
+
+// ---------- 1.4 control room: operator PCs (Hipersign Operator app) ----------
+app.Map("/ws/operator", async (HttpContext c, Operators ops) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    var a = Who(c); if (a is not { Level: >= 1 } || owners.KeyOf(a) == null) { c.Response.StatusCode = 401; return; }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    await ops.Serve(c, a, ws);
+});
+app.MapGet("/api/operators", (HttpContext c, Operators ops) => Who(c) is { Level: >= 1 } ? Results.Ok(new { pcs = ops.View() }) : Deny(Who(c)));
+app.MapGet("/app/operator.exe", () =>
+{
+    var p = Path.Combine(Updates.AppDir, "operator", "HipersignOperator.exe");
+    return File.Exists(p) ? Results.File(p, "application/octet-stream", "HipersignOperator.exe") : Results.NotFound("The Operator app is not installed with this controller.");
 });
 
 // ---------- 1.4 control room: routing matrix ----------

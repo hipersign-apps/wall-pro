@@ -189,6 +189,15 @@ jobs:
           name: HipersignShare-apk
           path: HipersignShare-apk
 
+      - name: Build the Hipersign Operator app (operator PCs in a control room)
+        id: operator
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet publish operator-app/HipersignOperator/HipersignOperator.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=0.9.$env:GITHUB_RUN_NUMBER -o dist/operator
+          if ($LASTEXITCODE -ne 0) { throw "Operator app build failed" }
+          Get-ChildItem dist/operator -Exclude HipersignOperator.exe | Remove-Item -Recurse -Force
+
       - name: Publish the control server (self-contained, no .NET install needed)
         shell: pwsh
         run: |
@@ -291,6 +300,12 @@ jobs:
         with:
           name: HipersignWallPro-Setup
           path: installer/Output/*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignOperator
+          path: dist/operator/HipersignOperator.exe
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:

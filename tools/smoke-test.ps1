@@ -459,6 +459,22 @@ try {
   Invoke-RestMethod -Method Delete "$base/api/sources/$($yt.id)" -WebSession $s | Out-Null
 } catch { Write-Host "YouTube test skipped: $($_.Exception.Message)" }
 
+Write-Host "=== 1.4: operator PC pointer on the wall (the Operator app's messages, sent from here)"
+try {
+  $tok = (Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}').token
+  $ows = [System.Net.WebSockets.ClientWebSocket]::new(); $ows.Options.SetRequestHeader('Authorization', "Bearer $tok")
+  $ows.ConnectAsync([uri]'ws://127.0.0.1:8080/ws/operator', [Threading.CancellationToken]::None).Wait()
+  function OpSend($o) { $b = [Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Compress)); $ows.SendAsync([ArraySegment[byte]]::new($b), 'Text', $true, [Threading.CancellationToken]::None).Wait() }
+  OpSend @{ t = 'hello'; machine = 'CI-OPERATOR'; version = 'ci'; edge = 'top'; wall = 'main'; screenW = 1920; screenH = 1080 }
+  OpSend @{ t = 'enter'; at = 0.4 }
+  for ($i = 0; $i -lt 30; $i++) { OpSend @{ t = 'move'; dx = 3; dy = -25 }; Start-Sleep -Milliseconds 20 }
+  Start-Sleep -Seconds 1
+  Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-23-operator-pointer.jpg
+  $ops = (Invoke-RestMethod "$base/api/operators" -WebSession $s).pcs
+  Write-Host ("operator PCs: " + (($ops | ForEach-Object { "{0} ({1}) onWall={2}" -f $_.machine, $_.user, $_.onWall }) -join '; '))
+  OpSend @{ t = 'leave' }; $ows.Dispose()
+} catch { Write-Host "operator pointer test: $_" }
+
 Write-Host "=== 1.1: folders, favourites, duplicate, lock, export and import"
 Invoke-RestMethod -Method Post "$base/api/folders" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; ids = @($web.id); folder = 'Lobby/Screens' } | ConvertTo-Json) | Out-Null
 $fav = Invoke-RestMethod -Method Post "$base/api/me/favs" -ContentType 'application/json' -WebSession $s -Body (@{ id = $web.id; on = $true } | ConvertTo-Json); Write-Host "favourites: $($fav.favs -join ',')"

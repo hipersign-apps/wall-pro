@@ -57,6 +57,8 @@ Source: "..\dist\android\HipersignShare.apk"; DestDir: "{app}\android"; Flags: i
 ; 0.9: laptops download Hipersign Room Connect from the room itself (/app/room-connect.exe, linked from /connect).
 Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\connect"; Flags: ignoreversion
 #endif
+; 1.4: the Operator app for operator PCs, downloaded from the controller (/app/operator.exe)
+Source: "..\dist\operator\HipersignOperator.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
 #endif

@@ -274,6 +274,9 @@ public:
     LUID adapterLuid() const { return luid_; }
     void setSpan(bool on) { span_ = on; }
     Ink ink;                            // 0.9: drawn over the main wall
+    // 1.4 control room: operators' mouse pointers on the wall (from the operator PC app), in wall pixels.
+    struct WallPointer { std::string id, wall, name; float x = 0, y = 0; D2D1_COLOR_F color{}; double at = 0; };
+    std::vector<WallPointer> pointers;
     bool noInk = false;                 // snapshot without the drawing (the drawing pages draw it themselves)
     // 0.9: a point on the screen (desktop pixels) as a position on the main wall (0..1); false when outside it.
     bool screenToWall(const Scene& sc, POINT p, float& nx, float& ny);
@@ -351,6 +354,7 @@ private:
     bool inFade_ = false;
     void drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode);
     void drawMessage(ID2D1DeviceContext* dc, const Scene& sc);
+    void drawPointers(ID2D1DeviceContext* dc, const Scene& sc);
     // 1.2 picture controls: one effect chain per window and drawing context, built on first use.
     struct Fx { Com<ID2D1Effect> matrix, gamma, sharpen, chroma; };
     std::map<std::pair<ID2D1DeviceContext*, std::string>, Fx> fx_;
