@@ -1738,6 +1738,34 @@ app.MapPost("/api/sources/{id}/release", (HttpContext c, string id) =>
     owners.KvmRelease(a, id); return Results.Ok(new { ok = true });
 });
 
+// ---------- 1.4 control room: routing matrix ----------
+// Puts a source into a window of the layout on a wall, as the routing matrix and Telnet ROUTE do.
+string? Route(Actor a, string? wallId, string winId, string srcId)
+{
+    var wall = store.Walls.FirstOrDefault(w => Store.SameWall(w.Id, wallId)); if (wall == null) return "No such wall.";
+    if (!a.CanWall(wall.Id)) return "You have no access to this wall.";
+    var lay = store.Layouts.FirstOrDefault(l => l.Id == store.OnWallOf(wall.Id)); if (lay == null) return "Nothing is on this wall: recall a layout first.";
+    if (!a.CanLayout(lay.Id)) return "You may not change the layout on this wall.";
+    if (lay.Locked && a.Level < 3) return "The layout on the wall is locked.";
+    if (owners.Guard(a, wall.Id) is string tk) return tk;
+    var w = lay.Wins.FirstOrDefault(x => x.Id == winId); if (w == null) return "That window is no longer on the wall.";
+    if (w.Locked) return "That window is locked.";
+    var s = store.Sources.FirstOrDefault(x => x.Id == srcId); if (s == null || !a.CanSource(s.Id)) return "No such source.";
+    if (w.Src == s.Id) return null;
+    var n = Store.Reading(lay).IndexOf(w) + 1;
+    w.Src = s.Id; w.Crop = (s.DefaultCrop ?? new double[4]).ToArray();
+    store.SaveLayout(lay);
+    store.Log(a, "Window", $"Routed {s.Name} to window {n} on {wall.Name}");
+    return null;
+}
+Commands.RouteFn = Route;
+app.MapPost("/api/route", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var err = Route(a, Str(b, "wall"), Str(b, "window") ?? "", Str(b, "source") ?? "");
+    return err == null ? Results.Ok(new { ok = true }) : err.Contains("controlled by") ? Taken(err) : Bad(err);
+});
+
 // ---------- operate ----------
 app.MapPost("/api/recall", (HttpContext c, JsonElement b) =>
 {

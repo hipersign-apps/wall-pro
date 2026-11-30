@@ -2439,6 +2439,63 @@
     }
    }
   },
+  "/api/route": {
+   "post": {
+    "tags": [
+     "Control"
+    ],
+    "summary": "Route a source into a window",
+    "description": "`window` (id of a window of the layout on the wall), `source`, optional `wall`. The routing matrix in the console uses this. Telnet: `ROUTE <n> \"<source>\" [WALL <name>]` with windows numbered in reading order (top to bottom, then left to right). Waits (423) while someone else controls the wall.\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "wall": {
+          "type": "string"
+         },
+         "window": {
+          "type": "string"
+         },
+         "source": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "window",
+         "source"
+        ]
+       },
+       "example": {
+        "wall": "main",
+        "window": "w1a2b3",
+        "source": "s-cam4"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/walls/{id}/control": {
    "post": {
     "tags": [

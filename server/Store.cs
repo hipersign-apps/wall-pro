@@ -23,6 +23,8 @@ public class Store
     public Wall WallOf(Layout l) => WallById(l.WallId);
     public string? OnWallOf(string? wallId) => string.IsNullOrEmpty(wallId) || wallId == "main" ? Settings.OnWall : ExtraWalls.FirstOrDefault(w => w.Id == wallId)?.OnWall;
     public Layout? OnWallLayoutOf(string? wallId) { var id = OnWallOf(wallId); return Layouts.FirstOrDefault(l => l.Id == id) ?? Layouts.FirstOrDefault(l => SameWall(l.WallId, wallId)); }
+    /// <summary>1.4 routing: a layout's windows in reading order (top to bottom, then left to right); window 1 is the first.</summary>
+    public static List<Win> Reading(Layout l) => l.Wins.OrderBy(w => Math.Round(w.Y / 10)).ThenBy(w => w.X).ThenBy(w => w.Z).ToList();
     public static bool SameWall(string? a, string? b) => (string.IsNullOrEmpty(a) ? "main" : a) == (string.IsNullOrEmpty(b) ? "main" : b);
     public bool IsOnAnyWall(string layoutId) => Settings.OnWall == layoutId || ExtraWalls.Any(w => w.OnWall == layoutId);
     public Settings Settings { get; private set; } = new();

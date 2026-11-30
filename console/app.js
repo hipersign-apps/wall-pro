@@ -25,10 +25,11 @@ const ICON = {
   room: '<rect x="2" y="3" width="20" height="12" rx="2"/><path d="M7 21l2-6M17 21l-2-6M9 9l2 2 4-4"/>',
   alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   recordings: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
+  routing: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
   sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 1.0: the Sites page exists only on a central console.
 const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn));
 
@@ -246,7 +247,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -2236,6 +2237,41 @@ function renderSites(v) {
     <div id="stBody"></div>`;
   $$('#stTabs [data-tab]').forEach(b => b.onclick = () => { SITES.tab = b.dataset.tab; renderSites(v); });
   if (SITES.tab === 'overview') sitesLoad(); else if (SITES.tab === 'usage') usageLoad(); else if (SITES.tab === 'updates') roLoad(); else eventsLoad();
+}
+// ---------- 1.4 control room: routing matrix ----------
+// Sources down the side, the windows of the layout on each wall across the top (numbered in reading order, as Telnet
+// ROUTE does); a dot shows what is in each window. Click a cell to route, or click a window number and then a source.
+const readingOrder = l => [...(l?.wins || [])].sort((a, b) => Math.round(a.y / 10) - Math.round(b.y / 10) || a.x - b.x || a.z - b.z);
+function renderRouting(v) {
+  const walls = (D.walls || []).filter(w => (D.allLayouts || D.layouts).some(l => l.id === w.onWall));
+  const q = (U.rtQ || '').toLowerCase();
+  const list = favFirst(D.sources.filter(s => !q || (s.name + ' ' + s.typeLabel + ' ' + (s.folder || '')).toLowerCase().includes(q)));
+  const cols = walls.map(w => {
+    const l = (D.allLayouts || D.layouts).find(x => x.id === w.onWall), o = (D.owners || []).find(x => x.wall === w.id);
+    const blocked = o && !o.mine ? o.name : null;
+    return { w, l, blocked, wins: readingOrder(l).map((x, i) => ({ x, n: i + 1, disp: Math.min(w.rows - 1, Math.max(0, Math.floor((x.y + x.h / 2) / w.dh))) * w.cols + Math.min(w.cols - 1, Math.max(0, Math.floor((x.x + x.w / 2) / w.dw))) + 1 })) };
+  });
+  const total = cols.reduce((a, c) => a + c.wins.length, 0);
+  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources. Click a cell to show that source in that window, or click a window number and then a source.</p></div></div>
+    <div class="row" style="margin-bottom:12px;gap:10px"><input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}" style="max-width:320px;flex:1">${U.rtDest ? `<span class="pill warn">Window chosen: click a source</span><button class="btn sm ghost" id="rtX">Cancel</button>` : ''}</div>
+    ${cols.some(c => c.blocked) ? `<p class="tbad" style="margin:0 0 10px">${cols.filter(c => c.blocked).map(c => `${esc(c.w.name)}: ${esc(c.blocked)} controls it`).join(' · ')}</p>` : ''}
+    ${total ? `<div class="panel scroll rtwrap"><table class="rt"><thead><tr><th class="rtsrc" rowspan="2">Source</th>${cols.map(c => `<th colspan="${c.wins.length}" class="rtwall">${esc(c.w.name)}${c.l ? ` <span class="muted small">· ${esc(c.l.name)}</span>` : ''}</th>`).join('')}</tr>
+      <tr>${cols.map(c => c.wins.map(({ x, n, disp }) => { const key = `${c.w.id}|${x.id}`; return `<th class="rtwin${U.rtDest === key ? ' sel' : ''}${x.locked ? ' lk' : ''}"><button type="button" data-rtdest="${esc(key)}" title="Window ${n} · display ${disp}${x.locked ? ' · locked' : ''} · now: ${esc(src(x.src)?.name || '–')}"${x.locked || c.blocked ? ' disabled' : ''}>${n}</button><span>D${disp}</span></th>`; }).join('')).join('')}</tr></thead>
+      <tbody>${list.map(s => `<tr><th class="rtsrc"><button type="button" data-rtsrc="${esc(s.id)}" title="${U.rtDest ? 'Show in the chosen window' : esc(s.typeLabel)}"><span class="tile" style="background:${TCOL[s.type]}"><b>${TSHORT[s.type]}</b></span>${isFav(s.id) ? '★ ' : ''}${esc(s.name)}</button></th>
+        ${cols.map(c => c.wins.map(({ x, n }) => `<td><button type="button" class="rtc${x.src === s.id ? ' on' : ''}" data-rt="${esc(c.w.id)}|${esc(x.id)}|${esc(s.id)}" aria-label="${esc(s.name)} in window ${n} on ${esc(c.w.name)}"${x.locked || c.blocked ? ' disabled' : ''}></button></td>`).join('')).join('')}</tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Recall a layout with windows on a wall first: its windows become the destinations here.</p>'}`;
+  const qi = $('#rtQ'); qi.oninput = () => { U.rtQ = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderRouting(v); const n = $('#rtQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
+  if ($('#rtX')) $('#rtX').onclick = () => { U.rtDest = null; renderRouting(v); };
+  const go = async (wall, win, source) => {
+    const l = (D.allLayouts || D.layouts).find(x => x.id === (D.walls.find(w => w.id === wall) || {}).onWall), w = l?.wins.find(x => x.id === win);
+    if (w && w.src === source) return;
+    try { await api('POST', '/api/route', { wall, window: win, source }); if (w) w.src = source; U.rtDest = null; renderRouting(v); toast(`${src(source)?.name || 'Source'} → window ${readingOrder(l).indexOf(w) + 1}`); } catch (e) { fail(e); }
+  };
+  v.querySelector('.rt')?.addEventListener('click', e => {
+    const c = e.target.closest('[data-rt]'); if (c) { const [wall, win, s0] = c.dataset.rt.split('|'); return go(wall, win, s0); }
+    const d = e.target.closest('[data-rtdest]'); if (d) { U.rtDest = U.rtDest === d.dataset.rtdest ? null : d.dataset.rtdest; return renderRouting(v); }
+    const r = e.target.closest('[data-rtsrc]'); if (r && U.rtDest) { const [wall, win] = U.rtDest.split('|'); return go(wall, win, r.dataset.rtsrc); }
+  });
 }
 // ---------- 1.4: sending updates to controllers ----------
 let RO = null, roT = 0;

@@ -22,6 +22,8 @@ public class Commands
     readonly IServiceProvider _sp;
     /// <summary>1.4: the reason a wall-changing command must wait (someone else controls the wall), or null.</summary>
     string? Owned(Actor who, string? wall) => _sp.GetRequiredService<WallOwners>().Guard(who, wall) is string g ? "ERR WallTaken " + g : null;
+    /// <summary>1.4: routing (set by the server at start): actor, wall, window id, source id → error or null.</summary>
+    public static Func<Actor, string?, string, string, string?>? RouteFn;
     public Commands(Store store, EngineLink link, Supervisor sup, Room room, ScreenControl screens, Health health, Onvif onvif, IServiceProvider sp) { _store = store; _link = link; _sup = sup; _room = room; _screens = screens; _health = health; _onvif = onvif; _sp = sp; }
 
     public const string Help =
@@ -45,6 +47,7 @@ public class Commands
         "  SNAPSHOT [<wall>]                save a PNG of the wall in the recordings folder\n" +
         "  LAYOUT LIST                      numbered layouts\n" +
         "  LAYOUT RECALL \"<name>\" | <n>     put a layout on the wall\n" +
+        "  ROUTE <n> \"<source>\" [WALL <name>]  put a source into window n (reading order) of the layout on the wall\n" +
         "  SOURCE LIST                      sources with their ids\n" +
         "  WINDOW ADD <source id> [DISPLAY <n>]   add a source to a display\n" +
         "  TOUR START | TOUR STOP           run or stop the layout tour\n" +
@@ -404,6 +407,26 @@ public class Commands
                 _store.SetOnWall(lay.Id);
                 _store.Log(who, "Layout", $"Recalled {lay.Name}");
                 return $"OK recalled \"{lay.Name}\"";
+            }
+            case "ROUTE":
+            {
+                // ROUTE <window number> <source> [WALL <wall name>]
+                if (who.Level < 1) return "ERR NotAllowed";
+                var wi = args.FindIndex(x => x.Equals("WALL", StringComparison.OrdinalIgnoreCase));
+                var wallName = wi >= 0 ? string.Join(' ', args.Skip(wi + 1)) : null;
+                var rest = wi >= 0 ? args.Take(wi).ToList() : args;
+                if (rest.Count < 2 || !int.TryParse(rest[0], out var wn)) return "ERR usage: ROUTE <window number> <source> [WALL <name>]";
+                var wall = wallName == null ? _store.Wall : _store.Walls.FirstOrDefault(w => w.Name.Equals(wallName, StringComparison.OrdinalIgnoreCase));
+                if (wall == null) return $"ERR WallNotFound \"{wallName}\"";
+                var lay = _store.Layouts.FirstOrDefault(l => l.Id == _store.OnWallOf(wall.Id)); if (lay == null) return "ERR NoLayout";
+                var order = Store.Reading(lay);
+                if (wn < 1 || wn > order.Count) return $"ERR window must be 1 to {order.Count}";
+                var q = string.Join(' ', rest.Skip(1));
+                var s = _store.Sources.FirstOrDefault(x => x.Id.Equals(q, StringComparison.OrdinalIgnoreCase)) ?? _store.Sources.FirstOrDefault(x => x.Name.Equals(q, StringComparison.OrdinalIgnoreCase));
+                if (s == null || !who.CanSource(s.Id)) return $"ERR SourceNotFound \"{q}\"";
+                if (RouteFn == null) return "ERR routing unavailable";
+                var err = RouteFn(who, wall.Id, order[wn - 1].Id, s.Id);
+                return err == null ? $"OK {s.Name} in window {wn}" : (err.Contains("controlled by") ? "ERR WallTaken " : "ERR ") + err;
             }
             case "ADD":
             {
