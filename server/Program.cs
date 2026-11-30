@@ -47,6 +47,7 @@ else
 }
 Room.HttpsPort = httpsPort;
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024);
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 2L * 1024 * 1024 * 1024);   // 1.4: update packages are over 128 MB
 builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
 
 var store = new Store(dataDir);
@@ -57,21 +58,24 @@ builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<EngineLink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineLink>());
 builder.Services.AddSingleton<Supervisor>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
+// 1.4 recovery mode (--recovery, started by the keeper after 3 quick crashes): only the console and the API run, so
+// someone can go back a version, restore a backup or read the logs. No wall engine, schedules, tours or alarms.
+var recovery = args.Contains("--recovery");
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddSingleton<Commands>();
 builder.Services.AddHostedService<TelnetServer>();
 builder.Services.AddSingleton<WallMessages>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<WallMessages>());
-builder.Services.AddHostedService<SerialControl>();
-builder.Services.AddHostedService<Scheduler>();
-builder.Services.AddHostedService<TourRunner>();
+if (!recovery) builder.Services.AddHostedService<SerialControl>();
+if (!recovery) builder.Services.AddHostedService<Scheduler>();
+if (!recovery) builder.Services.AddHostedService<TourRunner>();
 builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
 builder.Services.AddSingleton<ScreenControl>();
-builder.Services.AddHostedService<RoomTicker>();
+if (!recovery) builder.Services.AddHostedService<RoomTicker>();
 builder.Services.AddSingleton<AirPlay>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Miracast>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Miracast>());
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Miracast>());
 builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.AddSingleton<Health>();
@@ -82,15 +86,15 @@ builder.Services.AddSingleton<Recorder>();
 builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
-builder.Services.AddHostedService<BookingTicker>();
+if (!recovery) builder.Services.AddHostedService<BookingTicker>();
 builder.Services.AddSingleton<Byom>();
 builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
 builder.Services.AddSingleton<Fleet>();
 builder.Services.AddSingleton<FleetAgent>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FleetAgent>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Byom>());
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Alarms>());
 builder.Services.AddSingleton<Snmp>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Snmp>());
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -101,6 +105,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 var app = builder.Build();
 var auth = app.Services.GetRequiredService<Auth>();
+auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
 var link = app.Services.GetRequiredService<EngineLink>();
 var licence = app.Services.GetRequiredService<Licence>();
 EngineLink.Watermark = () => licence.Current().Watermark;
@@ -122,7 +127,37 @@ if (OperatingSystem.IsWindows())
 var miracast = app.Services.GetRequiredService<Miracast>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
-store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started; data in {dataDir}");
+store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started{(recovery ? " in RECOVERY MODE (no wall engine, schedules or alarms)" : "")}; data in {dataDir}");
+// 1.4: the keeper starts the server again after an update or a crash (Windows; not when it started this server).
+Keeper.StartIfNeeded();
+if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("WALLPRO_APP_DIR") is { Length: > 0 })
+    try { Directory.CreateDirectory(Updates.UpdDir); File.WriteAllText(Path.Combine(Updates.UpdDir, "server.pid"), Environment.ProcessId.ToString()); } catch { }
+{
+    // What happened to the last update, once, in the event log.
+    var ust = Updates.ReadStatus();
+    if (ust.State is "rolledback" or "failed" && DateTime.UtcNow - ust.Updated < TimeSpan.FromMinutes(30))
+        store.Log(Actor.System, "System", ust.Message ?? "An update was undone.", "Warning");
+}
+// 1.4: after an update, tell the helper this version is healthy once the console answers and the wall engine is connected
+// (or, on a PC without the engine, after 60 s). If it never does, the helper puts the old version back.
+if (!recovery)
+    _ = Task.Run(async () =>
+    {
+        var t0 = DateTime.UtcNow;
+        while (DateTime.UtcNow - t0 < TimeSpan.FromMinutes(10))
+        {
+            await Task.Delay(5000);
+            var ust = Updates.ReadStatus();
+            if (ust.State != "started") return;
+            var mine = Updates.Installed()?.Version;
+            if (mine != ust.To) return;
+            var engineOk = link.Connected || (!File.Exists(sup.EnginePath) && DateTime.UtcNow - t0 > TimeSpan.FromSeconds(60));
+            if (!engineOk || DateTime.UtcNow - t0 < TimeSpan.FromSeconds(15)) continue;
+            var r = await HelperClient.Call(new { op = "update.ok", version = mine });
+            store.Log(Actor.System, "System", r["error"] == null ? $"Updated from {ust.From} to {mine}: running normally" : "Update health report: " + (string?)r["error"], r["error"] == null ? "Info" : "Warning");
+            return;
+        }
+    });
 
 app.UseWebSockets();
 // 1.2 QA: a request in the wrong shape (an array instead of an object, a number instead of text, a missing field)
@@ -260,6 +295,7 @@ object StateFor(Actor a)
     messages = store.Settings.Messages.Where(m => a.CanWall(m.Wall) && (m.Until == null || m.Until > DateTime.UtcNow)),
     missingOutputs = store.MissingOutputs,
     recordingNow = store.Recordings.Count(r => r.State == "recording"),
+    recovery,
     picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
@@ -435,6 +471,86 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
     if (!a.CanWall(wall)) return NoRight("wall");
     var b = await link.Snapshot(w ?? 960, wall);
     return b == null ? Results.NoContent() : Results.File(b, "image/jpeg");
+});
+
+// ---------- 1.4 updates and recovery ----------
+// Packages are uploaded into the data folder, checked here for quick feedback, and installed by the helper service, which
+// checks them again itself. Administrators only.
+string UpdIn() { var d = Path.Combine(dataDir, "updates"); Directory.CreateDirectory(d); return d; }
+app.MapGet("/api/updates", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var files = new DirectoryInfo(UpdIn()).GetFiles("*.wpu").OrderByDescending(f => f.LastWriteTimeUtc).Select(f =>
+    {
+        var m = Updates.Open(f.FullName, out var err);
+        return new { name = f.Name, bytes = f.Length, at = f.LastWriteTimeUtc, version = m?.Version, built = m?.Built, files = m?.Files.Count, error = err };
+    }).ToList();
+    var inst = Updates.Installed();
+    return Results.Ok(new
+    {
+        version = typeof(Store).Assembly.GetName().Version?.ToString(3), package = inst?.Version, built = inst?.Built, signed = Updates.InstalledSigned(),
+        status = Updates.ReadStatus(), backups = Updates.Backups(), recovery, packages = files,
+    });
+});
+app.MapPost("/api/updates/upload", async (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!c.Request.HasFormContentType) return Bad("Send the .wpu file as a form upload.");
+    var form = await c.Request.ReadFormAsync();
+    var f = form.Files.FirstOrDefault();
+    if (f == null || !f.FileName.EndsWith(".wpu", StringComparison.OrdinalIgnoreCase)) return Bad("Choose a Wall Pro update package (.wpu).");
+    var name = string.Concat(Path.GetFileName(f.FileName).Split(Path.GetInvalidFileNameChars()));
+    var path = Path.Combine(UpdIn(), name);
+    await using (var o = File.Create(path)) await f.CopyToAsync(o);
+    var m = Updates.Open(path, out var err);
+    if (m == null) { File.Delete(path); store.Log(a, "System", $"Refused update package {name}: {err}", "Warning"); return Bad(err!); }
+    store.Log(a, "System", $"Uploaded update package {name} (version {m.Version})");
+    return Results.Ok(new { name, version = m.Version, files = m.Files.Count });
+});
+app.MapDelete("/api/updates/files/{name}", (HttpContext c, string name) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var p = Path.Combine(UpdIn(), Path.GetFileName(name));
+    if (!File.Exists(p)) return Results.NotFound();
+    File.Delete(p); return Results.Ok();
+});
+async Task<IResult> HandOver(Actor a, object request, string what)
+{
+    var r = await HelperClient.Call(request, 120000);
+    if (r["error"] != null) return Bad((string)r["error"]!);
+    store.Log(a, "System", what);
+    auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
+    // The helper waits for this server to exit before it touches the files; the keeper starts the right version afterwards.
+    _ = Task.Run(async () => { await Task.Delay(1500); Environment.Exit(0); });
+    return Results.Ok(r);
+}
+app.MapPost("/api/updates/apply", async (HttpContext c, JsonObject body) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var p = Path.Combine(UpdIn(), Path.GetFileName((string?)body["file"] ?? ""));
+    var m = Updates.Open(p, out var err);
+    if (m == null) return Bad(err ?? "Choose a package.");
+    if (recorder.Busy) return Bad("A recording or an export is running. Stop it first: the update restarts the wall.");
+    return await HandOver(a, new { op = "update.apply", package = p }, $"Installing update {m.Version} (from {Updates.Installed()?.Version ?? "?"}); the wall restarts");
+});
+app.MapPost("/api/updates/rollback", async (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    return await HandOver(a, new { op = "update.rollback" }, "Going back to the version before the last update; the wall restarts");
+});
+app.MapGet("/api/updates/check", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    return Results.Ok(Updates.CheckInstall());
+});
+app.MapPost("/api/recovery/exit", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!recovery) return Bad("The controller is not in recovery mode.");
+    Keeper.NextStartNormal();
+    store.Log(a, "System", "Leaving recovery mode: the control server restarts normally");
+    _ = Task.Run(async () => { await Task.Delay(1500); Environment.Exit(0); });
+    return Results.Ok();
 });
 
 // ---------- 1.3 recording ----------

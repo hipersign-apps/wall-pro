@@ -25,6 +25,8 @@ public class Recorder
     readonly ConcurrentDictionary<string, DateTime> _missingSince = new();
     /// <summary>Stopped recordings whose last file the engine is still closing (from rec-stop until rec-end).</summary>
     readonly ConcurrentDictionary<string, DateTime> _closing = new();
+    /// <summary>1.4: a recording, a file being saved or an export is in progress (an update would cut it).</summary>
+    public bool Busy => _store.Recordings.Any(r => r.State == "recording" || Closing(r.Id) || r.Exports.Any(x => x.State == "working"));
     public bool Closing(string id) => _closing.TryGetValue(id, out var t) && DateTime.UtcNow - t < TimeSpan.FromMinutes(2);
 
     public const long MinFreeBytes = 2L * 1024 * 1024 * 1024;

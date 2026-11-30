@@ -47,6 +47,9 @@ Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignor
 Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
 Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+; 1.4: list of installed files with their checksums (System > Updates > Check installation), signed by Hipersign.
+Source: "..\dist\manifest.json"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\manifest.sig"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithShareApp
 Source: "..\dist\android\HipersignShare.apk"; DestDir: "{app}\android"; Flags: ignoreversion
 #endif
@@ -108,6 +111,7 @@ Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"; Descrip
 Filename: "http://localhost:8080/#hwcheck"; Description: "Open the web console and check this PC's hardware"; Flags: shellexec nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
+Filename: "{cmd}"; Parameters: "/C echo stop> ""{commonappdata}\Hipersign\WallPro\keeper.stop"""; Flags: runhidden; RunOnceId: "StopKeeper"
 Filename: "{sys}\sc.exe"; Parameters: "stop HipersignWallProHelper"; Flags: runhidden waituntilterminated; RunOnceId: "StopHelper"
 Filename: "{sys}\sc.exe"; Parameters: "delete HipersignWallProHelper"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteHelper"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallPro.Server.exe"; Flags: runhidden; RunOnceId: "KillServer"
@@ -138,6 +142,9 @@ end;
 procedure StopWallPro;
 var R, I: Integer;
 begin
+  // 1.4: the keeper restarts the server when it stops; ask it to stop first.
+  ForceDirectories(ExpandConstant('{commonappdata}\Hipersign\WallPro'));
+  SaveStringToFile(ExpandConstant('{commonappdata}\Hipersign\WallPro\keeper.stop'), 'stop', False);
   // The server restarts the engine and helpers when they stop, so stop the server first, then the rest; twice,
   // because a helper may have been restarted in between.
   // The helper service runs the server program too; stop it so its file can be replaced.

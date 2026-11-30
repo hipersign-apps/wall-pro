@@ -12,14 +12,17 @@ namespace WallPro;
 /// for the few things that need administrator rights while the server itself runs in the signed-in user's session:
 /// forcing (locking) EDIDs on NVIDIA professional outputs and writing EDIDs to Magewell capture inputs.
 /// The server talks to it over the named pipe \\.\pipe\HipersignWallPro.Helper, one JSON request per line.
-/// It only does these EDID operations; nothing else can be run through it.
+/// It only does these EDID operations and, since 1.4, installs signed Wall Pro updates (it checks Hipersign's signature
+/// and every file itself) and rolls them back; nothing else can be run through it.
 /// </summary>
 public static class Helper
 {
     public const string PipeName = "HipersignWallPro.Helper", ServiceName = "HipersignWallProHelper";
 
+    static bool ServiceMode;
     public static int Main(string[] args)
     {
+        ServiceMode = !args.Contains("--console");
         if (args.Contains("--console")) { Run(CancellationToken.None).GetAwaiter().GetResult(); return 0; }   // also for tests on Linux
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("The helper service runs on Windows only."); return 1; }
         System.ServiceProcess.ServiceBase.Run(new Svc());
@@ -41,6 +44,11 @@ public static class Helper
     static async Task Run(CancellationToken ct)
     {
         Log("Helper started");
+        // 1.4: install updates and roll them back (see Updates). After its own files were replaced the service exits with
+        // an error so Windows starts it again (failure action "restart") on the new files; the health wait resumes.
+        Updates.HelperLog = Log;
+        Updates.RestartHelper = () => { if (ServiceMode) _ = Task.Run(async () => { await Task.Delay(1500); Log("Restarting the helper on its new files"); Environment.Exit(1); }); };
+        Updates.OnHelperStart();
         while (!ct.IsCancellationRequested)
         {
             NamedPipeServerStream pipe;
@@ -110,6 +118,11 @@ public static class Helper
                     var err = Mw.Set(idx, File.ReadAllBytes(f), DataDir, keepOriginal: true); Log($"Magewell input {idx + 1}: original EDID restored → {err ?? "ok"}");
                     return err == null ? new JsonObject { ["ok"] = true } : new JsonObject { ["error"] = err };
                 }
+                // 1.4 updates: the package is checked here again (signature and every file); the server is not trusted.
+                case "update.apply": return Updates.BeginApply((string?)q["package"] ?? "");
+                case "update.ok": return Updates.Healthy((string?)q["version"]);
+                case "update.rollback": return Updates.BeginRollback();
+                case "update.status": return JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(Updates.ReadStatus(), new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }))!;
                 default: return new JsonObject { ["error"] = "Unknown request." };
             }
         }

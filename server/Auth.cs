@@ -20,6 +20,35 @@ public class Auth
     readonly ConcurrentDictionary<string, long> _lastStep = new();
 
     record Session(string UserId, DateTime Exp, bool Needs2fa, DateTime Active);
+    // 1.4: sessions carried over a planned restart (update or rollback), keyed by a hash of the token so the file is useless if copied.
+    readonly ConcurrentDictionary<string, Session> _carried = new();
+    static string TokenHash(string t) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(t)));
+
+    /// <summary>1.4: before a planned restart, keep who is signed in, so the console does not ask everyone to sign in again.</summary>
+    public void SaveForRestart(string path)
+    {
+        try
+        {
+            var list = _sessions.Where(kv => kv.Value.Exp > DateTime.UtcNow)
+                .Select(kv => new { h = TokenHash(kv.Key), u = kv.Value.UserId, e = kv.Value.Exp, n = kv.Value.Needs2fa }).ToList();
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { at = DateTime.UtcNow, list }));
+        }
+        catch { }
+    }
+    /// <summary>1.4: after a planned restart, take the saved sessions back (only if saved in the last 15 minutes); the file is removed.</summary>
+    public void LoadAfterRestart(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+            File.Delete(path);
+            if (DateTime.UtcNow - (DateTime)j["at"]! > TimeSpan.FromMinutes(15)) return;
+            foreach (var x in j["list"]!.AsArray())
+                _carried[(string)x!["h"]!] = new Session((string)x["u"]!, (DateTime)x["e"]!, (bool)x["n"]!, DateTime.UtcNow);
+        }
+        catch { try { File.Delete(path); } catch { } }
+    }
 
     /// <summary>1.1: what is wrong with a new password under the current rules, or null.</summary>
     public static string? PasswordProblem(string pw, Settings st, string? username = null)
@@ -203,6 +232,7 @@ public class Auth
     public Actor? Resolve(HttpContext ctx)
     {
         var token = Token(ctx);
+        if (token != null && !_carried.IsEmpty && _carried.TryRemove(TokenHash(token), out var carried)) _sessions[token] = carried;
         if (token != null && _sessions.TryGetValue(token, out var s))
         {
             int idle = Math.Clamp(_store.Settings.IdleMinutes, 0, 1440);

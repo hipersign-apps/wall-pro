@@ -210,6 +210,7 @@ function renderTop() {
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
   const myMsg = (D.messages || []).find(m => (m.wall || 'main') === (U.wallId || 'main'));
   if (myMsg) $('#stats').insertAdjacentHTML('afterbegin', `<button class="stat ${myMsg.style === 'emergency' ? 'bad' : 'warn'}" data-act="wallmsg" title="${esc(myMsg.text)}"><i></i>Message on the wall</button>`);
+  if (D.recovery) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#system" title="The control server started in recovery mode after crashing: the wall is off. Open System to go back a version or restart normally."><i></i>RECOVERY MODE</a>`);
   if (D.recordingNow) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad recstat" href="#recordings" title="Recordings running now"><i></i>REC${D.recordingNow > 1 ? ' ' + D.recordingNow : ''}</a>`);
   if (D.maintenance) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat warn" href="#layouts" title="Health alerts are not sent and signal alarms do not start"><i></i>${esc(D.maintenance)}</a>`);
   if ((D.alarms || []).length) {
@@ -880,6 +881,25 @@ const ACT = {
   recnew: () => recModal(),
   recstop: async id => { try { await api('POST', `/api/recordings/${encodeURIComponent(id)}/stop`); toast('Recording stopped'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recplay: id => recPlay(id),
+  updapply: async name => {
+    const p = UPD?.packages.find(x => x.name === name); if (!p) return;
+    if (!confirm(`Install Wall Pro ${p.version}? The wall goes dark and comes back with the new version in about a minute. If the new version does not run properly, the current one (${UPD.package || UPD.version}) is put back by itself.`)) return;
+    try { await api('POST', '/api/updates/apply', { file: name }); updWait('Installing ' + p.version); } catch (e) { toast(e.message, 'bad'); }
+  },
+  updback: async () => {
+    const b = UPD?.backups?.[0]; if (!b || !confirm(`Go back to Wall Pro ${b.from}? The wall restarts.`)) return;
+    try { await api('POST', '/api/updates/rollback'); updWait('Going back to ' + b.from); } catch (e) { toast(e.message, 'bad'); }
+  },
+  upddel: async name => { try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); loadUpdates(); } catch (e) { toast(e.message, 'bad'); } },
+  updcheck: async () => {
+    $('#updChk').innerHTML = '<div class="row" style="gap:8px;margin-top:8px"><div class="spin"></div><span>Checking every file…</span></div>';
+    try {
+      const r = await api('GET', '/api/updates/check');
+      $('#updChk').innerHTML = r.ok ? `<p class="tok" style="margin:8px 0 0">All ${r.files} files are as installed (version ${esc(r.version)}).</p>`
+        : `<div class="tbad" style="margin-top:8px">${r.problems.length} file${r.problems.length === 1 ? '' : 's'} differ from the installed version${r.version ? ' ' + esc(r.version) : ''}: ${r.problems.slice(0, 12).map(p => `<br><code>${esc(p.path)}</code> ${esc(p.problem)}`).join('')}${r.problems.length > 12 ? '<br>…' : ''}<br>Reinstall this version, or install an update, to repair it.</div>`;
+    } catch (e) { $('#updChk').textContent = e.message; }
+  },
+  recexit: async () => { try { await api('POST', '/api/recovery/exit'); updWait('Restarting normally'); } catch (e) { toast(e.message, 'bad'); } },
   recexp: id => recExport(id),
   recxdel: async v => { const [id, xid] = v.split('|'); try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}/exports/${encodeURIComponent(xid)}`); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   reckeep: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; try { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { keep: !r.keep }); toast(r.keep ? 'The clean-up rules may delete it' : 'Kept: never deleted automatically'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
@@ -1894,6 +1914,54 @@ function hwCard() {
 }
 let LIC = null;
 const LIC_PILL = { licensed: ['Licensed', ''], trial: ['Trial', 'warn'], unlicensed: ['Not licensed', 'bad'], expired: ['Expired', 'bad'], 'wrong-machine': ['Other PC', 'bad'], 'over-limit': ['Too many displays', 'bad'] };
+// ---------- 1.4 updates and recovery ----------
+let UPD = null;
+async function loadUpdates() {
+  try { UPD = await api('GET', '/api/updates'); } catch (e) { return; }
+  if (!$('#updCard')) return;
+  $('#updCard').innerHTML = updCard();
+  $('#updF').onchange = e => updUpload(e.target.files[0]);
+}
+function updCard() {
+  const u = UPD, st = u.status || {}, back = u.backups?.[0];
+  const when = st.updated ? fmtTime(st.updated) : '';
+  const line = { applying: `<div class="twarn">Installing ${esc(st.to)}…</div>`, started: `<div class="twarn">Version ${esc(st.to)} is installed and starting. If it does not run properly within a few minutes, ${esc(st.from)} is put back by itself.</div>`,
+    done: `<p class="muted" style="margin:0">Updated from ${esc(st.from)} to ${esc(st.to)} · ${esc(when)}</p>`, rolledback: `<div class="twarn">${esc(st.message || '')} · ${esc(when)}</div>`,
+    rollingback: '<div class="twarn">Putting the earlier version back…</div>', failed: `<div class="tbad">${esc(st.message || 'The update failed.')}</div>` }[st.state] || '';
+  return `<h3>Updates</h3>
+    ${u.recovery ? `<div class="tbad"><b>Recovery mode.</b> The control server stopped several times in a row, so it started without the wall engine, schedules and alarms. Go back to the earlier version, restore a backup, or look at the event log, then restart normally.<div class="row" style="margin-top:8px">${back ? `<button class="btn sm" data-act="updback">Go back to ${esc(back.from)}</button>` : ''}<button class="btn sm pri" data-act="recexit">Restart normally</button></div></div>` : ''}
+    <dl class="kv"><dt>Installed</dt><dd>${esc(u.package || u.version)}${u.built ? ` <span class="muted">built ${esc(fmtTime(u.built))}</span>` : ''} ${u.package ? (u.signed ? '<span class="pill ok" title="The installed files are listed in a manifest signed by Hipersign">Signed</span>' : '<span class="pill" title="Installed without a signed manifest (a test build)">Not signed</span>') : ''}</dd></dl>
+    ${line}
+    <div class="fclist">${(u.packages || []).map(p => `<div class="row" style="justify-content:space-between;gap:8px"><span><b>${esc(p.version || p.name)}</b> <span class="muted">${esc(p.name)} · ${fmtBytes(p.bytes)}${p.error ? '' : ` · ${p.files} files`}</span>${p.error ? `<br><span class="tbad">${esc(p.error)}</span>` : ''}</span>
+      <span class="row" style="gap:6px">${p.error || p.version === u.package ? '' : `<button class="btn sm pri" data-act="updapply" data-id="${esc(p.name)}">Install</button>`}<button class="btn sm ghost" data-act="upddel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><label class="btn sm">Upload a package (.wpu)…<input type="file" id="updF" accept=".wpu" hidden></label>
+      ${back && !u.recovery ? `<button class="btn sm" data-act="updback" title="Undo the last update">Go back to ${esc(back.from)}</button>` : ''}
+      <button class="btn sm" data-act="updcheck" title="Compare every installed file with the signed list">Check installation</button></div>
+    <div id="updChk"></div>
+    <p class="muted" style="margin:6px 0 0;font-size:12.5px">Packages come from Hipersign and are checked for Hipersign's signature before anything is installed. Installing restarts the wall for about a minute; the settings are kept.</p>`;
+}
+// The control server restarts while an update is installed or undone: wait for it and reload.
+function updWait(what) {
+  modal(what, '<div class="row" style="gap:10px"><div class="spin"></div><span id="updW">The wall and this console restart. This page reloads when the control server is back (usually within 2 minutes).</span></div>', null, 'Hide');
+  const t0 = Date.now();
+  const tick = async () => {
+    if (Date.now() - t0 > 6 * 60000) { if ($('#updW')) $('#updW').textContent = 'The control server has not come back yet. Check the controller, or reload this page later.'; return; }
+    try { const r = await fetch('/api/session', { cache: 'no-store' }); if (r.ok && Date.now() - t0 > 8000) { location.reload(); return; } } catch (e) { }
+    setTimeout(tick, 3000);
+  };
+  setTimeout(tick, 5000);
+}
+async function updUpload(f) {
+  if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  toast(`Uploading ${f.name}…`);
+  try {
+    const r = await fetch('/api/updates/upload', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Upload failed');
+    toast(`Package ${j.version} is ready to install`); loadUpdates();
+  } catch (e) { toast(e.message, 'bad'); }
+}
 async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
 function licCard() {
   const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
@@ -1914,6 +1982,7 @@ function renderSystem(v) {
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
   <div class="panel card" id="hwCard">${hwCard()}</div>
+  ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
   ${adm ? `<div class="panel card" id="licCard">${licCard()}</div>` : ''}
   ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
@@ -1941,7 +2010,7 @@ function renderSystem(v) {
   <label class="f"><span>Contact</span><input type="text" id="snK" value="${esc(n.contact)}" placeholder="it@customer.com"></label></div>
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
-  if (adm) { loadCentral(); loadLicence(); }
+  if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
   loadHealth(); clearInterval(snapTimer); snapTimer = setInterval(loadHealth, 10000);
   const snf = $('#snf');
   if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };

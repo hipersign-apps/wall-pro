@@ -52,3 +52,4 @@ a.btn{text-decoration:none;color:inherit}
 .recparts .btn.on{outline:2px solid var(--acc,#2563eb)}
 .recexps{margin-top:6px;display:grid;gap:4px;font-size:12.5px}
 .recexps .row{gap:8px;align-items:center;flex-wrap:wrap}
+.tok{color:#30a46c}

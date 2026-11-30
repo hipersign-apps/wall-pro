@@ -47,6 +47,9 @@
    "name": "Meeting room"
   },
   {
+   "name": "System"
+  },
+  {
    "name": "Sign-in"
   }
  ],
@@ -1877,6 +1880,213 @@
     "responses": {
      "200": {
       "description": "image/png"
+     }
+    }
+   }
+  },
+  "/api/updates": {
+   "get": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Installed version and update packages",
+    "description": "`package` (installed version), `signed`, `status` (last update: state idle, applying, started, done, rollingback, rolledback or failed, with `from`, `to`, `message`), `packages` (uploaded .wpu files with version and size), `backups` (versions you can go back to), `recovery`.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/updates/upload": {
+   "post": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Upload an update package",
+    "description": "Multipart field `file`: a .wpu from Hipersign. Refused unless it carries Hipersign's signature and every file matches it.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "The package's version, size and file count"
+     }
+    }
+   }
+  },
+  "/api/updates/apply": {
+   "post": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Install an uploaded update",
+    "description": "`file` (as listed in `packages`). The helper service stops the wall, keeps a backup of the files it replaces and starts the new version; if the new version does not report healthy within 3 minutes it goes back on its own. Refused while a recording is running, being saved or exported. The wall is off for about a minute.\n\nNeeds: **Administrator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "file"
+        ]
+       },
+       "example": {
+        "file": "HipersignWallPro-0.9.90.wpu"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/updates/rollback": {
+   "post": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Go back to the version before the last update",
+    "description": "Restores the files from the newest backup; the wall restarts.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/updates/files/{name}": {
+   "delete": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Remove an uploaded package",
+    "description": "\n\nNeeds: **Administrator**.",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/updates/check": {
+   "get": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Check the installation",
+    "description": "Compares every installed file with the signed list of the installed version: `ok`, `files`, `problems` (path, problem: changed or missing).\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/recovery/exit": {
+   "post": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Leave recovery mode",
+    "description": "After several quick crashes the server starts in recovery mode (only the console, no wall, schedules or sharing). This restarts it normally.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
      }
     }
    }

@@ -237,6 +237,7 @@ jobs:
         shell: pwsh
         env:
           MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          WALLPRO_NO_KEEPER: '1'
         run: |
           if (Test-Path deps/gstreamer-runtime.msi) { Start-Process msiexec -ArgumentList '/i', 'deps\gstreamer-runtime.msi', '/qn', 'ADDLOCAL=ALL' -Wait }
           ./tools/smoke-test.ps1
@@ -246,6 +247,31 @@ jobs:
         shell: pwsh
         run: |
           Write-Host "=== engine.log"; Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -Tail 120 -ErrorAction SilentlyContinue | Out-String | Write-Host
+
+      - name: 1.4 update test (install, check, automatic and manual rollback; test key made for this run)
+        id: updtest
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/update-test.ps1
+
+      - name: Update package and install manifest (signed when the UPDATE_SIGNING_KEY secret is set)
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          $ver = "0.9.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
+          python -m pip install --quiet cryptography
+          New-Item -ItemType Directory -Force updates | Out-Null
+          if ($env:UPDATE_SIGNING_KEY) {
+            $k = Join-Path $env:RUNNER_TEMP 'upd.pem'; Set-Content $k $env:UPDATE_SIGNING_KEY -NoNewline
+            python tools/make-update.py --dist dist --version $ver --manifest-only --key $k
+            python tools/make-update.py --dist dist --version $ver --out "updates/HipersignWallPro-$ver.wpu" --key $k
+            Remove-Item $k
+          } else {
+            Write-Host "::warning::UPDATE_SIGNING_KEY is not set: the installation is not signed and no update package was made."
+            python tools/make-update.py --dist dist --version $ver --manifest-only
+          }
 
       - name: Build the installer (Inno Setup)
         shell: pwsh
@@ -267,6 +293,12 @@ jobs:
           path: installer/Output/*.exe
 
       - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignWallPro-Update
+          path: updates/*.wpu
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: smoke-test
@@ -283,4 +315,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: installer/Output/*.exe
+          files: |
+            installer/Output/*.exe
+            updates/*.wpu
