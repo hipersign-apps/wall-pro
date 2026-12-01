@@ -462,7 +462,7 @@ setInterval(pvTick, 1500);
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
-  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(s.folder ? s.folder + ' · ' + sub : sub)}</span></div>${favBtn(s.id)}${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
+  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall, or double-click to put it in the emptiest display or grid cell">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(s.folder ? s.folder + ' · ' + sub : sub)}</span></div>${favBtn(s.id)}${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
 }
 function renderWall(v) {
   v.innerHTML = `<div class="wallpage">
@@ -485,11 +485,12 @@ function renderWall(v) {
     e.preventDefault(); wl.classList.remove('drop');
     const id = e.dataTransfer.getData('text/plain'); if (!src(id)) return;
     const r = wl.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * WW(), py = (e.clientY - r.top) / r.height * HH();
-    addWin(id, Math.min(D.wall.cols - 1, Math.floor(px / D.wall.dw)), Math.min(D.wall.rows - 1, Math.floor(py / D.wall.dh)));
+    addWin(id, Math.min(D.wall.cols - 1, Math.floor(px / D.wall.dw)), Math.min(D.wall.rows - 1, Math.floor(py / D.wall.dh)), [px, py]);
   });
   const sl = $('#srclist');
   sl.addEventListener('dragstart', e => { const it = e.target.closest('[data-pick]'); if (it) { e.dataTransfer.setData('text/plain', it.dataset.pick); e.dataTransfer.effectAllowed = 'copy'; } });
   sl.addEventListener('click', e => { if (e.target.closest('button')) return; const it = e.target.closest('[data-pick]'); if (it) { U.pv = it.dataset.pick; renderPv(); $$('.src').forEach(x => x.classList.toggle('on', x.dataset.pick === U.pv)); } });
+  sl.addEventListener('dblclick', e => { if (e.target.closest('button')) return; const it = e.target.closest('[data-pick]'); if (it) addWin(it.dataset.pick); });
   sl.addEventListener('keydown', e => { const it = e.target.closest('[data-pick]'); if (it && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); addWin(it.dataset.pick); } });
   snapTimer = setInterval(refreshSnap, 1000); refreshSnap();
 }
@@ -650,7 +651,7 @@ function renderProps(force) {
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
   <div class="grp"><label class="f"><span>Source</span><select id="pSrc"${src(w.src)?.locked ? ' disabled title="You do not have access to this source"' : ''}>${(src(w.src)?.locked ? [src(w.src)] : []).concat(D.sources).map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
-  <div class="row"><button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
+  <div class="row">${gridOn() ? `<button class="btn sm" data-act="fitgrid"${w.locked ? ' disabled' : ''}>Fit to grid cell</button>` : ''}<button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
   <div class="row"><label class="ck"><input type="checkbox" id="pLk"${w.locked ? ' checked' : ''}>Locked (cannot be moved, resized or removed)</label></div>${w.group ? '<div class="row"><span class="muted small">In a group: moves with its group.</span><button class="btn sm" data-act="ungroup">Ungroup</button></div>' : ''}</div>
 ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${webCtl(src(w.src))}<p class="muted small" style="margin:0">${esc(src(w.src).fmt || '')}</p></div>` : ''}
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
@@ -702,7 +703,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pMVol').onchange = async e => { try { await api('PUT', '/api/audio', { volume: +e.target.value }); } catch (err) { fail(err); } };
 }
 const edKeys = () => `<details class="kbd"><summary><b style="color:var(--ink)">Shortcuts</b></summary>Drag to move, corners to resize; <kbd>Shift</kbd> keeps the shape. Windows line up with each other and the displays; hold <kbd>Alt</kbd> to place freely.<br>
-  Double-click fits a window to its display, again for the full wall. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
+  Double-click a window to fit it to its grid cell (when the grid is on), again for its display, again for the full wall. Double-click an input to put it in the emptiest display or grid cell. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
   <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy and paste (also into another layout) · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>A</kbd> select all · <kbd>Ctrl</kbd>+<kbd>G</kbd> group (<kbd>Shift</kbd> ungroup) · <kbd>Ctrl</kbd>+<kbd>L</kbd> lock · <kbd>Delete</kbd> remove · arrows nudge 10 px, <kbd>Shift</kbd> 100 px</details>`;
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
 function step() {
@@ -770,7 +771,7 @@ function gridModal() {
 }
 const sn = (v, s) => s ? Math.round(v / s) * s : Math.round(v);
 const newId = () => 'w' + Math.random().toString(16).slice(2, 10);
-function addWin(id, col, row) {
+function addWin(id, col, row, at) {
   if (U.page !== 'wall') go('wall');
   if (layLocked()) return lockedMsg();
   const l = cur(), { dw, dh, cols, rows } = D.wall;
@@ -783,11 +784,17 @@ function addWin(id, col, row) {
     }
     col = best % cols; row = Math.floor(best / cols);
   }
+  // With the custom grid on, a new window takes a grid cell: the one it was dropped on, or the emptiest one.
+  let cell = null;
+  if (gridOn()) {
+    if (at) cell = gridCellAt(at[0], at[1]);
+    else { let bs = Infinity; gridCells(U.grid).forEach(c => { let ov = 0; l.wins.forEach(w => { ov += Math.max(0, Math.min(c.x + c.w, w.x + w.w) - Math.max(c.x, w.x)) * Math.max(0, Math.min(c.y + c.h, w.y + w.h) - Math.max(c.y, w.y)); }); if (ov < bs - 1e-6) { bs = ov; cell = c; } }); }
+  }
   pushHist();
   const z = Math.max(0, ...l.wins.map(w => w.z)) + 1;
   // Shared screens, AirPlay and Miracast come in any shape (phones are tall): keep their shape unless changed.
   const fit0 = ['share', 'airplay', 'miracast'].includes(src(id)?.type) ? 'fit' : 'stretch';
-  const w = { id: newId(), src: id, x: col * dw, y: row * dh, w: dw, h: dh, z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(id), aud: false, fit: fit0, opacity: 100, rotate: 0 };
+  const w = { id: newId(), src: id, ...(cell ? { x: Math.round(cell.x), y: Math.round(cell.y), w: Math.round(cell.w), h: Math.round(cell.h) } : { x: col * dw, y: row * dh, w: dw, h: dh }), z, cap: true, border: false, bcol: '#e5484d', crop: startCrop(id), aud: false, fit: fit0, opacity: 100, rotate: 0 };
   l.wins.push(w); U.sel = w.id; renderStage(); renderProps();
   commit(`Added ${src(id).name} to display ${row * cols + col + 1}`);
   toast(`${src(id).name} added to display ${row * cols + col + 1}`);
@@ -934,8 +941,24 @@ function edLock(on) {
   renderStage(); renderProps(); commit(`${on ? 'Locked' : 'Unlocked'} ${ws.length > 1 ? ws.length + ' windows' : winName(ws[0])}`);
 }
 function cellAt(w) { const { dw, dh, cols, rows } = D.wall; return [Math.min(cols - 1, Math.max(0, Math.floor((w.x + w.w / 2) / dw))), Math.min(rows - 1, Math.max(0, Math.floor((w.y + w.h / 2) / dh)))]; }
-function fit(w, mode) { const { dw, dh } = D.wall; if (w.locked) { toast('This window is locked'); return; } pushHist(); if (mode === 'wall') { w.x = 0; w.y = 0; w.w = WW(); w.h = HH(); } else { const [cx, cy] = cellAt(w); w.x = cx * dw; w.y = cy * dh; w.w = dw; w.h = dh; } renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${mode === 'wall' ? 'the full wall' : 'its display'}`); }
-function onDbl(e) { const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); const { dw, dh } = D.wall, [cx, cy] = cellAt(w); fit(w, (w.x === cx * dw && w.y === cy * dh && w.w === dw && w.h === dh) ? 'wall' : 'cell'); }
+// Rectangles a window can be fitted to: the grid cell it sits in (when the custom grid is on), its display, the whole wall.
+const gridOn = () => U.snap === 'grid' && U.grid;
+function gridCellAt(px, py) { if (!gridOn()) return null; return gridCells(U.grid).find(c => px >= c.x && px < c.x + c.w && py >= c.y && py < c.y + c.h) || null; }
+function fitTargets(w) {
+  const { dw, dh } = D.wall, [cx, cy] = cellAt(w), r = c => ({ x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) });
+  const out = [], g = gridCellAt(w.x + w.w / 2, w.y + w.h / 2);
+  if (g) out.push({ ...r(g), name: 'its grid cell' });
+  out.push({ x: cx * dw, y: cy * dh, w: dw, h: dh, name: 'its display' }, { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' });
+  return out.filter((t, i) => !out.slice(0, i).some(o => o.x === t.x && o.y === t.y && o.w === t.w && o.h === t.h));
+}
+function fitTo(w, t) { if (w.locked) { toast('This window is locked'); return; } pushHist(); w.x = t.x; w.y = t.y; w.w = t.w; w.h = t.h; renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${t.name}`); }
+function fit(w, mode) { const ts = fitTargets(w), name = { grid: 'its grid cell', cell: 'its display', wall: 'the full wall' }[mode]; fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
+// Double-click steps through them: grid cell, display, full wall, and round again.
+function onDbl(e) {
+  const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w) return;
+  const ts = fitTargets(w), at = ts.findIndex(t => Math.abs(t.x - w.x) < 1 && Math.abs(t.y - w.y) < 1 && Math.abs(t.w - w.w) < 1 && Math.abs(t.h - w.h) < 1);
+  fitTo(w, ts[(at + 1) % ts.length]);
+}
 
 // ---------- actions ----------
 const ACT = {
@@ -1065,6 +1088,7 @@ const ACT = {
   delwin: () => { const l = cur(), del = selWins().filter(w => !w.locked); if (!del.length) { if (selWins().length) toast('Locked windows cannot be removed; unlock them first'); return; } pushHist(); l.wins = l.wins.filter(x => !del.includes(x)); U.sel = null; U.msel = []; renderStage(); renderProps(); commit(del.length > 1 ? `Removed ${del.length} windows` : `Removed ${winName(del[0])}`); if (selWins().length) toast('Locked windows were kept'); },
   cropwin: () => { const w = cur().wins.find(x => x.id === U.sel); w && cropEditor(w); },
   cropreset: () => { const w = cur().wins.find(x => x.id === U.sel); if (!w) return; pushHist(); w.crop = [0, 0, 0, 0]; renderStage(); renderProps(); commit(`Whole picture for ${winName(w)}`); },
+  fitgrid: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'grid'); },
   fitcell: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'cell'); },
   fitwall: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'wall'); },
   z: id => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); const o = [...l.wins].sort((a, b) => a.z - b.z), i = o.indexOf(w); o.splice(i, 1); const ni = { front: o.length, back: 0, up: Math.min(o.length, i + 1), down: Math.max(0, i - 1) }[id]; o.splice(ni, 0, w); o.forEach((x, k) => x.z = k + 1); renderStage(); commit(`Layer of ${winName(w)}: ${id}`); },

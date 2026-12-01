@@ -458,12 +458,12 @@ $fsSteps = @(
   @{ n = 'page button (a click on the wall)'; do = { Invoke-RestMethod -Method Post "$base/api/sources/$($fsSrc.id)/input" -ContentType 'application/json' -WebSession $s -Body (@{ events = @(@{ k = 'move'; x = 0.72; y = 0.37 }, @{ k = 'down'; b = 0; x = 0.72; y = 0.37 }, @{ k = 'up'; b = 0; x = 0.72; y = 0.37 }) } | ConvertTo-Json -Depth 5) | Out-Null }; want = 'video full screen' }
 )
 $fsOk = $true; $k = 24
-foreach ($st in $fsSteps) {
-  & $st.do; $d = ''
-  for ($i = 0; $i -lt 16; $i++) { Start-Sleep -Milliseconds 500; $d = & $fsDetail; if ($d -match $st.want) { break } }
-  $hit = $d -match $st.want
-  Write-Host ("full screen, {0}: {1} -> {2}" -f $st.n, $(if ($hit) { 'ok' } else { 'WRONG' }), $d)
-  Invoke-WebRequest "$base/api/sources/$($fsSrc.id)/picture?w=640" -WebSession $s -OutFile ("wall-snapshot-{0}-fullscreen-{1}.jpg" -f $k++, ($st.n -replace '[^a-z]+', '-'))
+foreach ($fst in $fsSteps) {
+  & $fst.do; $d = ''
+  for ($i = 0; $i -lt 16; $i++) { Start-Sleep -Milliseconds 500; $d = & $fsDetail; if ($d -match $fst.want) { break } }
+  $hit = $d -match $fst.want
+  Write-Host ("full screen, {0}: {1} -> {2}" -f $fst.n, $(if ($hit) { 'ok' } else { 'WRONG' }), $d)
+  Invoke-WebRequest "$base/api/sources/$($fsSrc.id)/picture?w=640" -WebSession $s -OutFile ("wall-snapshot-{0}-fullscreen-{1}.jpg" -f $k++, ($fst.n -replace '[^a-z]+', '-'))
   if (-not $hit) { $fsOk = $false }
 }
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-String 'Web page full screen' | Select-Object -Last 4 | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
