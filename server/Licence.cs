@@ -41,6 +41,18 @@ public class Licence
         ("recording", "Recording the wall, windows and sources"),
     };
     public static Licence? Instance;
+    /// <summary>The product name shown on the wall's licence marks (a partner's name while its branding is in use).</summary>
+    public static Func<string> Product = () => "Hipersign Wall Pro";
+    /// <summary>True when Hipersign (the master or the online key) signed this data.</summary>
+    public static bool SignedByHipersign(byte[] data, byte[] sig)
+    {
+        foreach (var pub in new[] { PublicKey, OnlinePublicKey })
+        {
+            using var ec = ECDsa.Create(); ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(pub), out _);
+            if (ec.VerifyData(data, sig, HashAlgorithmName.SHA256)) return true;
+        }
+        return false;
+    }
     /// <summary>Null when the feature may be used; otherwise the message to show.</summary>
     public string? Block(string feature)
     {
@@ -142,19 +154,19 @@ public class Licence
             return left > 0
                 ? new Info("trial", $"Trial: {left} day{(left == 1 ? "" : "s")} left. Send the Machine ID to Hipersign for a licence key.", null, "trial", null, 0, null, left, machine, null)
                 : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",
-                    "Unlicensed copy · Hipersign Wall Pro", "none", null, 0, null, 0, machine, null);
+                    $"Unlicensed copy · {Product()}", "none", null, 0, null, 0, machine, null);
         }
         var edition = (key.Edition == "room" ? "Room edition" : "Controller edition") + (key.Tier == "standard" ? " Standard" : " Pro");
         if (key.Machine != "*" && !string.Equals(key.Machine, machine, StringComparison.OrdinalIgnoreCase))
-            return new Info("wrong-machine", $"This licence is for another PC ({key.Machine}). This PC is {machine}.", "Licence is for another PC · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, null, machine, key.Id);
+            return new Info("wrong-machine", $"This licence is for another PC ({key.Machine}). This PC is {machine}.", $"Licence is for another PC · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, null, machine, key.Id);
         int? days = null;
         if (key.Expires != null && DateTime.TryParse(key.Expires, out var exp))
         {
             days = (int)Math.Ceiling((exp.Date.AddDays(1) - DateTime.Now).TotalDays);
-            if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", "Licence expired · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
+            if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
         }
         if (key.Displays > 0 && displays > key.Displays)
-            return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
+            return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";
         return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
     }

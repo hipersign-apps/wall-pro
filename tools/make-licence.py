@@ -34,6 +34,7 @@ def make(a):
     body = {"id": "L-" + uuid.uuid4().hex[:10].upper(), "customer": a.customer, "edition": a.edition, "tier": a.tier,
             "displays": a.displays, "expires": a.expires, "machine": machine,
             "issued": datetime.date.today().isoformat()}
+    if a.brand: body["brand"] = a.brand
     data = json.dumps(body, separators=(",", ":")).encode()
     r, s = decode_dss_signature(priv.sign(data, ec.ECDSA(hashes.SHA256())))
     sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")   # IEEE P1363, as .NET expects
@@ -54,6 +55,7 @@ ap.add_argument("--customer"); ap.add_argument("--machine", help="the customer's
 ap.add_argument("--edition", choices=["controller", "room"], default="controller")
 ap.add_argument("--tier", choices=["standard", "pro"], default="pro",
                 help="pro adds wall ownership, routing matrix, Operator app, central console and recording")
+ap.add_argument("--brand", help="white-label partner id (its branding package is used on this PC)")
 ap.add_argument("--displays", type=int, default=0, help="most displays allowed (0 = any)")
 ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent)")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")

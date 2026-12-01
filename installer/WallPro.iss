@@ -6,7 +6,24 @@
 ;   {app}\airplay\uxplay.exe          AirPlay receiver (UxPlay, GPLv3, separate program; source in {app}\airplay\source)
 ;   C:\ProgramData\Hipersign\WallPro  database, media, logs (kept on uninstall)
 
-#define AppName "Hipersign Wall Pro"
+; 1.4 white-label: a partner build passes /DAppName= /DShortName= /DPublisher= /DPublisherURL= /DOutName= /DBrandHwb=
+; (see the "partner" input of the workflow). Internal names (service, data folder, firewall rules) stay the same, so
+; updates and support work the same for every brand.
+#ifndef AppName
+  #define AppName "Hipersign Wall Pro"
+#endif
+#ifndef ShortName
+  #define ShortName "Wall Pro"
+#endif
+#ifndef Publisher
+  #define Publisher "Hipersign"
+#endif
+#ifndef PublisherURL
+  #define PublisherURL "https://www.hipersign.com"
+#endif
+#ifndef OutName
+  #define OutName "HipersignWallPro-Setup"
+#endif
 #ifndef AppVersion
   #define AppVersion "0.9.0"
 #endif
@@ -16,12 +33,12 @@ AppId={{8C6E2B4A-5F0D-4C2E-9B7A-3D1E6F2A9C11}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=Hipersign
-AppPublisherURL=https://www.hipersign.com
-DefaultDirName={autopf}\Hipersign\Wall Pro
-DefaultGroupName=Hipersign Wall Pro
+AppPublisher={#Publisher}
+AppPublisherURL={#PublisherURL}
+DefaultDirName={autopf}\{#Publisher}\{#ShortName}
+DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-OutputBaseFilename=HipersignWallPro-Setup-{#AppVersion}
+OutputBaseFilename={#OutName}-{#AppVersion}
 SetupIconFile=..\engine\src\wallpro.ico
 UninstallDisplayIcon={app}\engine\WallEngine.exe
 Compression=lzma2/max
@@ -43,6 +60,10 @@ Name: miracast; Description: "Set up Miracast for meeting rooms: add Windows' Wi
 Name: "{commonappdata}\Hipersign\WallPro"; Permissions: users-modify
 
 [Files]
+#ifdef BrandHwb
+; The partner's signed branding package (used while the licence is for that partner, or during the trial).
+Source: "{#BrandHwb}"; DestDir: "{commonappdata}\Hipersign\WallPro"; DestName: "brand.hwb"; Flags: ignoreversion
+#endif
 Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
 Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
@@ -68,10 +89,10 @@ Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{tmp}"; Flags: deleteafterins
 Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\Wall Pro console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
-Name: "{group}\Start Wall Pro"; Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"
-Name: "{group}\Uninstall Wall Pro"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Wall Pro console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"; Tasks: desktopicon
+Name: "{group}\{#ShortName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
+Name: "{group}\Start {#ShortName}"; Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"
+Name: "{group}\Uninstall {#ShortName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#ShortName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"; Tasks: desktopicon
 
 [Registry]
 ; Start the control server at every logon. Video walls usually auto-login a dedicated Windows user.

@@ -21,14 +21,24 @@
       return { re: new RegExp('^' + re + '$'), out: v, lit: parts.filter(p => p && p[0] !== '{').join('').length };
     }).sort((a, b) => b.lit - a.lit);   // the most specific pattern first
   }
+  // 1.4 white-label: a partner's product and company names replace Hipersign's (app names only when the package renames
+  // them, since the apps themselves still carry Hipersign's name).
+  let BR = null;
+  function brandify(s) {
+    if (!BR || !s || !/Hipersign|Wall Pro|HIPERSIGN/.test(s)) return s;
+    const keep = [];
+    s = s.replace(/Hipersign (Share|Room Connect|Room Camera|Operator)/g, (m, app) => { const k = { 'Share': 'share', 'Room Connect': 'roomConnect', 'Room Camera': 'roomCamera', 'Operator': 'operator' }[app]; keep.push(BR.apps?.[k] || m); return '\u0001' + (keep.length - 1) + '\u0002'; });
+    s = s.replace(/Hipersign Wall Pro|Wall Pro/g, BR.product).replace(/HIPERSIGN/g, (BR.company || BR.product).toUpperCase()).replace(/Hipersign/g, BR.company || BR.product);
+    return s.replace(/\u0001(\d+)\u0002/g, (_, i) => keep[+i]);
+  }
   function tr(s) {
-    if (I.lang === 'en' || !s) return s;
+    if (I.lang === 'en' || !s) return brandify(s);
     const lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0], core = s.trim();
     if (!core || !/[A-Za-z]/.test(core)) return s;
     let r = exact.get(core);
     if (r == null) for (const p of pats) { const m = core.match(p.re); if (m) { r = p.out.replace(/\{(\d)\}/g, (_, i) => { const v = m[+i] ?? ''; return exact.get(v) ?? v; }); break; } }
-    if (r == null) { I.missing.add(core); return s; }
-    return lead + r + tail;
+    if (r == null) { I.missing.add(core); return brandify(s); }
+    return brandify(lead + r + tail);
   }
   I.t = tr;
   const SKIP = 'script,style,code,.k,[data-noi18n],textarea,.win,#vw';
@@ -54,10 +64,10 @@
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let n; while ((n = w.nextNode())) { if (n.nodeType === 3) textNode(n); else if (ATTRS.some(a => n.hasAttribute(a)) || n.tagName === 'INPUT') attrs(n); }
   }
-  I.apply = root => { if (I.lang !== 'en') walk(root || document.body); };
+  I.apply = root => { if (I.lang !== 'en' || BR) walk(root || document.body); };
   let obs = null;
   function watch() {
-    if (obs || I.lang === 'en') return;
+    if (obs || (I.lang === 'en' && !BR)) return;
     obs = new MutationObserver(ms => {
       for (const m of ms) try {
         if (m.type === 'childList') m.addedNodes.forEach(walk);
@@ -75,14 +85,28 @@
     try { if (LANGS[lang]) localStorage.setItem('wp-lang', lang); else localStorage.removeItem('wp-lang'); } catch (e) { }
     location.reload();
   };
+  function brandLook() {
+    if (!BR) return;
+    I.brand = BR;
+    document.title = brandify(document.title);
+    if (BR.accent) { const st = document.createElement('style'); st.textContent = `:root{--acc:${BR.accent}!important;--accent:${BR.accent}!important;--acc2:${BR.accent}!important}.brand i{background:${BR.accent}!important}`; document.head.appendChild(st); }
+    if (BR.logo) document.querySelectorAll('.brand').forEach(b => {
+      const old = b.querySelector('svg, i'); const img = document.createElement('img');
+      img.src = BR.logo; img.alt = ''; img.className = 'brandlogo'; img.style.cssText = 'height:1.6em;width:auto;max-width:6em;object-fit:contain;flex:none';
+      if (old) old.replaceWith(img); else b.prepend(img);
+    });
+  }
   I.ready = (async () => {
     // This browser's choice, else the server's default language (System → Language), else English.
-    I.lang = pick() || await fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => LANGS[j.lang] ? j.lang : 'en').catch(() => 'en');
-    if (I.lang === 'en') return;
+    const [lang, br] = await Promise.all([
+      pick() || fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => LANGS[j.lang] ? j.lang : 'en').catch(() => 'en'),
+      fetch('/api/brand', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({}))]);
+    I.lang = lang; BR = br && br.active ? br : null;
+    const go = () => { brandLook(); walk(document.body); watch(); };
+    if (I.lang === 'en') { if (BR) { if (document.body) go(); else document.addEventListener('DOMContentLoaded', go); } return; }
     try { const r = await fetch('/i18n/' + I.lang + '.json', { cache: 'no-cache' }); compile(await r.json()); }
-    catch (e) { I.lang = 'en'; return; }
+    catch (e) { I.lang = 'en'; if (BR) { if (document.body) go(); else document.addEventListener('DOMContentLoaded', go); } return; }
     dirs();
-    const go = () => { walk(document.body); watch(); };
     if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
   })();
   // The wall's own screens follow the server's default language: reload when it changes.

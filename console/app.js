@@ -2080,7 +2080,7 @@ function updCard() {
       ${back && !u.recovery ? `<button class="btn sm" data-act="updback" title="Undo the last update">Go back to ${esc(back.from)}</button>` : ''}
       <button class="btn sm" data-act="updcheck" title="Compare every installed file with the signed list">Check installation</button></div>
     <div id="updChk"></div>
-    <p class="muted" style="margin:6px 0 0;font-size:12.5px">Packages come from Hipersign and are checked for Hipersign's signature before anything is installed. Installing restarts the wall for about a minute; the settings are kept.</p>`;
+    <p class="muted" style="margin:6px 0 0;font-size:12.5px">Update packages are signed, and the signature is checked before anything is installed. Installing restarts the wall for about a minute; the settings are kept.</p>`;
 }
 // The control server restarts while an update is installed or undone: wait for it and reload.
 function updWait(what) {
@@ -2103,6 +2103,20 @@ async function updUpload(f, after) {
     if (!r.ok) throw new Error(j.error || 'Upload failed');
     toast(`Package ${j.version} is ready`); (after || loadUpdates)();
   } catch (e) { toast(e.message, 'bad'); }
+}
+// 1.4 white-label: a partner's branding package from Hipersign (name, logo, colour, support details).
+async function loadBrand() {
+  let b; try { b = await api('GET', '/api/brand/installed'); } catch (e) { return; }
+  const i = b.installed, el = $('#brandCard'); if (!el) return;
+  el.innerHTML = `<h3>Branding ${i ? `<span class="pill ${b.active ? 'ok' : 'warn'}">${b.active ? 'In use' : 'Not in use'}</span>` : ''}</h3>
+  ${i ? `<p style="margin:0"><b>${esc(i.product)}</b> by ${esc(i.company)} (brand <code class="k">${esc(i.id)}</code>)</p>${b.why ? `<p class="muted" style="margin:0">${esc(b.why)}</p>` : ''}
+    ${i.supportEmail || i.supportPhone || i.supportUrl ? `<p class="muted" style="margin:0;font-size:12.5px">Support: ${[i.supportEmail, i.supportPhone, i.supportUrl].filter(Boolean).map(esc).join(' · ')}</p>` : ''}`
+    : '<p class="muted" style="margin:0">Partners selling Wall Pro under their own name get a branding package (.hwb) from Hipersign. It changes the product name, logo and colour in the console, on the share pages and on the wall, while the licence on this PC is for that partner.</p>'}
+  <div class="row"><label class="btn">${i ? 'Replace package…' : 'Install branding package…'}<input type="file" id="brF" accept=".hwb" hidden></label>${i ? '<button type="button" class="btn" id="brRm">Remove</button>' : ''}</div>`;
+  $('#brF').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { const r = await fetch('/api/brand', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); toast(j.active ? 'Branding installed: reloading' : 'Branding installed (not in use: see the card)'); if (j.active) setTimeout(() => location.reload(), 900); else loadBrand(); }
+    catch (x) { toast(x.message, 'bad'); } };
+  if ($('#brRm')) $('#brRm').onclick = async () => { await api('DELETE', '/api/brand'); toast('Branding removed: reloading'); setTimeout(() => location.reload(), 900); };
 }
 async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
 function licCard() {
@@ -2133,7 +2147,7 @@ function renderSystem(v) {
   <div class="panel card" id="engineCard">${engineCard()}</div>
   <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
-  ${adm ? `<div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
+  ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
     <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
   ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
@@ -2170,6 +2184,7 @@ function renderSystem(v) {
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
+  if ($('#brandCard')) loadBrand();
   if ($('#langDef')) {
     fetch('/api/language').then(r => r.json()).then(j => { $('#langDef').value = j.lang || 'en'; }).catch(() => { });
     $('#langSave').onclick = async () => { await api('PUT', '/api/language', { lang: $('#langDef').value }); toast('Saved'); };

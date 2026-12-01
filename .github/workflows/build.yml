@@ -7,6 +7,11 @@ on:
     paths-ignore: ['**.md', 'docs/**']   # text-only changes need no build
   pull_request:
   workflow_dispatch:
+    inputs:
+      partner:
+        description: "White-label partner id: builds its installer too, from brands/<id>/ (partner.json and <id>.hwb)"
+        required: false
+        default: ""
 
 # Build minutes cost money: a newer push to main cancels a build of an older one that is still running.
 concurrency:
@@ -303,6 +308,14 @@ jobs:
           if (Test-Path dist/connect-setup/HipersignRoomConnect-Setup.exe) { $defs += "/DWithRoomConnect" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @defs installer/WallPro.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          # 1.4 white-label: the same installer under a partner's name, with its branding package.
+          $p = "${{ github.event.inputs.partner }}"
+          if ($p) {
+            $j = Get-Content "brands/$p/partner.json" -Raw | ConvertFrom-Json
+            $pd = $defs + @("/DAppName=$($j.product)", "/DShortName=$($j.short)", "/DPublisher=$($j.company)", "/DPublisherURL=$($j.url)", "/DOutName=$($j.out)", "/DBrandHwb=$PWD\brands\$p\$p.hwb")
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" @pd installer/WallPro.iss
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for partner $p" }
+          }
 
       - uses: actions/upload-artifact@v4
         with:

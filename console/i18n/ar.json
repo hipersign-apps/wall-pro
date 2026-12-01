@@ -380,7 +380,6 @@
   "Overlays": "الطبقات العلوية",
   "Own colour": "لون خاص",
   "PDF document": "مستند PDF",
-  "Packages come from Hipersign and are checked for Hipersign's signature before anything is installed. Installing restarts the wall for about a minute; the settings are kept.": "تأتي الحزم من Hipersign ويُتحقق من توقيع Hipersign قبل تثبيت أي شيء. يعيد التثبيت تشغيل الجدار لمدة دقيقة تقريبًا؛ وتبقى الإعدادات.",
   "Pair a panel": "إقران لوحة",
   "Password": "كلمة المرور",
   "Passwords (accounts made here)": "كلمات المرور (للحسابات المنشأة هنا)",
@@ -698,7 +697,14 @@
   "🔒 Hipersign Operator app (mouse across the wall)": "🔒 تطبيق Hipersign Operator (الفأرة عبر الجدار)",
   "🔒 Recording the wall, windows and sources": "🔒 تسجيل الجدار والنوافذ والمصادر",
   "🔒 Routing matrix and Telnet ROUTE": "🔒 مصفوفة التوجيه وأمر Telnet ROUTE",
-  "🔒 Wall ownership (take control, hand over)": "🔒 ملكية الجدار (تولّي التحكم، التسليم)"
+  "🔒 Wall ownership (take control, hand over)": "🔒 ملكية الجدار (تولّي التحكم، التسليم)",
+  "Update packages are signed, and the signature is checked before anything is installed. Installing restarts the wall for about a minute; the settings are kept.": "حزم التحديث موقّعة، ويُتحقق من التوقيع قبل تثبيت أي شيء. يعيد التثبيت تشغيل الجدار لمدة دقيقة تقريبًا؛ وتبقى الإعدادات.",
+  "Branding": "العلامة التجارية",
+  "In use": "مستخدمة",
+  "Not in use": "غير مستخدمة",
+  "Install branding package…": "تثبيت حزمة العلامة التجارية…",
+  "Replace package…": "استبدال الحزمة…",
+  "Partners selling Wall Pro under their own name get a branding package (.hwb) from Hipersign. It changes the product name, logo and colour in the console, on the share pages and on the wall, while the licence on this PC is for that partner.": "يحصل الشركاء الذين يبيعون Wall Pro باسمهم على حزمة علامة تجارية (.hwb) من Hipersign. تغيّر اسم المنتج والشعار واللون في وحدة الإدارة وصفحات المشاركة وعلى الجدار، ما دام الترخيص على هذا الحاسوب لذلك الشريك."
  },
  "patterns": {
   "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
@@ -812,6 +818,8 @@
   "{x}: {x} needs Windows.": "{1}: {2} يتطلب Windows.",
   "{x}s only": "{1} فقط",
   "{x}s, or a higher role": "{1}، أو دور أعلى",
-  "· {n} windows": "· {1} نوافذ"
+  "· {n} windows": "· {1} نوافذ",
+  "Support: {x}": "الدعم: {1}",
+  "{x} by {x} (brand {x})": "{1} من {2} (العلامة {3})"
  }
 }

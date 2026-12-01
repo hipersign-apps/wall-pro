@@ -58,6 +58,7 @@ builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
 builder.Services.AddSingleton<Licence>();
+builder.Services.AddSingleton<Brand>();
 builder.Services.AddSingleton<EngineLink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineLink>());
 builder.Services.AddSingleton<Supervisor>();
@@ -115,6 +116,7 @@ RemoteUpdate.BeforeExit = () => auth.SaveForRestart(Path.Combine(store.DataDir, 
 RolloutRunner.PackageDir = Path.Combine(store.DataDir, "updates");
 var link = app.Services.GetRequiredService<EngineLink>();
 var licence = app.Services.GetRequiredService<Licence>();
+var brand = app.Services.GetRequiredService<Brand>();
 EngineLink.Watermark = () => licence.Current().Watermark;
 // Re-check the licence now and then (the trial ends, a key expires) and update the wall when the mark changes.
 string? lastMark = licence.Current().Watermark;
@@ -458,6 +460,34 @@ app.MapPost("/api/me/2fa/off", (HttpContext c, JsonElement b) =>
     if (store.Settings.Require2fa) return Bad("Two-step sign-in is required for everyone here.");
     if (!auth.CheckCode(u, b.TryGetProperty("code", out var k) ? k.GetString() ?? "" : "")) return Bad("That code is not right.");
     auth.ClearTotp(u); store.Log(a!, "User", "Switched off two-step sign-in");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- 1.4 white-label ----------
+// Public: the share pages, the wall's own screens and the sign-in page show the partner's name and logo.
+app.MapGet("/api/brand", () =>
+{
+    var b = brand.Active;
+    return Results.Ok(b == null ? new { active = false } : (object)new { active = true, b.Id, b.Product, b.Company, b.Accent, b.SupportEmail, b.SupportPhone, b.SupportUrl, b.About, apps = b.Apps, logo = b.LogoSha != null ? "/api/brand/logo?v=" + b.LogoSha[..8] : null });
+});
+app.MapGet("/api/brand/logo", () => brand.Logo is { } l ? Results.File(l, "image/png") : Results.NotFound());
+app.MapGet("/api/brand/installed", (HttpContext c) =>
+    Who(c) is not { Level: >= 3 } ? Deny(Who(c)) : Results.Ok(new { installed = brand.Installed, active = brand.Active != null, why = brand.Why }));
+app.MapPost("/api/brand", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    using var m = new MemoryStream(); await c.Request.Body.CopyToAsync(m);
+    if (m.Length == 0 || m.Length > 5_000_000) return Bad("Choose the branding package (.hwb) from Hipersign.");
+    var err = brand.Install(m.ToArray()); if (err != null) return Bad(err);
+    store.Log(a, "System", $"Installed the branding package for {brand.Installed!.Product} ({brand.Installed.Id})");
+    var st = licence.Current(); lastMark = st.Watermark; link.SendScene(); store.Touch("all");
+    return Results.Ok(new { installed = brand.Installed, active = brand.Active != null, why = brand.Why });
+});
+app.MapDelete("/api/brand", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    brand.Remove(); store.Log(a, "System", "Removed the branding package");
+    var st = licence.Current(); lastMark = st.Watermark; link.SendScene(); store.Touch("all");
     return Results.Ok(new { ok = true });
 });
 
