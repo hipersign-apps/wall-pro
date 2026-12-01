@@ -651,7 +651,7 @@ function renderProps(force) {
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
   <div class="grp"><label class="f"><span>Source</span><select id="pSrc"${src(w.src)?.locked ? ' disabled title="You do not have access to this source"' : ''}>${(src(w.src)?.locked ? [src(w.src)] : []).concat(D.sources).map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
-  <div class="row">${gridOn() ? `<button class="btn sm" data-act="fitgrid"${w.locked ? ' disabled' : ''}>Fit to grid cell</button>` : ''}<button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
+  <div class="row">${gridOn() ? `<button class="btn sm" data-act="fitgrid"${w.locked ? ' disabled' : ''}>Fit to grid cells</button>` : ''}<button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
   <div class="row"><label class="ck"><input type="checkbox" id="pLk"${w.locked ? ' checked' : ''}>Locked (cannot be moved, resized or removed)</label></div>${w.group ? '<div class="row"><span class="muted small">In a group: moves with its group.</span><button class="btn sm" data-act="ungroup">Ungroup</button></div>' : ''}</div>
 ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${webCtl(src(w.src))}<p class="muted small" style="margin:0">${esc(src(w.src).fmt || '')}</p></div>` : ''}
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
@@ -703,7 +703,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pMVol').onchange = async e => { try { await api('PUT', '/api/audio', { volume: +e.target.value }); } catch (err) { fail(err); } };
 }
 const edKeys = () => `<details class="kbd"><summary><b style="color:var(--ink)">Shortcuts</b></summary>Drag to move, corners to resize; <kbd>Shift</kbd> keeps the shape. Windows line up with each other and the displays; hold <kbd>Alt</kbd> to place freely.<br>
-  Double-click a window to fit it to its grid cell (when the grid is on), again for its display, again for the full wall. Double-click an input to put it in the emptiest display or grid cell. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
+  Double-click a window to fill the grid cells it covers (when a grid is set), again for its display, again for the full wall. Double-click an input to put it in the emptiest display or grid cell. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
   <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy and paste (also into another layout) · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>A</kbd> select all · <kbd>Ctrl</kbd>+<kbd>G</kbd> group (<kbd>Shift</kbd> ungroup) · <kbd>Ctrl</kbd>+<kbd>L</kbd> lock · <kbd>Delete</kbd> remove · arrows nudge 10 px, <kbd>Shift</kbd> 100 px</details>`;
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
 function step() {
@@ -743,7 +743,7 @@ function gridModal() {
   <label class="ck"><input type="checkbox" id="gF">Fill the grid with these sources, in the order you tick them</label>
   <div id="gL" class="glist">${pickable.map(s => `<label class="ck"><input type="checkbox" data-gs="${esc(s.id)}"><span class="tile sm" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span>${esc(s.name)}<b class="gn"></b></label>`).join('')}</div>
   <label class="ck"><input type="checkbox" id="gX" checked>Remove the windows already in that area first</label><p class="muted" id="gI" style="margin:0;font-size:12.5px"></p>
-  <p class="muted" style="margin:0;font-size:12.5px">The grid stays on the wall even with snapping off: double-click a window to fill its grid cell, or double-click an input to put it in the emptiest cell.${U.grid ? ' <button type="button" class="btn sm" id="gRm">Remove the grid</button>' : ''}</p>`, async () => {
+  <p class="muted" style="margin:0;font-size:12.5px">The grid stays on the wall even with snapping off: double-click a window to fill the grid cells it covers, or double-click an input to put it in the emptiest cell.${U.grid ? ' <button type="button" class="btn sm" id="gRm">Remove the grid</button>' : ''}</p>`, async () => {
     const ng = { scope: $('#gS').value, c: Math.max(1, Math.min(8, +$('#gC').value || 1)), r: Math.max(1, Math.min(8, +$('#gR').value || 1)), disp: $('#gS').value === 'wall' ? 0 : +$('#gD').value };
     U.grid = ng; U.snap = 'grid'; saveUi();
     if (!$('#gF').checked) { renderTools(); renderStage(); toast('Windows now snap to the ' + gridName(ng)); return; }
@@ -948,15 +948,25 @@ function cellAt(w) { const { dw, dh, cols, rows } = D.wall; return [Math.min(col
 // snapping to it is a separate choice. Removed in the Grid dialog.
 const gridOn = () => !!U.grid;
 function gridCellAt(px, py) { if (!gridOn()) return null; return gridCells(U.grid).find(c => px >= c.x && px < c.x + c.w && py >= c.y && py < c.y + c.h) || null; }
+// The grid cells a window covers (a cell it only touches by a sliver, under a tenth of the cell, does not count),
+// as one rectangle: double-click grows the window to fill exactly those cells, as on VuWall.
+function gridSpan(w) {
+  if (!gridOn()) return null;
+  const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+  const hit = gridCells(U.grid).filter(c => ov(w.x, w.x + w.w, c.x, c.x + c.w) > c.w * 0.1 && ov(w.y, w.y + w.h, c.y, c.y + c.h) > c.h * 0.1);
+  if (!hit.length) { const c = gridCellAt(w.x + w.w / 2, w.y + w.h / 2); return c ? { ...c, n: 1 } : null; }
+  const x0 = Math.min(...hit.map(c => c.x)), y0 = Math.min(...hit.map(c => c.y)), x1 = Math.max(...hit.map(c => c.x + c.w)), y1 = Math.max(...hit.map(c => c.y + c.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, n: hit.length };
+}
 function fitTargets(w) {
   const { dw, dh } = D.wall, [cx, cy] = cellAt(w), r = c => ({ x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) });
-  const out = [], g = gridCellAt(w.x + w.w / 2, w.y + w.h / 2);
-  if (g) out.push({ ...r(g), name: 'its grid cell' });
+  const out = [], g = gridSpan(w);
+  if (g) out.push({ ...r(g), name: g.n > 1 ? `the ${g.n} grid cells it covers` : 'its grid cell' });
   out.push({ x: cx * dw, y: cy * dh, w: dw, h: dh, name: 'its display' }, { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' });
   return out.filter((t, i) => !out.slice(0, i).some(o => o.x === t.x && o.y === t.y && o.w === t.w && o.h === t.h));
 }
 function fitTo(w, t) { if (w.locked) { toast('This window is locked'); return; } pushHist(); w.x = t.x; w.y = t.y; w.w = t.w; w.h = t.h; renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${t.name}`); }
-function fit(w, mode) { const ts = fitTargets(w), name = { grid: 'its grid cell', cell: 'its display', wall: 'the full wall' }[mode]; fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
+function fit(w, mode) { const ts = fitTargets(w), name = { grid: ts[0] && ts[0].name.includes('grid') ? ts[0].name : '', cell: 'its display', wall: 'the full wall' }[mode]; fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
 // Double-click steps through them: grid cell, display, full wall, and round again.
 function onDbl(e) {
   const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w) return;
