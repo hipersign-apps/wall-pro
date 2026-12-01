@@ -461,6 +461,19 @@ app.MapPost("/api/me/2fa/off", (HttpContext c, JsonElement b) =>
     return Results.Ok(new { ok = true });
 });
 
+// ---------- 1.4 languages ----------
+// Public: the share pages and the wall's own screens need it before anyone signs in.
+app.MapGet("/api/language", () => Results.Ok(new { lang = store.Settings.Language ?? "en" }));
+app.MapPut("/api/language", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var l = Str(b, "lang"); if (l is not ("en" or "ar")) return Bad("Choose English or Arabic.");
+    store.Settings.Language = l == "en" ? null : l; store.SaveSettings(store.Settings);
+    store.Log(a, "System", $"Default language: {(l == "ar" ? "Arabic" : "English")}");
+    link.SendScene(); store.Touch("all");   // the wall's own pages (welcome, sharing) reload in the new language
+    return Results.Ok(new { lang = l });
+});
+
 // ---------- licence (0.8) ----------
 app.MapGet("/api/licence", (HttpContext c) =>
 {

@@ -2133,7 +2133,8 @@ function renderSystem(v) {
   <div class="panel card" id="engineCard">${engineCard()}</div>
   <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
-  ${adm ? `<div class="panel card" id="licCard">${licCard()}</div>` : ''}
+  ${adm ? `<div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
+    <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
   ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
@@ -2169,6 +2170,10 @@ function renderSystem(v) {
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
+  if ($('#langDef')) {
+    fetch('/api/language').then(r => r.json()).then(j => { $('#langDef').value = j.lang || 'en'; }).catch(() => { });
+    $('#langSave').onclick = async () => { await api('PUT', '/api/language', { lang: $('#langDef').value }); toast('Saved'); };
+  }
   loadHealth(); clearInterval(snapTimer); snapTimer = setInterval(loadHealth, 10000);
   const snf = $('#snf');
   if (snf) snf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/snmp', { on: $('#snOn').checked, community: $('#snC').value, port: +$('#snP').value, trapHost: $('#snT').value, location: $('#snL').value, contact: $('#snK').value }); toast('SNMP settings saved'); setTimeout(loadHealth, 2500); } catch (err) { fail(err); } };
@@ -2905,3 +2910,7 @@ addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
 // QA: ask first whether this browser is signed in, so a fresh visit does not log a 401 error in the browser.
 fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j => j.signedIn ? start() : showLogin()).catch(() => start().catch(() => showLogin()));
 }
+
+// 1.4: language for this browser (the server's default is set in System → Language).
+(async () => { try { await window.I18N?.ready; } catch (e) { } const sel = document.getElementById('langSel'); if (!sel) return;
+  sel.value = window.I18N?.lang || 'en'; sel.onchange = () => window.I18N.set(sel.value); })();

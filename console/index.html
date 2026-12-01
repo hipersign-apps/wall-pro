@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hipersign Wall Pro</title>
+<script src="/i18n.js"></script>
 <link rel="icon" href="favicon.ico">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="extra.css">
@@ -28,7 +29,7 @@
     </div>
     <span class="ctl muted" id="machine"></span>
     <div class="stats" id="stats"></div>
-    <div class="who"><span id="whoName" class="muted"></span><button class="btn sm" data-act="logout">Sign out</button></div>
+    <div class="who"><select id="langSel" class="btn sm" aria-label="Language" data-noi18n><option value="en">English</option><option value="ar">العربية</option></select><span id="whoName" class="muted"></span><button class="btn sm" data-act="logout">Sign out</button></div>
   </header>
   <nav class="side" id="nav" aria-label="Main"></nav>
   <main id="view"></main>

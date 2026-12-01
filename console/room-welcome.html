@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Meeting room welcome screen, shown on the wall by the engine's web view while nobody is presenting. -->
 <html lang="en"><head><meta charset="utf-8"><title>Welcome</title>
+<script src="/i18n.js"></script>
 <script src="/vendor/qrcode/qrcode.js"></script>
 <style>
 [hidden]{display:none !important}
@@ -59,8 +60,8 @@ const $ = id => document.getElementById(id);
 let lastQr = '';
 function tick() {
   const d = new Date();
-  $('time').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  $('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  $('time').textContent = d.toLocaleTimeString(window.I18N?.lang === 'ar' ? 'ar-u-nu-latn' : [], { hour: '2-digit', minute: '2-digit' });
+  $('date').textContent = d.toLocaleDateString(window.I18N?.lang === 'ar' ? 'ar-u-nu-latn' : [], { weekday: 'long', day: 'numeric', month: 'long' });
 }
 async function load() {
   try {
@@ -70,7 +71,7 @@ async function load() {
       $('name').textContent = i.name || 'Meeting room';
       $('msg').textContent = i.message || '';
       // 0.9: the booked meeting (now, or next within 15 minutes).
-      const B = i.booking, hm = s => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const B = i.booking, hm = s => new Date(s).toLocaleTimeString(window.I18N?.lang === 'ar' ? 'ar-u-nu-latn' : [], { hour: '2-digit', minute: '2-digit' });
       const m = B && (B.now || (B.next && new Date(B.next.start) - Date.now() < 15 * 60000 ? B.next : null));
       $('mtg').hidden = !m;
       if (m) { $('mtg').querySelector('b').textContent = m.title; $('mtg').querySelector('span').textContent = (m.organizer ? m.organizer + ' · ' : '') + hm(m.start) + '–' + hm(m.end); }
@@ -138,7 +139,7 @@ function next() {
     d.append(h, p); el.appendChild(d); show(); done();
   }
 }
-setInterval(() => { $('sgtime').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }, 1000);
+setInterval(() => { $('sgtime').textContent = new Date().toLocaleTimeString(window.I18N?.lang === 'ar' ? 'ar-u-nu-latn' : [], { hour: '2-digit', minute: '2-digit' }); }, 1000);
 
 tick(); setInterval(tick, 1000);
 load(); setInterval(load, 3000);

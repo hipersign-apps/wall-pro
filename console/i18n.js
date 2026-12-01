@@ -1,0 +1,93 @@
+// Wall Pro 1.4: languages. The console and the public pages are written in English; this file swaps the English text
+// for the chosen language as screens are drawn (text, placeholders, tooltips) and turns the layout right-to-left for
+// Arabic. Text with no translation yet stays in English. Dictionaries: /i18n/<lang>.json
+//   { "exact": { "English": "translation" }, "patterns": { "Window {n} on {x}": "... {1} ... {2}" } }
+// In a pattern key {n} stands for a number and {x} for any text (a name); in the translation {1}, {2}… are those values
+// in the order they appear in the English. A value that is itself in "exact" is translated too.
+(function () {
+  const LANGS = { en: { name: 'English', dir: 'ltr' }, ar: { name: 'العربية', dir: 'rtl' } };
+  const I = window.I18N = { lang: 'en', langs: LANGS, ready: null, missing: new Set(), t: s => s };
+  const pick = () => {
+    try { const q = new URLSearchParams(location.search).get('lang'); if (q && LANGS[q]) return q; } catch (e) { }
+    try { const s = localStorage.getItem('wp-lang'); if (s && LANGS[s]) return s; } catch (e) { }
+    return null;
+  };
+  let exact = new Map(), pats = [];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function compile(dict) {
+    exact = new Map(Object.entries(dict.exact || {}));
+    pats = Object.entries(dict.patterns || {}).map(([k, v]) => {
+      const parts = k.split(/(\{n\}|\{x\})/), re = parts.map(p => p === '{n}' ? '([-+]?\\d+(?:[.,:]\\d+)*)' : p === '{x}' ? '(.+?)' : esc(p)).join('');
+      return { re: new RegExp('^' + re + '$'), out: v, lit: parts.filter(p => p && p[0] !== '{').join('').length };
+    }).sort((a, b) => b.lit - a.lit);   // the most specific pattern first
+  }
+  function tr(s) {
+    if (I.lang === 'en' || !s) return s;
+    const lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0], core = s.trim();
+    if (!core || !/[A-Za-z]/.test(core)) return s;
+    let r = exact.get(core);
+    if (r == null) for (const p of pats) { const m = core.match(p.re); if (m) { r = p.out.replace(/\{(\d)\}/g, (_, i) => { const v = m[+i] ?? ''; return exact.get(v) ?? v; }); break; } }
+    if (r == null) { I.missing.add(core); return s; }
+    return lead + r + tail;
+  }
+  I.t = tr;
+  const SKIP = 'script,style,code,.k,[data-noi18n],textarea,.win,#vw';
+  const ATTRS = ['placeholder', 'title', 'aria-label'];
+  const done = new WeakMap();   // text node -> the text it was given, so a node is only translated when the app changes it
+  function textNode(n) {
+    const v = n.nodeValue; if (done.get(n) === v) return;
+    const p = n.parentElement; if (!p || p.closest(SKIP)) return;
+    const t = tr(v); if (t !== v) n.nodeValue = t; done.set(n, n.nodeValue);
+  }
+  function attrs(e) {
+    if (e.closest(SKIP)) return;
+    for (const a of ATTRS) {
+      const v = e.getAttribute(a), k = 'i18n' + a.replace('-', '');   // (a data-* name may not contain "-l")
+      if (v && e.dataset[k] !== v) { const t = tr(v); if (t !== v) e.setAttribute(a, t); e.dataset[k] = e.getAttribute(a); }
+    }
+    if (e.tagName === 'INPUT' && (e.type === 'button' || e.type === 'submit') && e.value) { const t = tr(e.value); if (t !== e.value) e.value = t; }
+  }
+  function walk(root) {
+    if (root.nodeType === 3) return textNode(root);
+    if (root.nodeType !== 1) return;
+    if (root.matches && !root.closest(SKIP)) attrs(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n; while ((n = w.nextNode())) { if (n.nodeType === 3) textNode(n); else if (ATTRS.some(a => n.hasAttribute(a)) || n.tagName === 'INPUT') attrs(n); }
+  }
+  I.apply = root => { if (I.lang !== 'en') walk(root || document.body); };
+  let obs = null;
+  function watch() {
+    if (obs || I.lang === 'en') return;
+    obs = new MutationObserver(ms => {
+      for (const m of ms) try {
+        if (m.type === 'childList') m.addedNodes.forEach(walk);
+        else if (m.type === 'characterData') textNode(m.target);
+        else if (m.type === 'attributes') attrs(m.target);
+      } catch (e) { }
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+  function dirs() {
+    const d = (LANGS[I.lang] || LANGS.en).dir;
+    document.documentElement.lang = I.lang; document.documentElement.dir = d;
+  }
+  I.set = async lang => {
+    try { if (LANGS[lang]) localStorage.setItem('wp-lang', lang); else localStorage.removeItem('wp-lang'); } catch (e) { }
+    location.reload();
+  };
+  I.ready = (async () => {
+    // This browser's choice, else the server's default language (System → Language), else English.
+    I.lang = pick() || await fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => LANGS[j.lang] ? j.lang : 'en').catch(() => 'en');
+    if (I.lang === 'en') return;
+    try { const r = await fetch('/i18n/' + I.lang + '.json', { cache: 'no-cache' }); compile(await r.json()); }
+    catch (e) { I.lang = 'en'; return; }
+    dirs();
+    const go = () => { walk(document.body); watch(); };
+    if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+  })();
+  // The wall's own screens follow the server's default language: reload when it changes.
+  if (/room-(welcome|receiver)\.html$/.test(location.pathname) && !pick())
+    setInterval(() => fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => { if ((LANGS[j.lang] ? j.lang : 'en') !== I.lang) location.reload(); }).catch(() => { }), 60000);
+  // Shows what is still in English on this screen (for whoever adds translations): I18N.report()
+  I.report = () => { const l = [...I.missing].sort(); console.log(l.length + ' untranslated:\n' + l.join('\n')); return l; };
+})();
