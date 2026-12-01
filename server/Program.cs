@@ -297,7 +297,7 @@ object StateFor(Actor a)
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
-    licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null },
+    licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null, lic.Tier, lic.Pro },
     security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
         store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
         cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
@@ -462,7 +462,13 @@ app.MapPost("/api/me/2fa/off", (HttpContext c, JsonElement b) =>
 });
 
 // ---------- licence (0.8) ----------
-app.MapGet("/api/licence", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(licence.Status()) : Deny(Who(c)));
+app.MapGet("/api/licence", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    var st = licence.Status();
+    return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
+        proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }) });
+});
 app.MapPost("/api/licence", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
@@ -1386,7 +1392,8 @@ app.MapGet("/api/fleet/usage", (HttpContext c, int? days, string? format) =>
 app.MapPut("/api/central", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
-    if (b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) store.Settings.CentralOn = on.GetBoolean();
+    if (b.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True && !store.Settings.CentralOn && licence.Block("central") is string pro) return Results.Json(new { error = pro, pro = true }, statusCode: 403);
+    if (b.TryGetProperty("on", out on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) store.Settings.CentralOn = on.GetBoolean();
     if (Clean(Str(b, "name"), 60) is { Length: > 0 } nm) store.Settings.ConsoleName = nm;
     store.SaveSettings(store.Settings);
     store.Log(a, "Sites", store.Settings.CentralOn ? "This server is now a central console" : "Central console switched off");
@@ -1734,6 +1741,7 @@ app.MapGet("/selftest/hits", () => Results.Ok(selfHits.ToArray()));
 app.MapPost("/api/walls/{id}/control", (HttpContext c, string id, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    if (Str(b, "action") is "take" or "takeover" or "hand" && licence.Block("ownership") is string pro) return Results.Json(new { error = pro, pro = true }, statusCode: 403);
     var err = owners.Act(a, id, Str(b, "action") ?? "", Str(b, "to"), Str(b, "note"));
     return err == null ? Results.Ok(new { ok = true, owner = owners.Of(id) is { } o ? new { o.Name, since = o.Since.ToString("o") } : null }) : Bad(err);
 });
@@ -1756,6 +1764,7 @@ app.Map("/ws/operator", async (HttpContext c, Operators ops) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
     var a = Who(c); if (a is not { Level: >= 1 } || owners.KeyOf(a) == null) { c.Response.StatusCode = 401; return; }
+    if (licence.Block("operator") is string pro) { c.Response.StatusCode = 403; await c.Response.WriteAsync(pro); return; }
     using var ws = await c.WebSockets.AcceptWebSocketAsync();
     await ops.Serve(c, a, ws);
 });
@@ -1770,6 +1779,7 @@ app.MapGet("/app/operator.exe", () =>
 // Puts a source into a window of the layout on a wall, as the routing matrix and Telnet ROUTE do.
 string? Route(Actor a, string? wallId, string winId, string srcId)
 {
+    if (licence.Block("routing") is string pro) return pro;
     var wall = store.Walls.FirstOrDefault(w => Store.SameWall(w.Id, wallId)); if (wall == null) return "No such wall.";
     if (!a.CanWall(wall.Id)) return "You have no access to this wall.";
     var lay = store.Layouts.FirstOrDefault(l => l.Id == store.OnWallOf(wall.Id)); if (lay == null) return "Nothing is on this wall: recall a layout first.";

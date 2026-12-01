@@ -3,7 +3,7 @@
 
 Make a key for one customer PC:
   python make-licence.py --key hipersign-licence-private.pem --customer "Acme Control Room" \
-      --machine ABCDE-FGHIJ-KLMNO-PQRST --edition controller --displays 16
+      --machine ABCDE-FGHIJ-KLMNO-PQRST --edition controller --tier pro --displays 16
   add --expires 2027-12-31 for a time-limited licence; leave it out for a permanent one.
 
 Check a key:
@@ -31,7 +31,7 @@ def make(a):
     if machine != "*" and not re.fullmatch(r"[A-Z0-9]{5}(-[A-Z0-9]{5}){3}", machine):
         sys.exit("The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST (or * for any PC).")
     if a.expires: datetime.date.fromisoformat(a.expires)
-    body = {"id": "L-" + uuid.uuid4().hex[:10].upper(), "customer": a.customer, "edition": a.edition,
+    body = {"id": "L-" + uuid.uuid4().hex[:10].upper(), "customer": a.customer, "edition": a.edition, "tier": a.tier,
             "displays": a.displays, "expires": a.expires, "machine": machine,
             "issued": datetime.date.today().isoformat()}
     data = json.dumps(body, separators=(",", ":")).encode()
@@ -52,6 +52,8 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--key", help="Hipersign's private licence key (PEM)")
 ap.add_argument("--customer"); ap.add_argument("--machine", help="the customer's Machine ID, or * for any PC")
 ap.add_argument("--edition", choices=["controller", "room"], default="controller")
+ap.add_argument("--tier", choices=["standard", "pro"], default="pro",
+                help="pro adds wall ownership, routing matrix, Operator app, central console and recording")
 ap.add_argument("--displays", type=int, default=0, help="most displays allowed (0 = any)")
 ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent)")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")

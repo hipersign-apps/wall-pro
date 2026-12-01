@@ -21,14 +21,34 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro");
+    /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
+    /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
-        string? Expires, int? DaysLeft, string Machine, string? Id);
+        string? Expires, int? DaysLeft, string Machine, string? Id, string Tier = "pro", bool Pro = true);
+
+    /// <summary>1.4: what the Pro tier adds to the Standard tier.</summary>
+    public static readonly (string Id, string Name)[] ProFeatures =
+    {
+        ("ownership", "Wall ownership (take control, hand over)"),
+        ("routing", "Routing matrix and Telnet ROUTE"),
+        ("operator", "Hipersign Operator app (mouse across the wall)"),
+        ("central", "Central console (Sites) for other controllers"),
+        ("recording", "Recording the wall, windows and sources"),
+    };
+    public static Licence? Instance;
+    /// <summary>Null when the feature may be used; otherwise the message to show.</summary>
+    public string? Block(string feature)
+    {
+        var i = Current(); if (i.Pro) return null;
+        var name = ProFeatures.FirstOrDefault(f => f.Id == feature).Name ?? feature;
+        return $"{name} is in the Pro tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).";
+    }
 
     readonly Store _store;
     static string? _machine;
 
-    public Licence(Store store) => _store = store;
+    public Licence(Store store) { _store = store; Instance = this; }
 
     /// <summary>This PC's ID, from the motherboard (SMBIOS UUID), so it survives a Windows reinstall.</summary>
     public static string MachineId()
@@ -75,7 +95,8 @@ public class Licence
             string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             return new Key(S("id"), S("customer"), S("edition") == "room" ? "room" : "controller",
                 r.TryGetProperty("displays", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : 0,
-                S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null);
+                S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null,
+                S("tier") == "standard" ? "standard" : "pro");   // keys made before 1.4 have no tier: they keep everything
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }
@@ -119,7 +140,7 @@ public class Licence
                 : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",
                     "Unlicensed copy · Hipersign Wall Pro", "none", null, 0, null, 0, machine, null);
         }
-        var edition = key.Edition == "room" ? "Room edition" : "Controller edition";
+        var edition = (key.Edition == "room" ? "Room edition" : "Controller edition") + (key.Tier == "standard" ? " Standard" : " Pro");
         if (key.Machine != "*" && !string.Equals(key.Machine, machine, StringComparison.OrdinalIgnoreCase))
             return new Info("wrong-machine", $"This licence is for another PC ({key.Machine}). This PC is {machine}.", "Licence is for another PC · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, null, machine, key.Id);
         int? days = null;
@@ -129,9 +150,9 @@ public class Licence
             if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", "Licence expired · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
         }
         if (key.Displays > 0 && displays > key.Displays)
-            return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id);
+            return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · Hipersign Wall Pro", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";
-        return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id);
+        return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
     }
 
     /// <summary>Stores a key after checking it. Returns an error message, or null.</summary>

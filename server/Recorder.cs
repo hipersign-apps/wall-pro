@@ -179,6 +179,7 @@ public class Recorder
     /// <summary>Starts a recording. Returns it, or an error for the person who asked.</summary>
     public async Task<(Recording? rec, string? error)> Start(Actor who, StartRequest q, string trigger = "manual", string? alarm = null, string? sched = null)
     {
+        if (Licence.Instance?.Block("recording") is string pro) return (null, pro);
         if (!who.CanRecord) return (null, "You may not start recordings.");
         if (!_link.Connected) return (null, "The wall engine is not running.");
         var kind = (q.Kind ?? "wall").ToLowerInvariant();

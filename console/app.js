@@ -233,6 +233,9 @@ function renderTop() {
   if (lc && lc.state !== 'licensed' && (lc.state !== 'trial' || lc.daysLeft <= 7))
     $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
 }
+// 1.4: Standard licence: the Pro features say so where they are used.
+const proOff = () => D.licence && D.licence.pro === false;
+const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).</div>` : '';
 function renderNav() {
   $('#nav').innerHTML = NAV.filter(navOk).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
     `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`;
@@ -2093,6 +2096,8 @@ function licCard() {
   const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
   return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
   <div class="f"><span class="muted" style="font-size:12.5px">Machine ID</span><div class="row">${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</div></div><dl class="kv">${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
+  ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
+    <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   <p class="muted" style="margin:0;font-size:12.5px">Send the Machine ID to Hipersign to get a licence key for this PC.</p>
   <div class="row"><button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="addlic">${l.state === 'licensed' ? 'Replace licence key' : 'Add licence key'}</button></div>`;
 }
@@ -2117,7 +2122,7 @@ function renderSystem(v) {
     <div class="g2"><label class="f"><span>Telnet port (0 = off)</span><input type="number" id="tp" value="${s.telnetPort}" min="0" max="65535"></label><label class="f"><span>Telnet password (optional)</span><input type="text" id="tw" value="${esc(s.telnetPassword || '')}" autocomplete="off"></label>
     <label class="f"><span>RS232 port (empty = off)</span><input type="text" id="sp" value="${esc(s.serialPort || '')}" placeholder="COM1"></label><label class="f"><span>Baud rate</span><select id="sb">${[9600, 19200, 38400, 57600, 115200].map(b => `<option${b === s.serialBaud ? ' selected' : ''}>${b}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn pri">Save</button><span class="muted">Port changes apply after the server restarts.</span></div></form>
-  ${adm && D.control ? `<form class="panel card" id="crf"><h3>Control room</h3><p class="muted" style="margin:0">An operator can take control of a wall (Wall page → Take control): until they release it or hand it over, others cannot change what is on it. Emergency messages, schedules and alarms always go through.</p>
+  ${adm && D.control ? `<form class="panel card" id="crf"><h3>Control room</h3>${proNote('Wall ownership and the Operator app')}<p class="muted" style="margin:0">An operator can take control of a wall (Wall page → Take control): until they release it or hand it over, others cannot change what is on it. Emergency messages, schedules and alarms always go through.</p>
     <div class="g2"><label class="f"><span>Release a taken wall after, minutes without use (0 = never)</span><input type="number" id="crI" value="${D.control.idleMin}" min="0" max="1440"></label>
     <label class="f"><span>Who can take over a wall someone controls</span><select id="crT">${[['admins', 'Administrators only'], ['higher', 'Administrators, or a higher role'], ['anyone', 'Anyone who may use the wall']].map(([k, l]) => `<option value="${k}"${D.control.takeover === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="f"><span>Computer windows (VNC, RDP, web pages): one person at a time, seconds after their last input (0 = off)</span><input type="number" id="crK" value="${D.control.kvmLockSec}" min="0" max="3600"></label></div>
@@ -2271,7 +2276,7 @@ async function loadCentral() {
       <label class="f"><span>Site name (optional; the code may already set it)</span><input type="text" id="cjS" placeholder="Dubai office"></label>
       <div class="row"><button class="btn pri">Join</button></div></form>`}
     <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
-    <label class="ck"><input type="checkbox" id="ccOn"${c.centralOn ? ' checked' : ''}><span>Use this server as the central console (adds the <b>Sites</b> page)</span></label>
+    ${c.centralOn ? '' : proNote('The central console')}<label class="ck"><input type="checkbox" id="ccOn"${c.centralOn ? ' checked' : ''}${proOff() && !c.centralOn ? ' disabled' : ''}><span>Use this server as the central console (adds the <b>Sites</b> page)</span></label>
     <div class="row"><input type="text" id="ccName" value="${esc(c.centralName || '')}" placeholder="Name shown to controllers" style="flex:1"><button class="btn" id="ccSave">Save</button>${c.centralOn ? '<a class="btn" href="#sites">Open Sites</a>' : ''}</div>`;
   const f = $('#cjf');
   if (f) f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Joining…';
@@ -2305,7 +2310,7 @@ function renderRouting(v) {
     return { w, l, blocked, wins: readingOrder(l).map((x, i) => ({ x, n: i + 1, disp: Math.min(w.rows - 1, Math.max(0, Math.floor((x.y + x.h / 2) / w.dh))) * w.cols + Math.min(w.cols - 1, Math.max(0, Math.floor((x.x + x.w / 2) / w.dw))) + 1 })) };
   });
   const total = cols.reduce((a, c) => a + c.wins.length, 0);
-  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources. Click a cell to show that source in that window, or click a window number and then a source.</p></div></div>
+  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources. Click a cell to show that source in that window, or click a window number and then a source.</p></div></div>${proNote('The routing matrix')}
     <div class="row" style="margin-bottom:12px;gap:10px"><input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}" style="max-width:320px;flex:1">${U.rtDest ? `<span class="pill warn">Window chosen: click a source</span><button class="btn sm ghost" id="rtX">Cancel</button>` : ''}</div>
     ${cols.some(c => c.blocked) ? `<p class="tbad" style="margin:0 0 10px">${cols.filter(c => c.blocked).map(c => `${esc(c.w.name)}: ${esc(c.blocked)} controls it`).join(' · ')}</p>` : ''}
     ${total ? `<div class="panel scroll rtwrap"><table class="rt"><thead><tr><th class="rtsrc" rowspan="2">Source</th>${cols.map(c => `<th colspan="${c.wins.length}" class="rtwall">${esc(c.w.name)}${c.l ? ` <span class="muted small">· ${esc(c.l.name)}</span>` : ''}</th>`).join('')}</tr>
@@ -2642,7 +2647,7 @@ async function renderRecordings(v) {
     v.innerHTML = `<div class="pghead"><div><h1>Recordings</h1><p id="recSum">&nbsp;</p></div><div class="row">
       <a class="btn" href="/api/snapshot.png${U.wallId && U.wallId !== 'main' ? '?wall=' + encodeURIComponent(U.wallId) : ''}" download title="A full-quality picture of what the wall shows now">Picture of the wall (PNG)</a>
       ${can(1) ? '<button class="btn pri" data-act="recnew" id="recNewB">Record…</button>' : ''}</div></div>
-      <div id="recLive"></div>
+      ${proNote('Recording')}<div id="recLive"></div>
       <div class="panel scroll"><table class="stack"><thead><tr><th>Recording</th><th>What</th><th>Started</th><th>Length</th><th>Size</th><th>By</th><th></th></tr></thead><tbody id="recB"><tr><td colspan="7"><div class="spin"></div></td></tr></tbody></table></div>
       <div id="recSet"></div>`;
     clearInterval(snapTimer); snapTimer = setInterval(() => { if (U.page === 'recordings' && $('#recB')) loadRecordings(); else { clearInterval(snapTimer); snapTimer = null; } }, 2000);
