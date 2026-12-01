@@ -169,7 +169,10 @@ private:
         // Keep pages painting although their windows are off screen.
         SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
             L"--disable-features=CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "
-            L"--disable-background-timer-throttling --autoplay-policy=no-user-gesture-required");
+            L"--disable-background-timer-throttling --autoplay-policy=no-user-gesture-required "
+            // 1.4: with a real graphics card Chromium hands a full-screen video to Windows as an overlay layer, which the
+            // copy of the page sent to the wall does not contain (full-screen YouTube came out black or not at all).
+            L"--disable-direct-composition-video-overlays");
         // (WebRtcHideLocalIpsWithMdns off: wireless shares see this PC's real address, not a hidden .local name.)
         startEnvironment();
         while (true) {

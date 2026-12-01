@@ -721,7 +721,7 @@ function gridCells(g) {
   return out;
 }
 function gridLines() {
-  const g = U.grid; if (U.snap !== 'grid' || !g) return '';
+  const g = U.grid; if (!g) return '';
   const W = WW(), H = HH(), { dw, dh, cols, rows } = D.wall; let h = '';
   const v = x => h += `<div class="gg" style="left:${x / W * 100}%;top:0;bottom:0;width:0;border-left-width:1px"></div>`;
   const hz = y => h += `<div class="gg" style="top:${y / H * 100}%;left:0;right:0;height:0;border-top-width:1px"></div>`;
@@ -742,7 +742,8 @@ function gridModal() {
   <label class="f"><span>Columns</span><input type="number" id="gC" min="1" max="8" value="${g.c}"></label><label class="f"><span>Rows</span><input type="number" id="gR" min="1" max="8" value="${g.r}"></label></div>
   <label class="ck"><input type="checkbox" id="gF">Fill the grid with these sources, in the order you tick them</label>
   <div id="gL" class="glist">${pickable.map(s => `<label class="ck"><input type="checkbox" data-gs="${esc(s.id)}"><span class="tile sm" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span>${esc(s.name)}<b class="gn"></b></label>`).join('')}</div>
-  <label class="ck"><input type="checkbox" id="gX" checked>Remove the windows already in that area first</label><p class="muted" id="gI" style="margin:0;font-size:12.5px"></p>`, async () => {
+  <label class="ck"><input type="checkbox" id="gX" checked>Remove the windows already in that area first</label><p class="muted" id="gI" style="margin:0;font-size:12.5px"></p>
+  <p class="muted" style="margin:0;font-size:12.5px">The grid stays on the wall even with snapping off: double-click a window to fill its grid cell, or double-click an input to put it in the emptiest cell.${U.grid ? ' <button type="button" class="btn sm" id="gRm">Remove the grid</button>' : ''}</p>`, async () => {
     const ng = { scope: $('#gS').value, c: Math.max(1, Math.min(8, +$('#gC').value || 1)), r: Math.max(1, Math.min(8, +$('#gR').value || 1)), disp: $('#gS').value === 'wall' ? 0 : +$('#gD').value };
     U.grid = ng; U.snap = 'grid'; saveUi();
     if (!$('#gF').checked) { renderTools(); renderStage(); toast('Windows now snap to the ' + gridName(ng)); return; }
@@ -761,6 +762,7 @@ function gridModal() {
   }, 'Apply');
   const info = () => { const sc = $('#gS').value; $('#gD').disabled = sc === 'wall'; const ng = { scope: sc, c: +$('#gC').value || 1, r: +$('#gR').value || 1, disp: sc === 'wall' ? 0 : +$('#gD').value }; $('#gI').textContent = `${gridCells(ng).length} cells` + (order.length ? ` · ${order.length} sources ticked` : ''); };
   ['gS', 'gD', 'gC', 'gR'].forEach(id => $('#' + id).oninput = info);
+  if ($('#gRm')) $('#gRm').onclick = () => { U.grid = null; if (U.snap === 'grid') U.snap = 'off'; saveUi(); $('#modalRoot').innerHTML = ''; renderTools(); renderStage(); renderProps(); toast('Grid removed'); };
   $$('[data-gs]').forEach(cb => cb.onchange = () => {
     const id = cb.dataset.gs, i = order.indexOf(id);
     if (cb.checked && i < 0) order.push(id); if (!cb.checked && i >= 0) order.splice(i, 1);
@@ -942,7 +944,9 @@ function edLock(on) {
 }
 function cellAt(w) { const { dw, dh, cols, rows } = D.wall; return [Math.min(cols - 1, Math.max(0, Math.floor((w.x + w.w / 2) / dw))), Math.min(rows - 1, Math.max(0, Math.floor((w.y + w.h / 2) / dh)))]; }
 // Rectangles a window can be fitted to: the grid cell it sits in (when the custom grid is on), its display, the whole wall.
-const gridOn = () => U.snap === 'grid' && U.grid;
+// The custom grid stays on the wall (and double-click and drops use it) whatever the snap setting, as on VuWall;
+// snapping to it is a separate choice. Removed in the Grid dialog.
+const gridOn = () => !!U.grid;
 function gridCellAt(px, py) { if (!gridOn()) return null; return gridCells(U.grid).find(c => px >= c.x && px < c.x + c.w && py >= c.y && py < c.y + c.h) || null; }
 function fitTargets(w) {
   const { dw, dh } = D.wall, [cx, cy] = cellAt(w), r = c => ({ x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) });

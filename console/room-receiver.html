@@ -1,16 +1,25 @@
 <!doctype html>
 <!-- One wireless-share slot, shown on the wall by the engine's web view. Receives a presenter's screen over WebRTC. -->
 <html lang="en"><head><meta charset="utf-8"><title>Wireless share</title>
+<script src="/vendor/qrcode/qrcode.js"></script>
 <style>
 [hidden]{display:none !important}
 html,body{margin:0;height:100%;background:#05070b;overflow:hidden;font-family:"Segoe UI",Inter,system-ui,sans-serif;color:#e7ebf2}
 video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #idle{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:10px}
+#idle{grid-auto-flow:column;align-items:center;gap:6vh}
+#idle .txt{display:grid;gap:1.6vh;text-align:left}
 #idle b{font-size:5vh;font-weight:600}#idle span{font-size:2.6vh;color:#8b95a7}
+#idle .lbl{font-size:2.4vh;color:#8b95a7;text-transform:uppercase;letter-spacing:.08em}
+#idle .url{font-size:3.4vh;font-weight:600}
+#idle .code{font-size:11vh;font-weight:700;letter-spacing:.12em;line-height:1;font-variant-numeric:tabular-nums}
+#qr{background:#fff;border-radius:2vh;padding:1.6vh;line-height:0}#qr svg{width:30vh;height:30vh}
+@media (max-aspect-ratio:1/1){#idle{grid-auto-flow:row;justify-items:center}#idle .txt{text-align:center}#qr svg{width:24vw;height:24vw}}
 #tag{position:absolute;left:2vh;bottom:2vh;padding:1vh 2vh;border-radius:1vh;background:#000b;font-size:2.6vh;font-weight:600;transition:opacity .6s}
 </style></head>
 <body>
-<div id="idle"><b id="title">Screen</b><span id="sub">Free · waiting for a presenter</span></div>
+<div id="idle"><div id="qr" hidden></div><div class="txt"><b id="title">Screen</b><span id="sub">Free · waiting for a presenter</span>
+  <div id="how" hidden><div class="lbl">Share to this screen</div><div class="url" id="url"></div><div class="lbl" style="margin-top:1.2vh">Code</div><div class="code" id="code">----</div></div></div></div>
 <video id="v" autoplay playsinline hidden></video>
 <div id="tag" hidden></div>
 <script>
@@ -23,6 +32,20 @@ let ws = null, pc = null, tagTimer = null;
 // fit keeps the whole picture with bars. The window then shows the page the same way, so no bars are left over.
 window.__wpFit = f => { v.style.objectFit = f === 'stretch' ? 'fill' : f === 'fill' ? 'cover' : 'contain'; };
 function showIdle(text) { v.hidden = true; v.srcObject = null; idle.hidden = false; document.getElementById('sub').textContent = text || 'Free · waiting for a presenter'; }
+// While free, show how to share here: the room's address (QR code) and code, refreshed (the code can change).
+let lastQr = '';
+async function info() {
+  try {
+    const r = await fetch('/room/info?t=' + encodeURIComponent(t), { cache: 'no-store' }); if (!r.ok) return;
+    const i = await r.json(), url = (i.urls && i.urls[0]) || '', full = url && i.code ? `${url}?code=${i.code}` : '';
+    document.getElementById('how').hidden = !url;
+    document.getElementById('url').textContent = url.replace(/^https:\/\//, '');
+    document.getElementById('code').textContent = i.code || '----';
+    if (full && full !== lastQr && window.qrcode) { const qr = qrcode(0, 'M'); qr.addData(full); qr.make(); document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); lastQr = full; }
+    document.getElementById('qr').hidden = !full;
+  } catch (e) { }
+}
+info(); setInterval(info, 15000);
 function showTag(name) { tag.textContent = name; tag.hidden = false; tag.style.opacity = 1; clearTimeout(tagTimer); tagTimer = setTimeout(() => tag.style.opacity = 0, 5000); }
 function closePc() { if (pc) { pc.close(); pc = null; } }
 function connect() {
