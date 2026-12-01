@@ -1150,6 +1150,19 @@ const ACT = {
   delgroup: id => { const g = D.groups.find(x => x.id === id); modal('Delete ' + g.name + '?', '<p style="margin:0">Members of this directory group lose the access it gave at their next sign-in.</p>', async () => { await api('DELETE', '/api/groups/' + encodeURIComponent(id)); toast('Group deleted'); }, 'Delete'); },
   dirtest: () => modal('Try a directory sign-in', `<p class="muted" style="margin:0">Save the settings first. This checks a name and password with the directory and shows the groups it finds, without signing in.</p><div class="g2"><label class="f"><span>User name</span><input type="text" id="dtU" autocomplete="off"></label><label class="f"><span>Password</span><input type="password" id="dtP" autocomplete="off"></label></div><div id="dtR"></div>`,
     async () => { const r = await api('POST', '/api/directory/test', { username: $('#dtU').value, password: $('#dtP').value }); $('#dtR').innerHTML = `<dl class="kv"><dt>Account</dt><dd>${esc(r.account)} (${esc(r.displayName)})</dd><dt>Directory groups</dt><dd>${r.groups.map(esc).join(', ') || 'None'}</dd><dt>Wall Pro access</dt><dd>${r.role ? `${esc(r.role)} through ${r.mapped.map(esc).join(', ')}` : '<b>None</b>: no group above is mapped, so this person cannot sign in.'}</dd></dl>`; return false; }, 'Try'),
+  licchk: async () => { const r = await api('POST', '/api/licence/checkin'); toast(r.changed); await loadLicence(); D = prep(await api('GET', '/api/state')); },
+  licact: () => modal('Activate online', `<p class="muted" style="margin:0">Type the activation code Hipersign sent. This PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>) needs internet for a moment.</p>
+    <label class="f"><span>Activation code</span><input id="lcC" placeholder="HSWP-XXXX-XXXX-XXXX-XXXX" autocomplete="off" required style="font-family:Consolas,monospace;text-transform:uppercase"></label>`,
+    async () => { await api('POST', '/api/licence/activate', { code: $('#lcC').value }); toast('Licence activated'); await loadLicence(); D = prep(await api('GET', '/api/state')); }, 'Activate'),
+  liclocal: () => (modal('Activate without internet', `<ol style="margin:0;padding-left:20px;display:grid;gap:8px">
+    <li>Type the activation code and download a request file: <div class="row" style="margin-top:6px"><input id="lqC" placeholder="HSWP-XXXX-XXXX-XXXX-XXXX" style="font-family:Consolas,monospace;text-transform:uppercase;max-width:300px"> <button type="button" class="btn sm" id="lqD">Download request file</button></div></li>
+    <li>On any PC with internet, open <b>${esc((LIC?.server || '') + '/offline')}</b>, load the request file, and download the licence file.</li>
+    <li>Bring the licence file back here: <div class="row" style="margin-top:6px"><input type="file" id="lqF" accept=".hwl,.txt"></div></li></ol>`,
+    async () => { const f = $('#lqF').files[0]; if (!f) throw new Error('Choose the licence file (step 3).'); await api('POST', '/api/licence', { key: (await f.text()).trim() }); toast('Licence added'); await loadLicence(); D = prep(await api('GET', '/api/state')); }, 'Load licence file'), $('#lqD').onclick = () => { location.href = '/api/licence/request?code=' + encodeURIComponent($('#lqC').value.trim()); }),
+  licrel: () => modal('Move the licence to another PC', `<p style="margin:0">This removes the licence from this PC${LIC?.online ? ' and frees its place on the activation code, so the code can be activated on another PC' : ''}. The wall then shows "Unlicensed copy" here.</p>${LIC?.online ? '' : '<p class="muted" style="margin:0">This key was not activated online: ask Hipersign for a key for the new PC.</p>'}`,
+    async () => { await api('POST', '/api/licence/release'); toast('Licence removed from this PC'); await loadLicence(); D = prep(await api('GET', '/api/state')); }, 'Remove from this PC'),
+  licsrv: () => modal('Licence server', `<p class="muted" style="margin:0">Leave it as it is unless Hipersign or your partner gave you another address.</p><label class="f"><span>Address</span><input id="lsU" value="${esc(LIC?.server || '')}"></label>`,
+    async () => { await api('PUT', '/api/licence/server', { url: $('#lsU').value }); toast('Saved'); await loadLicence(); }, 'Save'),
   addlic: () => modal('Add licence key', `<p class="muted" style="margin:0">Paste the key Hipersign sent for this PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>).</p><label class="f"><span>Licence key</span><textarea id="lkK" rows="5" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>`,
     async () => { await api('POST', '/api/licence', { key: $('#lkK').value }); toast('Licence added'); await loadLicence(); }, 'Add key'),
   hwcheck: async () => {
@@ -2096,10 +2109,16 @@ function licCard() {
   const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
   return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
   <div class="f"><span class="muted" style="font-size:12.5px">Machine ID</span><div class="row">${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</div></div><dl class="kv">${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
+  ${LIC?.online ? `<p class="muted" style="margin:0;font-size:12.5px">Activated online${LIC.code ? ` with code <code class="k">${esc(LIC.code)}</code>` : ''}. Checks in with Hipersign once a day${LIC.checked ? ` (last ${fAgo(LIC.checked)})` : ''}: renewals and upgrades arrive by themselves. <a href="#" data-act="licchk">Check now</a></p>` : ''}
   ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
-  <p class="muted" style="margin:0;font-size:12.5px">Send the Machine ID to Hipersign to get a licence key for this PC.</p>
-  <div class="row"><button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="addlic">${l.state === 'licensed' ? 'Replace licence key' : 'Add licence key'}</button></div>`;
+  <div class="row">
+    <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
+    <button type="button" class="btn" data-act="liclocal">No internet?</button>
+    <button type="button" class="btn" data-act="addlic">${l.state === 'licensed' ? 'Replace licence key' : 'Add licence key'}</button>
+    ${l.state === 'licensed' || l.state === 'over-limit' || l.state === 'expired' ? '<button type="button" class="btn" data-act="licrel">Move to another PC</button>' : ''}
+  </div>
+  <p class="muted" style="margin:0;font-size:12.5px">Hipersign sends an activation code (HSWP-…) or a licence key. Licence server: <code class="k">${esc(LIC?.server || '')}</code> <a href="#" data-act="licsrv">change</a></p>`;
 }
 function engineCard() {
   const e = D.engine, st = e.status || {};

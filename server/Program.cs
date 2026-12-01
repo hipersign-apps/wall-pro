@@ -466,8 +466,71 @@ app.MapGet("/api/licence", (HttpContext c) =>
 {
     if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
     var st = licence.Status();
+    var k = store.Settings.LicenceKey is { Length: > 0 } t ? Licence.Parse(t, out _) : null;
     return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
-        proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }) });
+        proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
+        online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
+});
+// 1.4 online activation: with the code Hipersign sent; the key comes back from the licence server.
+app.MapPost("/api/licence/activate", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var err = await licence.ActivateOnline(Str(b, "code") ?? "");
+    if (err != null) return Bad(err);
+    var st = licence.Current(); lastMark = st.Watermark;
+    store.Log(a, "System", $"Activated online: {st.Message}");
+    link.SendScene(); store.Touch("all");
+    return Results.Ok(st);
+});
+app.MapPost("/api/licence/checkin", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var changed = await licence.CheckIn();
+    if (changed != null) { store.Log(a, "System", changed); var st = licence.Current(); lastMark = st.Watermark; link.SendScene(); store.Touch("all"); }
+    return Results.Ok(new { changed = changed ?? "No change: the licence is up to date." });
+});
+// "Move to another PC": gives this PC's place on the code back to the licence server and removes the key here.
+app.MapPost("/api/licence/release", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var err = await licence.Release();
+    if (err != null) return Bad(err);
+    var st = licence.Current(); lastMark = st.Watermark;
+    store.Log(a, "System", "Released the licence from this PC (to move it to another PC)");
+    link.SendScene(); store.Touch("all");
+    return Results.Ok(st);
+});
+// No internet: a request file to take to the offline page; the licence file it gives is loaded like a pasted key.
+app.MapGet("/api/licence/request", (HttpContext c, string? code) =>
+    Who(c) is not { Level: >= 3 } ? Deny(Who(c)) : Results.File(JsonSerializer.SerializeToUtf8Bytes(licence.RequestFile(code ?? ""), new JsonSerializerOptions { WriteIndented = true }),
+        "application/json", $"wallpro-activation-{Licence.MachineId()}.json"));
+app.MapPut("/api/licence/server", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var u = (Str(b, "url") ?? "").Trim();
+    if (u.Length > 0 && !(Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")) return Bad("Give the licence server's address, like https://licence.hipersignerp.cloud");
+    store.Settings.LicenceServer = u.Length == 0 || u.TrimEnd('/') == Licence.DefaultServer ? null : u.TrimEnd('/'); store.SaveSettings(store.Settings);
+    return Results.Ok(new { server = licence.Server });
+});
+// Daily check-in with the licence server (keys from it only): renewals and upgrades arrive by themselves.
+_ = Task.Run(async () =>
+{
+    await Task.Delay(TimeSpan.FromMinutes(2));
+    while (true)
+    {
+        try
+        {
+            var last = store.Settings.LicenceChecked;
+            if (last == null || DateTime.UtcNow - last > TimeSpan.FromHours(23))
+                if (await licence.CheckIn() is string changed)
+                {
+                    store.Log(Actor.System, "System", changed);
+                    var st = licence.Current(); lastMark = st.Watermark; link.SendScene(); store.Touch("all");
+                }
+        }
+        catch { }
+        await Task.Delay(TimeSpan.FromHours(1));
+    }
 });
 app.MapPost("/api/licence", (HttpContext c, JsonElement b) =>
 {

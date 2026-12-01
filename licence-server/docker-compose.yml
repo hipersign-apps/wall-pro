@@ -1,0 +1,14 @@
+# Runs the licence server on port 8095 of this machine; put HTTPS (nginx, Caddy, Traefik) in front of it for
+# https://licence.hipersignerp.cloud. Before the first start:
+#   mkdir -p keys data && cp /safe/place/hipersign-online-private.pem keys/ && chmod 600 keys/*.pem && chown -R 1654 data keys
+#   echo "LICENCE_ADMIN_PASSWORD=a-long-password-here" > .env && chmod 600 .env
+services:
+  licence:
+    build: .
+    image: hipersign-licence
+    restart: unless-stopped
+    ports: ["127.0.0.1:8095:8080"]
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./keys:/keys:ro

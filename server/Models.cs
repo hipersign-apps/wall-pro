@@ -623,6 +623,11 @@ public class Settings
     public string? DirBindSecret { get; set; }
     /// <summary>0.8 licensing: the licence key, and when the 30-day trial started (protected).</summary>
     public string? LicenceKey { get; set; }
+    // 1.4 online activation: the code the key came from (for "Move to another PC" and the daily check-in), the licence
+    // server, and the last time it answered.
+    public string? LicenceCode { get; set; }
+    public string? LicenceServer { get; set; }
+    public DateTime? LicenceChecked { get; set; }
     public string? TrialStart { get; set; }
 }
 

@@ -29,6 +29,14 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Build the licence server (licence-server/, runs on Hipersign's cloud)
+        run: dotnet publish licence-server -c Release -o licence-server-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignLicenceServer
+          path: licence-server-out
+
       - name: Build the app
         env:
           BUILD_NUMBER: ${{ github.run_number }}

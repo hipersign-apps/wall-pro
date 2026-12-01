@@ -1,0 +1,282 @@
+// Hipersign licence server: online activation of Wall Pro licences.
+//
+// Hipersign staff create an order (customer, edition, tier, displays, end date, how many PCs) in the admin page and send the
+// customer its activation code. A controller activates with the code and its Machine ID and gets a signed licence key for
+// that PC. Controllers check in once a day: a renewed or upgraded order reaches them by itself, a revoked one is removed.
+// Sites without internet use the offline page (code + Machine ID -> licence file).
+//
+// Keys are signed with Hipersign's ONLINE signing key (not the master licence key, which stays offline). Wall Pro 1.4 and
+// later trust both. Settings (environment):
+//   LICENCE_SIGNING_KEY     path of the online signing key (PEM, P-256)            default /keys/hipersign-online-private.pem
+//   LICENCE_ADMIN_PASSWORD  password of the admin page (required)
+//   LICENCE_DATA            folder for the database                                 default /data
+//   ASPNETCORE_URLS         where to listen                                          default http://+:8080 (put HTTPS in front)
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+var app = builder.Build();
+
+string Env(string n, string d) => Environment.GetEnvironmentVariable(n) is { Length: > 0 } v ? v : d;
+var dataDir = Env("LICENCE_DATA", "/data"); Directory.CreateDirectory(dataDir);
+var keyPath = Env("LICENCE_SIGNING_KEY", "/keys/hipersign-online-private.pem");
+var adminPw = Environment.GetEnvironmentVariable("LICENCE_ADMIN_PASSWORD") ?? "";
+if (adminPw.Length < 10) { Console.Error.WriteLine("Set LICENCE_ADMIN_PASSWORD (10 characters or more)."); return 1; }
+if (!File.Exists(keyPath)) { Console.Error.WriteLine($"The signing key {keyPath} was not found (LICENCE_SIGNING_KEY)."); return 1; }
+using var signer = ECDsa.Create(); signer.ImportFromPem(File.ReadAllText(keyPath));
+var adminHash = SHA256.HashData(Encoding.UTF8.GetBytes(adminPw));
+
+var db = new Db(Path.Combine(dataDir, "licences.db"));
+var sessions = new ConcurrentDictionary<string, DateTime>();
+var tries = new ConcurrentDictionary<string, (int n, DateTime since)>();
+
+// ---------- licence keys ----------
+const string Alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+string Rand(int n) { var b = RandomNumberGenerator.GetBytes(n); return new string(b.Select(x => Alpha[x % 32]).ToArray()); }
+string NewCode() { var r = Rand(16); return $"HSWP-{r[..4]}-{r[4..8]}-{r[8..12]}-{r[12..]}"; }
+string NormCode(string? c) => new string((c ?? "").ToUpperInvariant().Where(ch => char.IsLetterOrDigit(ch)).ToArray()) is { Length: 20 } s && s.StartsWith("HSWP")
+    ? $"HSWP-{s[4..8]}-{s[8..12]}-{s[12..16]}-{s[16..]}" : "";
+string NormMachine(string? m) => (m ?? "").Trim().ToUpperInvariant();
+bool MachineOk(string m) => System.Text.RegularExpressions.Regex.IsMatch(m, "^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$");
+string B64u(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+string MakeKey(Order o, string keyId, string machine)
+{
+    var body = new JsonObject
+    {
+        ["id"] = keyId, ["customer"] = o.Customer, ["edition"] = o.Edition, ["tier"] = o.Tier, ["displays"] = o.Displays,
+        ["expires"] = o.Expires, ["machine"] = machine, ["issued"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["order"] = o.Id, ["online"] = 1,
+    };
+    if (o.Brand is { Length: > 0 }) body["brand"] = o.Brand;
+    var data = Encoding.UTF8.GetBytes(body.ToJsonString());
+    return "HWP1." + B64u(data) + "." + B64u(signer.SignData(data, HashAlgorithmName.SHA256));   // IEEE P1363, as Wall Pro expects
+}
+// What the key says, without the issue date: when this changes, the controller gets a new key on its next check-in.
+string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}";
+
+(int status, object body) Activate(string? codeIn, string? machineIn, string? name, string? version)
+{
+    var code = NormCode(codeIn); var machine = NormMachine(machineIn);
+    if (code.Length == 0) return (400, new { error = "That is not an activation code. It looks like HSWP-XXXX-XXXX-XXXX-XXXX." });
+    if (!MachineOk(machine)) return (400, new { error = "The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST (System → Licence)." });
+    var o = db.OrderByCode(code);
+    if (o == null) return (404, new { error = "This activation code is not known. Check it, or ask Hipersign." });
+    if (o.Revoked) return (403, new { error = "This activation code has been withdrawn. Ask Hipersign." });
+    if (o.Expires is { Length: > 0 } ex && DateTime.TryParse(ex, out var exp) && exp.Date < DateTime.UtcNow.Date)
+        return (403, new { error = $"The licence for this code ended on {exp:d MMM yyyy}. Ask Hipersign to renew it." });
+    var act = db.Activations(o.Id).FirstOrDefault(a => a.Machine == machine && a.Released == null);
+    if (act == null)
+    {
+        var used = db.Activations(o.Id).Count(a => a.Released == null);
+        if (used >= o.Seats)
+            return (409, new { error = $"{(o.Seats == 1 ? "This code is already in use on another PC" : $"All {o.Seats} PCs for this code are in use")}. On the PC it should move from, use System → Licence → Move to another PC, or ask Hipersign to add one." });
+        act = new Activation(0, o.Id, machine, "L-" + Rand(10), "", Terms(o), name ?? "", version ?? "", DateTime.UtcNow.ToString("o"), DateTime.UtcNow.ToString("o"), null);
+        act = act with { Key = MakeKey(o, act.KeyId, machine) };
+        db.AddActivation(act);
+        db.Log(o.Id, $"Activated on {machine}{(string.IsNullOrEmpty(name) ? "" : $" ({name})")}");
+    }
+    else if (act.Terms != Terms(o))
+    {
+        act = act with { Key = MakeKey(o, act.KeyId, machine), Terms = Terms(o) };
+        db.UpdateKey(act);
+    }
+    db.Seen(act.Id, name, version);
+    return (200, new { key = act.Key, customer = o.Customer, edition = o.Edition, tier = o.Tier });
+}
+
+// Simple brake against guessing codes: 20 activation attempts a minute per address.
+bool Braked(HttpContext c)
+{
+    var ip = c.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim() ?? c.Connection.RemoteIpAddress?.ToString() ?? "?";
+    var now = DateTime.UtcNow;
+    var t = tries.AddOrUpdate(ip, _ => (1, now), (_, v) => now - v.since > TimeSpan.FromMinutes(1) ? (1, now) : (v.n + 1, v.since));
+    return t.n > 20;
+}
+string? S(JsonElement b, string n) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+// ---------- for controllers ----------
+app.MapGet("/", () => Results.Text("Hipersign licence server", "text/plain"));
+app.MapGet("/v1/ping", () => Results.Ok(new { ok = true, time = DateTime.UtcNow }));
+app.MapPost("/v1/activate", (HttpContext c, JsonElement b) =>
+{
+    if (Braked(c)) return Results.Json(new { error = "Too many tries. Wait a minute." }, statusCode: 429);
+    var (st, body) = Activate(S(b, "code"), S(b, "machine"), S(b, "name"), S(b, "version"));
+    return Results.Json(body, statusCode: st);
+});
+// Daily check-in: a changed order (renewed, upgraded, more displays) comes back as a new key; a withdrawn one as "revoked".
+app.MapPost("/v1/refresh", (JsonElement b) =>
+{
+    var act = db.ActivationByKey(S(b, "keyId") ?? "", NormMachine(S(b, "machine")));
+    if (act == null) return Results.Ok(new { status = "unknown" });
+    if (act.Released != null) return Results.Ok(new { status = "released" });
+    var o = db.Order(act.OrderId)!;
+    db.Seen(act.Id, S(b, "name"), S(b, "version"));
+    if (o.Revoked) return Results.Ok(new { status = "revoked", message = "Hipersign withdrew this licence." });
+    if (act.Terms == Terms(o)) return Results.Ok(new { status = "ok" });
+    act = act with { Key = MakeKey(o, act.KeyId, act.Machine), Terms = Terms(o) };
+    db.UpdateKey(act); db.Log(o.Id, $"New key sent to {act.Machine} (order changed)");
+    return Results.Ok(new { status = "updated", key = act.Key });
+});
+// "Move to another PC": frees this PC's place on the code.
+app.MapPost("/v1/release", (JsonElement b) =>
+{
+    var act = db.ActivationByKey(S(b, "keyId") ?? "", NormMachine(S(b, "machine")));
+    if (act == null || act.Released != null) return Results.Ok(new { ok = true });
+    db.Release(act.Id); db.Log(act.OrderId, $"Released by {act.Machine} (moving to another PC)");
+    return Results.Ok(new { ok = true });
+});
+
+// ---------- offline activation (a site without internet: someone types the code and Machine ID here) ----------
+app.MapGet("/offline", () => Results.Content(OfflinePage(null, null, null, null), "text/html; charset=utf-8"));
+app.MapPost("/offline", async (HttpContext c) =>
+{
+    if (Braked(c)) return Results.Content(OfflinePage(null, null, "Too many tries. Wait a minute.", null), "text/html; charset=utf-8");
+    var f = await c.Request.ReadFormAsync();
+    string? code = f["code"], machine = f["machine"];
+    // A request file made by the controller (System → Licence → No internet) carries both.
+    if (f.Files.GetFile("request") is { Length: > 0 and < 10_000 } file)
+        try
+        {
+            using var r = new StreamReader(file.OpenReadStream()); var j = JsonDocument.Parse(await r.ReadToEndAsync()).RootElement;
+            code = S(j, "code") ?? code; machine = S(j, "machine") ?? machine;
+        }
+        catch { return Results.Content(OfflinePage(code, machine, "That file is not a Wall Pro activation request.", null), "text/html; charset=utf-8"); }
+    var (st, body) = Activate(code, machine, "offline", null);
+    var j2 = JsonSerializer.SerializeToElement(body);
+    return Results.Content(st == 200 ? OfflinePage(code, machine, null, S(j2, "key")) : OfflinePage(code, machine, S(j2, "error"), null), "text/html; charset=utf-8");
+});
+app.MapGet("/offline/licence.hwl", (string key) => Results.File(Encoding.UTF8.GetBytes(key + "\n"), "application/octet-stream", "wallpro-licence.hwl"));
+
+// ---------- admin (Hipersign staff) ----------
+bool Admin(HttpContext c) => c.Request.Cookies["hlsid"] is { } t && sessions.TryGetValue(t, out var exp) && exp > DateTime.UtcNow;
+app.MapGet("/admin", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "admin.html"), "text/html; charset=utf-8"));
+app.MapPost("/admin/api/login", async (HttpContext c, JsonElement b) =>
+{
+    if (Braked(c)) return Results.Json(new { error = "Too many tries. Wait a minute." }, statusCode: 429);
+    if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(S(b, "password") ?? "")), adminHash))
+    { await Task.Delay(800); return Results.Json(new { error = "Wrong password." }, statusCode: 401); }
+    var t = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)); sessions[t] = DateTime.UtcNow.AddHours(12);
+    c.Response.Cookies.Append("hlsid", t, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = c.Request.IsHttps || c.Request.Headers["X-Forwarded-Proto"] == "https", MaxAge = TimeSpan.FromHours(12) });
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/admin/api/logout", (HttpContext c) => { if (c.Request.Cookies["hlsid"] is { } t) sessions.TryRemove(t, out _); return Results.Ok(new { ok = true }); });
+app.MapGet("/admin/api/orders", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new
+{
+    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, used = acts.Count(a => a.Released == null) }; })
+}));
+app.MapGet("/admin/api/orders/{id}", (HttpContext c, string id) =>
+{
+    if (!Admin(c)) return Results.Unauthorized();
+    var o = db.Order(id); if (o == null) return Results.NotFound();
+    return Results.Ok(new { order = o, activations = db.Activations(id).Select(a => new { a.Id, a.Machine, a.KeyId, a.Name, a.Version, a.Activated, a.LastSeen, a.Released, upToDate = a.Terms == Terms(o) }), log = db.LogOf(id) });
+});
+Order? FromBody(JsonElement b, Order? old)
+{
+    string Pick(string n, string d) => S(b, n) ?? d;
+    int PickI(string n, int d) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(0, v.GetInt32()) : d;
+    var o = new Order(old?.Id ?? "O-" + Rand(8), old?.Code ?? NewCode(), Pick("customer", old?.Customer ?? "").Trim(),
+        Pick("edition", old?.Edition ?? "controller") == "room" ? "room" : "controller", Pick("tier", old?.Tier ?? "pro") == "standard" ? "standard" : "pro",
+        PickI("displays", old?.Displays ?? 0), S(b, "expires") is { } e ? (e.Trim().Length == 0 ? null : e.Trim()) : old?.Expires,
+        Math.Max(1, PickI("seats", old?.Seats ?? 1)), Pick("note", old?.Note ?? ""), S(b, "brand") is { } br ? (br.Trim().Length == 0 ? null : br.Trim()) : old?.Brand,
+        b.TryGetProperty("revoked", out var rv) && rv.ValueKind is JsonValueKind.True or JsonValueKind.False ? rv.GetBoolean() : old?.Revoked ?? false,
+        old?.Created ?? DateTime.UtcNow.ToString("o"));
+    if (o.Customer.Length == 0) return null;
+    if (o.Expires != null && !DateTime.TryParse(o.Expires, out _)) return null;
+    return o;
+}
+app.MapPost("/admin/api/orders", (HttpContext c, JsonElement b) =>
+{
+    if (!Admin(c)) return Results.Unauthorized();
+    var o = FromBody(b, null); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
+    db.SaveOrder(o); db.Log(o.Id, $"Order created: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}");
+    return Results.Ok(new { order = o });
+});
+app.MapPut("/admin/api/orders/{id}", (HttpContext c, string id, JsonElement b) =>
+{
+    if (!Admin(c)) return Results.Unauthorized();
+    var old = db.Order(id); if (old == null) return Results.NotFound();
+    var o = FromBody(b, old); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
+    db.SaveOrder(o); db.Log(o.Id, $"Order changed: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Revoked ? ", WITHDRAWN" : "")}");
+    return Results.Ok(new { order = o });
+});
+app.MapPost("/admin/api/activations/{id}/release", (HttpContext c, long id) =>
+{
+    if (!Admin(c)) return Results.Unauthorized();
+    var a = db.ActivationById(id); if (a == null) return Results.NotFound();
+    db.Release(id); db.Log(a.OrderId, $"Released {a.Machine} by Hipersign");
+    return Results.Ok(new { ok = true });
+});
+
+app.Run();
+return 0;
+
+static string H(string? s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+static string OfflinePage(string? code, string? machine, string? error, string? key) => $$"""
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wall Pro offline activation</title>
+<style>body{font:15px/1.5 Segoe UI,Arial,sans-serif;margin:0;background:#f1f5f9;color:#0f172a}main{max-width:640px;margin:40px auto;background:#fff;border-radius:14px;padding:28px;box-shadow:0 4px 24px #0001}
+h1{font-size:22px;margin:0 0 6px}label{display:block;margin:14px 0 4px;font-weight:600}input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font:15px monospace}
+button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:600 15px Segoe UI,Arial;text-decoration:none;display:inline-block}
+.err{background:#fee2e2;color:#991b1b;padding:10px 12px;border-radius:8px;margin-top:14px}.ok{background:#dcfce7;padding:12px;border-radius:8px;margin-top:14px}textarea{width:100%;height:90px;font:12px monospace;box-sizing:border-box}.muted{color:#64748b;font-size:13.5px}</style></head>
+<body><main><h1>Wall Pro offline activation</h1><p class="muted">For a controller without internet. On the controller: System → Licence → <b>No internet?</b> gives a request file, or read its Machine ID there.</p>
+{{(key != null ? $"""<div class="ok"><b>Done.</b> Take this licence file to the controller and load it in System → Licence → <b>Load licence file</b> (or paste the key).<br><a class="btn" href="/offline/licence.hwl?key={Uri.EscapeDataString(key)}">Download the licence file</a><textarea readonly>{H(key)}</textarea></div>""" : "")}}
+{{(error != null ? $"""<div class="err">{H(error)}</div>""" : "")}}
+<form method="post" enctype="multipart/form-data"><label>Request file from the controller</label><input type="file" name="request" accept=".json,.wpreq">
+<p class="muted">or type both:</p><label>Activation code</label><input type="text" name="code" placeholder="HSWP-XXXX-XXXX-XXXX-XXXX" value="{{H(code)}}">
+<label>Machine ID</label><input type="text" name="machine" placeholder="ABCDE-FGHIJ-KLMNO-PQRST" value="{{H(machine)}}"><button>Make the licence file</button></form></main></body></html>
+""";
+
+record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created);
+record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
+
+class Db
+{
+    readonly string _cs; readonly object _lock = new();
+    public Db(string path)
+    {
+        _cs = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        Run("""
+            CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, code TEXT UNIQUE, customer TEXT, edition TEXT, tier TEXT, displays INT, expires TEXT, seats INT, note TEXT, brand TEXT, revoked INT, created TEXT);
+            CREATE TABLE IF NOT EXISTS activations(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, machine TEXT, key_id TEXT UNIQUE, key TEXT, terms TEXT, name TEXT, version TEXT, activated TEXT, last_seen TEXT, released TEXT);
+            CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, at TEXT, text TEXT);
+            """);
+    }
+    SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
+    void Run(string sql, params (string, object?)[] ps)
+    {
+        lock (_lock) { using var c = Open(); using var cmd = c.CreateCommand(); cmd.CommandText = sql; foreach (var (n, v) in ps) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value); cmd.ExecuteNonQuery(); }
+    }
+    List<T> Query<T>(string sql, Func<SqliteDataReader, T> map, params (string, object?)[] ps)
+    {
+        lock (_lock)
+        {
+            using var c = Open(); using var cmd = c.CreateCommand(); cmd.CommandText = sql; foreach (var (n, v) in ps) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+            using var r = cmd.ExecuteReader(); var l = new List<T>(); while (r.Read()) l.Add(map(r)); return l;
+        }
+    }
+    static string? N(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11));
+    static Activation A(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), N(r, 6) ?? "", N(r, 7) ?? "", r.GetString(8), r.GetString(9), N(r, 10));
+    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created";
+    const string AC = "id,order_id,machine,key_id,key,terms,name,version,activated,last_seen,released";
+    public List<Order> Orders() => Query($"SELECT {OC} FROM orders ORDER BY created DESC", O);
+    public Order? Order(string id) => Query($"SELECT {OC} FROM orders WHERE id=$i", O, ("$i", id)).FirstOrDefault();
+    public Order? OrderByCode(string code) => Query($"SELECT {OC} FROM orders WHERE code=$c", O, ("$c", code)).FirstOrDefault();
+    public void SaveOrder(Order o) => Run("INSERT INTO orders VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r",
+        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created));
+    public List<Activation> Activations(string orderId) => Query($"SELECT {AC} FROM activations WHERE order_id=$o ORDER BY id", A, ("$o", orderId));
+    public Activation? ActivationByKey(string keyId, string machine) => Query($"SELECT {AC} FROM activations WHERE key_id=$k AND machine=$m", A, ("$k", keyId), ("$m", machine)).FirstOrDefault();
+    public Activation? ActivationById(long id) => Query($"SELECT {AC} FROM activations WHERE id=$i", A, ("$i", id)).FirstOrDefault();
+    public void AddActivation(Activation a) => Run("INSERT INTO activations(order_id,machine,key_id,key,terms,name,version,activated,last_seen) VALUES($o,$m,$k,$key,$t,$n,$v,$a,$a)",
+        ("$o", a.OrderId), ("$m", a.Machine), ("$k", a.KeyId), ("$key", a.Key), ("$t", a.Terms), ("$n", a.Name), ("$v", a.Version), ("$a", a.Activated));
+    public void UpdateKey(Activation a) => Run("UPDATE activations SET key=$key, terms=$t WHERE id=$i", ("$key", a.Key), ("$t", a.Terms), ("$i", a.Id));
+    public void Seen(long id, string? name, string? version) => Run("UPDATE activations SET last_seen=$s, name=COALESCE($n,name), version=COALESCE($v,version) WHERE id=$i",
+        ("$s", DateTime.UtcNow.ToString("o")), ("$n", string.IsNullOrEmpty(name) ? null : name), ("$v", string.IsNullOrEmpty(version) ? null : version), ("$i", id));
+    public void Release(long id) => Run("UPDATE activations SET released=$r WHERE id=$i", ("$r", DateTime.UtcNow.ToString("o")), ("$i", id));
+    public void Log(string orderId, string text) => Run("INSERT INTO log(order_id,at,text) VALUES($o,$a,$t)", ("$o", orderId), ("$a", DateTime.UtcNow.ToString("o")), ("$t", text));
+    public List<object> LogOf(string orderId) => Query("SELECT at,text FROM log WHERE order_id=$o ORDER BY id DESC LIMIT 100", r => (object)new { at = r.GetString(0), text = r.GetString(1) }, ("$o", orderId));
+}

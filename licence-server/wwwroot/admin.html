@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hipersign licences</title>
+<style>
+  :root{--b:#1d4ed8;--bg:#f1f5f9;--l:#e2e8f0;--m:#64748b}
+  *{box-sizing:border-box}body{margin:0;font:14.5px/1.45 Segoe UI,Arial,sans-serif;background:var(--bg);color:#0f172a}
+  header{background:#0f172a;color:#fff;padding:14px 22px;display:flex;align-items:center;gap:14px}header b{font-size:17px}header .sp{flex:1}
+  main{max-width:1200px;margin:22px auto;padding:0 18px}.card{background:#fff;border-radius:12px;padding:18px;box-shadow:0 2px 12px #0000000d;margin-bottom:18px}
+  h2{font-size:17px;margin:0 0 12px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--l);vertical-align:top}th{font-size:12.5px;color:var(--m);font-weight:600}
+  tr.o{cursor:pointer}tr.o:hover{background:#f8fafc}.code{font:600 13px Consolas,monospace;white-space:nowrap}
+  button{background:var(--b);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 14px Segoe UI,Arial;cursor:pointer}button.g{background:#e2e8f0;color:#0f172a}button.r{background:#dc2626}
+  input,select,textarea{font:inherit;padding:8px;border:1px solid #cbd5e1;border-radius:8px;width:100%}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.grid label{font-size:12.5px;color:var(--m);display:grid;gap:3px}
+  .pill{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;background:#e2e8f0}.pro{background:#dbeafe;color:#1e40af}.off{background:#fee2e2;color:#991b1b}.okp{background:#dcfce7;color:#166534}
+  .muted{color:var(--m);font-size:13px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#err{color:#b91c1c;margin-top:8px}
+  #login{max-width:360px;margin:12vh auto}dialog{border:0;border-radius:14px;padding:0;width:min(980px,96vw);box-shadow:0 10px 40px #0004}dialog .card{margin:0}
+</style></head>
+<body>
+<div id="login" class="card" hidden><h2>Hipersign licences</h2><input type="password" id="pw" placeholder="Admin password" autofocus><div class="row" style="margin-top:12px"><button id="go">Sign in</button></div><div id="lerr" style="color:#b91c1c;margin-top:8px"></div></div>
+<div id="app" hidden>
+  <header><b>Hipersign licences</b><span class="muted" style="color:#94a3b8">Wall Pro activation codes and the PCs using them</span><span class="sp"></span><input id="q" placeholder="Search customer or code" style="max-width:260px"><button class="g" id="out">Sign out</button></header>
+  <main>
+    <div class="card"><h2>New order</h2>
+      <div class="grid">
+        <label>Customer<input id="nCust" placeholder="Customer name (shown on the licence)"></label>
+        <label>Edition<select id="nEd"><option value="controller">Controller (video wall)</option><option value="room">Room</option></select></label>
+        <label>Tier<select id="nTier"><option value="pro">Pro</option><option value="standard">Standard</option></select></label>
+        <label>Displays (0 = any)<input id="nDisp" type="number" min="0" value="0"></label>
+        <label>PCs allowed on this code<input id="nSeats" type="number" min="1" value="1"></label>
+        <label>Ends (blank = permanent)<input id="nExp" type="date"></label>
+        <label>Brand (white-label partner, optional)<input id="nBrand" placeholder="partner id"></label>
+        <label>Note (Hipersign only)<input id="nNote" placeholder="invoice, reseller…"></label>
+      </div>
+      <div class="row" style="margin-top:12px"><button id="nGo">Create order and activation code</button><span id="nMsg" class="muted"></span></div><div id="err"></div>
+    </div>
+    <div class="card"><h2>Orders</h2><table><thead><tr><th>Customer</th><th>Activation code</th><th>Licence</th><th>PCs</th><th>Ends</th><th>Created</th></tr></thead><tbody id="ol"></tbody></table></div>
+  </main>
+</div>
+<dialog id="dlg"><div class="card" id="det"></div></dialog>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function api(m, u, b) { const r = await fetch(u, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); if (r.status === 401 && !u.endsWith('login')) { show(false); throw new Error('Signed out'); } const j = r.headers.get('content-type')?.includes('json') ? await r.json() : {}; if (!r.ok) throw new Error(j.error || r.statusText); return j; }
+const d = s => s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const ago = s => { if (!s) return ''; const m = (Date.now() - new Date(s)) / 60000; return m < 60 ? Math.round(m) + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+const lic = o => `${o.edition === 'room' ? 'Room' : 'Controller'} <span class="pill ${o.tier === 'pro' ? 'pro' : ''}">${o.tier === 'pro' ? 'Pro' : 'Standard'}</span> ${o.displays ? o.displays + ' displays' : 'any displays'}${o.brand ? ` · brand ${esc(o.brand)}` : ''}${o.revoked ? ' <span class="pill off">Withdrawn</span>' : ''}`;
+let ORD = [];
+function show(on) { $('#login').hidden = on; $('#app').hidden = !on; if (on) load(); }
+async function load() { ORD = (await api('GET', '/admin/api/orders')).orders; list(); }
+function list() {
+  const q = ($('#q').value || '').toLowerCase();
+  $('#ol').innerHTML = ORD.filter(o => !q || (o.customer + ' ' + o.code + ' ' + o.note).toLowerCase().includes(q)).map(o =>
+    `<tr class="o" data-id="${o.id}"><td><b>${esc(o.customer)}</b>${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}</td><td class="code">${esc(o.code)}</td><td>${lic(o)}</td><td>${o.used} of ${o.seats}</td><td>${o.expires ? d(o.expires) : 'Permanent'}</td><td>${d(o.created)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No orders yet.</td></tr>';
+}
+async function open(id) {
+  const r = await api('GET', '/admin/api/orders/' + id), o = r.order;
+  $('#det').innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(o.customer)}</h2><button class="g" id="dX">Close</button></div>
+  <p>Activation code <span class="code" style="font-size:16px">${esc(o.code)}</span> <button class="g" id="dCp">Copy</button></p>
+  <p class="muted">Send this code to the customer. On the controller: System → Licence → Activate online. Changes below reach every PC on its next daily check-in.</p>
+  <div class="grid">
+    <label>Customer<input id="eCust" value="${esc(o.customer)}"></label>
+    <label>Edition<select id="eEd"><option value="controller"${o.edition === 'controller' ? ' selected' : ''}>Controller</option><option value="room"${o.edition === 'room' ? ' selected' : ''}>Room</option></select></label>
+    <label>Tier<select id="eTier"><option value="pro"${o.tier === 'pro' ? ' selected' : ''}>Pro</option><option value="standard"${o.tier === 'standard' ? ' selected' : ''}>Standard</option></select></label>
+    <label>Displays (0 = any)<input id="eDisp" type="number" min="0" value="${o.displays}"></label>
+    <label>PCs allowed<input id="eSeats" type="number" min="1" value="${o.seats}"></label>
+    <label>Ends (blank = permanent)<input id="eExp" type="date" value="${esc(o.expires || '')}"></label>
+    <label>Brand<input id="eBrand" value="${esc(o.brand || '')}"></label>
+    <label>Note<input id="eNote" value="${esc(o.note)}"></label>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="eSave">Save changes</button>${o.revoked ? '<button class="g" id="eRev">Give it back (undo withdraw)</button>' : '<button class="r" id="eRev">Withdraw this licence</button>'}<span id="eMsg" class="muted"></span></div>
+  <h2 style="margin-top:20px">PCs</h2><table><thead><tr><th>Machine ID</th><th>Name</th><th>Version</th><th>Activated</th><th>Last check-in</th><th></th></tr></thead><tbody>${r.activations.map(a =>
+    `<tr><td class="code">${esc(a.machine)}</td><td>${esc(a.name)}</td><td>${esc(a.version)}</td><td>${d(a.activated)}</td><td>${a.released ? `<span class="pill">Released ${d(a.released)}</span>` : `${ago(a.lastSeen)} ${a.upToDate ? '' : '<span class="pill">new key on next check-in</span>'}`}</td><td>${a.released ? '' : `<button class="g" data-rel="${a.id}">Release</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Not activated yet.</td></tr>'}</tbody></table>
+  <h2 style="margin-top:20px">History</h2><div class="muted">${r.log.map(l => `${new Date(l.at).toLocaleString()} · ${esc(l.text)}`).join('<br>')}</div>`;
+  $('#dlg').showModal();
+  $('#dX').onclick = () => $('#dlg').close();
+  $('#dCp').onclick = () => navigator.clipboard.writeText(o.code);
+  const body = () => ({ customer: $('#eCust').value, edition: $('#eEd').value, tier: $('#eTier').value, displays: +$('#eDisp').value || 0, seats: +$('#eSeats').value || 1, expires: $('#eExp').value, brand: $('#eBrand').value, note: $('#eNote').value });
+  $('#eSave').onclick = async () => { try { await api('PUT', '/admin/api/orders/' + id, body()); await load(); open(id); } catch (e) { $('#eMsg').textContent = e.message; } };
+  $('#eRev').onclick = async () => { if (!o.revoked && !confirm('Withdraw this licence? Every PC using it loses it on its next check-in.')) return; await api('PUT', '/admin/api/orders/' + id, { revoked: !o.revoked }); await load(); open(id); };
+  $('#det').querySelectorAll('[data-rel]').forEach(b => b.onclick = async () => { if (!confirm('Release this PC? Its place on the code becomes free; the PC loses the licence on its next check-in.')) return; await api('POST', `/admin/api/activations/${b.dataset.rel}/release`); open(id); load(); });
+}
+$('#go').onclick = async () => { try { await api('POST', '/admin/api/login', { password: $('#pw').value }); show(true); } catch (e) { $('#lerr').textContent = e.message; } };
+$('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+$('#out').onclick = async () => { await api('POST', '/admin/api/logout'); show(false); };
+$('#q').oninput = list;
+$('#ol').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) open(tr.dataset.id); };
+$('#nGo').onclick = async () => {
+  $('#err').textContent = '';
+  try {
+    const r = await api('POST', '/admin/api/orders', { customer: $('#nCust').value, edition: $('#nEd').value, tier: $('#nTier').value, displays: +$('#nDisp').value || 0, seats: +$('#nSeats').value || 1, expires: $('#nExp').value, brand: $('#nBrand').value, note: $('#nNote').value });
+    $('#nCust').value = $('#nNote').value = $('#nBrand').value = ''; $('#nExp').value = ''; await load(); open(r.order.id);
+  } catch (e) { $('#err').textContent = e.message; }
+};
+api('GET', '/admin/api/orders').then(j => { ORD = j.orders; show(true); }).catch(() => show(false));
+</script>
+</body></html>

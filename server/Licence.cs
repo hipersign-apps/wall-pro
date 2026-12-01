@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,10 +19,13 @@ namespace WallPro;
 /// </summary>
 public class Licence
 {
+    // 1.4: keys from the online licence server are signed with a separate online key, so the master key stays offline.
+    const string OnlinePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElRXJ58O4RkQR1L63HVUTLTrP19FFoVMdJvfiYxvX2Mp3kcKfyXOhkCdmgh+MP/NzW6gZVCS1UhBtIpddxBGgSQ==";
+    public const string DefaultServer = "https://licence.hipersignerp.cloud";
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro");
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -87,16 +91,16 @@ public class Licence
         try
         {
             var json = B64(parts[1]); var sig = B64(parts[2]);
-            using var ec = ECDsa.Create();
-            ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
-            if (!ec.VerifyData(json, sig, HashAlgorithmName.SHA256)) { error = "The licence key is damaged or was not issued by Hipersign."; return null; }
+            bool Signed(string pub) { using var ec = ECDsa.Create(); ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(pub), out _); return ec.VerifyData(json, sig, HashAlgorithmName.SHA256); }
+            if (!Signed(PublicKey) && !Signed(OnlinePublicKey)) { error = "The licence key is damaged or was not issued by Hipersign."; return null; }
             using var d = JsonDocument.Parse(json);
             var r = d.RootElement;
             string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             return new Key(S("id"), S("customer"), S("edition") == "room" ? "room" : "controller",
                 r.TryGetProperty("displays", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : 0,
                 S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null,
-                S("tier") == "standard" ? "standard" : "pro");   // keys made before 1.4 have no tier: they keep everything
+                S("tier") == "standard" ? "standard" : "pro",   // keys made before 1.4 have no tier: they keep everything
+                r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null);
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }
@@ -154,6 +158,74 @@ public class Licence
         var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";
         return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
     }
+
+    // ---------- 1.4 online activation ----------
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    string ServerUrl => (_store.Settings.LicenceServer is { Length: > 0 } u ? u : DefaultServer).TrimEnd('/');
+    static string Version => typeof(Licence).Assembly.GetName().Version?.ToString(3) ?? "";
+    static string? Str(JsonElement j, string n) => j.ValueKind == JsonValueKind.Object && j.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    async Task<(JsonElement body, string? error)> Call(string path, object body)
+    {
+        try
+        {
+            using var r = await Http.PostAsJsonAsync(ServerUrl + path, body);
+            var txt = await r.Content.ReadAsStringAsync();
+            JsonElement j; try { j = JsonDocument.Parse(txt).RootElement.Clone(); } catch { return (default, $"The licence server answered {(int)r.StatusCode} {r.ReasonPhrase}."); }
+            return r.IsSuccessStatusCode ? (j, null) : (j, Str(j, "error") ?? $"The licence server answered {(int)r.StatusCode}.");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        { return (default, $"Could not reach the licence server ({ServerUrl}). Check this PC's internet connection, or use \"No internet?\" to activate with a file."); }
+    }
+
+    /// <summary>Activates with a code from Hipersign: the server answers with a key for this PC.</summary>
+    public async Task<string?> ActivateOnline(string code)
+    {
+        var raw = new string((code ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+        code = raw.Length == 20 && raw.StartsWith("HSWP") ? $"HSWP-{raw[4..8]}-{raw[8..12]}-{raw[12..16]}-{raw[16..]}" : (code ?? "").Trim().ToUpperInvariant();
+        var (j, err) = await Call("/v1/activate", new { code, machine = MachineId(), name = Environment.MachineName, version = Version });
+        if (err != null) return err;
+        var e = Apply(Str(j, "key") ?? ""); if (e != null) return e;
+        var s = _store.Settings; s.LicenceCode = code; s.LicenceChecked = DateTime.UtcNow; _store.SaveSettings(s);
+        return null;
+    }
+
+    /// <summary>Once a day: picks up a renewed or upgraded licence, and removes a withdrawn one. Only for keys from the
+    /// licence server. Returns what changed (for the event log), or null.</summary>
+    public async Task<string?> CheckIn()
+    {
+        var k = _store.Settings.LicenceKey is { Length: > 0 } t ? Parse(t, out _) : null;
+        if (k == null || !k.Online) return null;
+        var (j, err) = await Call("/v1/refresh", new { keyId = k.Id, machine = MachineId(), name = Environment.MachineName, version = Version });
+        if (err != null) return null;   // offline today: try again later; the key keeps working
+        var s = _store.Settings; s.LicenceChecked = DateTime.UtcNow; _store.SaveSettings(s);
+        switch (Str(j, "status"))
+        {
+            case "updated" when Str(j, "key") is { } nk && Apply(nk) == null: return "The licence was updated by Hipersign: " + Current().Message;
+            case "revoked": case "released":
+                s.LicenceKey = null; s.LicenceCode = null; _store.SaveSettings(s); Invalidate();
+                return Str(j, "status") == "revoked" ? "Hipersign withdrew this licence." : "This PC's licence was released on the licence server.";
+        }
+        return null;
+    }
+
+    /// <summary>"Move to another PC": frees this PC's place on the code and removes the key here.</summary>
+    public async Task<string?> Release()
+    {
+        var k = _store.Settings.LicenceKey is { Length: > 0 } t ? Parse(t, out _) : null;
+        if (k is { Online: true })
+        {
+            var (_, err) = await Call("/v1/release", new { keyId = k.Id, machine = MachineId() });
+            if (err != null) return err;
+        }
+        var s = _store.Settings; s.LicenceKey = null; _store.SaveSettings(s); Invalidate();
+        return null;
+    }
+
+    /// <summary>A request file for a site without internet: taken to the offline page on any PC with internet.</summary>
+    public object RequestFile(string code) => new { kind = "wallpro-activation-request", code = (code ?? "").Trim().ToUpperInvariant(), machine = MachineId(),
+        name = Environment.MachineName, version = Version, made = DateTime.UtcNow.ToString("o"), offlinePage = ServerUrl + "/offline" };
+    public string Server => ServerUrl;
 
     /// <summary>Stores a key after checking it. Returns an error message, or null.</summary>
     public string? Apply(string text)
