@@ -38,7 +38,8 @@ def collect(dist):
         root = os.path.join(dist, src)
         if not os.path.isdir(root):
             continue
-        for dp, _, fns in os.walk(root):
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d != "__pycache__"]   # Python caches are never part of an installation
             for fn in sorted(fns):
                 full = os.path.join(dp, fn)
                 rel = os.path.relpath(full, root).replace(os.sep, "/")

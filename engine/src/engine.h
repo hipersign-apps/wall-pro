@@ -34,7 +34,10 @@
 #include "../third_party/json.hpp"
 using json = nlohmann::json;
 
-#define WALL_ENGINE_VERSION "0.8.1"
+// The build passes the release version (CMake -DWALL_ENGINE_VERSION=0.9.123); "dev" for local builds.
+#ifndef WALL_ENGINE_VERSION
+#define WALL_ENGINE_VERSION "dev"
+#endif
 
 // ---------- tiny COM pointer (works the same with MSVC and MinGW) ----------
 template <class T> class Com {

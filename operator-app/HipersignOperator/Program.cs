@@ -97,7 +97,7 @@ public class MainForm : Form
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
         FormClosing += (_, e) => { if (!_quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(3000, "Hipersign Operator", "Still running. Right-click the icon to quit.", ToolTipIcon.Info); } };
         FormClosed += (_, _) => { _bridge.Dispose(); _tray.Visible = false; };
-        Shown += (_, _) => { if (_set.Address.Length > 0 && _set.User.Length > 0 && _set.Secret != null) { Connect(); BeginInvoke(Hide); } };
+        Shown += (_, _) => { if (_set.Address.Length > 0 && _set.User.Length > 0 && _set.Secret != null) { Connect(); if (!IsController()) BeginInvoke(Hide); } };
         AutoStart(_set.AutoStart);
     }
     readonly List<string> _wallIds = new() { "main" };
@@ -107,7 +107,19 @@ public class MainForm : Form
     {
         _set.Address = _addr.Text.Trim(); _set.User = _user.Text.Trim(); _set.Password = _pass.Text; _set.Edge = Edges[Math.Max(0, _edge.SelectedIndex)].key; _set.Save();
         if (_set.Address.Length == 0 || _set.User.Length == 0) { _state.Text = "Type the controller's address and your sign-in."; return; }
+        // On the controller itself the wall is this PC's own screens, so there is no edge to cross (seen 30 Nov 2026).
+        if (IsController()) { _state.Text = "This PC is the video wall controller itself. Run the Operator app on an operator's own PC in front of the wall; on the controller, use the console instead."; return; }
         _bridge.Start(_set);
+    }
+
+    /// <summary>True when Wall Pro's control server or wall engine runs on this PC.</summary>
+    static bool IsController()
+    {
+        foreach (var n in new[] { "WallEngine", "WallPro.Server" })
+        {
+            try { var ps = System.Diagnostics.Process.GetProcessesByName(n); var any = ps.Length > 0; foreach (var p in ps) p.Dispose(); if (any) return true; } catch { }
+        }
+        return false;
     }
 
     static void AutoStart(bool on)

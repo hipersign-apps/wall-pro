@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(WallEngine WIN32
   src/main.cpp src/render.cpp src/gst.cpp src/link.cpp src/vnc.cpp src/web.cpp src/rdp.cpp src/kvm.cpp src/wingrab.cpp src/miracast.cpp src/engine.rc)
 target_compile_definitions(WallEngine PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+set(WALL_ENGINE_VERSION "dev" CACHE STRING "Version the engine reports (the build passes the release version)")
+target_compile_definitions(WallEngine PRIVATE WALL_ENGINE_VERSION="${WALL_ENGINE_VERSION}")
 target_link_libraries(WallEngine PRIVATE d3d11 dxgi d2d1 dwrite windowscodecs ws2_32 ole32 shell32 user32 gdi32 winmm mfplat mf mfuuid uuid bcrypt ole32 oleaut32 propsys strmiids)
 if(MSVC)
   target_compile_options(WallEngine PRIVATE /W3 /utf-8 /EHsc /O2 /bigobj)

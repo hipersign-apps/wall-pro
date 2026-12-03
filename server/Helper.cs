@@ -51,6 +51,8 @@ public static class Helper
         Updates.HelperLog = Log;
         Updates.RestartHelper = () => { if (ServiceMode) _ = Task.Run(async () => { await Task.Delay(1500); Log("Restarting the helper on its new files"); Environment.Exit(1); }); };
         Updates.OnHelperStart();
+        // Other PCs must reach the console and the share page: remove Windows' own block rules for Wall Pro programs.
+        if (ServiceMode) Firewall.RepairInBackground(Log);
         while (!ct.IsCancellationRequested)
         {
             NamedPipeServerStream pipe;

@@ -113,7 +113,9 @@ jobs:
 
       - name: Build the wall engine (MSVC, static runtime)
         run: |
-          cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64
+          $ver = "0.9.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.TrimStart('v') }
+          cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64 "-DWALL_ENGINE_VERSION=$ver"
           cmake --build build/engine --config Release
 
       - name: Build Hipersign Room Connect (laptop app + virtual camera)
@@ -229,6 +231,7 @@ jobs:
           if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse
+          Get-ChildItem dist/console -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force   # left by the SDK test
           Copy-Item THIRD-PARTY-NOTICES.md dist/
 
       - name: Get the WebView2 loader and runtime installer

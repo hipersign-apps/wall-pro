@@ -149,6 +149,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro remote consoles"""; Flags: runhidden; RunOnceId: "FwRemote"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden; RunOnceId: "FwSnmp"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro control server"""; Flags: runhidden; RunOnceId: "FwServer"
 
 [Code]
 function NeedGStreamer: Boolean;

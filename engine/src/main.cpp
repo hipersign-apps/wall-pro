@@ -33,9 +33,16 @@ std::mutex g_logMu;
 // double-click again brings the window back. (Span mode is always borderless across every monitor.)
 bool g_full = false;
 RECT g_saved{};
+std::string dataDir();
+// Remembered across restarts (an update or a crash restarts the engine): a preview window that was full screen
+// comes back full screen.
+static std::string fullFile() { return dataDir() + "\\engine-fullscreen.txt"; }
+static bool savedFull() { std::ifstream f(fullFile()); std::string v; f >> v; return v == "1"; }
+static void saveFull(bool on) { std::ofstream f(fullFile(), std::ios::trunc); f << (on ? "1" : "0"); }
 void toggleFull(bool on) {
     if (g_mode != "window" || on == g_full) return;
     g_full = on;
+    saveFull(on);
     if (on) {
         GetWindowRect(g_hwnd, &g_saved);
         MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi);
@@ -175,6 +182,17 @@ void spanWindows() {
     logLine("Graphics: " + g_r.setSurfaces(wall, pr, extras));
 }
 
+// After a restart (update, crash) the engine is started by a background process, and Windows then opens its window
+// behind the others or minimised (seen 3 Dec 2026). Restore it and raise it to the top of the stack: switching it to
+// topmost and back is allowed even when Windows will not let a background process take the keyboard focus.
+static bool g_startedWindow = false;
+static void bringToFront() {
+    if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetForegroundWindow(g_hwnd);
+}
+
 // span: one borderless window over every monitor (the real wall). window: a normal preview window.
 void applyMode(const Scene& sc) {
     std::string want = !g_forced.empty() ? g_forced : sc.mode;
@@ -198,6 +216,11 @@ void applyMode(const Scene& sc) {
     }
     g_resize = true;
     logLine("Display mode: " + want);
+    if (want == "window" && !g_startedWindow) {
+        g_startedWindow = true;
+        if (savedFull()) toggleFull(true);
+        bringToFront();
+    }
 }
 
 std::string dataDir() {
@@ -317,6 +340,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
       w.caption = "Waiting for the control server"; scene.windows.push_back(w); }
     applyMode(scene);
     ShowWindow(g_hwnd, SW_SHOW);
+    // The first ShowWindow can be overridden by how the engine was started (hidden or minimised): show it again.
+    if (IsIconic(g_hwnd) || !IsWindowVisible(g_hwnd)) ShowWindow(g_hwnd, g_mode == "window" ? SW_SHOWNORMAL : SW_SHOW);
+    if (g_mode == "window") bringToFront();
 
     std::atomic<bool> needHello{false};
     Link link(host, port);
