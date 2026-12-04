@@ -165,9 +165,13 @@ async function start() {
   go(location.hash.slice(1) || 'wall');
 }
 async function reload(what) {
+  // 4 Dec 2026: never swap the data under a window being moved or resized (the drag kept changing the old copy, so
+  // the first resize was lost); it reloads when the mouse is let go.
+  if (drag) { U.reloadLater = what || 'all'; return; }
   const seq0 = EDSEQ.n, keepId = U.active;
   const keep0 = !U.live && U.pending ? JSON.stringify(cur().wins) : null;
   const st = await api('GET', '/api/state');
+  if (drag) { U.reloadLater = what || 'all'; return; }
   // 1.1: an edit made while this was loading (or still being saved) is newer than what came back; keep it.
   const keep = keep0 || (U.live && (EDSEQ.n !== seq0 || EDSEQ.saving) && lay(keepId) ? JSON.stringify(lay(keepId).wins) : null);
   D = prep(st);
@@ -194,6 +198,8 @@ function connectWs() {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
+    // 1.5: display nodes report often: only the Display nodes list refreshes, never the whole page.
+    if (m.type === 'changed' && (m.what === 'nodes' || m.what === 'nodeview')) { if ($('#nodeBox')) loadNodes(); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
   };
   ws.onclose = () => { ws = null; if (!$('#app').hidden) setTimeout(connectWs, 2000); };
@@ -206,9 +212,9 @@ function renderTop() {
   if (ws.length > 1) {
     // The top bar redraws on every engine status (about once a second): rebuild the wall list only when the walls
     // change, otherwise an open drop-down would close before the user can pick a wall.
-    const sig = ws.map(w => w.id + '\u0001' + w.name).join('\u0002'), sel = $('#wallSel');
+    const sig = ws.map(w => w.id + '\u0001' + w.name + (w.network ? '\u0003' : '')).join('\u0002'), sel = $('#wallSel');
     if (!sel || sel.dataset.sig !== sig) {
-      $('#machine').innerHTML = `<select id="wallSel" aria-label="Wall" class="wallsel" data-sig="${esc(sig)}">${ws.map(w => `<option value="${esc(w.id)}"${w.id === U.wallId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
+      $('#machine').innerHTML = `<select id="wallSel" aria-label="Wall" class="wallsel" data-sig="${esc(sig)}">${ws.map(w => `<option value="${esc(w.id)}"${w.id === U.wallId ? ' selected' : ''}>${esc(w.name)}${w.network ? ' (network displays)' : ''}</option>`).join('')}</select>`;
       $('#wallSel').onchange = e => setWall(e.target.value);
     } else if (document.activeElement !== sel && sel.value !== U.wallId) sel.value = U.wallId;
   } else $('#machine').textContent = D.server.machine;
@@ -898,14 +904,16 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', () => {
   if (!drag) return; const d = drag; drag = null;
   $$('#vw .guide, #vw .band').forEach(g => g.remove());
-  if (d.mode === 'band') { renderProps(); renderTools(); return; }
-  if (!d.moved) return;
+  if (d.mode === 'band') { renderProps(); renderTools(); afterDrag(); return; }
+  if (!d.moved) { afterDrag(); return; }
   hist.push({ lay: U.active, w: d.snap }); fut = fut.filter(h => h.lay !== U.active);
   const n = d.mode === 'mv' ? d.others.length : 1;
   if (d.w) prevSet(d.w, null);   // moved or resized by hand: its own new place is what counts now
   commit(n > 1 ? `Moved ${n} windows` : `${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
   renderProps(); renderTools();
+  afterDrag();
 });
+function afterDrag() { if (U.reloadLater) { const w = U.reloadLater; U.reloadLater = null; setTimeout(() => reload(w).catch(() => { }), 250); } }
 // Copy, paste, duplicate. The clipboard is kept in the browser, so windows can be pasted into another layout.
 function edCopy(quiet) {
   const ws = selWins(); if (!ws.length) return;
@@ -988,14 +996,50 @@ const atTarget = (w, ts) => ts.findIndex(t => Math.abs(t.x - w.x) < 1 && Math.ab
 function rememberPos(w) { if (w.locked || prevOf(w)) return; prevSet(w, { x: w.x, y: w.y, w: w.w, h: w.h }); }
 function backToPrev(w) { const p = prevOf(w); if (!p) return false; prevSet(w, null); fitTo(w, { ...p, name: 'where it was before' }); return true; }
 function fit(w, mode) { const ts = fitTargets(w), name = { grid: ts[0] && ts[0].name.includes('grid') ? ts[0].name : '', cell: 'its display', wall: 'the full wall' }[mode]; rememberPos(w); fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
-// Double-click steps through them: grid cell, display, full wall; one more double-click puts the window back where it
-// was before (or, when that is not known, round again from the grid cell).
+// 4 Dec 2026: the biggest rectangle of grid cells (the custom grid, or the displays when there is none) that holds the
+// window's own cells and otherwise only free cells, so the window grows into the empty space around it without covering
+// anything else.
+function freeFill(w) {
+  const { dw, dh, cols, rows } = D.wall;
+  const cells = gridOn() ? gridCells(U.grid) : Array.from({ length: cols * rows }, (_, i) => ({ x: (i % cols) * dw, y: Math.floor(i / cols) * dh, w: dw, h: dh }));
+  const R = v => Math.round(v);
+  const xs = [...new Set(cells.flatMap(c => [R(c.x), R(c.x + c.w)]))].sort((a, b) => a - b), ys = [...new Set(cells.flatMap(c => [R(c.y), R(c.y + c.h)]))].sort((a, b) => a - b);
+  const nx = xs.length - 1, ny = ys.length - 1, has = new Set(cells.map(c => xs.indexOf(R(c.x)) + ',' + ys.indexOf(R(c.y))));
+  const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+  const covers = (o, i, j) => ov(o.x, o.x + o.w, xs[i], xs[i + 1]) > (xs[i + 1] - xs[i]) * 0.1 && ov(o.y, o.y + o.h, ys[j], ys[j + 1]) > (ys[j + 1] - ys[j]) * 0.1;
+  const others = cur().wins.filter(o => o.id !== w.id && (!w.group || o.group !== w.group));
+  const busy = (i, j) => others.some(o => covers(o, i, j));
+  let mine = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (has.has(i + ',' + j) && covers(w, i, j)) mine.push([i, j]);
+  if (!mine.length) {
+    const cx = w.x + w.w / 2, cy = w.y + w.h / 2, i = xs.findIndex((x, k) => k < nx && cx >= x && cx < xs[k + 1]), j = ys.findIndex((y, k) => k < ny && cy >= y && cy < ys[k + 1]);
+    if (i < 0 || j < 0) return null; mine = [[i, j]];
+  }
+  const si1 = Math.min(...mine.map(m => m[0])), si2 = Math.max(...mine.map(m => m[0])), sj1 = Math.min(...mine.map(m => m[1])), sj2 = Math.max(...mine.map(m => m[1]));
+  const own = (i, j) => i >= si1 && i <= si2 && j >= sj1 && j <= sj2;
+  let best = null;
+  for (let i1 = si1; i1 >= 0; i1--) for (let i2 = si2; i2 < nx; i2++) for (let j1 = sj1; j1 >= 0; j1--) for (let j2 = sj2; j2 < ny; j2++) {
+    let ok = true;
+    for (let i = i1; i <= i2 && ok; i++) for (let j = j1; j <= j2 && ok; j++) if (!has.has(i + ',' + j) || (!own(i, j) && busy(i, j))) ok = false;
+    if (!ok) continue;
+    const area = (xs[i2 + 1] - xs[i1]) * (ys[j2 + 1] - ys[j1]);
+    if (!best || area > best.area) best = { area, x: xs[i1], y: ys[j1], w: xs[i2 + 1] - xs[i1], h: ys[j2 + 1] - ys[j1], n: (i2 - i1 + 1) * (j2 - j1 + 1) };
+  }
+  return best;
+}
+// Double-click: 1st grows the window into the free grid cells around it, 2nd fills the whole wall, 3rd puts it back
+// where it was (or, when that is not known, round again).
 function onDbl(e) {
   const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w || w.locked) { if (w?.locked) toast('This window is locked'); return; }
-  const ts = fitTargets(w), at = atTarget(w, ts);
-  if (at === ts.length - 1 && backToPrev(w)) return;   // full wall: back where it was
-  if (at < ts.length - 1) rememberPos(w);
-  fitTo(w, ts[at < 0 ? 0 : (at + 1) % ts.length]);
+  const f = freeFill(w), full = { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' };
+  const ts = [];
+  if (f) ts.push({ x: f.x, y: f.y, w: f.w, h: f.h, name: f.n > 1 ? `the ${f.n} free ${gridOn() ? 'grid cells' : 'displays'} around it` : gridOn() ? 'its grid cell' : 'its display' });
+  ts.push(full);
+  const list = ts.filter((t, i) => !ts.slice(0, i).some(o => Math.abs(o.x - t.x) < 1 && Math.abs(o.y - t.y) < 1 && Math.abs(o.w - t.w) < 1 && Math.abs(o.h - t.h) < 1));
+  const at = atTarget(w, list);
+  if (at === list.length - 1 && backToPrev(w)) return;   // full wall: back where it was
+  if (at < list.length - 1) rememberPos(w);
+  fitTo(w, list[at < 0 ? 0 : (at + 1) % list.length]);
 }
 
 // ---------- actions ----------
@@ -1156,6 +1200,7 @@ const ACT = {
   pvsrc: id => { U.pv = id; go('wall'); },
   kvm: id => openKvm(id),
   pickwall: id => setWall(id),
+  addnetwall: () => { ACT.addwall(); setTimeout(() => { const c = $('#awNet'); if (c) c.checked = true; const n = $('#awN'); if (n && !n.value) n.placeholder = 'Lobby network wall'; }, 0); },
   addwall: () => modal('Add another wall', `<p class="muted" style="margin:0">Another set of displays on this controller, with its own layouts. Pick its outputs on the Displays page afterwards.</p><div class="g2"><label class="f"><span>Name</span><input type="text" id="awN" maxlength="60" placeholder="Lobby wall"></label><label class="f"><span>Columns × rows</span><select id="awG">${['1x1', '2x1', '2x2', '3x2', '3x3', '4x2', '4x3', '4x4'].map(g => `<option${g === '2x2' ? ' selected' : ''}>${g.replace('x', '×')}</option>`).join('')}</select></label></div><label class="ck"><input type="checkbox" id="awNet">Network wall: its displays are display nodes on the network (none of this controller's outputs)</label>`,
     async () => { const [c, r] = $('#awG').value.split('×').map(Number); const w = await api('POST', '/api/walls', { name: $('#awN').value, cols: c, rows: r, dw: 1920, dh: 1080, bg: '#000000', network: !!($('#awNet') && $('#awNet').checked) }); toast('Wall added: ' + w.name); U.wallId = w.id; try { localStorage.setItem('wp.wall', w.id); } catch (e) { } }, 'Add wall'),
   delwall: id => { const w = D.walls.find(x => x.id === id), n = (D.allLayouts || []).filter(l => l.wallId === id).length; modal('Delete ' + w.name + '?', `<p style="margin:0">Its ${n} layout${n === 1 ? '' : 's'} and their schedules are deleted too. The outputs go back to the main wall.</p>`, async () => { await api('DELETE', '/api/walls/' + encodeURIComponent(id)); U.wallId = 'main'; toast('Wall deleted'); }, 'Delete'); },
@@ -1577,12 +1622,14 @@ function renderDisplays(v) {
   <div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f" id="dRL"${d.led ? ' hidden' : ''}><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
   <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f" id="dBL"${d.led ? ' hidden' : ''}><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Window label size, pixels (0 = automatic)</span><input type="number" id="dLs" min="0" max="200" value="${D.settings.labelSize || 0}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Label text, background, background opacity %</span><span class="row" style="gap:6px"><input type="color" id="dLc" value="${esc(D.settings.labelColor || '#ffffff')}"${can(3) ? '' : ' disabled'} aria-label="Label text colour"><input type="color" id="dLb" value="${esc(D.settings.labelBg || '#000000')}"${can(3) ? '' : ' disabled'} aria-label="Label background colour"><input type="number" id="dLo" min="0" max="100" style="width:80px" value="${D.settings.labelBgOpacity ?? 66}"${can(3) ? '' : ' disabled'} aria-label="Label background opacity"></span></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-  ${walls.length > 1 || (d.monitors || []).length ? `<div class="f"><span>Outputs this wall uses${d.id === 'main' ? ' (none ticked = every output not used by another wall)' : ''}</span><div class="monpick">${outs.length ? outs.map(m => { const o = owner(m.name); return `<label class="ck"><input type="checkbox" data-mon="${esc(m.name)}"${(d.monitors || []).some(x => x.toLowerCase() === m.name.toLowerCase()) ? ' checked' : ''}${o ? ' disabled' : ''}>${esc(m.name.replace(/^\\\\\.\\/, ''))} <span class="muted">${m.w}×${m.h} at ${m.x}, ${m.y}${o ? ' · ' + esc(o.name) : ''}</span></label>`; }).join('') : '<span class="muted">The engine is not connected, so outputs are unknown.</span>'}</div></div>` : ''}
+  ${!d.network && (walls.length > 1 || (d.monitors || []).length) ? `<div class="f"><span>Outputs this wall uses${d.id === 'main' ? ' (none ticked = every output not used by another wall)' : ''}</span><div class="monpick">${outs.length ? outs.map(m => { const o = owner(m.name); return `<label class="ck"><input type="checkbox" data-mon="${esc(m.name)}"${(d.monitors || []).some(x => x.toLowerCase() === m.name.toLowerCase()) ? ' checked' : ''}${o ? ' disabled' : ''}>${esc(m.name.replace(/^\\\\\.\\/, ''))} <span class="muted">${m.w}×${m.h} at ${m.x}, ${m.y}${o ? ' · ' + esc(o.name) : ''}</span></label>`; }).join('') : '<span class="muted">The engine is not connected, so outputs are unknown.</span>'}</div></div>` : ''}
   ${d.id !== 'main' ? `<label class="ck"><input type="checkbox" id="dNet"${d.network ? ' checked' : ''}>Network wall: shown only on display nodes, not on this controller's outputs</label>` : ''}
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   ${can(2) ? '<div class="sec"><h2>EDID</h2><p class="muted" style="margin:-4px 0 10px">What each output tells the graphics card about its screen or LED processor, and what each capture input tells the laptop or player plugged into it.</p><div id="edidBox" class="panel card"><span class="muted">Loading…</span></div></div>' : ''}
-  ${can(2) ? `<div class="sec"><h2>Display nodes</h2><p class="muted" style="margin:-4px 0 10px">Displays anywhere on the network, each with a small Windows PC or Android box that plays its part of a wall. Install the Display Node app (<a href="/app/display-node-setup.exe">Windows</a> · <a href="/app/display-node.apk">Android box</a>), give it this controller's address, then approve it here and choose what it shows.</p><div id="nodeBox" class="panel card"><span class="muted">Loading…</span></div></div>` : ''}
+  ${can(2) ? `<div class="sec"><h2>Display nodes</h2><p class="muted" style="margin:-4px 0 10px">Displays anywhere on the network, each with a small Windows PC or Android box that plays its part of a wall. Install the Display Node app (<a href="/app/display-node-setup.exe">Windows</a> · <a href="/app/display-node.apk">Android box</a>), give it this controller's address, then approve it here and choose what it shows.</p>
+    <p class="muted" style="margin:-4px 0 10px">For a separate video wall made of display nodes, add a <b>network wall</b>: it is a wall of its own with its own layouts (choose it in the wall menu at the top), and any source can be put on it without changing the main wall. Then give each node one of its displays.</p>
+    ${can(3) ? '<div class="row" style="margin:-2px 0 10px"><button class="btn" data-act="addnetwall">Add a network wall…</button></div>' : ''}<div id="nodeBox" class="panel card"><span class="muted">Loading…</span></div></div>` : ''}
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
   <div class="panel scroll"><table><thead><tr><th>Screen</th><th>Control</th><th>Address</th><th>Power</th><th></th></tr></thead><tbody>${(D.screens || []).map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc({ pjlink: 'PJLink', samsung: 'Samsung MDC', lg: 'LG', wol: 'Wake-on-LAN' }[x.protocol] || x.protocol)}${x.transport === 'serial' ? ' · RS232' : ''}</td><td class="addr">${esc(x.transport === 'serial' ? (x.serialPort || '') + ' · ' + x.baud + ' baud' : x.protocol === 'wol' ? x.mac : x.host + ':' + x.port)}</td><td><span class="pill ${x.state === 'on' ? '' : x.state === 'error' ? 'warn' : 'off'}" title="${esc(x.detail || '')}">${esc({ on: 'On', off: 'Off', error: 'No answer', unknown: 'Unknown' }[x.state] || x.state)}</span></td><td class="acts">${can(1) ? `<button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="1">On</button> <button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="0">Off</button>` : ''} ${can(2) ? `<button class="btn sm" data-act="scredit" data-id="${esc(x.id)}">Edit</button> <button class="btn sm dan" data-act="scrdel" data-id="${esc(x.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No screens set up yet.</td></tr>'}</tbody></table></div>
   <div class="row" style="margin-top:10px">${can(2) ? '<button class="btn" data-act="scredit">Add screen</button>' : ''}${(D.screens || []).length && can(1) ? '<button class="btn pri" data-act="scrall" data-on="1">All screens on</button><button class="btn" data-act="scrall" data-on="0">All screens off</button><button class="btn" data-act="scrref">Check power</button>' : ''}</div></div>`;
@@ -1608,7 +1655,7 @@ let nodeTimer = 0;
 const nodePlace = n => !n.wall ? '' : `${n.wall}|${n.col}|${n.row}`;
 function nodePlaces(cur) {
   const o = ['<option value="">Nothing (not used)</option>'];
-  for (const w of (D.walls || [])) {
+  for (const w of [...(D.walls || [])].sort((a, b) => (b.network ? 1 : 0) - (a.network ? 1 : 0))) {
     o.push(`<optgroup label="${esc(w.name)}${w.network ? ' (network wall)' : ''}"><option value="${esc(w.id)}|-1|-1">${esc(w.name)}: the whole wall</option>`);
     for (let r = 0; r < w.rows; r++) for (let c = 0; c < w.cols; c++) o.push(`<option value="${esc(w.id)}|${c}|${r}">${esc(w.name)}: display ${r * w.cols + c + 1} (column ${c + 1}, row ${r + 1})</option>`);
     o.push('</optgroup>');
@@ -2174,8 +2221,10 @@ function updCard() {
     <dl class="kv"><dt>Installed</dt><dd>${esc(u.package || u.version)}${u.built ? ` <span class="muted">built ${esc(fmtTime(u.built))}</span>` : ''} ${u.package ? (u.signed ? '<span class="pill ok" title="The installed files are listed in a manifest signed by Hipersign">Signed</span>' : '<span class="pill" title="Installed without a signed manifest (a test build)">Not signed</span>') : ''}</dd></dl>
     ${line}
     <div class="fclist">${(u.packages || []).map(p => `<div class="row" style="justify-content:space-between;gap:8px"><span><b>${esc(p.version || p.name)}</b> <span class="muted">${esc(p.name)} · ${fmtBytes(p.bytes)}${p.error ? '' : ` · ${p.files} files`}</span>${p.error ? `<br><span class="tbad">${esc(p.error)}</span>` : ''}</span>
-      <span class="row" style="gap:6px">${p.error || p.version === u.package ? '' : `<button class="btn sm pri" data-act="updapply" data-id="${esc(p.name)}">Install</button>`}<button class="btn sm ghost" data-act="upddel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>
+      <span class="row" style="gap:6px">${p.error ? '' : (() => { const c = verCmp(p.version, u.package || u.version);
+        return `<button class="btn sm${c > 0 ? ' pri' : ''}" data-act="updapply" data-id="${esc(p.name)}" title="${c > 0 ? 'Install this newer version' : c === 0 ? 'Install the same version again (repairs changed or missing files)' : 'Install this older version'}">${c > 0 ? 'Install' : c === 0 ? 'Reinstall' : 'Go back to ' + esc(p.version)}</button>`; })()}<button class="btn sm ghost" data-act="upddel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>
     <div id="updProg"></div>
+    ${UPDERR ? `<div class="tbad" style="margin-top:6px"><b>The last upload did not work:</b> ${esc(UPDERR)}</div>` : ''}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><label class="btn sm">Upload a package (.wpu)…<input type="file" id="updF" accept=".wpu" hidden></label>
       ${back && !u.recovery ? `<button class="btn sm" data-act="updback" title="Undo the last update">Go back to ${esc(back.from)}</button>` : ''}
       <button class="btn sm" data-act="updcheck" title="Compare every installed file with the signed list">Check installation</button></div>
@@ -2206,6 +2255,9 @@ function uploadWithProgress(url, body, box, label) {
     x.open('POST', url); x.send(body);
   });
 }
+let UPDERR = '';
+// 1.5: "0.9.116" vs "0.9.109" (numbers, not text): >0 when a is newer.
+function verCmp(a, b) { const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; }
 async function updUpload(f, after, box) {
   if (!f) return;
   const fd = new FormData(); fd.append('file', f);
@@ -2213,8 +2265,8 @@ async function updUpload(f, after, box) {
   const btns = $$('#updCard button, #updCard label.btn, #roBody button, #roBody label.btn'); btns.forEach(b => b.classList.add('disabled'));
   try {
     const j = await uploadWithProgress('/api/updates/upload', fd, box || $('#updProg'), `Uploading ${f.name}`);
-    toast(`Package ${j.version} is ready`);
-  } catch (e) { toast(e.message, 'bad'); }
+    UPDERR = ''; toast(`Package ${j.version} is ready: press Install`);
+  } catch (e) { UPDERR = `${f.name}: ${e.message || 'the upload stopped'}`; toast(e.message, 'bad'); }
   finally { UPLOADING = false; btns.forEach(b => b.classList.remove('disabled')); if ($('#updCard')) $('#updCard')._html = null; (after || loadUpdates)(); }
 }
 // 1.4 white-label: a partner's branding package from Hipersign (name, logo, colour, support details).

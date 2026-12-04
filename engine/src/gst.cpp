@@ -166,6 +166,9 @@ private:
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
         const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
+        // Live pictures someone controls (operator PCs, SRT streams): a slow conversion drops old frames instead of
+        // letting the delay grow (with the queue above full, the stream backed up and control lagged by seconds).
+        const std::string vtailLive = " ! queue max-size-buffers=2 leaky=downstream ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true";
         if (def_.type == "hdmi") {
             // Capture inputs: "decklink:N" (Blackmagic, through its own SDK), "dshow:<name>" (cards whose driver is
             // DirectShow only), otherwise the Windows Media Foundation device name (Magewell, AVerMedia, USB...).
@@ -201,7 +204,7 @@ private:
             // Always the short SRT buffer: operator screens are on the LAN and people control them from the wall.
             std::string p = "srtsrc uri=" + quote("srt://:" + std::to_string(port) + "?mode=listener") + " latency=120 wait-for-connection=true";
             if (!def_.secret.empty()) p += " passphrase=" + quote(def_.secret) + " pbkeylen=16";
-            return p + " ! tsdemux ! h264parse ! decodebin" + vtail + " sync=false";
+            return p + " ! tsdemux ! h264parse ! decodebin" + vtailLive + " sync=false";
         }
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
@@ -210,7 +213,7 @@ private:
             // SRT hands each packet over at its send time + the latency, so every node of a wall shows a frame together.
             std::string p = "srtsrc uri=" + quote(uri) + " latency=" + (def_.lowLatency ? "120" : "300") + " wait-for-connection=true";
             if (!def_.secret.empty()) p += " passphrase=" + quote(def_.secret) + " pbkeylen=16";
-            return p + " ! tsdemux ! h264parse ! decodebin" + vtail + " sync=false";
+            return p + " ! tsdemux ! h264parse ! decodebin" + vtailLive + " sync=false";
         }
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
             std::string proto = def_.transport == "UDP" ? "udp" : "tcp";

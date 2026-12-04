@@ -115,8 +115,7 @@ public class Nodes
                 {
                     conn.Playing = (bool?)m!["playing"] ?? false; conn.Fmt = Clip((string?)m["fmt"], 80);
                     conn.Error = Clip((string?)m["error"], 200); conn.Fps = (double?)m["fps"] ?? 0;
-                    if (_store.Nodes.FirstOrDefault(x => x.Id == conn.Id) is DisplayNode n) n.Seen = DateTime.UtcNow;
-                    _store.Touch("nodeview");
+                    if (_store.Nodes.FirstOrDefault(x => x.Id == conn.Id) is DisplayNode n) n.Seen = DateTime.UtcNow;   // the console's list asks every 5 s
                 }
             }
         }

@@ -94,17 +94,22 @@ public sealed class Sending : IDisposable
     {
         // Encoders need even sizes.
         var r = new Rectangle(Rect.X, Rect.Y, Rect.Width & ~1, Rect.Height & ~1);
-        var kbps = (int)Math.Clamp(r.Width * (long)r.Height * Fps / 10000, 2000, 30000);
+        // At most full HD goes to the wall: larger screens are scaled down here, so the controller decodes and converts
+        // a quarter of a 4K picture and control from the wall stays quick.
+        double k = Math.Min(1.0, Math.Min(1920.0 / r.Width, 1080.0 / r.Height));
+        int ow = (int)(r.Width * k) & ~1, oh = (int)(r.Height * k) & ~1;
+        var scale = k < 1 ? $",scale={ow}:{oh}:flags=fast_bilinear" : "";
+        var kbps = (int)Math.Clamp(ow * (long)oh * Fps / 10000, 2000, 30000);
         string input;
         var pix = enc == "libopenh264" ? "yuv420p" : "nv12";
         var o = ScreenCapture.OutputOf(r);
         if (o is var (idx, bounds))
         {   // Desktop Duplication on the graphics chip: fast; the part of that monitor
-            input = $"-f lavfi -i \"ddagrab=output_idx={idx}:framerate={Fps}:draw_mouse=1:offset_x={r.X - bounds.X}:offset_y={r.Y - bounds.Y}:video_size={r.Width}x{r.Height}\" -vf \"hwdownload,format=bgra{(enc == "h264_nvenc" ? "" : ",format=" + pix)}\"";
+            input = $"-f lavfi -i \"ddagrab=output_idx={idx}:framerate={Fps}:draw_mouse=1:offset_x={r.X - bounds.X}:offset_y={r.Y - bounds.Y}:video_size={r.Width}x{r.Height}\" -vf \"hwdownload,format=bgra{scale}{(enc == "h264_nvenc" && scale.Length == 0 ? "" : ",format=" + (enc == "h264_nvenc" ? "nv12" : pix))}\"";
         }
         else
         {   // spans monitors or another graphics chip: the slower GDI capture of the whole virtual screen part
-            input = $"-f gdigrab -framerate {Fps} -draw_mouse 1 -offset_x {r.X} -offset_y {r.Y} -video_size {r.Width}x{r.Height} -i desktop -vf format={pix}";
+            input = $"-f gdigrab -framerate {Fps} -draw_mouse 1 -offset_x {r.X} -offset_y {r.Y} -video_size {r.Width}x{r.Height} -i desktop -vf \"{(scale.Length > 0 ? scale[1..] + "," : "")}format={pix}\"";
         }
         var g = Fps * 2;
         var codec = enc switch

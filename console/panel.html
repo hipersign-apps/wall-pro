@@ -303,7 +303,7 @@ function render(force) {
   renderTop();
   // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
   if (page === 'draw' && !force && $('drawF')) return;
-  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera]);
+  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
   ({ home: pHome, layout: pLayout, draw: pDraw, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));

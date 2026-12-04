@@ -22,10 +22,35 @@ static class Program
         using var single = new Mutex(true, @"Local\HipersignDisplayNode", out var first);
         if (!first) return;
         ApplicationConfiguration.Initialize();
+        // A display must not just vanish: anything unexpected is written to node.log and the app carries on.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Write("UI error: " + e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Fatal error: " + e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("Background error: " + e.Exception); e.SetObserved(); };
+        Log.Write($"Hipersign Display Node {Application.ProductVersion} starting on {Environment.MachineName}");
         var set = Settings.Load();
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i] == "--controller" && args[i + 1].Trim().Length > 0) { set.Controller = args[i + 1].Trim(); set.Save(); }
         Application.Run(new NodeForm(set));
+    }
+}
+
+static class Log
+{
+    static readonly object L = new();
+    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hipersign", "DisplayNode", "node.log");
+    public static void Write(string s)
+    {
+        try
+        {
+            lock (L)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                var fi = new FileInfo(FilePath); if (fi.Exists && fi.Length > 2_000_000) fi.Delete();
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {s}\r\n");
+            }
+        }
+        catch { }
     }
 }
 
@@ -78,7 +103,9 @@ class NodeForm : Form
         _foot.Text = $"{Environment.MachineName}  ·  F2: controller address  ·  Ctrl+Shift+Q: quit";
         _engine = new EngineHost(Path.Combine(AppContext.BaseDirectory, "engine", "WallEngine.exe"));
         _engine.Status += st => _ = Send(st);
-        _engine.Running += on => BeginInvoke(() => { if (on) Hide(); else { Show(); Activate(); } });
+        // This page stays up until the player really shows the picture (its first start on a new PC can take a minute
+        // while the video runtime looks at its plug-ins); it comes back when the picture stops.
+        _engine.Picture += on => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => { if (on) { if (Visible) Hide(); } else if (!Visible) { Show(); Activate(); } }); };
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.F2) AskController();
@@ -210,7 +237,8 @@ class EngineHost
     readonly object _lock = new();
     Process? _proc; StreamWriter? _w; Play? _play; string? _msg; DateTime _msgUntil;
     public event Action<object>? Status;
-    public event Action<bool>? Running;
+    public event Action<bool>? Picture;   // true once the engine shows the picture, false when it stops
+    bool _shown;
     public bool Playing { get { lock (_lock) return _play != null; } }
 
     public EngineHost(string exe)
@@ -228,9 +256,9 @@ class EngineHost
             if (_play == p && _proc is { HasExited: false }) return;   // the same picture: nothing to do
             _play = p;
         }
+        Log.Write($"Play {p.Label} from {p.Host}:{p.Port} ({p.W}x{p.H})");
         Push();
         Ensure();
-        Running?.Invoke(true);
     }
 
     public void Stop()
@@ -238,7 +266,7 @@ class EngineHost
         Process? p;
         lock (_lock) { if (_play == null && _proc == null) return; _play = null; p = _proc; _proc = null; _w = null; }
         try { if (p is { HasExited: false }) { p.Kill(); p.WaitForExit(3000); } } catch { }
-        Running?.Invoke(false);
+        Shown(false);
     }
 
     public void Identify(string name) { lock (_lock) { _msg = name; _msgUntil = DateTime.UtcNow.AddSeconds(10); } Push(); _ = Task.Delay(10500).ContinueWith(_ => Push()); }
@@ -252,9 +280,12 @@ class EngineHost
             var port = ((IPEndPoint)_listen.LocalEndpoint).Port;
             var psi = new ProcessStartInfo(_exe, $"--server 127.0.0.1:{port} --mode span --node") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(_exe)! };
             _proc = Process.Start(psi);
+            Log.Write($"Started the player: {_exe}");
             if (_proc != null) Job.Add(_proc);
         }
     }
+
+    void Shown(bool on) { if (_shown == on) return; _shown = on; Picture?.Invoke(on); }
 
     /// <summary>Restarts the engine if it stops while a picture should be shown.</summary>
     async Task Watch()
@@ -262,8 +293,9 @@ class EngineHost
         while (true)
         {
             await Task.Delay(3000);
-            bool need; lock (_lock) need = _play != null && (_proc == null || _proc.HasExited);
-            if (need) Ensure();
+            bool need; int code = 0;
+            lock (_lock) { need = _play != null && (_proc == null || _proc.HasExited); if (need && _proc != null) try { code = _proc.ExitCode; } catch { } }
+            if (need) { Shown(false); if (code != 0) Log.Write($"The player stopped (exit {code}); starting it again"); Ensure(); }
         }
     }
 
@@ -296,6 +328,7 @@ class EngineHost
                 last = DateTime.UtcNow;
                 var src = (m!["sources"] as JsonArray)?.FirstOrDefault(x => (string?)x?["id"] == "node");
                 var state = (string?)src?["state"] ?? "";
+                Shown(state == "playing");
                 Status?.Invoke(new { t = "state", playing = state == "playing", fmt = (string?)src?["fmt"] ?? "", fps = (double?)m["fps"] ?? 0, error = state == "playing" ? "" : $"{state} {(string?)src?["fmt"]}".Trim() });
             }
         }

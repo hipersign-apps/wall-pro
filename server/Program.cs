@@ -1832,6 +1832,11 @@ app.MapGet("/api/sources/{id}/picture", async (HttpContext c, string id, int? w,
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
+    // 4 Dec 2026 (privacy): the room camera is opened only while it is switched on or on a wall. A console preview or
+    // thumbnail would otherwise keep the webcam (and its light) on after "Camera off" or End meeting.
+    if (id == store.Settings.RoomCamera && !(store.Settings.RoomLayout == "camera" && store.Settings.OnWall == "L-room")
+        && !store.Walls.Select(x => store.OnWallLayoutOf(x.Id)).Where(l => l != null).SelectMany(l => l!.Wins).Any(x => x.Src == id))
+    { c.Response.Headers["X-Source-State"] = "off"; return Results.Json(new { error = "The room camera is switched off. Switch it on in Meeting room to see it." }, statusCode: 409); }
     if (thumb == 1)
     {
         var onWall = store.Walls.Select(x => store.OnWallLayoutOf(x.Id)).Where(l => l != null).SelectMany(l => l!.Wins).Any(x => x.Src == id);
