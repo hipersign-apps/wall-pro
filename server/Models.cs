@@ -47,8 +47,10 @@ public static class SourceTypes
 {
     public const string Hdmi = "hdmi", Stream = "stream", Web = "web", Media = "media", Image = "image",
         Vnc = "vnc", Rdp = "rdp", Pattern = "pattern", Clock = "clock", Ticker = "ticker", Cycle = "cycle",
-        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome", AirPlay = "airplay", Miracast = "miracast";
-    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome, AirPlay, Miracast };
+        Desktop = "desktop", Document = "document", Share = "share", Welcome = "welcome", AirPlay = "airplay", Miracast = "miracast",
+        // 1.5 operator node: an operator PC's screen (or part of it) sent by the Hipersign Operator app over SRT.
+        Sender = "sender";
+    public static readonly string[] All = { Hdmi, Stream, Web, Media, Image, Vnc, Rdp, Pattern, Clock, Ticker, Cycle, Desktop, Document, Share, Welcome, AirPlay, Miracast, Sender };
     /// <summary>Built in for meeting rooms; created on start, never added or deleted by hand.</summary>
     public static bool Room(string t) => t is Share or Welcome or AirPlay or Miracast;
     /// <summary>Drawn by the engine itself; nothing to connect to.</summary>
@@ -58,7 +60,7 @@ public static class SourceTypes
         Hdmi => "HDMI input", Stream => "IP stream", Web => "Web page", Media => "Video file",
         Image => "Image", Vnc => "VNC", Rdp => "RDP", Pattern => "Test pattern",
         Clock => "Clock", Ticker => "Text ticker", Cycle => "Source cycle", Desktop => "This PC", Document => "PDF document",
-        Share => "Wireless share", Welcome => "Welcome screen", AirPlay => "AirPlay", Miracast => "Miracast", _ => t
+        Share => "Wireless share", Welcome => "Welcome screen", AirPlay => "AirPlay", Miracast => "Miracast", Sender => "Operator PC", _ => t
     };
 }
 
@@ -81,6 +83,8 @@ public class Source
     public int Zoom { get; set; } = 100;
     public string? User { get; set; }
     public string? Secret { get; set; }
+    /// <summary>1.5 operator node: "machine|what" for a sender source (Addr is its UDP port, Secret its SRT passphrase).</summary>
+    public string? Sender { get; set; }
     /// <summary>0.8 ONVIF cameras: the device service address, the media profile, and whether it pans, tilts or zooms.</summary>
     public string? Onvif { get; set; }
     public string? OnvifProfile { get; set; }

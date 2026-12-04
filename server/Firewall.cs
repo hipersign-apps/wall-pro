@@ -13,13 +13,15 @@ namespace WallPro;
 /// </summary>
 public static class Firewall
 {
-    static readonly (string Name, string Proto, int Port)[] PortRules =
+    static readonly (string Name, string Proto, string Port)[] PortRules =
     {
-        ("Hipersign Wall Pro console", "TCP", 8080),
-        ("Hipersign Wall Pro sharing", "TCP", 8443),
-        ("Hipersign Wall Pro remote consoles", "TCP", 8090),
-        ("Hipersign Wall Pro Telnet", "TCP", 23),
-        ("Hipersign Wall Pro SNMP", "UDP", 161),
+        ("Hipersign Wall Pro console", "TCP", "8080"),
+        ("Hipersign Wall Pro sharing", "TCP", "8443"),
+        ("Hipersign Wall Pro remote consoles", "TCP", "8090"),
+        ("Hipersign Wall Pro Telnet", "TCP", "23"),
+        ("Hipersign Wall Pro SNMP", "UDP", "161"),
+        // 1.5 operator node: operator PCs send their screens to these ports (SRT over UDP, one port per sender source).
+        ("Hipersign Wall Pro operator screens", "UDP", $"{Operators.SenderPortBase}-{Operators.SenderPortBase + Operators.SenderPorts - 1}"),
     };
 
     static string Q(string s) => "'" + s.Replace("'", "''") + "'";

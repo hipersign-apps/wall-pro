@@ -490,6 +490,7 @@ try {
   Invoke-RestMethod -Method Delete "$base/api/sources/$($yt.id)" -WebSession $s | Out-Null
 } catch { Write-Host "YouTube test skipped: $($_.Exception.Message)" }
 
+$opFail = $null
 Write-Host "=== 1.4: operator PC pointer on the wall (the Operator app's messages, sent from here)"
 try {
   $tok = (Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}').token
@@ -503,8 +504,58 @@ try {
   Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-23-operator-pointer.jpg
   $ops = (Invoke-RestMethod "$base/api/operators" -WebSession $s).pcs
   Write-Host ("operator PCs: " + (($ops | ForEach-Object { "{0} ({1}) onWall={2}" -f $_.machine, $_.user, $_.onWall }) -join '; '))
-  OpSend @{ t = 'leave' }; $ows.Dispose()
-} catch { Write-Host "operator pointer test: $_" }
+  OpSend @{ t = 'leave' }
+
+  Write-Host "=== 1.5: operator node: an operator PC sends its screen to the wall (SRT, encrypted)"
+  function OpRecv([string]$want, [int]$sec = 10) {
+    $buf = [byte[]]::new(65536); $end = (Get-Date).AddSeconds($sec)
+    while ((Get-Date) -lt $end) {
+      $t = $ows.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None)
+      if (-not $t.Wait(($end - (Get-Date)).TotalMilliseconds)) { return $null }
+      $m = [Text.Encoding]::UTF8.GetString($buf, 0, $t.Result.Count) | ConvertFrom-Json
+      if ($m.t -eq $want) { return $m }
+    }
+    return $null
+  }
+  OpSend @{ t = 'control'; on = $false }
+  OpSend @{ t = 'send'; key = 'monitor:1'; label = 'Monitor 1'; w = 1280; h = 720 }
+  $go = OpRecv 'send'
+  if (-not $go) { throw "The controller did not answer the operator's send" }
+  Write-Host ("sender source {0} '{1}' on UDP port {2}" -f $go.id, $go.name, $go.port)
+  $ff = 'dist/operator/ffmpeg.exe'
+  if (-not (Test-Path $ff)) { Write-Host "::warning::No screen sender (ffmpeg) in dist/operator; the picture test is skipped" }
+  else {
+    $sendOk = $false
+    foreach ($enc in 'h264_mf', 'libopenh264') {
+      $url = "srt://127.0.0.1:$($go.port)?mode=caller&latency=120000&pkt_size=1316&passphrase=$($go.pass)&pbkeylen=16"
+      $ffp = Start-Process $ff -ArgumentList @('-hide_banner', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-t', '40', '-pix_fmt', 'yuv420p', '-c:v', $enc, '-b:v', '4000k', '-g', '60', '-an', '-f', 'mpegts', "`"$url`"") -PassThru -NoNewWindow -RedirectStandardError "sender-$enc.log"
+      for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep 1
+        $snd = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $go.id }
+        if ($snd.state -eq 'playing') { $sendOk = $true; break }
+        if ($ffp.HasExited) { break }
+      }
+      Write-Host ("sender with {0}: {1} {2} | {3}" -f $enc, $snd.state, $snd.fmt, ((Get-Content "sender-$enc.log" -ErrorAction SilentlyContinue) -join ' ' ))
+      if ($sendOk) {
+        OpSend @{ t = 'sendinfo'; key = 'monitor:1'; what = 'Monitor 1'; w = 1280; h = 720; encoder = $enc }
+        Start-Sleep 3
+        Invoke-WebRequest "$base/api/sources/$($go.id)/picture?w=640" -WebSession $s -OutFile wall-snapshot-24-operator-screen.jpg
+        # Control from the wall is refused while the operator has not allowed it.
+        try { Invoke-RestMethod -Method Post "$base/api/sources/$($go.id)/input" -ContentType 'application/json' -WebSession $s -Body '{"events":[{"t":"click","x":0.5,"y":0.5}]}' | Out-Null; Write-Host "::warning::control of an operator PC was not refused" } catch { Write-Host "control refused while not allowed: OK" }
+        Stop-Process -Id $ffp.Id -Force -ErrorAction SilentlyContinue; break
+      }
+      Stop-Process -Id $ffp.Id -Force -ErrorAction SilentlyContinue
+    }
+    # A sender with the wrong passphrase must not get a picture through.
+    $bad = Start-Process $ff -ArgumentList @('-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '8', '-c:v', 'libopenh264', '-an', '-f', 'mpegts', "`"srt://127.0.0.1:$($go.port)?mode=caller&passphrase=0000000000000000&pbkeylen=16`"") -PassThru -NoNewWindow -RedirectStandardError sender-bad.log
+    $bad.WaitForExit(15000) | Out-Null
+    Write-Host ("wrong passphrase: exit {0} | {1}" -f $bad.ExitCode, ((Get-Content sender-bad.log -ErrorAction SilentlyContinue) -join ' '))
+    if (-not $sendOk) { throw "The operator PC's screen did not play on the controller" }
+  }
+  OpSend @{ t = 'sendstop'; key = 'monitor:1' }
+  try { Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body '{"name":"x","type":"sender","addr":"9100"}' | Out-Null; throw "An Operator PC source was made by hand" } catch { if ($_.Exception.Message -like '*by hand*') { throw }; Write-Host "hand-made Operator PC source refused: OK" }
+  $ows.Dispose()
+} catch { Write-Host "::error::operator test: $_"; $opFail = "$_" }
 
 Write-Host "=== 1.1: folders, favourites, duplicate, lock, export and import"
 Invoke-RestMethod -Method Post "$base/api/folders" -ContentType 'application/json' -WebSession $s -Body (@{ kind = 'source'; ids = @($web.id); folder = 'Lobby/Screens' } | ConvertTo-Json) | Out-Null
@@ -692,6 +743,7 @@ Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
+if ($opFail) { throw "Operator node: $opFail" }
 if (-not $fsOk) { throw "A page's own full screen did not fill the page (see 'full screen' above)." }
 # Checked on the state read at the start (later sections reuse other variables).
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

@@ -34,6 +34,10 @@ public class Settings
     public string Edge { get; set; } = "top";
     public string Wall { get; set; } = "main";
     public bool AutoStart { get; set; } = true;
+    /// <summary>1.5: let people control this PC from the wall while its screen is sent there (off unless the operator ticks it).</summary>
+    public bool AllowControl { get; set; }
+    /// <summary>1.5: pictures a second for "Send to wall" (30 or 60).</summary>
+    public int SendFps { get; set; } = 30;
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hipersign", "Operator");
     static string File => Path.Combine(Dir, "settings.json");
     public static Settings Load() { try { return JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(File)) ?? new(); } catch { return new(); } }
@@ -52,6 +56,11 @@ public class MainForm : Form
     readonly ComboBox _edge = new() { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList }, _wall = new() { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList };
     readonly CheckBox _auto = new() { Text = "Start with Windows", AutoSize = true };
     readonly Button _go = new() { Text = "Connect", AutoSize = true };
+    // 1.5 operator node
+    readonly Button _send = new() { Text = "Send to wall…", AutoSize = true };
+    readonly CheckBox _ctl = new() { Text = "Let others control this PC from the wall", AutoSize = true };
+    readonly CheckBox _fps60 = new() { Text = "Smooth video (60 pictures a second; more network)", AutoSize = true };
+    readonly Label _sends = new() { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.FromArgb(180, 30, 40), Text = "" };
     readonly Label _state = new() { AutoSize = true, MaximumSize = new Size(420, 0), Text = "Not connected." };
     readonly NotifyIcon _tray = new() { Text = "Hipersign Operator", Visible = true };
     readonly Bridge _bridge;
@@ -72,6 +81,12 @@ public class MainForm : Form
         var help = new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray, Margin = new Padding(0, 10, 0, 0),
             Text = "Push the mouse past that edge of your screens to move onto the wall; move back over the same edge of the wall to return. Ctrl+Alt+Esc brings the mouse back at once." };
         t.Controls.Add(new Label()); t.Controls.Add(help);
+        t.Controls.Add(new Label { Text = "Send to wall", AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 16, 10, 0) });
+        var sendRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 12, 0, 0) };
+        sendRow.Controls.Add(_send); sendRow.Controls.Add(_sends); sendRow.Controls.Add(_fps60); sendRow.Controls.Add(_ctl);
+        sendRow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray,
+            Text = "Shows this PC's screen, one monitor, a part of the screen or one window on the wall as a source. A red frame shows what is sent; it is not in the picture itself." });
+        t.Controls.Add(sendRow);
         Controls.Add(t);
         foreach (var (_, l) in Edges) _edge.Items.Add(l);
         _edge.SelectedIndex = Math.Max(0, Array.FindIndex(Edges, e => e.key == _set.Edge));
@@ -86,12 +101,21 @@ public class MainForm : Form
             var i = _wallIds.IndexOf(_set.Wall); _wall.SelectedIndex = i >= 0 ? i : 0;
         });
         _go.Click += (_, _) => Connect();
+        _ctl.Checked = _set.AllowControl; _fps60.Checked = _set.SendFps >= 60;
+        _ctl.CheckedChanged += (_, _) => { _set.AllowControl = _ctl.Checked; _set.Save(); _bridge.Reconfigure(_set); };
+        _fps60.CheckedChanged += (_, _) => { _set.SendFps = _fps60.Checked ? 60 : 30; _set.Save(); };
+        _send.Click += (_, _) => SendMenu().Show(_send, new Point(0, _send.Height));
+        _bridge.SendsChanged += () => BeginInvoke(() => _sends.Text = _bridge.SendsText());
         _wall.SelectedIndexChanged += (_, _) => { if (_wall.SelectedIndex >= 0 && _wall.SelectedIndex < _wallIds.Count && _set.Wall != _wallIds[_wall.SelectedIndex]) { _set.Wall = _wallIds[_wall.SelectedIndex]; _set.Save(); _bridge.Reconfigure(_set); } };
         _edge.SelectedIndexChanged += (_, _) => { _set.Edge = Edges[_edge.SelectedIndex].key; _set.Save(); _bridge.Reconfigure(_set); };
         _auto.CheckedChanged += (_, _) => { _set.AutoStart = _auto.Checked; _set.Save(); AutoStart(_auto.Checked); };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
         menu.Items.Add("Bring the mouse back to this PC", null, (_, _) => _bridge.Leave());
+        var sendItem = new ToolStripMenuItem("Send to wall");
+        sendItem.DropDownOpening += (_, _) => { sendItem.DropDownItems.Clear(); foreach (var i in SendMenu().Items.Cast<ToolStripItem>().ToList()) sendItem.DropDownItems.Add(i); };
+        sendItem.DropDownItems.Add("…");
+        menu.Items.Add(sendItem);
         menu.Items.Add("Quit", null, (_, _) => { _quit = true; Close(); });
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
@@ -101,6 +125,40 @@ public class MainForm : Form
         AutoStart(_set.AutoStart);
     }
     readonly List<string> _wallIds = new() { "main" };
+
+    /// <summary>1.5: what can be sent: each monitor, a part of the screen, a window; and stopping what is sent.</summary>
+    ContextMenuStrip SendMenu()
+    {
+        var m = new ContextMenuStrip();
+        if (!_bridge.Connected) { m.Items.Add(new ToolStripMenuItem("Connect to the controller first") { Enabled = false }); return m; }
+        var screens = Screen.AllScreens;
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var sc = screens[i]; var n = i + 1;
+            m.Items.Add($"Monitor {n} ({sc.Bounds.Width} × {sc.Bounds.Height}){(sc.Primary ? ", main" : "")}", null, (_, _) => _bridge.StartSend($"monitor:{n}", $"Monitor {n}", sc.Bounds, IntPtr.Zero, _set));
+        }
+        m.Items.Add("A part of the screen…", null, (_, _) =>
+        {
+            using var p = new RegionPicker(); p.ShowDialog();
+            if (p.Result is Rectangle r) _bridge.StartSend("region", "Part of the screen", r, IntPtr.Zero, _set);
+        });
+        var win = new ToolStripMenuItem("A window");
+        foreach (var (h, title) in ScreenCapture.Windows().Take(30))
+        {
+            var t = title.Length > 60 ? title[..60] + "…" : title;
+            win.DropDownItems.Add(t, null, (_, _) => _bridge.StartSend("window:" + (title.Length > 80 ? title[..80] : title), t, ScreenCapture.WindowRect(h), h, _set));
+        }
+        if (win.DropDownItems.Count == 0) win.Enabled = false;
+        m.Items.Add(win);
+        var active = _bridge.ActiveSends();
+        if (active.Count > 0)
+        {
+            m.Items.Add(new ToolStripSeparator());
+            foreach (var (key, label) in active) m.Items.Add($"Stop sending {label}", null, (_, _) => _bridge.StopSend(key));
+            if (active.Count > 1) m.Items.Add("Stop sending everything", null, (_, _) => _bridge.StopAllSends());
+        }
+        return m;
+    }
     bool _quit;
 
     void Connect()
@@ -147,6 +205,10 @@ public sealed class Bridge : IDisposable
     readonly Native.HookProc _mouseProc, _keyProc;   // kept alive while hooked
     volatile bool _onWall;
     Point _center; int _edgeHits; Overlay? _overlay;
+    // 1.5 operator node
+    readonly Dictionary<string, Sending> _sending = new();
+    public event Action? SendsChanged;
+    public bool Connected => _ws?.State == WebSocketState.Open;
 
     public Bridge(Form ui)
     {
@@ -163,6 +225,47 @@ public sealed class Bridge : IDisposable
         _ = Task.Run(() => Run(_cts.Token));
     }
     public void Reconfigure(Settings s) { _set = s; if (_ws?.State == WebSocketState.Open) Hello(); }
+
+    // ---------- 1.5 operator node: send this PC's screen to the wall ----------
+    public List<(string key, string label)> ActiveSends() { lock (_sending) return _sending.Values.Select(x => (x.Key, x.Label)).ToList(); }
+    public string SendsText()
+    {
+        lock (_sending)
+            return _sending.Count == 0 ? "" : string.Join("\n", _sending.Values.Select(x => $"● {x.Label}: {x.State}{(x.State == "Sending" ? $" ({x.Encoder}, {x.Rect.Width & ~1} × {x.Rect.Height & ~1})" : "")}"));
+    }
+    public async void StartSend(string key, string label, Rectangle rect, IntPtr window, Settings s)
+    {
+        var b = Base(_set.Address);
+        State?.Invoke("Preparing to send to the wall…");
+        if (await ScreenCapture.EnsureFfmpeg(b, m => State?.Invoke(m)) is string err) { State?.Invoke(err); return; }
+        lock (_sending)
+        {
+            if (_sending.Remove(key, out var old)) old.Dispose();
+            _sending[key] = new Sending { Key = key, Label = label, Rect = rect, Window = window, Host = new Uri(b).Host, Fps = s.SendFps };
+        }
+        Post(new { t = "send", key, label, w = rect.Width & ~1, h = rect.Height & ~1 });
+        SendsChanged?.Invoke();
+    }
+    public void StopSend(string key)
+    {
+        lock (_sending) { if (_sending.Remove(key, out var x)) x.Dispose(); }
+        Post(new { t = "sendstop", key }); SendsChanged?.Invoke();
+    }
+    public void StopAllSends() { foreach (var (k, _) in ActiveSends()) StopSend(k); }
+    void OnSendGo(JsonNode m)
+    {
+        Sending? x; lock (_sending) _sending.TryGetValue((string?)m["key"] ?? "", out x);
+        if (x == null) return;
+        var restart = x.Port != 0;
+        x.Port = (int?)m["port"] ?? 0; x.Pass = (string?)m["pass"] ?? ""; x.Latency = (int?)m["latency"] ?? 120;
+        if (restart) return;   // a reconnect to the controller: FFmpeg keeps sending to the same port
+        x.Changed += () =>
+        {
+            SendsChanged?.Invoke();
+            if (x.State == "Sending") Post(new { t = "sendinfo", key = x.Key, what = x.Label, w = x.Rect.Width & ~1, h = x.Rect.Height & ~1, encoder = x.Encoder });
+        };
+        _ui.BeginInvoke(x.Start);
+    }
 
     void Hook()
     {
@@ -216,6 +319,8 @@ public sealed class Bridge : IDisposable
     {
         var vs = SystemInformation.VirtualScreen;
         Post(new { t = "hello", machine = Environment.MachineName, version = Application.ProductVersion, edge = _set.Edge, wall = _set.Wall, screenW = vs.Width, screenH = vs.Height });
+        Post(new { t = "control", on = _set.AllowControl });
+        lock (_sending) foreach (var x in _sending.Values) Post(new { t = "send", key = x.Key, label = x.Label, w = x.Rect.Width & ~1, h = x.Rect.Height & ~1 });   // after a reconnect
     }
 
     void OnServer(JsonNode? m)
@@ -231,7 +336,15 @@ public sealed class Bridge : IDisposable
                 _ui.BeginInvoke(() => { Back(at); if (why != null) State?.Invoke(why); });
                 break;
             case "denied":
-                _ui.BeginInvoke(() => _overlay?.Say((string?)m!["text"] ?? ""));
+                var txt = (string?)m!["text"] ?? "";
+                _ui.BeginInvoke(() => { if (_overlay?.Visible == true) _overlay.Say(txt); else State?.Invoke(txt); });
+                break;
+            case "send":
+                OnSendGo(m!); break;
+            case "input":   // clicks and keys from the wall on what this PC sends (only if the operator allows it)
+                if (!_set.AllowControl) break;
+                Sending? sx; lock (_sending) _sending.TryGetValue((string?)m!["key"] ?? "", out sx);
+                if (sx != null && m!["events"] is JsonArray evs) Inject.Apply(sx.Rect, evs);
                 break;
         }
     }
@@ -286,7 +399,7 @@ public sealed class Bridge : IDisposable
             var msg = (int)wParam;
             if (!_onWall)
             {
-                if (msg == Native.WM_MOUSEMOVE)
+                if (msg == Native.WM_MOUSEMOVE && (h.flags & Native.LLMHF_INJECTED) == 0)
                 {
                     var vs = SystemInformation.VirtualScreen;
                     var atEdge = _set.Edge switch { "top" => h.pt.y <= vs.Top, "bottom" => h.pt.y >= vs.Bottom - 1, "left" => h.pt.x <= vs.Left, _ => h.pt.x >= vs.Right - 1 };
@@ -340,6 +453,7 @@ public sealed class Bridge : IDisposable
 
     public void Dispose()
     {
+        lock (_sending) { foreach (var x in _sending.Values) x.Dispose(); _sending.Clear(); }
         _cts?.Cancel();
         if (_mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(_mouseHook);
         if (_keyHook != IntPtr.Zero) Native.UnhookWindowsHookEx(_keyHook);

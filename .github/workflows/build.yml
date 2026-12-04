@@ -213,6 +213,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Operator app build failed" }
           Get-ChildItem dist/operator -Exclude HipersignOperator.exe | Remove-Item -Recurse -Force
 
+      - name: Screen sender for operator PCs (LGPL FFmpeg build; no GPL parts)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $u = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-7.1.zip"
+          $z = Join-Path $env:RUNNER_TEMP "ff.zip"; $x = Join-Path $env:RUNNER_TEMP "ff"
+          Invoke-WebRequest $u -OutFile $z
+          Expand-Archive $z $x -Force
+          $exe = Get-ChildItem $x -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist/operator | Out-Null
+          Copy-Item $exe.FullName dist/operator/ffmpeg.exe
+          $lic = Get-ChildItem $x -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName dist/operator/FFMPEG-LICENSE.txt }
+          $b = & dist/operator/ffmpeg.exe -hide_banner -buildconf | Out-String
+          if ($b -match 'enable-gpl') { Remove-Item dist/operator/ffmpeg.exe; throw "This FFmpeg build has GPL parts" }
+          $p = & dist/operator/ffmpeg.exe -hide_banner -protocols | Out-String
+          $f = & dist/operator/ffmpeg.exe -hide_banner -filters | Out-String
+          $e = & dist/operator/ffmpeg.exe -hide_banner -encoders | Out-String
+          Write-Host "srt: $($p -match '\bsrt\b')  ddagrab: $($f -match 'ddagrab')  nvenc: $($e -match 'h264_nvenc')  qsv: $($e -match 'h264_qsv')  amf: $($e -match 'h264_amf')  mf: $($e -match 'h264_mf')"
+          if (-not ($p -match '\bsrt\b')) { throw "This FFmpeg build has no SRT" }
+
       - name: Publish the control server (self-contained, no .NET install needed)
         shell: pwsh
         run: |

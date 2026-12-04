@@ -277,7 +277,8 @@ object SourceView(Source s) => new
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
-    page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null
+    page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null,
+    sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null
 };
 
 object EngineView() => new
@@ -1879,13 +1880,15 @@ app.MapPost("/api/sources/{id}/input", (HttpContext c, string id, JsonElement b)
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
-    if (s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web)) return Bad("Only VNC, RDP and web sources can be controlled.");
+    if (s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web or SourceTypes.Sender)) return Bad("Only VNC, RDP, web and operator PC sources can be controlled.");
     if (!b.TryGetProperty("events", out var ev) || ev.ValueKind != JsonValueKind.Array || ev.GetArrayLength() > 200) return Bad("Send up to 200 events.");
     if (owners.KvmGuard(a, s) is string kv) return Taken(kv);   // 1.4: one person at a time on a computer window
     // One log line per person and source every 10 minutes is enough to see who took control.
     var key = a.Id + "|" + id;
     if (!kvmLogged.TryGetValue(key, out var last) || DateTime.UtcNow - last > TimeSpan.FromMinutes(10)) { kvmLogged[key] = DateTime.UtcNow; store.Log(a, "Control", $"Took keyboard and mouse control of {s.Name}"); }
     // `at` (server clock, ms) lets the self-test measure how long input takes to reach a page without the caller's own delays.
+    // 1.5: an operator PC's screen: the keys and clicks go to that PC through its Operator app.
+    if (s.Type == SourceTypes.Sender) return c.RequestServices.GetRequiredService<Operators>().InputToSender(s, ev.Clone()) is string why ? Bad(why) : Results.Ok(new { ok = true, at = Environment.TickCount64 });
     return link.Input(s, ev) ? Results.Ok(new { ok = true, at = Environment.TickCount64 }) : Results.Json(new { error = "The wall engine is not connected." }, statusCode: 503);
 });
 // Self-test page (selftest/web-control.html) reports clicks and keys here, stamped with the server clock; the smoke test
@@ -1935,6 +1938,22 @@ app.MapGet("/app/operator.exe", () =>
 {
     var p = Path.Combine(Updates.AppDir, "operator", "HipersignOperator.exe");
     return File.Exists(p) ? Results.File(p, "application/octet-stream", "HipersignOperator.exe") : Results.NotFound("The Operator app is not installed with this controller.");
+});
+// 1.5 operator node: the screen sender (an LGPL FFmpeg build) that the Operator app fetches once.
+// X-Sha256 lets the app check what it has and what it got; HEAD answers without the body.
+string? ffHash = null; DateTime ffTime = default;
+app.MapMethods("/app/operator-ffmpeg.exe", new[] { "GET", "HEAD" }, (HttpContext c) =>
+{
+    var p = Path.Combine(Updates.AppDir, "operator", "ffmpeg.exe");
+    if (!File.Exists(p)) return Results.NotFound("The screen sender is not installed with this controller.");
+    var t = File.GetLastWriteTimeUtc(p);
+    if (ffHash == null || t != ffTime)
+    {
+        using var f = File.OpenRead(p);
+        ffHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)); ffTime = t;
+    }
+    c.Response.Headers["X-Sha256"] = ffHash;
+    return Results.File(p, "application/octet-stream", "ffmpeg.exe");
 });
 
 // ---------- 1.4 control room: routing matrix ----------
@@ -2223,11 +2242,15 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         s.Addr = "";
     }
     else s.Items = new();
+    // 1.5: "Operator PC" sources are made by the Hipersign Operator app; an edit keeps their port, passphrase and PC.
+    if (s.Type == SourceTypes.Sender && old?.Type != SourceTypes.Sender) return Bad("Operator PC sources appear when someone sends a screen from the Hipersign Operator app.");
+    s.Sender = old?.Type == SourceTypes.Sender ? old.Sender : null;
+    if (old?.Type == SourceTypes.Sender) { s.Type = old.Type; s.Addr = old.Addr; s.Width = old.Width; s.Height = old.Height; }
     if (old != null)
     {
         if (old.Type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Image or SourceTypes.Pattern or SourceTypes.Document or SourceTypes.Share or SourceTypes.Welcome) { s.Type = old.Type; s.Addr = old.Addr; }
         s.Token = old.Token; s.Page = old.Page;
-        s.Secret = string.IsNullOrEmpty(s.Secret) ? old.Secret : Secrets.Protect(s.Secret);
+        s.Secret = string.IsNullOrEmpty(s.Secret) || old.Type == SourceTypes.Sender ? old.Secret : Secrets.Protect(s.Secret);
         s.State = old.State; s.Fmt = old.Fmt;
         s.DefaultCrop = s.DefaultCrop == null ? old.DefaultCrop : NormCrop(s.DefaultCrop);
         // ONVIF details come from "Find cameras", not from the edit form.

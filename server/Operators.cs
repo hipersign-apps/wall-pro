@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
@@ -29,6 +30,9 @@ public class Operators
         public DateTime Since = DateTime.UtcNow, Seen = DateTime.UtcNow;
         public bool OnWall; public double X, Y; public string? Focus; public DateTime Sent;
         public WebSocket? Ws; public Actor? Who;
+        /// <summary>1.5 operator node: what this PC sends to the wall ("monitor:1", "region", "window:…" → source id),
+        /// and whether the operator lets people control this PC from the wall.</summary>
+        public readonly ConcurrentDictionary<string, string> Sends = new(); public bool AllowControl;
     }
     readonly ConcurrentDictionary<string, Pc> _pcs = new();
     public IEnumerable<object> View() => _pcs.Values.OrderBy(p => p.Machine).Select(p => new
@@ -57,6 +61,7 @@ public class Operators
         {
             Hide(pc);
             _pcs.TryRemove(pc.Id, out _);
+            foreach (var sid in pc.Sends.Values.Distinct()) SetFmt(sid, $"{pc.Machine} disconnected");   // its screens are not live now
             if (pc.Machine.Length > 0) _store.Log(who, "Control", $"Operator PC {pc.Machine} disconnected");
             _store.Touch("operators");
         }
@@ -121,7 +126,82 @@ public class Operators
                 break;
             case "leave":
                 Hide(pc); break;
+            // ---------- 1.5 operator node ----------
+            case "send":
+                await StartSend(pc, m); break;
+            case "sendstop":
+                if (pc.Sends.TryRemove(Clip((string?)m["key"], 200), out var sid)) SetFmt(sid, "Not sending now");
+                break;
+            case "sendinfo":
+                if (pc.Sends.TryGetValue(Clip((string?)m["key"], 200), out var iid))
+                    SetFmt(iid, $"{pc.Machine} · {Clip((string?)m["what"], 80)} · {(int?)m["w"] ?? 0}\u00d7{(int?)m["h"] ?? 0} · {Clip((string?)m["encoder"], 40)}");
+                break;
+            case "control":
+                pc.AllowControl = (bool?)m["on"] == true; _store.Touch("operators");
+                break;
         }
+    }
+
+    // ---------- 1.5 operator node: an operator PC sends its screen (or part of it) to the wall ----------
+    public const int SenderPortBase = 9100, SenderPorts = 64;
+
+    /// <summary>Finds or makes the "Operator PC" source for this PC and what it sends, and tells the app where to send:
+    /// the UDP port (SRT, the engine listens there) and the passphrase that encrypts the picture.</summary>
+    async Task StartSend(Pc pc, JsonNode m)
+    {
+        var key = Clip((string?)m["key"], 200); var label = Clip((string?)m["label"], 80);
+        if (key.Length == 0 || pc.Machine.Length == 0) return;
+        var tag = pc.Machine + "|" + key;
+        var src = _store.Sources.FirstOrDefault(x => x.Type == SourceTypes.Sender && x.Sender == tag);
+        if (src == null)
+        {
+            var used = _store.Sources.Where(x => x.Type == SourceTypes.Sender).Select(x => int.TryParse(x.Addr, out var p) ? p : 0).ToHashSet();
+            var port = Enumerable.Range(SenderPortBase, SenderPorts).FirstOrDefault(p => !used.Contains(p));
+            if (port == 0) { await Send(pc, new { t = "denied", text = $"This controller already has {SenderPorts} operator screens. Delete some on the Sources page." }); return; }
+            src = new Source
+            {
+                Id = Store.NewId("o"), Type = SourceTypes.Sender, Sender = tag, Name = $"{pc.Machine} – {(label.Length > 0 ? label : key)}",
+                Addr = port.ToString(), Secret = Secrets.Protect(Convert.ToHexString(RandomNumberGenerator.GetBytes(16))), LowLatency = true,
+                Width = Math.Clamp((int?)m["w"] ?? 1920, 64, 8192), Height = Math.Clamp((int?)m["h"] ?? 1080, 64, 8192), Fmt = "Operator PC " + pc.Machine,
+            };
+            _store.SaveSource(src);
+            _store.Log(pc.Who!, "Sources", $"New operator screen source \"{src.Name}\" (port {port})");
+        }
+        else
+        {
+            var w = Math.Clamp((int?)m["w"] ?? src.Width, 64, 8192); var h = Math.Clamp((int?)m["h"] ?? src.Height, 64, 8192);
+            if (w != src.Width || h != src.Height) { src.Width = w; src.Height = h; _store.SaveSource(src); }
+        }
+        pc.Sends[key] = src.Id;
+        _store.Log(pc.Who!, "Control", $"{pc.Machine} started sending {(label.Length > 0 ? label : key)} to the wall (source \"{src.Name}\")");
+        await Send(pc, new { t = "send", key, id = src.Id, name = src.Name, port = int.Parse(src.Addr), pass = Secrets.Unprotect(src.Secret), latency = 120 });
+    }
+
+    void SetFmt(string srcId, string fmt)
+    {
+        var s = _store.Sources.FirstOrDefault(x => x.Id == srcId); if (s == null || s.Fmt == fmt) return;
+        s.Fmt = fmt; _store.SaveSource(s);
+    }
+
+    /// <summary>Which PCs are sending now (for the Sources page: "Live from <machine>").</summary>
+    public bool Sending(string srcId) => _pcs.Values.Any(p => p.Sends.Values.Contains(srcId));
+    /// <summary>For the Sources page: whether the PC is sending now, and whether its operator allows control from the wall.</summary>
+    public object SenderView(string srcId)
+    {
+        var pc = _pcs.Values.FirstOrDefault(p => p.Sends.Values.Contains(srcId));
+        return new { live = pc != null, machine = pc?.Machine, control = pc?.AllowControl == true };
+    }
+
+    /// <summary>Mouse and keyboard for an "Operator PC" source go to that PC, if its operator allows control from the wall.
+    /// Returns an error to show, or null when sent.</summary>
+    public string? InputToSender(Source s, JsonElement events)
+    {
+        var pc = _pcs.Values.FirstOrDefault(p => p.Sends.Values.Contains(s.Id));
+        if (pc == null) return "That operator PC is not sending its screen now.";
+        if (!pc.AllowControl) return $"The operator at {pc.Machine} does not allow control from the wall (Hipersign Operator → \"Let others control this PC from the wall\").";
+        var key = pc.Sends.First(kv => kv.Value == s.Id).Key;
+        _ = Send(pc, new { t = "input", key, events });
+        return null;
     }
 
     static string Clip(string? s, int n) => (s ?? "").Length > n ? s![..n] : s ?? "";
@@ -149,7 +229,7 @@ public class Operators
         {
             if (pc.X < w.X || pc.Y < w.Y || pc.X >= w.X + w.W || pc.Y >= w.Y + w.H) continue;
             var s = _store.Sources.FirstOrDefault(x => x.Id == w.Src);
-            if (s == null || s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web)) return null;   // the top window does not take input
+            if (s == null || s.Type is not (SourceTypes.Vnc or SourceTypes.Rdp or SourceTypes.Web or SourceTypes.Sender)) return null;   // the top window does not take input
             if (only != null && s.Id != only) return null;
             // Where in the window, then in the visible (cropped) part of the source picture.
             double u = (pc.X - w.X) / w.W, v = (pc.Y - w.Y) / w.H;
@@ -191,6 +271,7 @@ public class Operators
     void Send(Source s, JsonObject ev)
     {
         using var doc = JsonDocument.Parse("[" + ev.ToJsonString() + "]");
+        if (s.Type == SourceTypes.Sender) { InputToSender(s, doc.RootElement.Clone()); return; }
         _link.Input(s, doc.RootElement.Clone());
     }
 }

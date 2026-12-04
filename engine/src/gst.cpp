@@ -193,6 +193,15 @@ private:
                    " caps=\"application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96\""
                    " ! rtpjitterbuffer latency=60 drop-on-latency=true ! rtph264depay ! h264parse ! decodebin" + vtail + " sync=false";
         }
+        if (def_.type == "sender") {
+            // 1.5 operator node: the Hipersign Operator app on an operator PC sends H.264 in MPEG-TS over SRT to this UDP
+            // port, encrypted with the source's passphrase. The engine waits as the listener; when the PC stops or goes
+            // away the stream ends and the pipeline waits again.
+            int port = atoi(uri.c_str()); if (port <= 0) port = 9100;
+            std::string p = "srtsrc uri=" + quote("srt://:" + std::to_string(port) + "?mode=listener") + " latency=" + (def_.lowLatency ? "120" : "300") + " wait-for-connection=true";
+            if (!def_.secret.empty()) p += " passphrase=" + quote(def_.secret) + " pbkeylen=16";
+            return p + " ! tsdemux ! h264parse ! decodebin" + vtail + " sync=false";
+        }
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
@@ -224,6 +233,11 @@ private:
             std::string why = play(uri);
             if (stop_) break;
             if (again_) { attempt = 0; continue; }   // a looping video starting again: no error, no wait
+            if (def_.type == "sender") {   // 1.5: the operator PC stopped: listen again at once, nothing to report
+                logLine(def_.name + ": " + why);
+                for (int i = 0; i < 5 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                continue;
+            }
             if (def_.type == "desktop" && frameSeq() == before) ++deskTry_;
             // No picture at all while the sound branch was on: the audio output may be missing or busy
             // (no speakers on the controller, unplugged HDMI audio). Retry once without sound; if the
@@ -264,8 +278,9 @@ private:
         std::string why;
         auto lastFrame = std::chrono::steady_clock::now();
         // A still desktop sends no new frames, and nor does a phone whose screen is not changing (AirPlay).
-        bool live = def_.type != "media" && def_.type != "desktop" && def_.type != "airplay";
+        bool live = def_.type != "media" && def_.type != "desktop" && def_.type != "airplay" && def_.type != "sender";
         if (def_.type == "airplay") set("nosignal", "Waiting for an iPhone, iPad or Mac (AirPlay)");
+        if (def_.type == "sender") set("nosignal", "Waiting for the operator PC (Hipersign Operator \xE2\x86\x92 Send to wall)");
         bool paused = false, ended = false;
         // 1.1: play a looping video again from the start. A seek right after the end is refused by some files
         // (and some leave the pipeline waiting for ever), so fall back to stopping and starting the pipeline.
@@ -350,6 +365,7 @@ private:
             }
             if (GstMessage* m = a.bus_pop(bus, 0, GST_MESSAGE_EOS)) {
                 a.mini_unref(m);
+                if (def_.type == "sender") { why = "the operator PC stopped sending"; break; }   // listen again
                 if (!live && def_.loop) { if (rewind()) continue; again_ = true; why = "loop"; break; }  // loop files
                 if (!live) { ended = true; set("ended", "Finished (showing the last picture)"); continue; }   // play once: hold the last frame
                 why = "stream ended"; break;

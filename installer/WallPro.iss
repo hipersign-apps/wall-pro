@@ -80,6 +80,9 @@ Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\
 #endif
 ; 1.4: the Operator app for operator PCs, downloaded from the controller (/app/operator.exe)
 Source: "..\dist\operator\HipersignOperator.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
+; 1.5 operator node: the screen sender the Operator app fetches from the controller (LGPL FFmpeg build)
+Source: "..\dist\operator\ffmpeg.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\operator\FFMPEG-LICENSE.txt"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
 #endif
@@ -123,6 +126,9 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro Telnet"" dir=in action=allow protocol=TCP localport=23"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro SNMP"" dir=in action=allow protocol=UDP localport=161"; Flags: runhidden
+; 1.5 operator node: operator PCs send their screens here (SRT over UDP).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro operator screens"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro operator screens"" dir=in action=allow protocol=UDP localport=9100-9163"; Flags: runhidden
 #ifdef WithAirPlay
 ; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro AirPlay"""; Flags: runhidden waituntilterminated
@@ -150,6 +156,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro Telnet"""; Flags: runhidden; RunOnceId: "FwTelnet"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro remote consoles"""; Flags: runhidden; RunOnceId: "FwRemote"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden; RunOnceId: "FwSnmp"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro operator screens"""; Flags: runhidden; RunOnceId: "FwSenders"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro control server"""; Flags: runhidden; RunOnceId: "FwServer"
 
 [Code]
