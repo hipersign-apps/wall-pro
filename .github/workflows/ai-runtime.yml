@@ -67,6 +67,7 @@ jobs:
           $out = "ai-runtime\llama"; New-Item -ItemType Directory -Force $out | Out-Null
           # Only what llama-server needs.
           Get-ChildItem "$env:RUNNER_TEMP\llama" | Where-Object { $_.Name -match '^(llama-server\.exe|llama-server-impl\.dll|llama-common\.dll|llama\.dll|mtmd\.dll|ggml.*\.dll|libomp\.dll|LICENSE.*)$' } | Copy-Item -Destination $out
+          curl.exe -sSL -o "$out\LICENSE-llama.cpp.txt" "https://raw.githubusercontent.com/ggml-org/llama.cpp/$env:LLAMA_TAG/LICENSE"
           New-Item -ItemType Directory -Force ai-runtime\samples | Out-Null
           curl.exe -sSL -o ai-runtime\samples\jfk.wav "https://raw.githubusercontent.com/ggml-org/whisper.cpp/$env:WHISPER_TAG/samples/jfk.wav"
           Get-ChildItem ai-runtime -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "AI pack: $($_.Count) files, $([math]::Round($_.Sum / 1MB)) MB" }
