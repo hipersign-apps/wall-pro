@@ -79,6 +79,8 @@ builder.Services.AddSingleton<ScreenControl>();
 if (!recovery) builder.Services.AddHostedService<RoomTicker>();
 builder.Services.AddSingleton<Ai>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Ai>());
+builder.Services.AddSingleton<AiCaptions>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiCaptions>());
 builder.Services.AddSingleton<AirPlay>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Miracast>();
@@ -662,6 +664,15 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     if (b["gpu"] is JsonValue g) s.AiGpu = (bool?)g ?? true;
     if (b["notesDays"] is JsonValue nd) s.AiNotesDays = Math.Clamp((int?)nd ?? 30, 1, 365);
     if (b["faces"] is JsonValue fc) s.AiFaces = (bool?)fc ?? false;
+    if (b["captionsAuto"] is JsonValue ca) s.AiCaptionsAuto = (bool?)ca ?? true;
+    if (b["language"] is JsonValue lg) { var v = (string?)lg ?? "auto"; if (v is not ("auto" or "en" or "hi" or "ar" or "zh" or "yue" or "es" or "de" or "it" or "fr")) return Bad("Unknown language."); s.AiLanguage = v; }
+    if (b["captionsEnglish"] is JsonValue ce) s.AiCaptionsEnglish = (bool?)ce ?? false;
+    if (b["mic"] is JsonValue mc) s.AiMic = ((string?)mc ?? "").Trim();
+    if (b["captionsOnWall"] is JsonValue cw) s.AiCaptionsOnWall = (bool?)cw ?? true;
+    if (b["captionWall"] is JsonValue cwl) { var v = (string?)cwl ?? "main"; if (v != "main" && store.ExtraWalls.All(w => w.Id != v)) return Bad("Unknown wall."); s.AiCaptionWall = v; }
+    if (b["captionSize"] is JsonValue cs) s.AiCaptionSize = Math.Clamp((int?)cs ?? 5, 2, 12);
+    if (b["captionTop"] is JsonValue ct) s.AiCaptionTop = (bool?)ct ?? false;
+    if (b["captionLines"] is JsonValue cl) s.AiCaptionLines = Math.Clamp((int?)cl ?? 2, 1, 3);
     if (b["on"] is JsonValue on)
     {
         var want = (bool?)on ?? false;
@@ -711,6 +722,23 @@ app.MapPost("/api/ai/pack", async (HttpContext c) =>
         store.Log(a, "AI", $"Installed AI pack {ver}"); return Results.Ok(new { version = ver });
     }
     finally { try { File.Delete(tmp); } catch { } }
+});
+app.MapGet("/api/ai/mics", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await AiCaptions.Microphones()) : Deny(Who(c)));
+// Captions for the touch panel and the console: anyone who may use the room sees them and switches them on or off.
+app.MapGet("/api/ai/captions", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiCaptions>().View()) : Deny(Who(c)));
+app.MapPost("/api/ai/captions", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 1) return Deny(a);
+    var on = (bool?)b["on"] ?? false;
+    if (on && ai.Blocker() is string why) return Bad(why);
+    var cap = app.Services.GetRequiredService<AiCaptions>(); cap.Switch(on);
+    store.Log(a, "AI", on ? "Captions switched on" : "Captions switched off");
+    return Results.Ok(cap.View());
+});
+app.MapPost("/api/ai/captions/preview", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    app.Services.GetRequiredService<AiCaptions>().Preview(); return Results.Ok();
 });
 app.MapPost("/api/ai/test", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await ai.Test()) : Deny(Who(c)));
 app.MapPost("/api/updates/upload", async (HttpContext c) =>
@@ -1248,6 +1276,8 @@ object RoomView(bool full, bool edit = false) => new
         ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
     screenCount = full ? store.Screens.Count : (int?)null,
     meetingSince = room.MeetingSince?.ToString("o"),
+    // 1.6b: the captions button on the panel and the console (only when the meeting-room AI is on).
+    captions = store.Settings.AiOn ? app.Services.GetRequiredService<AiCaptions>() is var cap ? new { on = cap.Wanted, state = cap.State } : null : null,
     // 4 Dec 2026: is the room camera in use (on the wall, or sent to a laptop)?
     cameraOn = store.Settings.RoomLayout == "camera" && store.Settings.RoomCamera != null && store.Settings.OnWall == "L-room" || app.Services.GetRequiredService<Byom>().CameraSending,
     buttons = full ? store.Settings.RoomButtons.Select(x => new { x.Id, x.Group, x.Label, actions = edit ? x.Actions : null }) : null,

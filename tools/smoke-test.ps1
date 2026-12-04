@@ -100,6 +100,9 @@ if ($rdpOk) {
 }
 Start-Sleep -Seconds 3
 Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-3.jpg
+# 1.6b: sample captions on the wall (English, Hindi, Arabic and Chinese in one band), for a person to look at.
+try { Invoke-RestMethod -Method Post "$base/api/ai/captions/preview" -WebSession $s | Out-Null; Start-Sleep -Seconds 2
+  Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-captions.jpg } catch { Write-Host "Captions preview: $_" }
 if ($np) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
 
 Write-Host "=== 0.4: background picture, rotation, fade"

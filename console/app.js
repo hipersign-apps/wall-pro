@@ -1165,6 +1165,8 @@ const ACT = {
   roomlay: id => api('PUT', '/api/room', { layout: id }).then(() => render()).catch(fail),
   roomon: () => api('POST', '/api/recall', { id: 'L-room' }).then(() => render()).catch(fail),
   roomstart: async () => { try { await api('POST', '/api/room/start'); toast('Meeting started'); render(); } catch (e) { fail(e); } },
+  roomcc: async on => { try { await api('POST', '/api/ai/captions', { on: on === '1' }); toast(on === '1' ? 'Captions on' : 'Captions off'); render(); } catch (e) { fail(e); } },
+  aiprev: async () => { try { await api('POST', '/api/ai/captions/preview'); toast('Sample captions on the wall for 8 seconds'); } catch (e) { fail(e); } },
   roomcam: async on => { try { await api('POST', '/api/room/camera', { on: on === '1' }); toast(on === '1' ? 'Room camera on' : 'Room camera off'); render(); } catch (e) { fail(e); } },
   roomend: async (id, el) => { if (el.dataset.armed) { await api('POST', '/api/room/end').catch(fail); render(); return; } el.dataset.armed = '1'; el.textContent = 'Click again to end the meeting'; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = 'End meeting'; } }, 4000); },
   tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
@@ -1792,6 +1794,7 @@ async function renderRoom(v) {
     <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">${R.meetingSince ? `<span class="pill ok">Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : '<button class="btn pri" data-act="roomstart">Start meeting</button>'}
       <span class="camst${R.cameraOn ? ' on' : ''}" title="The room camera">${ic('camera')} Camera ${R.cameraOn ? 'on' : 'off'}</span>
       ${R.cameraOn ? '<button class="btn sm" data-act="roomcam" data-id="0">Switch the camera off</button>' : (R.camera || R.byom?.laptop) ? '<button class="btn sm" data-act="roomcam" data-id="1">Switch the camera on</button>' : ''}
+      ${R.captions ? `<button class="btn sm${R.captions.on ? ' pri' : ''}" data-act="roomcc" data-id="${R.captions.on ? 0 : 1}" title="Live captions on the wall (meeting-room AI)">Captions ${R.captions.on ? 'on' : 'off'}</button>` : ''}
       <span class="sp"></span><button class="btn dan" data-act="roomend">End meeting</button></div>
     <p class="muted" style="margin:0;font-size:12.5px">End meeting stops every share, switches the room camera off (off the wall, and no longer sent to a laptop using Room Connect) and makes a new sharing code.</p>
     <p class="muted" style="margin:0;font-size:13px">Visitors open ${R.urls.length ? R.urls.map(u => `<code class="k">${esc(u)}</code>`).join(' or ') : '<b>the HTTPS address</b> (HTTPS is off)'} on a laptop on the same network and type the code. The first time, the browser warns that the certificate is self-signed: choose Advanced, then Continue.${R.airplay ? ` iPhones, iPads and Macs can also use <b>Screen Mirroring</b> and pick <b>${esc(R.name)}</b>${R.airplayCode ? '; the first time in each meeting they type the code' : ''}.` : ''}${R.miracast ? ` Android phones (Smart View, Cast or Screen mirroring) and Windows laptops (Windows key + K) pick <b>${esc(R.miracastName)}</b>.` : ''}</p>
@@ -1845,18 +1848,21 @@ async function renderRoom(v) {
 // ---------- 1.6 meeting-room AI ----------
 let AI = null, aiTimer = 0;
 const aiSize = n => n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' GB' : Math.round(n / 1e6) + ' MB';
+const AI_LANGS = [['auto', 'Detect it (any language)'], ['en', 'English'], ['hi', 'Hindi'], ['ar', 'Arabic'], ['zh', 'Chinese (Mandarin)'], ['yue', 'Chinese (Cantonese)'], ['es', 'Spanish'], ['de', 'German'], ['it', 'Italian'], ['fr', 'French']];
 const AI_PILL = { running: '', starting: 'warn', error: 'bad', stopped: 'off' };
 async function loadAi(full) {
   clearTimeout(aiTimer);
   try { AI = await api('GET', '/api/ai'); } catch (e) { if ($('#aiBody')) $('#aiBody').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
   if (U.page !== 'room' || !$('#aiBody')) return;
   if (full || !$('#aiForm')) aiDraw(); else { $('#aiStat').innerHTML = aiStatus(); $('#aiModels').innerHTML = aiModels(); aiWireModels(); }
-  const busy = AI.models.some(m => m.download && ['downloading', 'checking'].includes(m.download.state)) || [AI.speech, AI.text].some(p => p.state === 'starting' || p.state === 'error');
+  const busy = AI.models.some(m => m.download && ['downloading', 'checking'].includes(m.download.state)) || [AI.speech, AI.text].some(p => p.state === 'starting' || p.state === 'error') || AI.captions?.state === 'listening';
   aiTimer = setTimeout(() => loadAi(false), busy ? 2000 : 10000);
 }
 function aiStatus() {
   const p = (lbl, x) => `<div class="row" style="gap:8px;align-items:baseline"><span class="pill ${AI_PILL[x.state] ?? 'off'}">${lbl}</span><span class="muted small">${esc(x.detail || x.state)}</span></div>`;
-  return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text);
+  const c = AI.captions;
+  return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text)
+    + (c ? p('Captions', { state: c.state === 'listening' ? 'running' : c.state === 'error' ? 'error' : c.state === 'waiting' ? 'starting' : 'stopped', detail: c.detail + (c.lines?.length ? ' Now: “' + c.lines.join(' ') + '”' : '') }) : '');
 }
 function aiModels() {
   return `<table><thead><tr><th>Model</th><th>Size</th><th>Use</th><th>Status</th><th></th></tr></thead><tbody>${AI.models.map(m => {
@@ -1885,7 +1891,17 @@ function aiDraw() {
       <div class="g2"><label class="f"><span>Keep transcripts and notes for this many days</span><input type="number" id="aiDays" min="1" max="365" value="${AI.notesDays}"></label>
         <label class="ck" style="align-self:end"><input type="checkbox" id="aiGpu"${AI.gpu ? ' checked' : ''}>Use the graphics (switch off to use only the processor)</label></div>
       <label class="ck"><input type="checkbox" id="aiFace"${AI.faces ? ' checked' : ''}>Recognise people by face to name speakers (off by default; tell people in the room before switching it on)</label>
-      <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" id="aiTest">Test the AI</button><span class="muted small" id="aiTestR"></span></div>
+      <h4 style="margin:6px 0 0">Live captions</h4>
+      <label class="ck"><input type="checkbox" id="aiCcAuto"${AI.captionsAuto ? ' checked' : ''}>Captions during meetings (anyone can switch them off or on from the touch panel or this page)</label>
+      <div class="g2"><label class="f"><span>Language spoken</span><select id="aiLang">${AI_LANGS.map(([k, l]) => `<option value="${k}"${AI.language === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f"><span>Microphone</span><select id="aiMic"><option value="">The first microphone found</option>${AI.mic ? `<option value="${esc(AI.mic)}" selected>${esc(AI.mic)}</option>` : ''}</select></label></div>
+      <label class="ck"><input type="checkbox" id="aiEn"${AI.captionsEnglish ? ' checked' : ''}>Show the captions in English, whatever language is spoken</label>
+      <div class="g2" style="grid-template-columns:repeat(4,minmax(0,1fr))"><label class="ck" style="align-self:end"><input type="checkbox" id="aiOnWall"${AI.captionsOnWall ? ' checked' : ''}>On the wall</label>
+        <label class="f"><span>Text size (% of a screen's height)</span><input type="number" id="aiSize" min="2" max="12" value="${AI.captionSize}"></label>
+        <label class="f"><span>Lines</span><select id="aiLines">${[1, 2, 3].map(n => `<option${AI.captionLines === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="f"><span>Place</span><select id="aiTop"><option value="0">Bottom</option><option value="1"${AI.captionTop ? ' selected' : ''}>Top</option></select></label></div>
+      ${(D.walls || []).length > 1 ? `<label class="f"><span>Wall</span><select id="aiWall">${D.walls.map(w => `<option value="${esc(w.id)}"${AI.captionWall === w.id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : ''}
+      <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" id="aiTest">Test the AI</button><button type="button" class="btn" data-act="aiprev">Show sample captions</button><span class="muted small" id="aiTestR"></span></div>
     </form>
     <div id="aiStat" style="display:grid;gap:6px">${aiStatus()}</div>
     <div class="scroll" id="aiModels">${aiModels()}</div>
@@ -1893,8 +1909,11 @@ function aiDraw() {
     <div class="row" style="align-items:center;flex-wrap:wrap"><span class="muted">AI pack: ${AI.runtime.installed ? `<b>${esc(AI.runtime.version || '')}</b> installed` : '<b>not installed</b>: add the .wpa file from Hipersign'}</span><span class="sp"></span>
       <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
   aiWireModels();
+  api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
   $('#aiForm').onsubmit = async e => { e.preventDefault();
-    try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
+    try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
+      captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      captionSize: +$('#aiSize').value || 5, captionLines: +$('#aiLines').value || 2, captionTop: $('#aiTop').value === '1', ...($('#aiWall') ? { captionWall: $('#aiWall').value } : {}) }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
   $('#aiTest').onclick = async () => { const r = $('#aiTestR'); r.textContent = 'Testing… (the first answer can take a minute)';
     try { const j = await api('POST', '/api/ai/test'); r.innerHTML = `Speech: ${esc(j.speech)}<br>Text: ${esc(j.text)}`; } catch (err) { r.textContent = err.message; } };
   $('#aiImp').onclick = async () => { const b = $('#aiImp'); b.disabled = true; b.textContent = 'Copying and checking…';

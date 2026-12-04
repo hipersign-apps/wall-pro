@@ -303,6 +303,7 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
     }
     dc->SetTransform(m);
     if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
+    drawCaptions(dc, sc);
     drawMessage(dc, sc);
     drawPointers(dc, sc);
     if (!sc.watermark.empty()) {   // licensing: small, on every display, also in snapshots
@@ -344,6 +345,7 @@ void Renderer::drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F
             drawLayer(dc, sc);
             dc->SetTransform(tm);
             if (!inFade_ && !noInk && (sc.wallId.empty() || sc.wallId == "main") && (ink.board || !ink.strokes.empty())) drawInk(dc, W, H);
+            drawCaptions(dc, sc);
             drawMessage(dc, sc);
             drawPointers(dc, sc);
             if (!sc.watermark.empty()) {
@@ -390,6 +392,27 @@ void Renderer::drawMessage(ID2D1DeviceContext* dc, const Scene& sc) {
             const float rh = r.bottom - r.top, fs = std::max(18.f, std::min(rh * (sc.msgPos == "full" ? 0.12f : 0.34f), w * 0.05f));
             drawText(dc, t, D2D1::RectF(r.left + w * 0.04f, r.top + rh * 0.06f, r.right - w * 0.04f, r.bottom - rh * 0.06f), fs, fg, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
+}
+
+// 1.6 meeting-room AI: captions in a dark band across the whole wall, readable from the back of the room.
+// A message on the wall (drawn after) covers them; they go when the server stops sending (20 s safety).
+void Renderer::drawCaptions(ID2D1DeviceContext* dc, const Scene& sc) {
+    if (captions.lines.empty() || nowSeconds() - captions.at > 20) return;
+    if ((sc.wallId.empty() ? std::string("main") : sc.wallId) != captions.wall) return;
+    const float W = float(sc.width()), H = float(sc.height());
+    const float fs = std::max(18.f, float(sc.dh) * std::clamp(captions.size, 0.02f, 0.12f));
+    const float lh = fs * 1.32f, pad = fs * 0.45f;
+    const float bh = lh * float(captions.lines.size()) + pad * 2;
+    const float bw = std::min(W, std::max(float(sc.dw), fs * 34.f));   // about 60 characters a line on a wide wall
+    const float x0 = (W - bw) / 2, y0 = captions.top ? fs * 0.6f : H - bh - fs * 0.6f;
+    brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.74f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x0, y0, x0 + bw, y0 + bh), fs * 0.3f, fs * 0.3f), brush_.get());
+    for (size_t i = 0; i < captions.lines.size(); ++i) {
+        const float y = y0 + pad + lh * float(i);
+        // Older lines a little dimmer, so the eye finds the newest.
+        const float a = i + 1 == captions.lines.size() ? 1.f : 0.82f;
+        drawText(dc, captions.lines[i], D2D1::RectF(x0 + pad, y, x0 + bw - pad, y + lh), fs, D2D1::ColorF(1, 1, 1, a), false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
 }
 
 // 1.4 control room: an arrow with the operator's name for each pointer on this wall; hidden 10 s after it last moved.

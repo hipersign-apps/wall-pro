@@ -306,7 +306,7 @@ public class Ai : BackgroundService
     public bool TextReady { get { lock (_lock) return _text.Ready && _text.P != null; } }
 
     /// <summary>Speech to text. wav: 16 kHz mono PCM WAV. language: "auto" or a Whisper code (en, hi, ar, zh, yue, es, de, it, fr).</summary>
-    public async Task<JsonNode?> Transcribe(byte[] wav, string language = "auto", CancellationToken ct = default)
+    public async Task<JsonNode?> Transcribe(byte[] wav, string language = "auto", bool translate = false, string prompt = "", CancellationToken ct = default)
     {
         int port; lock (_lock) { if (!_speech.Ready) throw new InvalidOperationException("The speech model is not ready."); port = _speech.Port; }
         using var form = new MultipartFormDataContent();
@@ -315,6 +315,8 @@ public class Ai : BackgroundService
         form.Add(new StringContent("verbose_json"), "response_format");
         form.Add(new StringContent(language), "language");
         form.Add(new StringContent("0"), "temperature");
+        if (translate) form.Add(new StringContent("true"), "translate");          // captions in English, whatever is spoken
+        if (prompt.Length > 0) form.Add(new StringContent(prompt.Length > 220 ? prompt[^220..] : prompt), "prompt");   // the last words, for continuity
         using var r = await Local.PostAsync($"http://127.0.0.1:{port}/inference", form, ct);
         var txt = await r.Content.ReadAsStringAsync(ct);
         if (!r.IsSuccessStatusCode) throw new Exception($"The speech model answered {(int)r.StatusCode}: {txt}");
@@ -541,6 +543,9 @@ public class Ai : BackgroundService
         return new
         {
             on = s.AiOn, speechModel = s.AiSpeechModel, textModel = s.AiTextModel, gpu = s.AiGpu, notesDays = s.AiNotesDays, faces = s.AiFaces,
+            captionsAuto = s.AiCaptionsAuto, language = s.AiLanguage, captionsEnglish = s.AiCaptionsEnglish, mic = s.AiMic, captionsOnWall = s.AiCaptionsOnWall,
+            captionWall = s.AiCaptionWall, captionSize = s.AiCaptionSize, captionTop = s.AiCaptionTop, captionLines = s.AiCaptionLines,
+            captions = AiCaptions.Instance?.View(),
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },
             runtime = new { installed = RuntimeInstalled, version = RuntimeVersion },
             blocker = Blocker(), freeGb = FreeGb() is double f ? Math.Round(f, 1) : (double?)null,

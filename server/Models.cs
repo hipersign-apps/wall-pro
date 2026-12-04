@@ -545,6 +545,18 @@ public class Settings
     public int AiNotesDays { get; set; } = 30;
     /// <summary>Recognising people by face (for "who spoke when"): offered, off unless switched on.</summary>
     public bool AiFaces { get; set; }
+    /// <summary>1.6b captions: on by themselves while a meeting runs; the spoken language ("auto" or a code: en, hi,
+    /// ar, zh, yue, es, de, it, fr); shown in English instead; the microphone (DirectShow name, empty = the first);
+    /// on the wall (which wall, size in % of a display's height, at the top, how many lines).</summary>
+    public bool AiCaptionsAuto { get; set; } = true;
+    public string AiLanguage { get; set; } = "auto";
+    public bool AiCaptionsEnglish { get; set; }
+    public string AiMic { get; set; } = "";
+    public bool AiCaptionsOnWall { get; set; } = true;
+    public string AiCaptionWall { get; set; } = "main";
+    public int AiCaptionSize { get; set; } = 5;
+    public bool AiCaptionTop { get; set; }
+    public int AiCaptionLines { get; set; } = 2;
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

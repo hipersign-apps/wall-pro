@@ -457,6 +457,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                     it->x = float(m.value("x", 0.0)); it->y = float(m.value("y", 0.0));
                     it->color = hexColor(m.value("color", std::string("#3e63dd"))); it->at = nowSeconds();
                 }
+            } else if (type == "captions") {               // 1.6: live captions from the meeting-room AI
+                auto& c = g_r.captions;
+                c.lines.clear();
+                if (!m.value("hide", false) && m.contains("lines") && m["lines"].is_array())
+                    for (const json& l : m["lines"]) if (l.is_string() && c.lines.size() < 4) { std::string t = l.get<std::string>(); if (t.size() > 600) t.resize(600); c.lines.push_back(widen(t)); }
+                c.wall = m.value("wall", std::string("main")); c.top = m.value("pos", std::string()) == "top";
+                c.size = float(m.value("size", 5.0)) / 100.f; c.at = nowSeconds();
             } else if (type == "ink") {                    // 0.9: the whole drawing (page change, undo, clear, board)
                 Ink ink;
                 ink.board = m.value("board", false); ink.input = m.value("input", false);

@@ -220,6 +220,7 @@ const IC = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h9"/>',
   camera: '<path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/>',
+  cc: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>',
   room: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
@@ -303,7 +304,7 @@ function render(force) {
   renderTop();
   // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
   if (page === 'draw' && !force && $('drawF')) return;
-  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff]);
+  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff, R.captions]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
   ({ home: pHome, layout: pLayout, draw: pDraw, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
@@ -404,6 +405,7 @@ function pHome(m) {
     <div class="quick">
       ${R.meetingSince ? '' : `<button class="big pri" id="qStart">${ic('play')}Start meeting</button>`}
       ${R.cameraInfo || R.cameraOn ? `<button class="big${R.cameraOn ? ' on' : ''}" id="qCam">${ic('camera')}${R.cameraOn ? 'Camera off' : 'Camera on'}</button>` : ''}
+      ${R.captions ? `<button class="big${R.captions.on ? ' on' : ''}" id="qCc">${ic('cc')}${R.captions.on ? 'Captions off' : 'Captions'}</button>` : ''}
       ${R.screenCount ? `<button class="big" data-scr="1">${ic('power')}Screens on</button><button class="big" data-scr="0">${ic('power')}Screens off</button>` : ''}
       <button class="big${R.mute ? ' on' : ''}" id="qMute">${ic(R.mute ? 'mute' : 'sound')}${R.mute ? 'Sound off' : 'Mute'}</button>
       <button class="big bad" id="qEnd">${ic('end')}<span>End meeting</span></button>
@@ -418,6 +420,7 @@ function pHome(m) {
   $('qMute').onclick = () => setAudio({ mute: !R.mute });
   if ($('qStart')) $('qStart').onclick = () => act(() => api('POST', '/api/room/start'), 'Meeting started');
   if ($('qCam')) $('qCam').onclick = () => act(() => api('POST', '/api/room/camera', { on: !R.cameraOn }), R.cameraOn ? 'Camera off' : 'Camera on');
+  if ($('qCc')) $('qCc').onclick = () => act(() => api('POST', '/api/ai/captions', { on: !R.captions.on }), R.captions.on ? 'Captions off' : 'Captions on');
   $('qEnd').onclick = () => {
     const b = $('qEnd');
     if (Date.now() - endArmed > 4000) { endArmed = Date.now(); b.querySelector('span').textContent = 'Tap again to end'; setTimeout(() => { if (Date.now() - endArmed >= 4000 && b.isConnected) b.querySelector('span').textContent = 'End meeting'; }, 4100); return; }
