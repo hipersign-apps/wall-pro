@@ -58,7 +58,9 @@ try {
   until ($heard -match 'country' -or (Get-Date) -gt $deadline)
   Check ($c.on) 'captions start with the meeting'
   Check ($heard -match 'country') "captions heard the speech: $heard"
-  Start-Sleep -Seconds 25
+  # Notes need about 40 words: let the recording play on (the processor of the build machine is slow).
+  $deadline = (Get-Date).AddMinutes(4)
+  do { Start-Sleep -Seconds 10; $w = (@(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]).words; Write-Host "  transcript: $w words" } until ($w -ge 60 -or (Get-Date) -gt $deadline)
   Invoke-RestMethod -Method Post "$base/api/room/end" -WebSession $s | Out-Null
   $deadline = (Get-Date).AddMinutes(8)
   do { Start-Sleep -Seconds 10; $m = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]; Write-Host "  notes: $($m.notes) ($($m.words) words) $($m.error)" }
