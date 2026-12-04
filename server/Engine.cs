@@ -294,6 +294,8 @@ public class EngineLink : BackgroundService
         var list = new List<object>();
         if (_store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs) list.Add(SrcDef(hs, false));
         if (_store.Settings.RoomMiracast && _store.Sources.FirstOrDefault(x => x.Id == "r-miracast") is Source ms) list.Add(SrcDef(ms, false));
+        // 1.5: operator screens being sent now keep listening off the wall.
+        foreach (var id in Operators.LiveSenders.Keys) if (_store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Sender) is Source os) list.Add(SrcDef(os, false));
         return list;
     }
 

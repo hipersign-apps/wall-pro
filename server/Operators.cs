@@ -62,6 +62,7 @@ public class Operators
             Hide(pc);
             _pcs.TryRemove(pc.Id, out _);
             foreach (var sid in pc.Sends.Values.Distinct()) SetFmt(sid, $"{pc.Machine} disconnected");   // its screens are not live now
+            SyncLive();
             if (pc.Machine.Length > 0) _store.Log(who, "Control", $"Operator PC {pc.Machine} disconnected");
             _store.Touch("operators");
         }
@@ -130,7 +131,7 @@ public class Operators
             case "send":
                 await StartSend(pc, m); break;
             case "sendstop":
-                if (pc.Sends.TryRemove(Clip((string?)m["key"], 200), out var sid)) SetFmt(sid, "Not sending now");
+                if (pc.Sends.TryRemove(Clip((string?)m["key"], 200), out var sid)) { SetFmt(sid, "Not sending now"); SyncLive(); }
                 break;
             case "sendinfo":
                 if (pc.Sends.TryGetValue(Clip((string?)m["key"], 200), out var iid))
@@ -144,6 +145,17 @@ public class Operators
 
     // ---------- 1.5 operator node: an operator PC sends its screen (or part of it) to the wall ----------
     public const int SenderPortBase = 9100, SenderPorts = 64;
+    /// <summary>"Operator PC" sources some PC is sending now: the engine keeps these listening even off the wall,
+    /// so the app connects at once and the Sources page shows the picture.</summary>
+    public static readonly ConcurrentDictionary<string, byte> LiveSenders = new();
+    void SyncLive()
+    {
+        var now = _pcs.Values.SelectMany(p => p.Sends.Values).ToHashSet();
+        var changed = false;
+        foreach (var id in LiveSenders.Keys) if (!now.Contains(id)) changed |= LiveSenders.TryRemove(id, out _);
+        foreach (var id in now) changed |= LiveSenders.TryAdd(id, 0);
+        if (changed) _store.Touch("sources");
+    }
 
     /// <summary>Finds or makes the "Operator PC" source for this PC and what it sends, and tells the app where to send:
     /// the UDP port (SRT, the engine listens there) and the passphrase that encrypts the picture.</summary>
@@ -172,7 +184,7 @@ public class Operators
             var w = Math.Clamp((int?)m["w"] ?? src.Width, 64, 8192); var h = Math.Clamp((int?)m["h"] ?? src.Height, 64, 8192);
             if (w != src.Width || h != src.Height) { src.Width = w; src.Height = h; _store.SaveSource(src); }
         }
-        pc.Sends[key] = src.Id;
+        pc.Sends[key] = src.Id; SyncLive();
         _store.Log(pc.Who!, "Control", $"{pc.Machine} started sending {(label.Length > 0 ? label : key)} to the wall (source \"{src.Name}\")");
         await Send(pc, new { t = "send", key, id = src.Id, name = src.Name, port = int.Parse(src.Addr), pass = Secrets.Unprotect(src.Secret), latency = 120 });
     }

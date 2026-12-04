@@ -522,6 +522,9 @@ try {
   $go = OpRecv 'send'
   if (-not $go) { throw "The controller did not answer the operator's send" }
   Write-Host ("sender source {0} '{1}' on UDP port {2}" -f $go.id, $go.name, $go.port)
+  # The engine starts listening by itself once a PC sends (it is not on the wall yet).
+  for ($i = 0; $i -lt 15; $i++) { $snd = (Invoke-RestMethod "$base/api/state" -WebSession $s).sources | Where-Object { $_.id -eq $go.id }; if ($snd.state -and $snd.state -ne 'idle') { break }; Start-Sleep 1 }
+  Write-Host ("engine before the picture: {0} {1}" -f $snd.state, $snd.fmt)
   $ff = 'dist/operator/ffmpeg.exe'
   if (-not (Test-Path $ff)) { Write-Host "::warning::No screen sender (ffmpeg) in dist/operator; the picture test is skipped" }
   else {
