@@ -84,6 +84,7 @@ Source: "..\dist\operator\HipersignOperator.exe"; DestDir: "{app}\operator"; Fla
 Source: "..\dist\operator\ffmpeg.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 ; 1.5: the Display Node setup that display PCs download from the controller (/app/display-node-setup.exe)
 Source: "..\dist\node\HipersignDisplayNode-Setup.exe"; DestDir: "{app}\node"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\node\HipersignDisplayNode.apk"; DestDir: "{app}\node"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\operator\FFMPEG-LICENSE.txt"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion

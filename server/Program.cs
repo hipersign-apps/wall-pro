@@ -1975,6 +1975,11 @@ app.MapGet("/app/gstreamer-runtime.msi", () =>
     var p = Path.Combine(Updates.AppDir, "node", "gstreamer-runtime.msi");
     return File.Exists(p) ? Results.File(p, "application/octet-stream", "gstreamer-runtime.msi") : Results.NotFound("The video runtime is not kept on this controller; use the full Display Node setup.");
 });
+app.MapGet("/app/display-node.apk", () =>
+{
+    var p = Path.Combine(Updates.AppDir, "node", "HipersignDisplayNode.apk");
+    return File.Exists(p) ? Results.File(p, "application/vnd.android.package-archive", "HipersignDisplayNode.apk") : Results.NotFound("The Android Display Node app is not installed with this controller.");
+});
 app.MapGet("/app/display-node-setup.exe", () =>
 {
     var p = Path.Combine(Updates.AppDir, "node", "HipersignDisplayNode-Setup.exe");

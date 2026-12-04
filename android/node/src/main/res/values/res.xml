@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Hipersign Display Node</string>
+    <color name="accent">#3D6DFF</color>
+    <style name="Theme.Node" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

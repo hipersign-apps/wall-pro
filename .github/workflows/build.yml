@@ -53,13 +53,17 @@ jobs:
           cd android
           ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare.apk
+          cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode.apk   # 1.5: display node player for Android boxes
           ABI_ALL=1 ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare-test.apk
+          cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode-test.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: HipersignShare-apk
-          path: HipersignShare.apk
+          path: |
+            HipersignShare.apk
+            HipersignDisplayNode.apk
 
       - name: Build the control server for the test
         run: dotnet build server/WallPro.Server.csproj -c Release
@@ -89,12 +93,30 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: python3 tools/android-e2e.py HipersignShare-test.apk
 
+      - name: ffmpeg with SRT (plays the wall engine's part in the display node test)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -hide_banner -protocols | grep -w srt
+
+      - name: End-to-end test of the Android display node in the emulator
+        id: e2enode
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 2048M
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/android-node-e2e.py HipersignDisplayNode-test.apk
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-e2e
           path: |
             e2e-*.png
+            e2e-*.log
             e2e-server.log
           if-no-files-found: ignore
 
@@ -250,6 +272,7 @@ jobs:
           if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
           New-Item -ItemType Directory -Force dist/android | Out-Null
           if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }
+          if (Test-Path HipersignShare-apk/HipersignDisplayNode.apk) { New-Item -ItemType Directory -Force dist/node | Out-Null; Copy-Item HipersignShare-apk/HipersignDisplayNode.apk dist/node/ } else { Write-Host "::warning::Android display node app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse
           Get-ChildItem dist/console -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force   # left by the SDK test

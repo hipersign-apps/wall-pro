@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "HipersignShare"
 include(":app")
+include(":node")   // 1.5: Hipersign Display Node for Android boxes

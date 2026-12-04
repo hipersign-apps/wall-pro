@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV home screen banner (320x180 dp). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#0B1220" /></shape></item>
+    <item android:width="64dp" android:height="64dp" android:gravity="center" android:drawable="@drawable/ic_launcher_fg" />
+</layer-list>
