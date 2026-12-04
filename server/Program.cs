@@ -2408,11 +2408,11 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
     w.Monitors = (w.Monitors ?? new()).Select(m => Clean(m, 64)).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToList();
     if (create) { w.Id = Store.NewId("wl"); if (w.Name.Length == 0) w.Name = $"Wall {store.ExtraWalls.Count + 2}"; w.OnWall = null; }
+    else if (string.IsNullOrEmpty(w.Id) || w.Id == "main") { w.Id = "main"; if (w.Name.Length == 0) w.Name = "Main wall"; }
+    else if (store.ExtraWalls.All(x => x.Id != w.Id)) return Results.NotFound();
     // 1.5: a network wall uses display nodes only (none of this PC's outputs); the main wall always has outputs.
     if (w.Id == "main") w.Network = false;
     if (w.Network) { w.Monitors.Clear(); w.Led = false; }
-    else if (string.IsNullOrEmpty(w.Id) || w.Id == "main") { w.Id = "main"; if (w.Name.Length == 0) w.Name = "Main wall"; }
-    else if (store.ExtraWalls.All(x => x.Id != w.Id)) return Results.NotFound();
     if (!a.CanWall(w.Id) && !create) return NoRight("wall");
     // An output belongs to one wall only.
     var taken = store.Walls.Where(x => x.Id != w.Id).SelectMany(x => x.Monitors).ToHashSet(StringComparer.OrdinalIgnoreCase);
