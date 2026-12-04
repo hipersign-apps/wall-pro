@@ -191,6 +191,7 @@ public class AiCaptions : BackgroundService
         {
             try { cts.Cancel(); } catch { }
             try { if (!p.HasExited) p.Kill(true); } catch { }
+            lock (_lock) { _finals.Clear(); _partial = ""; }
             Hide();
             Set(Wanted ? "stopped" : "off", Wanted ? "Captions stopped." : "Captions are off.");
             _log.LogInformation("Captions stopped");
@@ -282,6 +283,8 @@ public class AiCaptions : BackgroundService
 
     string MeetingsDir => Path.Combine(_ai.Root, "meetings");
     public string? CurrentTranscript => _meetingFile;
+    /// <summary>At End meeting: this meeting's transcript, and the next words start a new one.</summary>
+    public string? TakeMeeting() { var f = _meetingFile; _meetingFile = null; return f; }
 
     void Record(string text)
     {

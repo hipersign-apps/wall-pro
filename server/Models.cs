@@ -557,6 +557,13 @@ public class Settings
     public int AiCaptionSize { get; set; } = 5;
     public bool AiCaptionTop { get; set; }
     public int AiCaptionLines { get; set; } = 2;
+    /// <summary>1.6c: notes when a meeting ends (from its captions), emailed to these addresses and the booking's
+    /// organiser, written in English (or in the meeting's own language).</summary>
+    public bool AiNotes { get; set; } = true;
+    public bool AiNotesEmail { get; set; } = true;
+    public string AiNotesTo { get; set; } = "";
+    public bool AiNotesToOrganizer { get; set; } = true;
+    public bool AiNotesEnglish { get; set; } = true;
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

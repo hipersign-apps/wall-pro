@@ -1879,6 +1879,27 @@ function aiWireModels() {
   $$('[data-aistop]').forEach(b => b.onclick = async () => { try { await api('DELETE', `/api/ai/models/${b.dataset.aistop}/download`); loadAi(false); } catch (e) { fail(e); } });
   $$('[data-aidel]').forEach(b => b.onclick = async () => { if (confirm('Remove this model from the PC? You can download it again later.')) { try { await api('DELETE', `/api/ai/models/${b.dataset.aidel}`); loadAi(false); } catch (e) { fail(e); } } });
 }
+const NOTE_ST = { none: 'No notes', waiting: 'Waiting for the text model', writing: 'Writing notes…', done: 'Notes ready', failed: 'Notes failed', short: 'Too short for notes' };
+async function aiMeetings() {
+  let L; try { L = await api('GET', '/api/ai/meetings'); } catch (e) { return; }
+  const box = $('#aiMeet'); if (!box) return;
+  const t = d => d ? new Date(d).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  box.innerHTML = L.length ? `<table><thead><tr><th>Meeting</th><th>Heard</th><th>Notes</th><th></th></tr></thead><tbody>${L.map(m => `<tr data-mid="${esc(m.id)}"><td><b>${esc(m.title || 'Meeting')}</b><br><span class="muted small">${t(m.start)}${m.end ? '–' + new Date(m.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></td>
+    <td class="nowrap">${m.words} words</td><td><span class="pill ${m.notes === 'done' ? '' : m.notes === 'failed' ? 'bad' : m.notes === 'writing' || m.notes === 'waiting' ? 'warn' : 'off'}">${NOTE_ST[m.notes] || m.notes}</span>${m.error && m.notes !== 'done' ? `<br><span class="muted small">${esc(m.error)}</span>` : ''}${m.sentTo ? `<br><span class="muted small">Sent to ${esc(m.sentTo)}</span>` : ''}</td>
+    <td class="acts">${m.notes === 'done' ? '<button class="btn sm" data-mact="view">Notes</button><button class="btn sm" data-mact="send">Email</button>' : ''}<button class="btn sm" data-mact="tr">Transcript</button><button class="btn sm" data-mact="redo">${m.notes === 'done' ? 'Write again' : 'Write notes'}</button><button class="btn sm" data-mact="del">Delete</button></td></tr>`).join('')}</tbody></table>`
+    : '<span class="muted">No meetings yet. With captions on, each meeting\'s words are kept here and its notes written when it ends.</span>';
+  $$('#aiMeet [data-mact]').forEach(b => b.onclick = async () => {
+    const id = b.closest('tr').dataset.mid, a = b.dataset.mact;
+    try {
+      if (a === 'view') { const r = await fetch(`/api/ai/meetings/${id}/notes`); modal('Meeting notes', `<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;font:inherit">${esc(await r.text())}</pre>`); }
+      else if (a === 'tr') exportFile(`/api/ai/meetings/${id}/transcript`);
+      else if (a === 'send') modal('Email the notes', `<label class="f"><span>To (leave empty for the usual people)</span><input type="text" id="mTo" placeholder="${esc(AI.notesTo || 'name@company.com')}"></label>`, async () => { await api('POST', `/api/ai/meetings/${id}/send`, { to: $('#mTo').value }); toast('Notes sent'); aiMeetings(); }, 'Send');
+      else if (a === 'redo') { await api('POST', `/api/ai/meetings/${id}/notes`); toast('Writing the notes…'); setTimeout(aiMeetings, 1500); }
+      else if (a === 'del' && confirm('Delete what was heard in this meeting, and its notes? This cannot be undone.')) { await api('DELETE', `/api/ai/meetings/${id}`); aiMeetings(); }
+    } catch (e) { fail(e); }
+  });
+  if (L.some(m => m.notes === 'writing' || m.notes === 'waiting')) setTimeout(() => { if (U.page === 'room') aiMeetings(); }, 4000);
+}
 function aiDraw() {
   const L = AI.licence, H = AI.hardware, opt = kind => `<option value="">Choose…</option>` + AI.models.filter(m => m.kind === kind).map(m =>
     `<option value="${m.id}"${(kind === 'speech' ? AI.speechModel : AI.textModel) === m.id ? ' selected' : ''}>${esc(m.name)}${m.installed ? '' : ' (download it below)'}${AI.recommended[kind] === m.id ? ' · recommended' : ''}</option>`).join('');
@@ -1900,19 +1921,28 @@ function aiDraw() {
         <label class="f"><span>Text size (% of a screen's height)</span><input type="number" id="aiSize" min="2" max="12" value="${AI.captionSize}"></label>
         <label class="f"><span>Lines</span><select id="aiLines">${[1, 2, 3].map(n => `<option${AI.captionLines === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="f"><span>Place</span><select id="aiTop"><option value="0">Bottom</option><option value="1"${AI.captionTop ? ' selected' : ''}>Top</option></select></label></div>
+      <h4 style="margin:6px 0 0">Meeting notes</h4>
+      <label class="ck"><input type="checkbox" id="aiNotes"${AI.notes ? ' checked' : ''}>When a meeting ends, write notes from its captions: summary, decisions, action items, open questions</label>
+      <label class="ck"><input type="checkbox" id="aiNoteEn"${AI.notesEnglish ? ' checked' : ''}>Write the notes in English (off: in the meeting's own language)</label>
+      <label class="ck"><input type="checkbox" id="aiMail"${AI.notesEmail ? ' checked' : ''}>Email the notes${AI.mailReady ? '' : ' (set up the mail server first: System → Alerts)'}</label>
+      <div class="g2"><label class="f"><span>Send them to (email addresses, separated by commas)</span><input type="text" id="aiTo" value="${esc(AI.notesTo || '')}" placeholder="team@company.com"></label>
+        <label class="ck" style="align-self:end"><input type="checkbox" id="aiOrg"${AI.notesToOrganizer ? ' checked' : ''}>…and to the organiser when the room was booked</label></div>
       ${(D.walls || []).length > 1 ? `<label class="f"><span>Wall</span><select id="aiWall">${D.walls.map(w => `<option value="${esc(w.id)}"${AI.captionWall === w.id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : ''}
       <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" id="aiTest">Test the AI</button><button type="button" class="btn" data-act="aiprev">Show sample captions</button><span class="muted small" id="aiTestR"></span></div>
     </form>
     <div id="aiStat" style="display:grid;gap:6px">${aiStatus()}</div>
+    <h4 style="margin:6px 0 0">Meetings (kept ${AI.notesDays} days)</h4><div class="scroll" id="aiMeet"><span class="muted">Loading…</span></div>
+    <h4 style="margin:6px 0 0">Models</h4>
     <div class="scroll" id="aiModels">${aiModels()}</div>
     <div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="f" style="flex:1;margin:0;min-width:260px"><span>No internet? Copy models from a folder or USB stick (the file names above)</span><input type="text" id="aiDir" placeholder="E:\\WallPro-AI"></label><button class="btn" id="aiImp">Copy models</button></div>
     <div class="row" style="align-items:center;flex-wrap:wrap"><span class="muted">AI pack: ${AI.runtime.installed ? `<b>${esc(AI.runtime.version || '')}</b> installed` : '<b>not installed</b>: add the .wpa file from Hipersign'}</span><span class="sp"></span>
       <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
-  aiWireModels();
+  aiWireModels(); aiMeetings();
   api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
   $('#aiForm').onsubmit = async e => { e.preventDefault();
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      notes: $('#aiNotes').checked, notesEnglish: $('#aiNoteEn').checked, notesEmail: $('#aiMail').checked, notesTo: $('#aiTo').value, notesToOrganizer: $('#aiOrg').checked,
       captionSize: +$('#aiSize').value || 5, captionLines: +$('#aiLines').value || 2, captionTop: $('#aiTop').value === '1', ...($('#aiWall') ? { captionWall: $('#aiWall').value } : {}) }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
   $('#aiTest').onclick = async () => { const r = $('#aiTestR'); r.textContent = 'Testing… (the first answer can take a minute)';
     try { const j = await api('POST', '/api/ai/test'); r.innerHTML = `Speech: ${esc(j.speech)}<br>Text: ${esc(j.text)}`; } catch (err) { r.textContent = err.message; } };

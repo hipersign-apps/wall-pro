@@ -546,6 +546,8 @@ public class Ai : BackgroundService
             captionsAuto = s.AiCaptionsAuto, language = s.AiLanguage, captionsEnglish = s.AiCaptionsEnglish, mic = s.AiMic, captionsOnWall = s.AiCaptionsOnWall,
             captionWall = s.AiCaptionWall, captionSize = s.AiCaptionSize, captionTop = s.AiCaptionTop, captionLines = s.AiCaptionLines,
             captions = AiCaptions.Instance?.View(),
+            notes = s.AiNotes, notesEmail = s.AiNotesEmail, notesTo = s.AiNotesTo, notesToOrganizer = s.AiNotesToOrganizer, notesEnglish = s.AiNotesEnglish,
+            mailReady = !string.IsNullOrWhiteSpace(s.SmtpHost),
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },
             runtime = new { installed = RuntimeInstalled, version = RuntimeVersion },
             blocker = Blocker(), freeGb = FreeGb() is double f ? Math.Round(f, 1) : (double?)null,

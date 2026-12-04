@@ -81,6 +81,8 @@ builder.Services.AddSingleton<Ai>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Ai>());
 builder.Services.AddSingleton<AiCaptions>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiCaptions>());
+builder.Services.AddSingleton<AiNotes>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiNotes>());
 builder.Services.AddSingleton<AirPlay>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Miracast>();
@@ -673,6 +675,16 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     if (b["captionSize"] is JsonValue cs) s.AiCaptionSize = Math.Clamp((int?)cs ?? 5, 2, 12);
     if (b["captionTop"] is JsonValue ct) s.AiCaptionTop = (bool?)ct ?? false;
     if (b["captionLines"] is JsonValue cl) s.AiCaptionLines = Math.Clamp((int?)cl ?? 2, 1, 3);
+    if (b["notes"] is JsonValue nn) s.AiNotes = (bool?)nn ?? true;
+    if (b["notesEmail"] is JsonValue ne) s.AiNotesEmail = (bool?)ne ?? true;
+    if (b["notesTo"] is JsonValue nt)
+    {
+        var list = ((string?)nt ?? "").Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        var badMail = list.FirstOrDefault(x => !System.Net.Mail.MailAddress.TryCreate(x, out _)); if (badMail != null) return Bad($"\"{badMail}\" is not an email address.");
+        s.AiNotesTo = string.Join(", ", list);
+    }
+    if (b["notesToOrganizer"] is JsonValue no) s.AiNotesToOrganizer = (bool?)no ?? true;
+    if (b["notesEnglish"] is JsonValue nen) s.AiNotesEnglish = (bool?)nen ?? true;
     if (b["on"] is JsonValue on)
     {
         var want = (bool?)on ?? false;
@@ -739,6 +751,39 @@ app.MapPost("/api/ai/captions/preview", (HttpContext c) =>
 {
     if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
     app.Services.GetRequiredService<AiCaptions>().Preview(); return Results.Ok();
+});
+// 1.6c meeting notes and transcripts (administrators: they hold what was said in the room).
+var notesSvc = app.Services.GetRequiredService<AiNotes>();
+app.MapGet("/api/ai/meetings", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(notesSvc.List()) : Deny(Who(c)));
+app.MapGet("/api/ai/meetings/{id}/notes", (HttpContext c, string id) =>
+    Who(c) is not { Level: >= 3 } ? Deny(Who(c)) : !AiNotes.ValidId(id) ? Results.NotFound() : notesSvc.NotesText(id) is string t ? Results.Text(t, "text/markdown; charset=utf-8") : Results.NotFound());
+app.MapGet("/api/ai/meetings/{id}/transcript", (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 3 } a) return Deny(Who(c));
+    if (!AiNotes.ValidId(id) || notesSvc.TranscriptText(id) is not string t) return Results.NotFound();
+    store.Log(a, "AI", $"Opened the transcript of meeting {id}");
+    return Results.File(Encoding.UTF8.GetBytes(t), "text/plain; charset=utf-8", $"meeting-{id}.txt");
+});
+app.MapPost("/api/ai/meetings/{id}/notes", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!AiNotes.ValidId(id) || !notesSvc.Exists(id)) return Results.NotFound();
+    if (!ai.TextReady && ai.Blocker() is string why) return Bad(why);
+    notesSvc.Redo(id); store.Log(a, "AI", $"Asked for new notes for meeting {id}"); return Results.Ok();
+});
+app.MapPost("/api/ai/meetings/{id}/send", async (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    var to = ((string?)b["to"] ?? "").Trim();
+    if (await notesSvc.Send(id, to.Length > 0 ? to : null) is string err) return Bad(err);
+    return Results.Ok();
+});
+app.MapDelete("/api/ai/meetings/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    notesSvc.Delete(id); store.Log(a, "AI", $"Deleted the transcript and notes of meeting {id}"); return Results.Ok();
 });
 app.MapPost("/api/ai/test", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await ai.Test()) : Deny(Who(c)));
 app.MapPost("/api/updates/upload", async (HttpContext c) =>
