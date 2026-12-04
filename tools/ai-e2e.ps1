@@ -6,6 +6,8 @@ $ErrorActionPreference = 'Stop'
 $data = "$env:RUNNER_TEMP\aidata"; New-Item -ItemType Directory -Force $data | Out-Null
 $env:WALLPRO_DATA = $data
 $env:WALLPRO_UPDATE_PUBKEY = $PubKey
+# Captions: a recording played in real time stands in for the room microphone.
+$env:WALLPRO_AI_AUDIO = "-re -stream_loop -1 -i `"$((Resolve-Path speech.wav).Path)`""
 $base = 'http://127.0.0.1:8080'
 $fail = @()
 function Check($ok, $what) { if ($ok) { Write-Host "ok    $what" } else { Write-Host "FAIL  $what"; $script:fail += $what } }
@@ -48,6 +50,22 @@ try {
   Write-Host "Test: speech $($t.speech)"; Write-Host "Test: text $($t.text)"
   Check ($t.speech -match 'country') 'the speech model heard the sample'
   Check ($t.text -like 'answered*' -and $t.text.Length -gt 15) 'the text model answered'
+
+  # 1.6b captions during a meeting, 1.6c notes when it ends.
+  Invoke-RestMethod -Method Post "$base/api/room/start" -WebSession $s | Out-Null
+  $heard = ''; $deadline = (Get-Date).AddSeconds(90)
+  do { Start-Sleep -Seconds 3; $c = Invoke-RestMethod "$base/api/ai/captions" -WebSession $s; if ($c.lines) { $heard = $c.lines -join ' ' }; Write-Host "  captions: $($c.state) $($heard)" }
+  until ($heard -match 'country' -or (Get-Date) -gt $deadline)
+  Check ($c.on) 'captions start with the meeting'
+  Check ($heard -match 'country') "captions heard the speech: $heard"
+  Start-Sleep -Seconds 25
+  Invoke-RestMethod -Method Post "$base/api/room/end" -WebSession $s | Out-Null
+  $deadline = (Get-Date).AddMinutes(8)
+  do { Start-Sleep -Seconds 10; $m = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]; Write-Host "  notes: $($m.notes) ($($m.words) words) $($m.error)" }
+  until ($m.notes -in 'done', 'failed', 'short' -or (Get-Date) -gt $deadline)
+  Check ($m.notes -eq 'done') "meeting notes written ($($m.notes) $($m.error))"
+  if ($m.notes -eq 'done') { $n = Invoke-RestMethod "$base/api/ai/meetings/$($m.id)/notes" -WebSession $s; Write-Host $n; Check ($n -match '## Summary' -and $n -match '## Action items') 'the notes have their sections' }
+  Check ((Invoke-RestMethod "$base/api/ai/captions" -WebSession $s).on -eq $false) 'captions stop when the meeting ends'
 
   Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
   $deadline = (Get-Date).AddMinutes(3)
