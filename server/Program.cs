@@ -77,6 +77,8 @@ builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
 builder.Services.AddSingleton<ScreenControl>();
 if (!recovery) builder.Services.AddHostedService<RoomTicker>();
+builder.Services.AddSingleton<Ai>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Ai>());
 builder.Services.AddSingleton<AirPlay>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Miracast>();
@@ -526,6 +528,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
     var k = store.Settings.LicenceKey is { Length: > 0 } t ? Licence.Parse(t, out _) : null;
     return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
+        ai = licence.Ai(),
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
 // 1.4 online activation: with the code Hipersign sent; the key comes back from the licence server.
@@ -647,6 +650,69 @@ app.MapPost("/api/updates/helper/start", (HttpContext c) =>
     store.Log(a, "System", "Started the Wall Pro helper service");
     return Results.Ok();
 });
+// ---------- 1.6 meeting-room AI ----------
+var ai = app.Services.GetRequiredService<Ai>(); Ai.Instance = ai;
+app.MapGet("/api/ai", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(ai.View()) : Deny(Who(c)));
+app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var s = store.Settings; var was = s.AiOn;
+    if (b["speechModel"] is JsonValue sm) { var v = (string?)sm ?? ""; if (v != "" && Ai.Find(v) is not { Kind: "speech" }) return Bad("Unknown speech model."); s.AiSpeechModel = v; }
+    if (b["textModel"] is JsonValue tm) { var v = (string?)tm ?? ""; if (v != "" && Ai.Find(v) is not { Kind: "text" }) return Bad("Unknown text model."); s.AiTextModel = v; }
+    if (b["gpu"] is JsonValue g) s.AiGpu = (bool?)g ?? true;
+    if (b["notesDays"] is JsonValue nd) s.AiNotesDays = Math.Clamp((int?)nd ?? 30, 1, 365);
+    if (b["faces"] is JsonValue fc) s.AiFaces = (bool?)fc ?? false;
+    if (b["on"] is JsonValue on)
+    {
+        var want = (bool?)on ?? false;
+        if (want && licence.Ai() is { Allowed: false } li) return Bad(li.Message);
+        s.AiOn = want;
+    }
+    store.SaveSettings(s); ai.Kick();
+    store.Log(a, "AI", s.AiOn != was ? (s.AiOn ? $"Meeting-room AI switched on ({s.AiSpeechModel}, {s.AiTextModel})" : "Meeting-room AI switched off")
+        : $"AI settings changed ({s.AiSpeechModel}, {s.AiTextModel}, {(s.AiGpu ? "graphics" : "processor only")}, notes kept {s.AiNotesDays} days, faces {(s.AiFaces ? "on" : "off")})");
+    return Results.Ok(ai.View());
+});
+app.MapPost("/api/ai/models/{id}/download", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (ai.StartDownload(id) is string err) return Bad(err);
+    store.Log(a, "AI", $"Downloading the AI model {id}"); return Results.Ok();
+});
+app.MapDelete("/api/ai/models/{id}/download", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    ai.CancelDownload(id); return Results.Ok();
+});
+app.MapDelete("/api/ai/models/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (ai.DeleteModel(id) is string err) return Bad(err);
+    store.Log(a, "AI", $"Removed the AI model {id}"); return Results.Ok();
+});
+app.MapPost("/api/ai/import", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var (copied, problems) = await ai.Import(((string?)b["folder"] ?? "").Trim());
+    return Results.Ok(new { copied, problems });
+});
+app.MapPost("/api/ai/pack", async (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!c.Request.HasFormContentType) return Bad("Send the .wpa file as a form upload.");
+    var f = (await c.Request.ReadFormAsync()).Files.FirstOrDefault();
+    if (f == null || !f.FileName.EndsWith(".wpa", StringComparison.OrdinalIgnoreCase)) return Bad("Choose a Wall Pro AI pack (.wpa).");
+    var tmp = Path.Combine(store.DataDir, "ai", "upload.wpa");
+    Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
+    await using (var o = File.Create(tmp)) await f.CopyToAsync(o);
+    try
+    {
+        if (ai.InstallPack(tmp, out var ver) is string err) { store.Log(a, "AI", $"Refused AI pack {f.FileName}: {err}", "Warning"); return Bad(err); }
+        store.Log(a, "AI", $"Installed AI pack {ver}"); return Results.Ok(new { version = ver });
+    }
+    finally { try { File.Delete(tmp); } catch { } }
+});
+app.MapPost("/api/ai/test", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await ai.Test()) : Deny(Who(c)));
 app.MapPost("/api/updates/upload", async (HttpContext c) =>
 {
     var a = Who(c); if (a == null || a.Level < 3) return Deny(a);

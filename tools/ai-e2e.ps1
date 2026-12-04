@@ -1,0 +1,65 @@
+# 1.6 meeting-room AI, end to end on the GitHub Windows build machine (no graphics: the processor does the work).
+# Starts the real server, installs a test-signed AI pack, downloads the two smallest models through the server,
+# switches the AI on, runs "Test the AI", stops a program to see it come back, and switches the AI off.
+param([Parameter(Mandatory)] [string]$Pack, [Parameter(Mandatory)] [string]$PubKey)
+$ErrorActionPreference = 'Stop'
+$data = "$env:RUNNER_TEMP\aidata"; New-Item -ItemType Directory -Force $data | Out-Null
+$env:WALLPRO_DATA = $data
+$env:WALLPRO_UPDATE_PUBKEY = $PubKey
+$base = 'http://127.0.0.1:8080'
+$fail = @()
+function Check($ok, $what) { if ($ok) { Write-Host "ok    $what" } else { Write-Host "FAIL  $what"; $script:fail += $what } }
+
+$srv = Start-Process dist/server/WallPro.Server.exe -WorkingDirectory dist/server -PassThru -RedirectStandardOutput "$data\server.log" -RedirectStandardError "$data\server-err.log"
+Start-Sleep -Seconds 15
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}' -WebSession $s | Out-Null
+function Ai { Invoke-RestMethod "$base/api/ai" -WebSession $s }
+function Put($b) { Invoke-RestMethod -Method Put "$base/api/ai" -ContentType 'application/json' -Body ($b | ConvertTo-Json) -WebSession $s }
+
+try {
+  $a = Ai
+  Write-Host "Hardware: $($a.hardware.graphics) ($($a.hardware.kind)), $($a.hardware.memGb) GB, tier $($a.hardware.tier): $($a.hardware.advice)"
+  Check (-not $a.runtime.installed) 'no AI pack at first'
+
+  $r = Invoke-RestMethod -Method Post "$base/api/ai/pack" -Form @{ file = Get-Item $Pack } -WebSession $s
+  Check ($r.version -like '1.6.0-test*') "AI pack installed ($($r.version))"
+  Check ((Ai).runtime.installed) 'AI pack shows as installed'
+
+  foreach ($m in 'speech-base', 'text-small') { Invoke-RestMethod -Method Post "$base/api/ai/models/$m/download" -WebSession $s | Out-Null }
+  $deadline = (Get-Date).AddMinutes(20)
+  do {
+    Start-Sleep -Seconds 10; $a = Ai
+    $want = $a.models | Where-Object { $_.id -in 'speech-base', 'text-small' }
+    $want | ForEach-Object { if ($_.download) { Write-Host "  $($_.id): $($_.download.state) $([math]::Round(100 * $_.download.done / $_.download.total))% $($_.download.error)" } }
+  } until (($want | Where-Object { -not $_.installed }).Count -eq 0 -or (Get-Date) -gt $deadline -or ($want | Where-Object { $_.download.state -eq 'error' }))
+  Check (($want | Where-Object { -not $_.installed }).Count -eq 0) 'both models downloaded and checked'
+
+  Put @{ on = $true; speechModel = 'speech-base'; textModel = 'text-small' } | Out-Null
+  $deadline = (Get-Date).AddMinutes(5)
+  do { Start-Sleep -Seconds 5; $a = Ai; Write-Host "  speech: $($a.speech.state) $($a.speech.detail) | text: $($a.text.state) $($a.text.detail)" }
+  until (($a.speech.state -eq 'running' -and $a.text.state -eq 'running') -or (Get-Date) -gt $deadline)
+  Check ($a.speech.state -eq 'running') "speech program running: $($a.speech.detail)"
+  Check ($a.text.state -eq 'running') "text program running: $($a.text.detail)"
+  if ($a.speech.state -ne 'running') { $a.speech.recent | ForEach-Object { Write-Host "    whisper: $_" } }
+  if ($a.text.state -ne 'running') { $a.text.recent | ForEach-Object { Write-Host "    llama: $_" } }
+
+  $t = Invoke-RestMethod -Method Post "$base/api/ai/test" -WebSession $s -TimeoutSec 600
+  Write-Host "Test: speech $($t.speech)"; Write-Host "Test: text $($t.text)"
+  Check ($t.speech -match 'country') 'the speech model heard the sample'
+  Check ($t.text -like 'answered*' -and $t.text.Length -gt 15) 'the text model answered'
+
+  Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
+  $deadline = (Get-Date).AddMinutes(3)
+  do { Start-Sleep -Seconds 5; $a = Ai } until ($a.text.state -eq 'running' -or (Get-Date) -gt $deadline)
+  Check ($a.text.state -eq 'running') 'the text program came back after it was stopped'
+
+  Put @{ on = $false } | Out-Null
+  Start-Sleep -Seconds 5
+  Check (-not (Get-Process whisper-server, llama-server -ErrorAction SilentlyContinue)) 'switching the AI off stops both programs'
+}
+catch { Check $false "error: $_" }
+finally { Stop-Process $srv -Force -ErrorAction SilentlyContinue; Get-Process whisper-server, llama-server -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+if ($fail.Count) { Write-Host "`n$($fail.Count) AI check(s) failed"; exit 1 }
+Write-Host "`nAll AI checks passed"

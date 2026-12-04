@@ -15,6 +15,10 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [PDF.js](https://mozilla.github.io/pdf.js/) 4.10 (pdfjs-dist) | Showing PDF documents on the wall (`console/vendor/pdfjs`) | Apache 2.0 |
 | [UxPlay](https://github.com/FDH2/UxPlay) 1.74 | AirPlay receiver (`airplay\uxplay.exe`). A **separate program** that Wall Pro starts and talks to over its standard input and output; not linked into Wall Pro. Built with a small patch (`airplay/uxplay-wallpro.patch`) that reports connections and asks Wall Pro to approve devices. | **GPL 3.0**. Complete corresponding source, the patch and the build script are installed in `airplay\source`. |
 | GStreamer, GLib, OpenSSL, libplist, FFmpeg (MSYS2 builds) | Runtime of the AirPlay receiver, in `airplay\` only | LGPL 2.1+ (GStreamer, GLib, libplist), LGPL or GPL as built by MSYS2 (FFmpeg), Apache 2.0 (OpenSSL); sources at https://packages.msys2.org |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5 and [llama.cpp](https://github.com/ggml-org/llama.cpp) b12939, with ggml | Meeting-room AI (1.6): separate programs in the AI pack (`whisper-server`, `llama-server`), installed in the data folder | MIT |
+| [Whisper](https://github.com/openai/whisper) models (ggml format) | Speech to text, downloaded by the administrator | MIT |
+| [Qwen](https://huggingface.co/Qwen) 3.5 and 3.6 models (GGUF by Unsloth) | Meeting notes, downloaded by the administrator | Apache 2.0 |
+| jfk.wav (whisper.cpp sample, a 1961 speech) | "Test the AI" | Public domain |
 | [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
 
 The source of GStreamer, including any version shipped with this installer, is available from

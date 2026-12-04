@@ -1,0 +1,104 @@
+name: Build AI pack
+
+# 1.6 meeting-room AI: builds the programs of the AI pack for Windows and tests them with the real server.
+#   whisper/  whisper.cpp's whisper-server, built here with Vulkan (whisper.cpp publishes no Windows Vulkan build)
+#   llama/    llama.cpp's official Windows Vulkan build (llama-server and the ggml libraries it needs)
+#   samples/  jfk.wav from whisper.cpp (public domain), used by "Test the AI"
+# The artifact is unsigned; Hipersign signs it into a .wpa with tools/make-update.py --ai-pack and the update key.
+# It runs only when the AI code changes (a Windows build of whisper.cpp takes a while).
+
+on:
+  push:
+    branches: [main]
+    paths: ['server/Ai.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
+  workflow_dispatch:
+
+concurrency:
+  group: ai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WHISPER_TAG: v1.9.5
+  LLAMA_TAG: b12939
+  LLAMA_SHA256: c12b1deb323c3ec7158d6c16184fcd701b7da2ec5ad1c7d929c50931d3c14edf
+  VULKAN_VERSION: 1.4.357.0
+
+jobs:
+  ai:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the whisper.cpp build
+        id: wcache
+        uses: actions/cache@v4
+        with:
+          path: ai-runtime/whisper
+          key: whisper-${{ env.WHISPER_TAG }}-vulkan-${{ env.VULKAN_VERSION }}-v1
+
+      - name: Install the Vulkan SDK
+        if: steps.wcache.outputs.cache-hit != 'true'
+        run: |
+          curl.exe -sSL -o $env:RUNNER_TEMP/VulkanSDK-Installer.exe "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkansdk-windows-X64-${env:VULKAN_VERSION}.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
+
+      - name: Build whisper.cpp with Vulkan
+        if: steps.wcache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch $env:WHISPER_TAG https://github.com/ggml-org/whisper.cpp $env:RUNNER_TEMP/whisper.cpp
+          cd $env:RUNNER_TEMP/whisper.cpp
+          # Backends as separate DLLs: with no Vulkan driver the server still runs on the processor.
+          cmake -B build -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF -DBUILD_SHARED_LIBS=ON
+          cmake --build build --config Release -j 4 --target whisper-server ggml-vulkan ggml-cpu
+          $out = "$env:GITHUB_WORKSPACE\ai-runtime\whisper"; New-Item -ItemType Directory -Force $out | Out-Null
+          Get-ChildItem build/bin/Release -Include *.exe,*.dll -Recurse | Where-Object { $_.Name -match '^(whisper-server\.exe|.*\.dll)$' } | Copy-Item -Destination $out
+          Copy-Item LICENSE "$out\LICENSE-whisper.cpp.txt"
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Add llama.cpp's Vulkan build
+        run: |
+          $zip = "$env:RUNNER_TEMP\llama.zip"
+          curl.exe -sSL -o $zip "https://github.com/ggml-org/llama.cpp/releases/download/$env:LLAMA_TAG/llama-$env:LLAMA_TAG-bin-win-vulkan-x64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $env:LLAMA_SHA256) { throw "llama.cpp download does not match its SHA-256" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\llama"
+          $out = "ai-runtime\llama"; New-Item -ItemType Directory -Force $out | Out-Null
+          # Only what llama-server needs.
+          Get-ChildItem "$env:RUNNER_TEMP\llama" | Where-Object { $_.Name -match '^(llama-server\.exe|llama-server-impl\.dll|llama-common\.dll|llama\.dll|mtmd\.dll|ggml.*\.dll|libomp\.dll|LICENSE.*)$' } | Copy-Item -Destination $out
+          New-Item -ItemType Directory -Force ai-runtime\samples | Out-Null
+          curl.exe -sSL -o ai-runtime\samples\jfk.wav "https://raw.githubusercontent.com/ggml-org/whisper.cpp/$env:WHISPER_TAG/samples/jfk.wav"
+          Get-ChildItem ai-runtime -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "AI pack: $($_.Count) files, $([math]::Round($_.Sum / 1MB)) MB" }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build the server
+        run: dotnet publish server/WallPro.Server.csproj -c Release -r win-x64 --self-contained true -o dist/server
+
+      - name: Test the AI pack with the server
+        id: e2e
+        continue-on-error: true
+        run: |
+          pip install --quiet cryptography
+          python -c "from cryptography.hazmat.primitives.asymmetric import ec; from cryptography.hazmat.primitives import serialization as s; import base64; k=ec.generate_private_key(ec.SECP256R1()); open('test-update.pem','wb').write(k.private_bytes(s.Encoding.PEM,s.PrivateFormat.PKCS8,s.NoEncryption())); open('test-update.pub','w').write(base64.b64encode(k.public_key().public_bytes(s.Encoding.DER,s.PublicFormat.SubjectPublicKeyInfo)).decode())"
+          python tools/make-update.py --ai-pack ai-runtime --version "1.6.0-test.$env:GITHUB_RUN_NUMBER" --out test.wpa --key test-update.pem
+          ./tools/ai-e2e.ps1 -Pack test.wpa -PubKey (Get-Content test-update.pub)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignWallPro-AI-runtime
+          path: ai-runtime
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-e2e-log
+          path: ${{ runner.temp }}/aidata/*.log
+          if-no-files-found: ignore
+
+      - name: Fail if the AI test failed
+        if: steps.e2e.outcome == 'failure'
+        run: exit 1

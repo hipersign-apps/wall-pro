@@ -535,6 +535,16 @@ public class Settings
     public bool CalAutoStart { get; set; } = true;
     public bool CalAutoEnd { get; set; } = true;
     /// <summary>0.9 bring your own meeting: lend the room's camera, microphone and speakers to a laptop.</summary>
+    /// <summary>1.6 meeting-room AI: off until an administrator switches it on (and the licence has the AI add-on).</summary>
+    public bool AiOn { get; set; }
+    public string AiSpeechModel { get; set; } = "";
+    public string AiTextModel { get; set; } = "";
+    /// <summary>Use the graphics (Vulkan); off = the processor only.</summary>
+    public bool AiGpu { get; set; } = true;
+    /// <summary>Days meeting transcripts and notes are kept (1 to 365).</summary>
+    public int AiNotesDays { get; set; } = 30;
+    /// <summary>Recognising people by face (for "who spoke when"): offered, off unless switched on.</summary>
+    public bool AiFaces { get; set; }
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

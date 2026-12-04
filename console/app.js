@@ -1828,16 +1828,80 @@ async function renderRoom(v) {
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
   <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
+  ${can(3) ? '<div class="panel card" id="aiCard"><h3>Meeting-room AI</h3><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
   <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
   <div class="panel card" id="sgCard"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || [];
   renderCal(R.booking); wireByom(R.byom, ed); renderSg(R.signage, ed);
+  if (can(3)) loadAi(true);
   if (ed) {
     loadPanels();
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
   const f = $('#roomf'); if (f && ed) f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/room', { touchInk: $('#rTi').checked,  name: $('#rN').value, message: $('#rM').value, wifi: $('#rW').value, camera: $('#rC').value, auto: $('#rA').checked, hdmi: $('#rH').value, approve: $('#rP').checked, screens: $('#rS').checked, sleepMin: +$('#rZ').value || 0, ...(R.airplayInstalled ? { airplay: $('#rAp').checked, airplayCode: $('#rApC').checked } : {}), miracast: $('#rMc').checked }); toast('Room settings saved'); } catch (err) { fail(err); } };
+}
+
+// ---------- 1.6 meeting-room AI ----------
+let AI = null, aiTimer = 0;
+const aiSize = n => n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' GB' : Math.round(n / 1e6) + ' MB';
+const AI_PILL = { running: '', starting: 'warn', error: 'bad', stopped: 'off' };
+async function loadAi(full) {
+  clearTimeout(aiTimer);
+  try { AI = await api('GET', '/api/ai'); } catch (e) { if ($('#aiBody')) $('#aiBody').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  if (U.page !== 'room' || !$('#aiBody')) return;
+  if (full || !$('#aiForm')) aiDraw(); else { $('#aiStat').innerHTML = aiStatus(); $('#aiModels').innerHTML = aiModels(); aiWireModels(); }
+  const busy = AI.models.some(m => m.download && ['downloading', 'checking'].includes(m.download.state)) || [AI.speech, AI.text].some(p => p.state === 'starting' || p.state === 'error');
+  aiTimer = setTimeout(() => loadAi(false), busy ? 2000 : 10000);
+}
+function aiStatus() {
+  const p = (lbl, x) => `<div class="row" style="gap:8px;align-items:baseline"><span class="pill ${AI_PILL[x.state] ?? 'off'}">${lbl}</span><span class="muted small">${esc(x.detail || x.state)}</span></div>`;
+  return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text);
+}
+function aiModels() {
+  return `<table><thead><tr><th>Model</th><th>Size</th><th>Use</th><th>Status</th><th></th></tr></thead><tbody>${AI.models.map(m => {
+    const d = m.download, act = d && ['downloading', 'checking'].includes(d.state);
+    const rec = AI.recommended[m.kind] === m.id ? ' <span class="pill">Recommended for this PC</span>' : '';
+    const st = m.installed ? '<span class="pill">On this PC</span>' : act ? (d.state === 'checking' ? 'Checking the file…' : `Downloading ${Math.floor(100 * d.done / d.total)}% (${aiSize(d.done)} of ${aiSize(d.total)})`) + (d.error ? `<br><span class="muted small">${esc(d.error)}</span>` : '')
+      : d && d.state === 'error' ? `<span class="pill bad">Failed</span> <span class="muted small">${esc(d.error || '')}</span>` : m.partial ? `<span class="muted">${aiSize(m.partial)} downloaded</span>` : '<span class="muted">Not downloaded</span>';
+    const btn = m.installed ? `<button class="btn sm" data-aidel="${m.id}">Remove</button>` : act ? `<button class="btn sm" data-aistop="${m.id}">Stop</button>` : `<button class="btn sm" data-aidl="${m.id}">${m.partial ? 'Resume' : 'Download'}</button>`;
+    return `<tr><td><b>${esc(m.name)}</b>${rec}<br><span class="muted small">${m.kind === 'speech' ? 'Speech' : 'Text'} · ${esc(m.licence)} licence</span></td><td class="nowrap">${aiSize(m.size)}</td><td class="small">${esc(m.note)}</td><td>${st}</td><td class="acts">${btn}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function aiWireModels() {
+  $$('[data-aidl]').forEach(b => b.onclick = async () => { try { await api('POST', `/api/ai/models/${b.dataset.aidl}/download`); loadAi(false); } catch (e) { fail(e); } });
+  $$('[data-aistop]').forEach(b => b.onclick = async () => { try { await api('DELETE', `/api/ai/models/${b.dataset.aistop}/download`); loadAi(false); } catch (e) { fail(e); } });
+  $$('[data-aidel]').forEach(b => b.onclick = async () => { if (confirm('Remove this model from the PC? You can download it again later.')) { try { await api('DELETE', `/api/ai/models/${b.dataset.aidel}`); loadAi(false); } catch (e) { fail(e); } } });
+}
+function aiDraw() {
+  const L = AI.licence, H = AI.hardware, opt = kind => `<option value="">Choose…</option>` + AI.models.filter(m => m.kind === kind).map(m =>
+    `<option value="${m.id}"${(kind === 'speech' ? AI.speechModel : AI.textModel) === m.id ? ' selected' : ''}>${esc(m.name)}${m.installed ? '' : ' (download it below)'}${AI.recommended[kind] === m.id ? ' · recommended' : ''}</option>`).join('');
+  $('#aiBody').innerHTML = `<p class="muted" style="margin:0">Live captions on the wall and meeting notes (summary, decisions, action items), worked out on this PC. Sound and text never leave it. English, Hindi, Arabic, Chinese (Mandarin and Cantonese), Spanish, German, Italian and French.</p>
+    <div class="note${L.allowed ? '' : ' warn'}">${esc(L.message)}</div>
+    <div class="muted small">This PC: graphics <b>${esc(H.graphics)}</b>${H.kind === 'card' ? ` (${H.gpuMemGb} GB of its own)` : H.kind === 'built-in' ? ' (built in, uses the PC\'s memory)' : ''}, memory <b>${H.memGb} GB</b>${AI.freeGb != null ? `, ${AI.freeGb} GB free on the data drive` : ''}. ${esc(H.advice)}</div>
+    <form id="aiForm" style="display:grid;gap:10px">
+      <label class="ck"><input type="checkbox" id="aiOn"${AI.on ? ' checked' : ''}${L.allowed || AI.on ? '' : ' disabled'}>Switch the meeting-room AI on</label>
+      <div class="g2"><label class="f"><span>Speech model (captions)</span><select id="aiSp">${opt('speech')}</select></label><label class="f"><span>Text model (meeting notes)</span><select id="aiTx">${opt('text')}</select></label></div>
+      <div class="g2"><label class="f"><span>Keep transcripts and notes for this many days</span><input type="number" id="aiDays" min="1" max="365" value="${AI.notesDays}"></label>
+        <label class="ck" style="align-self:end"><input type="checkbox" id="aiGpu"${AI.gpu ? ' checked' : ''}>Use the graphics (switch off to use only the processor)</label></div>
+      <label class="ck"><input type="checkbox" id="aiFace"${AI.faces ? ' checked' : ''}>Recognise people by face to name speakers (off by default; tell people in the room before switching it on)</label>
+      <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" id="aiTest">Test the AI</button><span class="muted small" id="aiTestR"></span></div>
+    </form>
+    <div id="aiStat" style="display:grid;gap:6px">${aiStatus()}</div>
+    <div class="scroll" id="aiModels">${aiModels()}</div>
+    <div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="f" style="flex:1;margin:0;min-width:260px"><span>No internet? Copy models from a folder or USB stick (the file names above)</span><input type="text" id="aiDir" placeholder="E:\\WallPro-AI"></label><button class="btn" id="aiImp">Copy models</button></div>
+    <div class="row" style="align-items:center;flex-wrap:wrap"><span class="muted">AI pack: ${AI.runtime.installed ? `<b>${esc(AI.runtime.version || '')}</b> installed` : '<b>not installed</b>: add the .wpa file from Hipersign'}</span><span class="sp"></span>
+      <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
+  aiWireModels();
+  $('#aiForm').onsubmit = async e => { e.preventDefault();
+    try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
+  $('#aiTest').onclick = async () => { const r = $('#aiTestR'); r.textContent = 'Testing… (the first answer can take a minute)';
+    try { const j = await api('POST', '/api/ai/test'); r.innerHTML = `Speech: ${esc(j.speech)}<br>Text: ${esc(j.text)}`; } catch (err) { r.textContent = err.message; } };
+  $('#aiImp').onclick = async () => { const b = $('#aiImp'); b.disabled = true; b.textContent = 'Copying and checking…';
+    try { const j = await api('POST', '/api/ai/import', { folder: $('#aiDir').value }); toast(j.copied.length ? 'Copied: ' + j.copied.join(', ') : 'Nothing copied', j.copied.length ? '' : 'bad'); if (j.problems.length) fail(new Error(j.problems.join(' '))); }
+    catch (err) { fail(err); } finally { b.disabled = false; b.textContent = 'Copy models'; loadAi(true); } };
+  $('#aiPack').onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('file', f);
+    try { const j = await uploadWithProgress('/api/ai/pack', fd, $('#aiProg'), `Installing ${f.name}`); toast(`AI pack ${j.version} installed`); } catch (err) { fail(err); } finally { $('#aiProg').innerHTML = ''; loadAi(true); } };
 }
 
 // ---------- 1.0 idle screen (signage) ----------

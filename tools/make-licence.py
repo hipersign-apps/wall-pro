@@ -5,6 +5,7 @@ Make a key for one customer PC:
   python make-licence.py --key hipersign-licence-private.pem --customer "Acme Control Room" \
       --machine ABCDE-FGHIJ-KLMNO-PQRST --edition controller --tier pro --displays 16
   add --expires 2027-12-31 for a time-limited licence; leave it out for a permanent one.
+  add --ai 2027-12-31 for the yearly meeting-room AI add-on (its last day).
 
 Check a key:
   python make-licence.py --check "HWP1...."
@@ -31,10 +32,12 @@ def make(a):
     if machine != "*" and not re.fullmatch(r"[A-Z0-9]{5}(-[A-Z0-9]{5}){3}", machine):
         sys.exit("The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST (or * for any PC).")
     if a.expires: datetime.date.fromisoformat(a.expires)
+    if a.ai: datetime.date.fromisoformat(a.ai)
     body = {"id": "L-" + uuid.uuid4().hex[:10].upper(), "customer": a.customer, "edition": a.edition, "tier": a.tier,
             "displays": a.displays, "expires": a.expires, "machine": machine,
             "issued": datetime.date.today().isoformat()}
     if a.brand: body["brand"] = a.brand
+    if a.ai: body["ai"] = a.ai
     data = json.dumps(body, separators=(",", ":")).encode()
     r, s = decode_dss_signature(priv.sign(data, ec.ECDSA(hashes.SHA256())))
     sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")   # IEEE P1363, as .NET expects
@@ -58,6 +61,7 @@ ap.add_argument("--tier", choices=["standard", "pro"], default="pro",
 ap.add_argument("--brand", help="white-label partner id (its branding package is used on this PC)")
 ap.add_argument("--displays", type=int, default=0, help="most displays allowed (0 = any)")
 ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent)")
+ap.add_argument("--ai", help="last day of the yearly meeting-room AI add-on, yyyy-mm-dd")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")
 a = ap.parse_args()
 if a.check: check(a.check)

@@ -25,7 +25,7 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -60,6 +60,25 @@ public class Licence
         var i = Current(); if (i.Pro) return null;
         var name = ProFeatures.FirstOrDefault(f => f.Id == feature).Name ?? feature;
         return $"{name} is in the Pro tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).";
+    }
+
+    /// <summary>1.6: the meeting-room AI is a yearly add-on. A key carries "ai": the add-on's last day.
+    /// During the trial the AI may be tried; a key without "ai" leaves it off; an ended add-on stops it.</summary>
+    public record AiInfo(bool Allowed, string State, string Message, string? Until, int? DaysLeft);
+    public AiInfo Ai()
+    {
+        var st = Current();
+        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
+        if (key == null)
+            return st.State == "trial" ? new AiInfo(true, "trial", "The AI can be tried during the trial. Afterwards it needs the yearly AI add-on.", null, st.DaysLeft)
+                                       : new AiInfo(false, "none", "The meeting-room AI needs the yearly AI add-on on this PC's licence. Ask Hipersign.", null, null);
+        if (st.State is "wrong-machine" or "expired") return new AiInfo(false, "none", "The AI needs a valid licence for this PC.", null, null);
+        if (key.Ai == null || !DateTime.TryParse(key.Ai, out var until))
+            return new AiInfo(false, "none", "This licence has no AI add-on. Ask Hipersign to add the yearly meeting-room AI.", null, null);
+        var days = (int)Math.Ceiling((until.Date.AddDays(1) - DateTime.Now).TotalDays);
+        return days > 0
+            ? new AiInfo(true, "active", $"AI add-on until {until:d MMM yyyy}.", key.Ai, days)
+            : new AiInfo(false, "expired", $"The AI add-on ended on {until:d MMM yyyy}. Ask Hipersign to renew it; the rest of Wall Pro keeps working.", key.Ai, 0);
     }
 
     readonly Store _store;
@@ -113,7 +132,8 @@ public class Licence
                 r.TryGetProperty("displays", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : 0,
                 S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null,
                 S("tier") == "standard" ? "standard" : "pro",   // keys made before 1.4 have no tier: they keep everything
-                r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null);
+                r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null,
+                S("ai") is { Length: > 0 } ai ? ai : null);
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }

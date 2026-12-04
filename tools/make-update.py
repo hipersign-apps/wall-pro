@@ -14,6 +14,11 @@ manifest, before it installs anything. Build:
   python make-update.py --dist dist --version 0.9.82 --manifest-only   # writes dist/manifest.json (+ .sig with --key)
   python make-update.py --sign HipersignWallPro-0.9.82.wpu --key hipersign-update-private.pem   # sign a built package
 
+1.6 AI pack (.wpa): the meeting-room AI's programs (whisper/, llama/, samples/), installed from the Meeting room
+page into the data folder. Same format, product "Hipersign Wall Pro AI", every file of the folder:
+
+  python make-update.py --ai-pack ai-runtime --version 1.6.0 --out HipersignWallPro-AI-1.6.0.wpa --key hipersign-update-private.pem
+
 Never put the private key in the repository or on a customer PC.
 """
 import argparse, base64, datetime, hashlib, io, json, os, sys, zipfile
@@ -59,8 +64,8 @@ def sign(data, keyfile):
     return base64.b64encode(r.to_bytes(32, "big") + s.to_bytes(32, "big")).decode()
 
 
-def manifest_bytes(files, version):
-    m = {"product": "Hipersign Wall Pro", "version": version,
+def manifest_bytes(files, version, product="Hipersign Wall Pro"):
+    m = {"product": product, "version": version,
          "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
          "files": [{"path": p, "sha256": sha256(f), "size": os.path.getsize(f)} for f, p in files]}
     return json.dumps(m, indent=1).encode()
@@ -70,7 +75,27 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dist"); ap.add_argument("--version"); ap.add_argument("--out"); ap.add_argument("--key")
     ap.add_argument("--manifest-only", action="store_true"); ap.add_argument("--sign", metavar="PACKAGE")
+    ap.add_argument("--ai-pack", metavar="DIR", help="make an AI pack (.wpa) of every file in DIR")
     a = ap.parse_args()
+
+    if a.ai_pack:
+        if not a.version: sys.exit("--ai-pack needs --version")
+        files = []
+        for dp, dns, fns in os.walk(a.ai_pack):
+            for fn in sorted(fns):
+                full = os.path.join(dp, fn)
+                files.append((full, os.path.relpath(full, a.ai_pack).replace(os.sep, "/")))
+        files.sort(key=lambda x: x[1])
+        if not any(p.startswith("whisper/") for _, p in files) or not any(p.startswith("llama/") for _, p in files):
+            sys.exit("an AI pack needs whisper/ and llama/ folders")
+        mb = manifest_bytes(files, a.version, "Hipersign Wall Pro AI")
+        out = a.out or f"HipersignWallPro-AI-{a.version}.wpa"
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            z.writestr("manifest.json", mb)
+            if a.key: z.writestr("manifest.sig", sign(mb, a.key))
+            for f, p in files: z.write(f, "files/" + p)
+        print(f"{out}: {len(files)} files, {os.path.getsize(out) // 1048576} MB, version {a.version}{', signed' if a.key else ', NOT signed'}")
+        return
 
     if a.sign:
         if not a.key: sys.exit("--sign needs --key")
