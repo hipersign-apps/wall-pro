@@ -198,7 +198,8 @@ private:
             // port, encrypted with the source's passphrase. The engine waits as the listener; when the PC stops or goes
             // away the stream ends and the pipeline waits again.
             int port = atoi(uri.c_str()); if (port <= 0) port = 9100;
-            std::string p = "srtsrc uri=" + quote("srt://:" + std::to_string(port) + "?mode=listener") + " latency=" + (def_.lowLatency ? "120" : "300") + " wait-for-connection=true";
+            // Always the short SRT buffer: operator screens are on the LAN and people control them from the wall.
+            std::string p = "srtsrc uri=" + quote("srt://:" + std::to_string(port) + "?mode=listener") + " latency=120 wait-for-connection=true";
             if (!def_.secret.empty()) p += " passphrase=" + quote(def_.secret) + " pbkeylen=16";
             return p + " ! tsdemux ! h264parse ! decodebin" + vtail + " sync=false";
         }

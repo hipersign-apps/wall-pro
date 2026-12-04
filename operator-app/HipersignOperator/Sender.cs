@@ -116,7 +116,8 @@ public sealed class Sending : IDisposable
             _ => $"-c:v h264_mf -scenario display_remoting -rate_control cbr -b:v {kbps}k -g {g}",
         };
         var url = $"srt://{Host}:{Port}?mode=caller&latency={Latency * 1000}&pkt_size=1316&passphrase={Pass}&pbkeylen=16&connect_timeout=4000";
-        return $"-hide_banner -nostats -loglevel error -stats_period 2 -stats {input} {codec} -an -f mpegts -flush_packets 1 \"{url}\"";
+        // No mux delay (MPEG-TS adds 0.7 s by default) and no input buffering: what is on the screen goes out at once.
+        return $"-hide_banner -nostats -loglevel error -stats_period 2 -stats -fflags nobuffer -flags low_delay {input} {codec} -an -f mpegts -muxdelay 0 -muxpreload 0 -flush_packets 1 \"{url}\"";
     }
 
     public void Dispose()

@@ -359,7 +359,7 @@ public class EngineLink : BackgroundService
         TaskCompletionSource<SourcePicture?> tcs;
         lock (_srcSnaps)
         {
-            if (_srcSnapCache.TryGetValue(s.Id, out var c) && DateTime.UtcNow - c.at < TimeSpan.FromMilliseconds(100)) return c.pic;
+            if (_srcSnapCache.TryGetValue(s.Id, out var c) && DateTime.UtcNow - c.at < TimeSpan.FromMilliseconds(40)) return c.pic;
             if (!_srcSnaps.TryGetValue(s.Id, out tcs!))
             {
                 tcs = new TaskCompletionSource<SourcePicture?>(TaskCreationOptions.RunContinuationsAsynchronously);

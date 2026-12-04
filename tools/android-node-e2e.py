@@ -75,17 +75,26 @@ def fake_engine():
 
 
 def serve(n):
-    old = ffmpegs.pop(n['id'], None)
-    if old:
-        old.kill()
+    """Like the engine: keep listening for the node, again after every disconnect (ffmpeg serves one caller per run)."""
+    key = (n['port'], n['pass'])
     url = f"srt://0.0.0.0:{n['port']}?mode=listener&passphrase={n['pass']}&pbkeylen=16&latency={n.get('latency', 120) * 1000}&pkt_size=1316"
     w, h = n.get('width', 1280), n.get('height', 720)
     print(f"serving node {n['id']}: {w}x{h} on UDP {n['port']}", flush=True)
-    # The test picture loops so the stream never ends; -re keeps it at real time like the engine.
-    ffmpegs[n['id']] = subprocess.Popen(
-        ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', f'testsrc2=size={w}x{h}:rate=30',
-         '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', '30', '-b:v', '4M',
-         '-f', 'mpegts', url], stdout=subprocess.DEVNULL, stderr=open(f"e2e-node-ffmpeg-{n['port']}.log", 'w'))
+
+    def loop():
+        runs = 0
+        while streams.get(n['id']) == key:
+            runs += 1
+            p = subprocess.Popen(
+                ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', f'testsrc2=size={w}x{h}:rate=30',
+                 '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', '30', '-b:v', '4M',
+                 '-f', 'mpegts', url], stdout=subprocess.DEVNULL, stderr=open(f"e2e-node-ffmpeg-{n['port']}.log", 'a'))
+            ffmpegs[n['id']] = p
+            p.wait()
+            if runs < 50:
+                print(f"test stream for {n['id']} ended (run {runs}, exit {p.returncode}); listening again", flush=True)
+            time.sleep(0.3)
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def main():
@@ -144,6 +153,7 @@ def main():
             subprocess.run('adb exec-out screencap -p > e2e-node-3-identify.png', shell=True)
             print(adb('logcat', '-d', '-t', '200', '-s', 'AndroidRuntime:E', 'ExoPlayerImplInternal:*', 'MediaCodec:E')[-4000:], flush=True)
     finally:
+        streams.clear()
         for p in ffmpegs.values():
             p.kill()
         srv.terminate()

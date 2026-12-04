@@ -2411,7 +2411,9 @@ async function pictureLoop() {
       if (r.status === 200) { const b = await r.blob(); const u = URL.createObjectURL(b); $('#kvmImg').src = u; if (KVM.url) URL.revokeObjectURL(KVM.url); KVM.url = u; }
       else if (!r.ok) { const j = await r.json().catch(() => ({})); $('#kvmMsg').hidden = false; $('#kvmMsg').textContent = j.error || 'No picture'; await new Promise(res => setTimeout(res, 1000)); }
     } catch (e) { await new Promise(res => setTimeout(res, 1000)); }
-    const dt = performance.now() - t0; if (dt < 110) await new Promise(res => setTimeout(res, 110 - dt));  // about 8 pictures a second
+    // About 8 pictures a second; 20 for an operator PC (its picture is already live video, so control feels direct).
+    const gap = src(id)?.type === 'sender' ? 50 : 110;
+    const dt = performance.now() - t0; if (dt < gap) await new Promise(res => setTimeout(res, gap - dt));
   }
 }
 // ---------- 1.0 central management ----------

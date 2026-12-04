@@ -120,6 +120,12 @@ jobs:
             e2e-server.log
           if-no-files-found: ignore
 
+      - name: Mark the Android build failed when the display node test failed (the APKs above are kept)
+        if: always() && steps.e2enode.outcome == 'failure'
+        run: |
+          echo "::error::Android display node test failed (see the step above and the android-e2e pictures)"
+          exit 1
+
   windows:
     needs: android
     if: ${{ !cancelled() }}   # the Windows build goes ahead even if the Android app fails
