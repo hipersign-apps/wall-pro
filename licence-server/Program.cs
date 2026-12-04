@@ -53,11 +53,12 @@ string MakeKey(Order o, string keyId, string machine)
         ["expires"] = o.Expires, ["machine"] = machine, ["issued"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["order"] = o.Id, ["online"] = 1,
     };
     if (o.Brand is { Length: > 0 }) body["brand"] = o.Brand;
+    if (o.Ai is { Length: > 0 }) body["ai"] = o.Ai;   // 1.6: last day of the yearly meeting-room AI add-on
     var data = Encoding.UTF8.GetBytes(body.ToJsonString());
     return "HWP1." + B64u(data) + "." + B64u(signer.SignData(data, HashAlgorithmName.SHA256));   // IEEE P1363, as Wall Pro expects
 }
 // What the key says, without the issue date: when this changes, the controller gets a new key on its next check-in.
-string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}";
+string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}" + (o.Ai is { Length: > 0 } ai ? "|ai:" + ai : "");
 
 (int status, object body) Activate(string? codeIn, string? machineIn, string? name, string? version)
 {
@@ -167,7 +168,7 @@ app.MapPost("/admin/api/login", async (HttpContext c, JsonElement b) =>
 app.MapPost("/admin/api/logout", (HttpContext c) => { if (c.Request.Cookies["hlsid"] is { } t) sessions.TryRemove(t, out _); return Results.Ok(new { ok = true }); });
 app.MapGet("/admin/api/orders", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new
 {
-    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, used = acts.Count(a => a.Released == null) }; })
+    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, o.Ai, used = acts.Count(a => a.Released == null) }; })
 }));
 app.MapGet("/admin/api/orders/{id}", (HttpContext c, string id) =>
 {
@@ -184,16 +185,18 @@ Order? FromBody(JsonElement b, Order? old)
         PickI("displays", old?.Displays ?? 0), S(b, "expires") is { } e ? (e.Trim().Length == 0 ? null : e.Trim()) : old?.Expires,
         Math.Max(1, PickI("seats", old?.Seats ?? 1)), Pick("note", old?.Note ?? ""), S(b, "brand") is { } br ? (br.Trim().Length == 0 ? null : br.Trim()) : old?.Brand,
         b.TryGetProperty("revoked", out var rv) && rv.ValueKind is JsonValueKind.True or JsonValueKind.False ? rv.GetBoolean() : old?.Revoked ?? false,
-        old?.Created ?? DateTime.UtcNow.ToString("o"));
+        old?.Created ?? DateTime.UtcNow.ToString("o"),
+        S(b, "ai") is { } ai ? (ai.Trim().Length == 0 ? null : ai.Trim()) : old?.Ai);
     if (o.Customer.Length == 0) return null;
     if (o.Expires != null && !DateTime.TryParse(o.Expires, out _)) return null;
+    if (o.Ai != null && !DateTime.TryParse(o.Ai, out _)) return null;
     return o;
 }
 app.MapPost("/admin/api/orders", (HttpContext c, JsonElement b) =>
 {
     if (!Admin(c)) return Results.Unauthorized();
     var o = FromBody(b, null); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
-    db.SaveOrder(o); db.Log(o.Id, $"Order created: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}");
+    db.SaveOrder(o); db.Log(o.Id, $"Order created: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Ai != null ? $", AI add-on until {o.Ai}" : "")}");
     return Results.Ok(new { order = o });
 });
 app.MapPut("/admin/api/orders/{id}", (HttpContext c, string id, JsonElement b) =>
@@ -201,7 +204,7 @@ app.MapPut("/admin/api/orders/{id}", (HttpContext c, string id, JsonElement b) =
     if (!Admin(c)) return Results.Unauthorized();
     var old = db.Order(id); if (old == null) return Results.NotFound();
     var o = FromBody(b, old); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
-    db.SaveOrder(o); db.Log(o.Id, $"Order changed: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Revoked ? ", WITHDRAWN" : "")}");
+    db.SaveOrder(o); db.Log(o.Id, $"Order changed: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Ai != null ? $", AI add-on until {o.Ai}" : "")}{(o.Revoked ? ", WITHDRAWN" : "")}");
     return Results.Ok(new { order = o });
 });
 app.MapPost("/admin/api/activations/{id}/release", (HttpContext c, long id) =>
@@ -230,7 +233,7 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 <label>Machine ID</label><input type="text" name="machine" placeholder="ABCDE-FGHIJ-KLMNO-PQRST" value="{{H(machine)}}"><button>Make the licence file</button></form></main></body></html>
 """;
 
-record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created);
+record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null);
 record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
 
 class Db
@@ -244,6 +247,7 @@ class Db
             CREATE TABLE IF NOT EXISTS activations(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, machine TEXT, key_id TEXT UNIQUE, key TEXT, terms TEXT, name TEXT, version TEXT, activated TEXT, last_seen TEXT, released TEXT);
             CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, at TEXT, text TEXT);
             """);
+        try { Run("ALTER TABLE orders ADD COLUMN ai TEXT"); } catch (SqliteException) { }   // 1.6: AI add-on; already there after the first start
     }
     SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
     void Run(string sql, params (string, object?)[] ps)
@@ -259,15 +263,15 @@ class Db
         }
     }
     static string? N(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11));
+    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11), N(r, 12));
     static Activation A(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), N(r, 6) ?? "", N(r, 7) ?? "", r.GetString(8), r.GetString(9), N(r, 10));
-    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created";
+    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai";
     const string AC = "id,order_id,machine,key_id,key,terms,name,version,activated,last_seen,released";
     public List<Order> Orders() => Query($"SELECT {OC} FROM orders ORDER BY created DESC", O);
     public Order? Order(string id) => Query($"SELECT {OC} FROM orders WHERE id=$i", O, ("$i", id)).FirstOrDefault();
     public Order? OrderByCode(string code) => Query($"SELECT {OC} FROM orders WHERE code=$c", O, ("$c", code)).FirstOrDefault();
-    public void SaveOrder(Order o) => Run("INSERT INTO orders VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r",
-        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created));
+    public void SaveOrder(Order o) => Run("INSERT INTO orders(id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai) VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr,$ai) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r,ai=$ai",
+        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created), ("$ai", o.Ai));
     public List<Activation> Activations(string orderId) => Query($"SELECT {AC} FROM activations WHERE order_id=$o ORDER BY id", A, ("$o", orderId));
     public Activation? ActivationByKey(string keyId, string machine) => Query($"SELECT {AC} FROM activations WHERE key_id=$k AND machine=$m", A, ("$k", keyId), ("$m", machine)).FirstOrDefault();
     public Activation? ActivationById(long id) => Query($"SELECT {AC} FROM activations WHERE id=$i", A, ("$i", id)).FirstOrDefault();

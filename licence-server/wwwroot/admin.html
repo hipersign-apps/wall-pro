@@ -27,6 +27,7 @@
         <label>Displays (0 = any)<input id="nDisp" type="number" min="0" value="0"></label>
         <label>PCs allowed on this code<input id="nSeats" type="number" min="1" value="1"></label>
         <label>Ends (blank = permanent)<input id="nExp" type="date"></label>
+        <label>Meeting-room AI add-on until (blank = none)<input id="nAi" type="date"></label>
         <label>Brand (white-label partner, optional)<input id="nBrand" placeholder="partner id"></label>
         <label>Note (Hipersign only)<input id="nNote" placeholder="invoice, reseller…"></label>
       </div>
@@ -41,7 +42,7 @@ const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&
 async function api(m, u, b) { const r = await fetch(u, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); if (r.status === 401 && !u.endsWith('login')) { show(false); throw new Error('Signed out'); } const j = r.headers.get('content-type')?.includes('json') ? await r.json() : {}; if (!r.ok) throw new Error(j.error || r.statusText); return j; }
 const d = s => s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const ago = s => { if (!s) return ''; const m = (Date.now() - new Date(s)) / 60000; return m < 60 ? Math.round(m) + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
-const lic = o => `${o.edition === 'room' ? 'Room' : 'Controller'} <span class="pill ${o.tier === 'pro' ? 'pro' : ''}">${o.tier === 'pro' ? 'Pro' : 'Standard'}</span> ${o.displays ? o.displays + ' displays' : 'any displays'}${o.brand ? ` · brand ${esc(o.brand)}` : ''}${o.revoked ? ' <span class="pill off">Withdrawn</span>' : ''}`;
+const lic = o => `${o.edition === 'room' ? 'Room' : 'Controller'} <span class="pill ${o.tier === 'pro' ? 'pro' : ''}">${o.tier === 'pro' ? 'Pro' : 'Standard'}</span> ${o.displays ? o.displays + ' displays' : 'any displays'}${o.brand ? ` · brand ${esc(o.brand)}` : ''}${o.ai ? ` · AI until ${esc(o.ai)}` : ''}${o.revoked ? ' <span class="pill off">Withdrawn</span>' : ''}`;
 let ORD = [];
 function show(on) { $('#login').hidden = on; $('#app').hidden = !on; if (on) load(); }
 async function load() { ORD = (await api('GET', '/admin/api/orders')).orders; list(); }
@@ -62,6 +63,7 @@ async function open(id) {
     <label>Displays (0 = any)<input id="eDisp" type="number" min="0" value="${o.displays}"></label>
     <label>PCs allowed<input id="eSeats" type="number" min="1" value="${o.seats}"></label>
     <label>Ends (blank = permanent)<input id="eExp" type="date" value="${esc(o.expires || '')}"></label>
+    <label>Meeting-room AI add-on until (blank = none)<input id="eAi" type="date" value="${esc(o.ai || '')}"></label>
     <label>Brand<input id="eBrand" value="${esc(o.brand || '')}"></label>
     <label>Note<input id="eNote" value="${esc(o.note)}"></label>
   </div>
@@ -72,7 +74,7 @@ async function open(id) {
   $('#dlg').showModal();
   $('#dX').onclick = () => $('#dlg').close();
   $('#dCp').onclick = () => navigator.clipboard.writeText(o.code);
-  const body = () => ({ customer: $('#eCust').value, edition: $('#eEd').value, tier: $('#eTier').value, displays: +$('#eDisp').value || 0, seats: +$('#eSeats').value || 1, expires: $('#eExp').value, brand: $('#eBrand').value, note: $('#eNote').value });
+  const body = () => ({ customer: $('#eCust').value, edition: $('#eEd').value, tier: $('#eTier').value, displays: +$('#eDisp').value || 0, seats: +$('#eSeats').value || 1, expires: $('#eExp').value, ai: $('#eAi').value, brand: $('#eBrand').value, note: $('#eNote').value });
   $('#eSave').onclick = async () => { try { await api('PUT', '/admin/api/orders/' + id, body()); await load(); open(id); } catch (e) { $('#eMsg').textContent = e.message; } };
   $('#eRev').onclick = async () => { if (!o.revoked && !confirm('Withdraw this licence? Every PC using it loses it on its next check-in.')) return; await api('PUT', '/admin/api/orders/' + id, { revoked: !o.revoked }); await load(); open(id); };
   $('#det').querySelectorAll('[data-rel]').forEach(b => b.onclick = async () => { if (!confirm('Release this PC? Its place on the code becomes free; the PC loses the licence on its next check-in.')) return; await api('POST', `/admin/api/activations/${b.dataset.rel}/release`); open(id); load(); });
@@ -85,8 +87,8 @@ $('#ol').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) op
 $('#nGo').onclick = async () => {
   $('#err').textContent = '';
   try {
-    const r = await api('POST', '/admin/api/orders', { customer: $('#nCust').value, edition: $('#nEd').value, tier: $('#nTier').value, displays: +$('#nDisp').value || 0, seats: +$('#nSeats').value || 1, expires: $('#nExp').value, brand: $('#nBrand').value, note: $('#nNote').value });
-    $('#nCust').value = $('#nNote').value = $('#nBrand').value = ''; $('#nExp').value = ''; await load(); open(r.order.id);
+    const r = await api('POST', '/admin/api/orders', { customer: $('#nCust').value, edition: $('#nEd').value, tier: $('#nTier').value, displays: +$('#nDisp').value || 0, seats: +$('#nSeats').value || 1, expires: $('#nExp').value, ai: $('#nAi').value, brand: $('#nBrand').value, note: $('#nNote').value });
+    $('#nCust').value = $('#nNote').value = $('#nBrand').value = ''; $('#nExp').value = ''; $('#nAi').value = ''; await load(); open(r.order.id);
   } catch (e) { $('#err').textContent = e.message; }
 };
 api('GET', '/admin/api/orders').then(j => { ORD = j.orders; show(true); }).catch(() => show(false));
