@@ -277,6 +277,29 @@ jobs:
           }
           if (-not $ok) { Write-Host "::warning::GStreamer runtime could not be downloaded; the installer will not include it." }
 
+      - name: Build the Hipersign Display Node app and its setups (1.5 display nodes)
+        id: node
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ver = "0.9.$env:GITHUB_RUN_NUMBER"
+          dotnet publish display-node/HipersignDisplayNode/HipersignDisplayNode.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$ver -o build/node
+          if ($LASTEXITCODE -ne 0) { throw "Display Node app build failed" }
+          New-Item -ItemType Directory -Force dist/node, build/node-full | Out-Null
+          Get-ChildItem build/node -Exclude HipersignDisplayNode.exe | Remove-Item -Recurse -Force
+          Copy-Item build/node/HipersignDisplayNode.exe dist/node/HipersignDisplayNode.exe
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          # Light setup, kept on the controller: copies the video runtime from the controller while installing.
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" "/DOutDir=$PWD\build\node-light" installer/DisplayNode.iss
+          if ($LASTEXITCODE -ne 0) { throw "Display Node setup failed" }
+          Copy-Item build/node-light/HipersignDisplayNode-Setup.exe dist/node/
+          # Full setup with the video runtime inside, for installing from a USB stick.
+          if (Test-Path deps/gstreamer-runtime.msi) {
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" "/DWithGStreamer" "/DOutName=HipersignDisplayNode-Setup-Full" "/DOutDir=$PWD\build\node-full" installer/DisplayNode.iss
+            if ($LASTEXITCODE -ne 0) { throw "Display Node full setup failed" }
+          }
+          Get-ChildItem dist/node, build/node-full | Format-Table Name, Length
+
       - name: Smoke test on the build machine
         id: smoke
         continue-on-error: true
@@ -348,6 +371,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          name: HipersignDisplayNode-Setup
+          path: |
+            dist/node/HipersignDisplayNode-Setup.exe
+            build/node-full/*.exe
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
           name: HipersignOperator
           path: dist/operator/HipersignOperator.exe
           if-no-files-found: ignore
@@ -380,8 +411,8 @@ jobs:
             updates/*.wpu
 
       - name: Mark the build failed when a test failed (the installer above is still kept for checking)
-        if: always() && (steps.smoke.outcome == 'failure' || steps.updtest.outcome == 'failure')
+        if: always() && (steps.smoke.outcome == 'failure' || steps.updtest.outcome == 'failure' || steps.node.outcome == 'failure')
         shell: pwsh
         run: |
-          Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}"
+          Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}, display node build: ${{ steps.node.outcome }}"
           exit 1

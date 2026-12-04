@@ -37,6 +37,7 @@ public class Licence
         ("ownership", "Wall ownership (take control, hand over)"),
         ("routing", "Routing matrix and Telnet ROUTE"),
         ("operator", "Hipersign Operator app (mouse across the wall)"),
+        ("nodes", "Display nodes (displays fed over the network)"),
         ("central", "Central console (Sites) for other controllers"),
         ("recording", "Recording the wall, windows and sources"),
     };

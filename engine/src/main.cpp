@@ -223,10 +223,11 @@ void applyMode(const Scene& sc) {
     }
 }
 
+bool g_node = false;   // 1.5: --node, the player of a display node (its own instance and data folder)
 std::string dataDir() {
     wchar_t* p = nullptr; std::wstring d;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &p))) { d = p; CoTaskMemFree(p); }
-    d += L"\\Hipersign\\WallPro";
+    d += g_node ? L"\\Hipersign\\DisplayNode" : L"\\Hipersign\\WallPro";
     SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
     return narrow(d);
 }
@@ -311,11 +312,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         if (a == "--version") { MessageBoxW(nullptr, L"Hipersign Wall Engine " WALL_ENGINE_VERSION, L"Wall Engine", MB_OK); return 0; }
         if (a == "--server" && i + 1 < argc) { std::string v = narrow(argv[++i]); auto c = v.rfind(':'); host = v.substr(0, c); if (c != std::string::npos) port = atoi(v.c_str() + c + 1); }
         if (a == "--mode" && i + 1 < argc) g_forced = narrow(argv[++i]);
+        if (a == "--node") g_node = true;
     }
     LocalFree(argv);
 
     // One engine per machine.
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Global\\HipersignWallEngine");
+    HANDLE single = CreateMutexW(nullptr, TRUE, g_node ? L"Global\\HipersignWallNodePlayer" : L"Global\\HipersignWallEngine");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 2;
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -369,11 +371,60 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     };
     auto recJson = [&]() {
         json a = json::array();
-        for (auto& [id, r] : recs) a.push_back({{"id", id}, {"frames", r.wr ? r.wr->frames() : 0}, {"encoder", r.wr ? r.wr->encoder() : ""},
+        for (auto& [id, r] : recs) if (id.rfind("node:", 0) != 0) a.push_back({{"id", id}, {"frames", r.wr ? r.wr->frames() : 0}, {"encoder", r.wr ? r.wr->encoder() : ""},
                                                 {"error", r.error}, {"secs", int(nowSeconds() - r.started)}, {"w", r.w}, {"h", r.h}, {"skipped", r.skipped}});
         return a;
     };
-    auto closingJson = [&]() { json a = json::array(); for (auto& c : closing) a.push_back(c.id); return a; };
+    auto closingJson = [&]() { json a = json::array(); for (auto& c : closing) if (c.id.rfind("node:", 0) != 0) a.push_back(c.id); return a; };
+    // 1.5 display nodes: each one is a "recording" of its part of a wall that goes out over SRT instead of to a file.
+    // The server sends the whole list ("nodes"); a node whose settings change is restarted; a failed one is retried.
+    std::map<std::string, json> nodeWant;        // id -> settings, as last sent by the server
+    std::map<std::string, std::string> nodeSig;  // id -> settings of the stream running or opening now
+    std::map<std::string, double> nodeRetry;     // id -> when to try again after a failure
+    std::map<std::string, std::string> nodeErr;  // id -> last error
+    auto isNode = [](const std::string& id) { return id.rfind("node:", 0) == 0; };
+    auto syncNodes = [&]() {
+        const double t = nowSeconds();
+        for (auto it = recs.begin(); it != recs.end();) {
+            if (!isNode(it->first)) { ++it; continue; }
+            auto w = nodeWant.find(it->first.substr(5));
+            if (w == nodeWant.end() || w->second.dump() != nodeSig[it->first]) { closeRec(it->second, ""); nodeSig.erase(it->first); it = recs.erase(it); }
+            else ++it;
+        }
+        for (auto& [id, m] : nodeWant) {
+            const std::string rid = "node:" + id;
+            if (recs.count(rid) || opening.count(rid)) continue;
+            if (auto r = nodeRetry.find(rid); r != nodeRetry.end() && t < r->second) continue;
+            Rec r; r.id = rid; r.t.key = rid; r.t.kind = "wall"; r.t.wallId = m.value("wall", std::string());
+            r.t.rx = m.value("x", 0.f); r.t.ry = m.value("y", 0.f); r.t.rw = m.value("w", 1.f); r.t.rh = m.value("h", 1.f);
+            r.w = UINT32(std::clamp(m.value("width", 1920), 160, 3840)) & ~1u;
+            r.h = UINT32(std::clamp(m.value("height", 1080), 90, 2160)) & ~1u;
+            r.fps = std::clamp(m.value("fps", 30), 5, 60);
+            nodeSig[rid] = m.dump();
+            auto op = std::make_shared<Opening>();
+            op->rec = std::move(r);
+            const int kbps = m.value("kbps", 12000), port = m.value("port", 0), lat = m.value("latency", 120);
+            const std::string pass = m.value("pass", std::string());
+            op->th = std::thread([op, kbps, port, lat, pass] {
+                std::string e;
+                op->wr = makeNodeStream(int(op->rec.w), int(op->rec.h), op->rec.fps, kbps, port, pass, lat, e);
+                op->error = e; op->done = true;
+            });
+            opening.emplace(rid, op);
+        }
+    };
+    auto nodesJson = [&]() {
+        json a = json::array();
+        for (auto& [id, m] : nodeWant) {
+            const std::string rid = "node:" + id;
+            auto r = recs.find(rid);
+            a.push_back({{"id", id}, {"live", r != recs.end()}, {"frames", r != recs.end() ? r->second.wr->frames() : 0},
+                         {"encoder", r != recs.end() ? r->second.wr->encoder() : ""}, {"skipped", r != recs.end() ? r->second.skipped : 0},
+                         {"error", nodeErr.count(rid) ? nodeErr[rid] : ""}});
+        }
+        return a;
+    };
+    double lastNodeSync = 0;
     double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
     int frames = 0;
     std::vector<std::string> devices;
@@ -470,6 +521,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                     });
                     opening.emplace(op->rec.id, op);
                 }
+            } else if (type == "nodes") {           // 1.5: the display nodes this controller streams to
+                nodeWant.clear(); nodeRetry.clear();
+                if (m.contains("list") && m["list"].is_array())
+                    for (auto& n : m["list"]) if (n.is_object() && n.value("port", 0) > 0) nodeWant[n.value("id", std::string())] = n;
+                syncNodes();
             } else if (type == "rec-export") {
                 // 1.3 step 3: join (and cut) a recording into one MP4 on another thread; the answer comes back below.
                 const std::string job = m.value("job", std::string());
@@ -520,6 +576,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             logLine("Graphics device lost; restarting so the supervisor brings us back");
             break;
         }
+        if (now - lastNodeSync >= 1.0) { lastNodeSync = now; syncNodes(); }
         for (auto it = recs.begin(); it != recs.end();) {
             Rec& r = it->second;
             if (now >= r.next) {
@@ -532,6 +589,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 g_r.recordFrame(scene, r.t, r.w, r.h, [&](const uint8_t* px, UINT32 pitch) { pushed = r.wr->push(px, int(pitch)); });
                 if (!pushed) {
                     r.error = r.wr->error();
+                    if (isNode(r.id)) { nodeErr[r.id] = r.error; nodeRetry[r.id] = now + 10; nodeSig.erase(r.id); logLine("Display node stream failed: " + r.error); }
                     closeRec(r, r.error.empty() ? "The encoder stopped." : r.error);
                     it = recs.erase(it);
                     continue;
@@ -546,6 +604,14 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             Rec r = std::move(op->rec);
             r.wr = std::move(op->wr);
             r.started = r.next = nowSeconds();
+            if (isNode(r.id)) {
+                const auto w = nodeWant.find(r.id.substr(5));
+                if (!r.wr) { nodeErr[r.id] = op->error; nodeRetry[r.id] = nowSeconds() + 10; nodeSig.erase(r.id); logLine("Display node stream could not start: " + op->error); }
+                else if (w == nodeWant.end() || w->second.dump() != nodeSig[r.id]) closeRec(r, "");   // changed or removed meanwhile
+                else { nodeErr.erase(r.id); recs.emplace(r.id, std::move(r)); }
+                it = opening.erase(it);
+                continue;
+            }
             link.send({{"type", "rec"}, {"id", r.id}, {"ok", r.wr != nullptr}, {"error", op->error}, {"encoder", r.wr ? r.wr->encoder() : ""}, {"sound", r.wr && r.wr->sound()}});
             if (r.wr) recs.emplace(r.id, std::move(r));
             it = opening.erase(it);
@@ -558,7 +624,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         for (auto it = closing.begin(); it != closing.end();) {
             if (!it->done->load()) { ++it; continue; }
             it->th.join();
-            link.send({{"type", "rec-end"}, {"id", it->id}, {"frames", it->wr->frames()}, {"error", it->error}});
+            if (!isNode(it->id)) link.send({{"type", "rec-end"}, {"id", it->id}, {"frames", it->wr->frames()}, {"error", it->error}});
             it = closing.erase(it);
         }
         // A loop that took over a second means the wall, input and pictures all waited: say so in the log.
@@ -575,7 +641,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
                        {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()},
-                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}});
+                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}, {"nodes", nodesJson()}});
         }
     }
     for (auto& [id, r] : recs) closeRec(r, "");   // close the last pieces so they play

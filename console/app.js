@@ -1156,8 +1156,8 @@ const ACT = {
   pvsrc: id => { U.pv = id; go('wall'); },
   kvm: id => openKvm(id),
   pickwall: id => setWall(id),
-  addwall: () => modal('Add another wall', `<p class="muted" style="margin:0">Another set of displays on this controller, with its own layouts. Pick its outputs on the Displays page afterwards.</p><div class="g2"><label class="f"><span>Name</span><input type="text" id="awN" maxlength="60" placeholder="Lobby wall"></label><label class="f"><span>Columns × rows</span><select id="awG">${['1x1', '2x1', '2x2', '3x2', '3x3', '4x2', '4x3', '4x4'].map(g => `<option${g === '2x2' ? ' selected' : ''}>${g.replace('x', '×')}</option>`).join('')}</select></label></div>`,
-    async () => { const [c, r] = $('#awG').value.split('×').map(Number); const w = await api('POST', '/api/walls', { name: $('#awN').value, cols: c, rows: r, dw: 1920, dh: 1080, bg: '#000000' }); toast('Wall added: ' + w.name); U.wallId = w.id; try { localStorage.setItem('wp.wall', w.id); } catch (e) { } }, 'Add wall'),
+  addwall: () => modal('Add another wall', `<p class="muted" style="margin:0">Another set of displays on this controller, with its own layouts. Pick its outputs on the Displays page afterwards.</p><div class="g2"><label class="f"><span>Name</span><input type="text" id="awN" maxlength="60" placeholder="Lobby wall"></label><label class="f"><span>Columns × rows</span><select id="awG">${['1x1', '2x1', '2x2', '3x2', '3x3', '4x2', '4x3', '4x4'].map(g => `<option${g === '2x2' ? ' selected' : ''}>${g.replace('x', '×')}</option>`).join('')}</select></label></div><label class="ck"><input type="checkbox" id="awNet">Network wall: its displays are display nodes on the network (none of this controller's outputs)</label>`,
+    async () => { const [c, r] = $('#awG').value.split('×').map(Number); const w = await api('POST', '/api/walls', { name: $('#awN').value, cols: c, rows: r, dw: 1920, dh: 1080, bg: '#000000', network: !!($('#awNet') && $('#awNet').checked) }); toast('Wall added: ' + w.name); U.wallId = w.id; try { localStorage.setItem('wp.wall', w.id); } catch (e) { } }, 'Add wall'),
   delwall: id => { const w = D.walls.find(x => x.id === id), n = (D.allLayouts || []).filter(l => l.wallId === id).length; modal('Delete ' + w.name + '?', `<p style="margin:0">Its ${n} layout${n === 1 ? '' : 's'} and their schedules are deleted too. The outputs go back to the main wall.</p>`, async () => { await api('DELETE', '/api/walls/' + encodeURIComponent(id)); U.wallId = 'main'; toast('Wall deleted'); }, 'Delete'); },
   newalarm: () => alarmModal(), editalarm: id => alarmModal((D.alarmRules || []).find(r => r.id === id)),
   delalarm: id => { const r = D.alarmRules.find(x => x.id === id); modal('Delete ' + r.name + '?', '<p style="margin:0">Systems that call this alarm by name will get "not found" afterwards.</p>', async () => { await api('DELETE', '/api/alarms/' + encodeURIComponent(id)); toast('Alarm rule deleted'); }, 'Delete'); },
@@ -1578,9 +1578,11 @@ function renderDisplays(v) {
   <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
   <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f" id="dBL"${d.led ? ' hidden' : ''}><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Window label size, pixels (0 = automatic)</span><input type="number" id="dLs" min="0" max="200" value="${D.settings.labelSize || 0}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Label text, background, background opacity %</span><span class="row" style="gap:6px"><input type="color" id="dLc" value="${esc(D.settings.labelColor || '#ffffff')}"${can(3) ? '' : ' disabled'} aria-label="Label text colour"><input type="color" id="dLb" value="${esc(D.settings.labelBg || '#000000')}"${can(3) ? '' : ' disabled'} aria-label="Label background colour"><input type="number" id="dLo" min="0" max="100" style="width:80px" value="${D.settings.labelBgOpacity ?? 66}"${can(3) ? '' : ' disabled'} aria-label="Label background opacity"></span></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   ${walls.length > 1 || (d.monitors || []).length ? `<div class="f"><span>Outputs this wall uses${d.id === 'main' ? ' (none ticked = every output not used by another wall)' : ''}</span><div class="monpick">${outs.length ? outs.map(m => { const o = owner(m.name); return `<label class="ck"><input type="checkbox" data-mon="${esc(m.name)}"${(d.monitors || []).some(x => x.toLowerCase() === m.name.toLowerCase()) ? ' checked' : ''}${o ? ' disabled' : ''}>${esc(m.name.replace(/^\\\\\.\\/, ''))} <span class="muted">${m.w}×${m.h} at ${m.x}, ${m.y}${o ? ' · ' + esc(o.name) : ''}</span></label>`; }).join('') : '<span class="muted">The engine is not connected, so outputs are unknown.</span>'}</div></div>` : ''}
+  ${d.id !== 'main' ? `<label class="ck"><input type="checkbox" id="dNet"${d.network ? ' checked' : ''}>Network wall: shown only on display nodes, not on this controller's outputs</label>` : ''}
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   ${can(2) ? '<div class="sec"><h2>EDID</h2><p class="muted" style="margin:-4px 0 10px">What each output tells the graphics card about its screen or LED processor, and what each capture input tells the laptop or player plugged into it.</p><div id="edidBox" class="panel card"><span class="muted">Loading…</span></div></div>' : ''}
+  ${can(2) ? `<div class="sec"><h2>Display nodes</h2><p class="muted" style="margin:-4px 0 10px">Displays anywhere on the network, each with a small Windows PC or Android box that plays its part of a wall. Install the <a href="/app/display-node-setup.exe">Display Node app</a> on the PC, give it this controller's address, then approve it here and choose what it shows.</p><div id="nodeBox" class="panel card"><span class="muted">Loading…</span></div></div>` : ''}
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
   <div class="panel scroll"><table><thead><tr><th>Screen</th><th>Control</th><th>Address</th><th>Power</th><th></th></tr></thead><tbody>${(D.screens || []).map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc({ pjlink: 'PJLink', samsung: 'Samsung MDC', lg: 'LG', wol: 'Wake-on-LAN' }[x.protocol] || x.protocol)}${x.transport === 'serial' ? ' · RS232' : ''}</td><td class="addr">${esc(x.transport === 'serial' ? (x.serialPort || '') + ' · ' + x.baud + ' baud' : x.protocol === 'wol' ? x.mac : x.host + ':' + x.port)}</td><td><span class="pill ${x.state === 'on' ? '' : x.state === 'error' ? 'warn' : 'off'}" title="${esc(x.detail || '')}">${esc({ on: 'On', off: 'Off', error: 'No answer', unknown: 'Unknown' }[x.state] || x.state)}</span></td><td class="acts">${can(1) ? `<button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="1">On</button> <button class="btn sm" data-act="scrpow" data-id="${esc(x.id)}" data-on="0">Off</button>` : ''} ${can(2) ? `<button class="btn sm" data-act="scredit" data-id="${esc(x.id)}">Edit</button> <button class="btn sm dan" data-act="scrdel" data-id="${esc(x.id)}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No screens set up yet.</td></tr>'}</tbody></table></div>
   <div class="row" style="margin-top:10px">${can(2) ? '<button class="btn" data-act="scredit">Add screen</button>' : ''}${(D.screens || []).length && can(1) ? '<button class="btn pri" data-act="scrall" data-on="1">All screens on</button><button class="btn" data-act="scrall" data-on="0">All screens off</button><button class="btn" data-act="scrref">Check power</button>' : ''}</div></div>`;
@@ -1592,13 +1594,63 @@ function renderDisplays(v) {
     if (led) { dw = l.w; dh = l.h; }
     try {
       await api('PUT', '/api/wall', { id: d.id, name: $('#dN').value, cols, rows, dw, dh, bg: $('#dG').value, bezel: led ? 0 : Math.max(0, Math.min(400, +$('#dB').value || 0)),
-        led, outW: l.ow, outH: l.oh, ledX: l.x, ledY: l.y, cabW: l.cw, cabH: l.ch,
+        led, outW: l.ow, outH: l.oh, ledX: l.x, ledY: l.y, cabW: l.cw, cabH: l.ch, network: !!($('#dNet') && $('#dNet').checked),
         monitors: $$('[data-mon]').length ? $$('[data-mon]').filter(c => c.checked).map(c => c.dataset.mon) : (d.monitors || []) });
       if (can(3)) await api('PUT', '/api/settings', { engineMode: $('#dM').value, transitionMs: +$('#dT').value || 0, labelSize: Math.max(0, Math.min(200, +$('#dLs').value || 0)), labelColor: $('#dLc').value, labelBg: $('#dLb').value, labelBgOpacity: Math.max(0, Math.min(100, +$('#dLo').value || 0)) });
       toast(`Wall updated: ${cols}×${rows} displays`);
     } catch (err) { fail(err); }
   };
-  renderEngineBits(); loadEdid();
+  renderEngineBits(); loadEdid(); loadNodes();
+  clearInterval(nodeTimer); nodeTimer = setInterval(() => { if (!$('#nodeBox')) { clearInterval(nodeTimer); return; } if (!document.hidden && !$('#nodeBox').contains(document.activeElement)) loadNodes(); }, 5000);
+}
+// ---------- 1.5 display nodes ----------
+let nodeTimer = 0;
+const nodePlace = n => !n.wall ? '' : `${n.wall}|${n.col}|${n.row}`;
+function nodePlaces(cur) {
+  const o = ['<option value="">Nothing (not used)</option>'];
+  for (const w of (D.walls || [])) {
+    o.push(`<optgroup label="${esc(w.name)}${w.network ? ' (network wall)' : ''}"><option value="${esc(w.id)}|-1|-1">${esc(w.name)}: the whole wall</option>`);
+    for (let r = 0; r < w.rows; r++) for (let c = 0; c < w.cols; c++) o.push(`<option value="${esc(w.id)}|${c}|${r}">${esc(w.name)}: display ${r * w.cols + c + 1} (column ${c + 1}, row ${r + 1})</option>`);
+    o.push('</optgroup>');
+  }
+  return o.join('').replace(`value="${esc(cur)}"`, `value="${esc(cur)}" selected`);
+}
+async function loadNodes() {
+  const box = $('#nodeBox'); if (!box) return;
+  let R; try { R = await api('GET', '/api/nodes'); } catch (e) { box.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  const adm = can(3), list = R.nodes || [];
+  const st = n => !n.online ? `<span class="pill off" title="Last seen ${esc(new Date(n.seen).toLocaleString())}">Offline</span>`
+    : !n.approved ? `<span class="pill warn">Waiting · code ${esc(n.code.slice(0, 3) + ' ' + n.code.slice(3))}</span>`
+    : !n.stream ? '<span class="pill">Connected, shows nothing</span>'
+    : n.player && n.player.playing ? '<span class="pill ok">Playing</span>'
+    : `<span class="pill warn" title="${esc((n.player && n.player.error) || (n.stream && n.stream.error) || '')}">Starting</span>`;
+  box.innerHTML = list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Display</th><th>State</th><th>Shows</th><th>Picture</th><th></th></tr></thead><tbody>${list.map(n => `<tr>
+      <td><b>${esc(n.name)}</b><div class="muted small">${esc(n.machine)} · ${esc(n.ip)} · ${n.kind === 'android' ? 'Android' : 'Windows'} · ${n.screenW}×${n.screenH}</div></td>
+      <td>${st(n)}</td>
+      <td>${n.approved ? (adm ? `<select data-nplace="${esc(n.id)}" style="max-width:280px">${nodePlaces(nodePlace(n))}</select>` : esc(n.wall ? ((D.walls || []).find(w => w.id === n.wall)?.name || n.wall) + (n.col >= 0 ? ` · display ${n.col + 1},${n.row + 1}` : ' · whole wall') : '—')) : '<span class="muted">Approve it first</span>'}</td>
+      <td class="small">${n.stream ? `${n.stream.w}×${n.stream.h} · ${n.fps} fps · ${Math.round(n.stream.kbps / 1000)} Mbit/s${n.stream.encoder ? ' · ' + esc(n.stream.encoder) : ''}${n.stream.error ? `<div class="bad">${esc(n.stream.error)}</div>` : ''}${n.player && n.player.error && !n.player.playing ? `<div class="muted">${esc(n.player.error)}</div>` : ''}` : '<span class="muted">—</span>'}</td>
+      <td class="acts">${!n.approved && adm ? `<button class="btn sm pri" data-napprove="${esc(n.id)}">Approve…</button>` : ''}${n.online && n.approved ? `<button class="btn sm" data-nident="${esc(n.id)}" title="Shows its name on that display for 10 seconds">Identify</button>` : ''}${adm && n.approved ? `<button class="btn sm" data-nedit="${esc(n.id)}">Settings</button>` : ''}${adm ? `<button class="btn sm" data-ndel="${esc(n.id)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small" style="margin:6px 0 0">Each display uses one UDP port on this controller (${R.portBase}–${R.portBase + 63}); the installer opens them in the Windows firewall. About 12 Mbit/s per full HD display at 30 pictures a second.</p>`
+    : '<p class="muted" style="margin:0">No display nodes yet. Install the Display Node app on a PC at a display and type this controller\'s address; it then appears here with a code.</p>';
+  const byId = id => list.find(n => n.id === id);
+  $$('[data-nplace]', box).forEach(sel => sel.onchange = async () => { const [wall, col, row] = sel.value ? sel.value.split('|') : ['', '-1', '-1'];
+    try { await api('PUT', '/api/nodes/' + sel.dataset.nplace, { wall, col: +col, row: +row }); toast('Saved'); loadNodes(); } catch (e) { fail(e); loadNodes(); } });
+  $$('[data-nident]', box).forEach(b => b.onclick = () => api('POST', `/api/nodes/${b.dataset.nident}/identify`).then(() => toast('Its name shows on that display for 10 seconds')).catch(fail));
+  $$('[data-napprove]', box).forEach(b => b.onclick = () => { const n = byId(b.dataset.napprove);
+    modal('Approve ' + n.name, `<p class="muted" style="margin:0">Type the code shown on that display (${esc(n.machine)}, ${esc(n.ip)}), so you approve the right one.</p>
+      <label class="f"><span>Code on the display</span><input type="text" id="naC" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="123 456"></label>
+      <label class="f"><span>Show on it</span><select id="naP">${nodePlaces('')}</select></label>`, async () => {
+      const [wall, col, row] = $('#naP').value ? $('#naP').value.split('|') : ['', '-1', '-1'];
+      await api('POST', `/api/nodes/${n.id}/approve`, Object.assign({ code: $('#naC').value.replace(/\s/g, '') }, $('#naP').value ? { wall, col: +col, row: +row } : {}));
+      toast(n.name + ' approved'); loadNodes(); }, 'Approve'); });
+  $$('[data-nedit]', box).forEach(b => b.onclick = () => { const n = byId(b.dataset.nedit);
+    modal(n.name, `<label class="f"><span>Name</span><input type="text" id="neN" maxlength="60" value="${esc(n.name)}"></label>
+      <div class="g2"><label class="f"><span>Pictures a second</span><select id="neF">${[25, 30, 60].map(f => `<option${f === n.fps ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+      <label class="f"><span>Quality, Mbit/s (0 = automatic)</span><input type="number" id="neK" min="0" max="80" value="${Math.round((n.kbps || 0) / 1000)}"></label></div>
+      <p class="muted small" style="margin:0">More pictures a second and higher quality need more network and more of the controller's graphics card.</p>`, async () => {
+      await api('PUT', '/api/nodes/' + n.id, { name: $('#neN').value, fps: +$('#neF').value, kbps: (+$('#neK').value || 0) * 1000 }); toast('Saved'); loadNodes(); }, 'Save'); });
+  $$('[data-ndel]', box).forEach(b => b.onclick = () => { const n = byId(b.dataset.ndel);
+    modal('Remove ' + n.name + '?', '<p style="margin:0">It stops showing the wall and asks to join again (with a new code) while its app is running.</p>', async () => { await api('DELETE', '/api/nodes/' + n.id); loadNodes(); }, 'Remove'); });
 }
 // ---------- 1.0 EDID ----------
 const b64file = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });

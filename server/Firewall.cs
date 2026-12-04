@@ -22,6 +22,7 @@ public static class Firewall
         ("Hipersign Wall Pro SNMP", "UDP", "161"),
         // 1.5 operator node: operator PCs send their screens to these ports (SRT over UDP, one port per sender source).
         ("Hipersign Wall Pro operator screens", "UDP", $"{Operators.SenderPortBase}-{Operators.SenderPortBase + Operators.SenderPorts - 1}"),
+        ("Hipersign Wall Pro display nodes", "UDP", $"{Nodes.PortBase}-{Nodes.PortBase + Nodes.Ports - 1}"),
     };
 
     static string Q(string s) => "'" + s.Replace("'", "''") + "'";

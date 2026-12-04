@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>HipersignDisplayNode</AssemblyName>
+    <RootNamespace>Hipersign.DisplayNode</RootNamespace>
+    <Product>Hipersign Display Node</Product>
+    <Company>Hipersign</Company>
+    <Version>0.9.0</Version>
+    <ApplicationIcon>..\..\engine\src\wallpro.ico</ApplicationIcon>
+  </PropertyGroup>
+</Project>

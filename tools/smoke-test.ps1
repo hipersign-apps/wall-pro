@@ -742,11 +742,81 @@ Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue
 $hl = Join-Path $env:ProgramData 'Hipersign\WallPro\edid\helper.log'; if (Test-Path $hl) { Get-Content $hl | Write-Host }
 if (-not $ed.helper) { throw "The EDID helper did not answer." }
 
+Write-Host "=== 1.5: display nodes (a network wall streamed to a node over SRT)"
+$nodeFail = $null
+try {
+  $tok = (Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"admin","password":"admin"}').token
+  $nw = Invoke-RestMethod -Method Post "$base/api/walls" -ContentType 'application/json' -WebSession $s -Body '{"name":"Lobby network wall","cols":2,"rows":1,"dw":1920,"dh":1080,"bg":"#000000","network":true}'
+  Write-Host "network wall $($nw.id) network=$($nw.network)"
+  $nws = [System.Net.WebSockets.ClientWebSocket]::new()
+  $nws.ConnectAsync([Uri]($base.Replace('http', 'ws') + '/ws/node'), [Threading.CancellationToken]::None).Wait()
+  function NSend($o) { $b = [Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Compress)); $nws.SendAsync([ArraySegment[byte]]::new($b), 'Text', $true, [Threading.CancellationToken]::None).Wait() }
+  function NRecv([string]$want, [int]$sec = 15) {
+    $buf = [byte[]]::new(65536); $end = (Get-Date).AddSeconds($sec)
+    while ((Get-Date) -lt $end) {
+      $t = $nws.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None)
+      if (-not $t.Wait([Math]::Max(1, ($end - (Get-Date)).TotalMilliseconds))) { return $null }
+      $m = [Text.Encoding]::UTF8.GetString($buf, 0, $t.Result.Count) | ConvertFrom-Json
+      if ($m.t -eq $want) { return $m }
+    }
+    return $null
+  }
+  $nid = -join ((1..16) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) }); $nkey = [guid]::NewGuid().ToString('N')
+  NSend @{ t = 'hello'; id = $nid; key = $nkey; machine = 'CI-NODE'; kind = 'windows'; version = 'ci'; screenW = 1920; screenH = 1080 }
+  $pair = NRecv 'pair'; if (-not $pair) { throw "No pairing code for the node" }
+  Write-Host "pairing code $($pair.code)"
+  try { Invoke-RestMethod -Method Post "$base/api/nodes/$nid/approve" -ContentType 'application/json' -WebSession $s -Body '{"code":"000001"}' | Out-Null; if ($pair.code -ne '000001') { throw "approved with a wrong code" } } catch { if ($_.Exception.Message -like '*wrong code*') { throw } ; Write-Host "wrong code refused: OK" }
+  Invoke-RestMethod -Method Post "$base/api/nodes/$nid/approve" -ContentType 'application/json' -WebSession $s -Body (@{ code = $pair.code; wall = $nw.id; col = 1; row = 0 } | ConvertTo-Json) | Out-Null
+  $play = NRecv 'play'; if (-not $play) { throw "The approved node was not told to play" }
+  Write-Host ("node plays '{0}' {1}x{2} from UDP port {3}" -f $play.label, $play.w, $play.h, $play.port)
+  $live = $null
+  for ($i = 0; $i -lt 40; $i++) { Start-Sleep 1; $nv = (Invoke-RestMethod "$base/api/nodes" -WebSession $s).nodes | Where-Object id -eq $nid; if ($nv.stream.live -and $nv.stream.frames -gt 10) { $live = $nv; break } }
+  Write-Host ("controller stream: live={0} encoder={1} frames={2} error={3}" -f $nv.stream.live, $nv.stream.encoder, $nv.stream.frames, $nv.stream.error)
+  if (-not $live) { throw "The controller did not start the node's stream" }
+  $ff = 'dist/operator/ffmpeg.exe'
+  if (Test-Path $ff) {
+    $u = "srt://127.0.0.1:$($play.port)?mode=caller&passphrase=$($play.pass)&pbkeylen=16&latency=120000"
+    $fp = Start-Process $ff -ArgumentList @('-hide_banner', '-loglevel', 'error', '-y', '-i', "`"$u`"", '-frames:v', '1', 'wall-snapshot-25-display-node.jpg') -PassThru -NoNewWindow -RedirectStandardError node-pull.log
+    if (-not $fp.WaitForExit(30000)) { Stop-Process -Id $fp.Id -Force }
+    Write-Host ("pulled a frame: {0} | {1}" -f (Test-Path wall-snapshot-25-display-node.jpg), ((Get-Content node-pull.log -ErrorAction SilentlyContinue) -join ' '))
+    if (-not (Test-Path wall-snapshot-25-display-node.jpg)) { throw "No picture came out of the node's SRT stream" }
+    $bp = Start-Process $ff -ArgumentList @('-hide_banner', '-loglevel', 'error', '-y', '-i', "`"srt://127.0.0.1:$($play.port)?mode=caller&passphrase=00000000000000000000&pbkeylen=16`"", '-frames:v', '1', 'node-bad.jpg') -PassThru -NoNewWindow -RedirectStandardError node-bad.log
+    if (-not $bp.WaitForExit(20000)) { Stop-Process -Id $bp.Id -Force }
+    if (Test-Path node-bad.jpg) { throw "The node stream played with a wrong passphrase" } else { Write-Host "wrong passphrase refused: OK" }
+  } else { Write-Host "::warning::No ffmpeg; the node picture is not checked" }
+  # A node with the right id but another key is refused.
+  $evil = [System.Net.WebSockets.ClientWebSocket]::new(); $evil.ConnectAsync([Uri]($base.Replace('http', 'ws') + '/ws/node'), [Threading.CancellationToken]::None).Wait()
+  $eb = [Text.Encoding]::UTF8.GetBytes((@{ t = 'hello'; id = $nid; key = ('x' * 32); machine = 'EVIL' } | ConvertTo-Json -Compress)); $evil.SendAsync([ArraySegment[byte]]::new($eb), 'Text', $true, [Threading.CancellationToken]::None).Wait()
+  $buf = [byte[]]::new(4096); $er = $evil.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None); $er.Wait(8000) | Out-Null
+  $em = [Text.Encoding]::UTF8.GetString($buf, 0, $er.Result.Count) | ConvertFrom-Json; Write-Host "other key: $($em.t)"; if ($em.t -ne 'denied') { throw "A node with another key was accepted" }
+  $nws.Dispose(); $evil.Dispose()
+
+  # The real Display Node app on this PC, with its engine as the player.
+  if (Test-Path build/node/HipersignDisplayNode.exe) {
+    New-Item -ItemType Directory -Force build/node/engine | Out-Null; Copy-Item dist/engine/* build/node/engine/ -Recurse -Force
+    $napp = Start-Process build/node/HipersignDisplayNode.exe -ArgumentList '--controller', '127.0.0.1:8080' -PassThru
+    $pend = $null
+    for ($i = 0; $i -lt 30 -and -not $pend; $i++) { Start-Sleep 1; $pend = (Invoke-RestMethod "$base/api/nodes" -WebSession $s).nodes | Where-Object { -not $_.approved -and $_.online } | Select-Object -First 1 }
+    if (-not $pend) { throw "The Display Node app did not ask to join" }
+    Write-Host "Display Node app asks to join as $($pend.name), code $($pend.code)"
+    Invoke-RestMethod -Method Post "$base/api/nodes/$($pend.id)/approve" -ContentType 'application/json' -WebSession $s -Body (@{ code = $pend.code; wall = $nw.id; col = 0; row = 0 } | ConvertTo-Json) | Out-Null
+    $pl = $null
+    for ($i = 0; $i -lt 60 -and -not $pl; $i++) { Start-Sleep 1; $nv = (Invoke-RestMethod "$base/api/nodes" -WebSession $s).nodes | Where-Object id -eq $pend.id; if ($nv.player.playing) { $pl = $nv } }
+    Write-Host ("Display Node app: playing={0} fmt={1} error={2} | stream {3} {4}" -f $nv.player.playing, $nv.player.fmt, $nv.player.error, $nv.stream.encoder, $nv.stream.error)
+    Invoke-RestMethod -Method Post "$base/api/nodes/$($pend.id)/identify" -WebSession $s | Out-Null
+    Stop-Process -Id $napp.Id -Force -ErrorAction SilentlyContinue
+    if (-not $pl) { throw "The Display Node app did not play its picture" }
+  } else { Write-Host "::warning::Display Node app not built; only the stream was checked" }
+  Invoke-RestMethod -Method Delete "$base/api/nodes/$nid" -WebSession $s | Out-Null
+} catch { Write-Host "::error::display node test: $_"; $nodeFail = "$_" }
+Get-Process HipersignDisplayNode -ErrorAction SilentlyContinue | Stop-Process -Force
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
 if ($opFail) { throw "Operator node: $opFail" }
+if ($nodeFail) { throw "Display nodes: $nodeFail" }
 if (-not $fsOk) { throw "A page's own full screen did not fill the page (see 'full screen' above)." }
 # Checked on the state read at the start (later sections reuse other variables).
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

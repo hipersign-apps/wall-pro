@@ -192,7 +192,7 @@ void Renderer::drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz
         dc->PopAxisAlignedClip();
     };
     one(sc);
-    for (const Scene& w : sc.walls) one(w);
+    for (const Scene& w : sc.walls) if (!w.virt) one(w);
 }
 
 bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {

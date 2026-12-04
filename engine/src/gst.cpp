@@ -139,7 +139,7 @@ private:
     bool withAudio() const {
         if (def_.type == "hdmi") return !def_.audioDevice.empty();
         if (def_.type == "media") return true;
-        return def_.type == "stream" && !startsWith(def_.uri, "rtsp://") && !startsWith(def_.uri, "rtsps://");
+        return def_.type == "stream" && !startsWith(def_.uri, "rtsp://") && !startsWith(def_.uri, "rtsps://") && !startsWith(def_.uri, "srt://");
     }
 
     std::string audioTail() const {
@@ -204,6 +204,13 @@ private:
         }
         if (def_.type == "media")
             return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
+        if (startsWith(uri, "srt://")) {
+            // 1.5 display node player (and SRT streams in general): H.264 in MPEG-TS over SRT, played as it arrives.
+            // SRT hands each packet over at its send time + the latency, so every node of a wall shows a frame together.
+            std::string p = "srtsrc uri=" + quote(uri) + " latency=" + (def_.lowLatency ? "120" : "300") + " wait-for-connection=true";
+            if (!def_.secret.empty()) p += " passphrase=" + quote(def_.secret) + " pbkeylen=16";
+            return p + " ! tsdemux ! h264parse ! decodebin" + vtail + " sync=false";
+        }
         if (startsWith(uri, "rtsp://") || startsWith(uri, "rtsps://")) {
             std::string proto = def_.transport == "UDP" ? "udp" : "tcp";
             const std::string cred = def_.user.empty() ? "" : " user-id=" + quote(def_.user) + " user-pw=" + quote(def_.secret);
@@ -590,7 +597,8 @@ std::vector<EncChoice> encoderList(int fps, int kbps) {
 bool encoderWorks(const EncChoice& e) {
     static std::mutex mu; static std::map<std::string, bool> known;
     std::lock_guard<std::mutex> g(mu);
-    auto it = known.find(e.element);
+    const std::string k = std::string(e.element) + " " + e.props;   // the same encoder with other settings is tried on its own
+    auto it = known.find(k);
     if (it != known.end()) return it->second;
     Api& a = api();
     bool ok = false;
@@ -611,12 +619,32 @@ bool encoderWorks(const EncChoice& e) {
             a.object_unref(bus); a.object_unref(p);
         }
     }
-    logLine(std::string("Recording encoder ") + e.element + (ok ? ": works" : ": not usable here"));
-    return known[e.element] = ok;
+    logLine(std::string("Video encoder ") + e.element + (e.props.find("low") != std::string::npos ? " (low delay)" : "") + (ok ? ": works" : ": not usable here"));
+    return known[k] = ok;
 }
 
 class GstWriter : public VideoWriter {
 public:
+    // 1.5 display node: the same frames, encoded for low delay and served as MPEG-TS over SRT (listener on `port`,
+    // AES with `pass`). The node player connects as caller; with nobody connected the frames are dropped.
+    bool openStream(int w, int h, int fps, int kbps, int port, const std::string& pass, int latencyMs, std::string& error) {
+        streamSink_ = " ! h264parse config-interval=-1 ! mpegtsmux alignment=7 ! srtsink name=out sync=false async=false wait-for-connection=false"
+                      " uri=\"srt://:" + std::to_string(port) + "?mode=listener\" latency=" + std::to_string(latencyMs) +
+                      (pass.empty() ? std::string() : " passphrase=" + quote(pass) + " pbkeylen=16");
+        const std::string g = std::to_string(std::max(1, fps)), b = std::to_string(kbps);
+        streamEnc_ = {
+            {"nvh264enc", "bitrate=" + b + " gop-size=" + g + " bframes=0 rc-mode=cbr zerolatency=true preset=low-latency-hq"},
+            {"nvh264enc", "bitrate=" + b + " gop-size=" + g},
+            {"nvd3d11h264enc", "bitrate=" + b + " gop-size=" + g + " bframes=0 rc-mode=cbr"},
+            {"nvd3d11h264enc", "bitrate=" + b + " gop-size=" + g},
+            {"qsvh264enc", "bitrate=" + b + " gop-size=" + g + " low-latency=true"},
+            {"qsvh264enc", "bitrate=" + b + " gop-size=" + g},
+            {"mfh264enc", "bitrate=" + b + " gop-size=" + g + " low-latency=true bframes=0"},
+            {"mfh264enc", "bitrate=" + b + " gop-size=" + g},
+            {"x264enc", "bitrate=" + b + " key-int-max=" + g + " speed-preset=ultrafast tune=zerolatency"},
+        };
+        return openWith(L"", w, h, fps, 0, kbps, error, "");
+    }
     bool open(const std::wstring& pattern, int w, int h, int fps, int segSec, int kbps, std::string& error, bool sound, const std::string& dev) {
         static std::mutex failMu; static std::map<std::string, double> failedAt;
         if (sound) { std::lock_guard<std::mutex> g(failMu); auto f = failedAt.find(dev);
@@ -672,9 +700,13 @@ public:
         if (ow > 3840 || oh > 2160) { double k = std::min(3840.0 / ow, 2160.0 / oh); ow = int(ow * k) & ~1; oh = int(oh * k) & ~1; }
         const std::string out = " ! videoconvert ! videoscale ! video/x-raw,format=NV12,width=" + std::to_string(ow) + ",height=" + std::to_string(oh) + ",pixel-aspect-ratio=1/1";
         if (ow != w_) logLine("Recording at " + std::to_string(ow) + "x" + std::to_string(oh) + " (the wall is " + std::to_string(w_) + "x" + std::to_string(h_) + "; players need 4K or less)");
-        for (const EncChoice& e : encoderList(fps, kbps)) {
+        for (const EncChoice& e : streamEnc_.empty() ? encoderList(fps, kbps) : streamEnc_) {
             if (!encoderWorks(e)) continue;
-            const std::string desc =
+            const std::string desc = !streamSink_.empty()
+              ? "appsrc name=src is-live=true do-timestamp=true format=time block=false max-bytes=" + std::to_string(size_t(w_) * h_ * 4 * 3) +
+                " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
+                " ! queue max-size-buffers=2 leaky=downstream" + out + " ! " + e.element + " " + e.props + streamSink_
+              :
                 "appsrc name=src is-live=true do-timestamp=true format=time block=false max-bytes=" + std::to_string(size_t(w_) * h_ * 4 * 6) +
                 " caps=video/x-raw,format=BGRA,width=" + std::to_string(w_) + ",height=" + std::to_string(h_) + ",framerate=" + std::to_string(fps) + "/1" +
                 " ! queue max-size-buffers=8 leaky=downstream" + out + " ! " + e.element + " " + e.props +
@@ -710,7 +742,7 @@ public:
                 }
             }
             pipe_ = p; src_ = src; bus_ = bus; enc_ = e.element;
-            logLine("Recording to " + narrow(pattern) + " with " + enc_);
+            logLine(streamSink_.empty() ? "Recording to " + narrow(pattern) + " with " + enc_ : "Display node stream " + std::to_string(w_) + "x" + std::to_string(h_) + " with " + enc_);
             return true;
         }
         if (error.empty()) error = "No video encoder works on this PC (GStreamer plug-ins missing?).";
@@ -749,6 +781,11 @@ public:
         GstElement *p = pipe_, *src = src_; GstBus* bus = bus_;
         pipe_ = src_ = bus_ = nullptr;
         const uint64_t frames = frames_;
+        if (!streamSink_.empty()) {   // a live stream has nothing to close: stop at once
+            a.set_state(p, GST_STATE_NULL); a.object_unref(src); a.object_unref(bus); a.object_unref(p);
+            logLine("Display node stream stopped after " + std::to_string(frames) + " frames");
+            return;
+        }
         a.appsrc_eos(src);
         // The sound source runs on its own: it must be told to end too, or the recording never finishes (the cause of
         // recordings with sound that no player could open).
@@ -772,7 +809,8 @@ private:
     int w_ = 0, h_ = 0;
     std::atomic<uint64_t> frames_{0};
     bool failed_ = false, sound_ = false;
-    std::string enc_;
+    std::string enc_, streamSink_;
+    std::vector<EncChoice> streamEnc_;
     mutable std::mutex mu_;
     std::string error_;
 };
@@ -783,6 +821,12 @@ std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w,
                                              bool sound, const std::string& soundDevice) {
     auto wr = std::make_unique<GstWriter>();
     if (!wr->open(pattern, w, h, fps, segmentSec, kbps, error, sound, soundDevice)) return nullptr;
+    return wr;
+}
+
+std::unique_ptr<VideoWriter> makeNodeStream(int w, int h, int fps, int kbps, int port, const std::string& pass, int latencyMs, std::string& error) {
+    auto wr = std::make_unique<GstWriter>();
+    if (!wr->openStream(w, h, fps, kbps, port, pass, latencyMs, error)) return nullptr;
     return wr;
 }
 

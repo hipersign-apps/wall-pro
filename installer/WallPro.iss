@@ -82,12 +82,15 @@ Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\
 Source: "..\dist\operator\HipersignOperator.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 ; 1.5 operator node: the screen sender the Operator app fetches from the controller (LGPL FFmpeg build)
 Source: "..\dist\operator\ffmpeg.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
+; 1.5: the Display Node setup that display PCs download from the controller (/app/display-node-setup.exe)
+Source: "..\dist\node\HipersignDisplayNode-Setup.exe"; DestDir: "{app}\node"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\operator\FFMPEG-LICENSE.txt"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithAirPlay
 Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ignoreversion
 #endif
 #ifdef WithGStreamer
-Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{tmp}"; Flags: deleteafterinstall
+; Kept in {app}\node: display nodes copy it from the controller when they are installed (1.5).
+Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{app}\node"; Flags: ignoreversion
 #endif
 Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
@@ -113,7 +116,7 @@ Filename: "{sys}\sc.exe"; Parameters: "failure HipersignWallProHelper reset= 360
 Filename: "{sys}\sc.exe"; Parameters: "sdset HipersignWallProHelper D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)S:(AU;FA;CCDCLCSWRPWPDTLOCRRCWDWO;;;WD)"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "start HipersignWallProHelper"; Flags: runhidden waituntilterminated
 #ifdef WithGStreamer
-Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
+Filename: "msiexec.exe"; Parameters: "/i ""{app}\node\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
 #endif
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime for web page sources..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden waituntilterminated
@@ -129,6 +132,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""H
 ; 1.5 operator node: operator PCs send their screens here (SRT over UDP).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro operator screens"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro operator screens"" dir=in action=allow protocol=UDP localport=9100-9163"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro display nodes"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro display nodes"" dir=in action=allow protocol=UDP localport=9200-9263"; Flags: runhidden
 #ifdef WithAirPlay
 ; AirPlay: iPhones find the room by mDNS (UDP 5353) and connect on fixed ports (uxplay -p).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro AirPlay"""; Flags: runhidden waituntilterminated
@@ -157,6 +162,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro remote consoles"""; Flags: runhidden; RunOnceId: "FwRemote"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro SNMP"""; Flags: runhidden; RunOnceId: "FwSnmp"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro operator screens"""; Flags: runhidden; RunOnceId: "FwSenders"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro display nodes"""; Flags: runhidden; RunOnceId: "FwNodes"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro control server"""; Flags: runhidden; RunOnceId: "FwServer"
 
 [Code]

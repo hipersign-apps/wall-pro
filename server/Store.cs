@@ -42,6 +42,7 @@ public class Store
     public List<UsageDay> Usage { get; private set; } = new();
     public List<Recording> Recordings { get; private set; } = new();
     public List<Rollout> Rollouts { get; private set; } = new();
+    public List<DisplayNode> Nodes { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -124,6 +125,7 @@ public class Store
                 case "usage": Usage.Add(JsonSerializer.Deserialize<UsageDay>(json, Json.Opts)!); break;
                 case "recording": Recordings.Add(JsonSerializer.Deserialize<Recording>(json, Json.Opts)!); break;
                 case "rollout": Rollouts.Add(JsonSerializer.Deserialize<Rollout>(json, Json.Opts)!); break;
+                case "node": Nodes.Add(JsonSerializer.Deserialize<DisplayNode>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -252,6 +254,8 @@ public class Store
     public void DeleteDevice(string id) { lock (_lock) { Devices.RemoveAll(x => x.Id == id); Del("device", id); foreach (var u in Usage.Where(u => u.Device == id).ToList()) { Usage.Remove(u); Del("usage", u.Id); } } Done("fleet"); }
     public void SaveEnrolCode(EnrolCode c) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Expires < DateTime.UtcNow); Upsert(EnrolCodes, c, x => x.Id); Put("enrol", c.Id, c); } }
     public void DeleteEnrolCode(string id) { lock (_lock) { EnrolCodes.RemoveAll(x => x.Id == id); Del("enrol", id); } }
+    public void SaveNode(DisplayNode n, bool quiet = false) { lock (_lock) { Upsert(Nodes, n, x => x.Id); Put("node", n.Id, n); } if (!quiet) Done("nodes"); }
+    public void DeleteNode(string id) { lock (_lock) { Nodes.RemoveAll(x => x.Id == id); Del("node", id); } Done("nodes"); }
     public void SaveRollout(Rollout r) { lock (_lock) { Upsert(Rollouts, r, x => x.Id); Put("rollout", r.Id, r); } Done("fleet"); }
     public void DeleteRollout(string id) { lock (_lock) { Rollouts.RemoveAll(x => x.Id == id); Del("rollout", id); } Done("fleet"); }
     public void SaveUsage(UsageDay u) { lock (_lock) { Upsert(Usage, u, x => x.Id); Put("usage", u.Id, u); } }

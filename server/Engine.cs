@@ -52,7 +52,7 @@ public class EngineLink : BackgroundService
     public EngineLink(Store store, ILogger<EngineLink> log)
     {
         _store = store; _log = log;
-        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "settings" or "all" or "alarms") SendScene(); };
+        _store.Changed += what => { if (what is "wall" or "sources" or "layouts" or "onwall" or "settings" or "all" or "alarms" or "nodes") SendScene(); };
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -241,8 +241,14 @@ public class EngineLink : BackgroundService
         if (_store.ExtraWalls.Count > 0)
         {
             main["region"] = RegionOf(_store.Wall);
-            main["walls"] = _store.ExtraWalls.Select(w => { var d = (Dictionary<string, object?>)WallScene(w, false); d["region"] = RegionOf(w); return d; })
-                .Where(d => d["region"] != null).ToList();
+            main["walls"] = _store.ExtraWalls.Select(w =>
+                {
+                    var d = (Dictionary<string, object?>)WallScene(w, false);
+                    d["region"] = w.Network ? null : RegionOf(w);
+                    d["virtual"] = w.Network;   // 1.5: drawn off-screen for its display nodes only
+                    return d;
+                })
+                .Where(d => d["region"] != null || (bool)d["virtual"]!).ToList();
         }
         return main;
     }
@@ -335,7 +341,13 @@ public class EngineLink : BackgroundService
         _ => s.Addr
     };
 
-    public void SendScene() => Send(BuildScene());
+    public void SendScene()
+    {
+        Send(BuildScene());
+        if (NodeList?.Invoke() is object n) Send(new { type = "nodes", list = n });   // 1.5 display nodes
+    }
+    /// <summary>1.5: the display node streams the engine should serve (set by Nodes).</summary>
+    public static Func<object>? NodeList;
 
     // ---------- soft KVM and live source pictures ----------
     readonly Dictionary<string, TaskCompletionSource<SourcePicture?>> _srcSnaps = new();

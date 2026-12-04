@@ -35,7 +35,7 @@ public static class Updates
     /// <summary>Seconds the new version has to report itself healthy before it is rolled back.</summary>
     public static int HealthSec => int.TryParse(Environment.GetEnvironmentVariable("WALLPRO_UPDATE_HEALTH_SEC"), out var s) && s > 5 ? s : 180;
 
-    static readonly string[] Tops = { "server", "engine", "console", "airplay", "android", "connect", "operator" };
+    static readonly string[] Tops = { "server", "engine", "console", "airplay", "android", "connect", "operator", "node" };
     static readonly string[] Singles = { "THIRD-PARTY-NOTICES.md" };
 
     public class FileEntry { public string Path { get; set; } = ""; public string Sha256 { get; set; } = ""; public long Size { get; set; } }

@@ -60,6 +60,7 @@ builder.Services.AddSingleton<Auth>();
 builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<Brand>();
 builder.Services.AddSingleton<EngineLink>();
+builder.Services.AddSingleton<Nodes>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineLink>());
 builder.Services.AddSingleton<Supervisor>();
 // 1.4 recovery mode (--recovery, started by the keeper after 3 quick crashes): only the console and the API run, so
@@ -110,6 +111,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 });
 
 var app = builder.Build();
+app.Services.GetRequiredService<Nodes>();   // 1.5: ready before the engine asks for its display node streams
 var auth = app.Services.GetRequiredService<Auth>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
 RemoteUpdate.BeforeExit = () => auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
@@ -306,7 +308,7 @@ object StateFor(Actor a)
     {
     me = MeView(a),
     wall = store.Wall,
-    walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, onWall = store.OnWallOf(w.Id) }),
+    walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id) }),
     onWall = store.Settings.OnWall,
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     layouts = lays,
@@ -1924,6 +1926,61 @@ app.MapPost("/api/sources/{id}/release", (HttpContext c, string id) =>
     owners.KvmRelease(a, id); return Results.Ok(new { ok = true });
 });
 
+// ---------- 1.5 display nodes (Hipersign Display Node app, Android player) ----------
+// A node pairs with its own key; no user account. Approving it, choosing its wall and removing it are for admins.
+app.Map("/ws/node", async (HttpContext c, Nodes nodes) =>
+{
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    if (licence.Block("nodes") is string pro)
+    {
+        await ws.SendAsync(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { t = "denied", text = pro })), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+        return;
+    }
+    await nodes.Serve(c, ws);
+});
+app.MapGet("/api/nodes", (HttpContext c, Nodes nodes) => Who(c) is { Level: >= 2 } ? Results.Ok(new { nodes = nodes.View(), portBase = Nodes.PortBase }) : Deny(Who(c)));
+app.MapPost("/api/nodes/{id}/approve", (HttpContext c, string id, JsonElement b, Nodes nodes) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (licence.Block("nodes") is string pro) return Results.Json(new { error = pro, pro = true }, statusCode: 403);
+    if (store.Nodes.FirstOrDefault(x => x.Id == id) is not DisplayNode n) return Results.NotFound();
+    var err = nodes.Approve(a, n, Str(b, "code"));
+    if (err == null && b.ValueKind == JsonValueKind.Object && b.TryGetProperty("wall", out _)) err = nodes.Set(a, n, b);
+    return err == null ? Results.Ok(new { ok = true }) : Bad(err);
+});
+app.MapPut("/api/nodes/{id}", (HttpContext c, string id, JsonElement b, Nodes nodes) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (store.Nodes.FirstOrDefault(x => x.Id == id) is not DisplayNode n) return Results.NotFound();
+    if (!n.Approved) return Bad("Approve this display first.");
+    var err = nodes.Set(a, n, b);
+    return err == null ? Results.Ok(new { ok = true }) : Bad(err);
+});
+app.MapPost("/api/nodes/{id}/identify", async (HttpContext c, string id, Nodes nodes) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (store.Nodes.FirstOrDefault(x => x.Id == id) is not DisplayNode n) return Results.NotFound();
+    return await nodes.Identify(n) ? Results.Ok(new { ok = true }) : Bad("That display is not connected now.");
+});
+app.MapDelete("/api/nodes/{id}", (HttpContext c, string id, Nodes nodes) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (store.Nodes.FirstOrDefault(x => x.Id == id) is not DisplayNode n) return Results.NotFound();
+    nodes.Remove(a, n);
+    return Results.Ok(new { ok = true });
+});
+app.MapGet("/app/gstreamer-runtime.msi", () =>
+{
+    var p = Path.Combine(Updates.AppDir, "node", "gstreamer-runtime.msi");
+    return File.Exists(p) ? Results.File(p, "application/octet-stream", "gstreamer-runtime.msi") : Results.NotFound("The video runtime is not kept on this controller; use the full Display Node setup.");
+});
+app.MapGet("/app/display-node-setup.exe", () =>
+{
+    var p = Path.Combine(Updates.AppDir, "node", "HipersignDisplayNode-Setup.exe");
+    return File.Exists(p) ? Results.File(p, "application/octet-stream", "HipersignDisplayNode-Setup.exe") : Results.NotFound("The Display Node setup is not installed with this controller.");
+});
+
 // ---------- 1.4 control room: operator PCs (Hipersign Operator app) ----------
 app.Map("/ws/operator", async (HttpContext c, Operators ops) =>
 {
@@ -2351,6 +2408,9 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
     w.Monitors = (w.Monitors ?? new()).Select(m => Clean(m, 64)).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToList();
     if (create) { w.Id = Store.NewId("wl"); if (w.Name.Length == 0) w.Name = $"Wall {store.ExtraWalls.Count + 2}"; w.OnWall = null; }
+    // 1.5: a network wall uses display nodes only (none of this PC's outputs); the main wall always has outputs.
+    if (w.Id == "main") w.Network = false;
+    if (w.Network) { w.Monitors.Clear(); w.Led = false; }
     else if (string.IsNullOrEmpty(w.Id) || w.Id == "main") { w.Id = "main"; if (w.Name.Length == 0) w.Name = "Main wall"; }
     else if (store.ExtraWalls.All(x => x.Id != w.Id)) return Results.NotFound();
     if (!a.CanWall(w.Id) && !create) return NoRight("wall");

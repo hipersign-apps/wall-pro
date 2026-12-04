@@ -192,7 +192,8 @@ Scene parseScene(const json& j) {
             json sub = w; sub["audio"] = j.value("audio", json::object());   // one sound output for the whole engine
             Scene x = parseScene(sub);
             x.walls.clear();
-            if (x.hasRegion()) s.walls.push_back(std::move(x));
+            x.virt = w.value("virtual", false);   // 1.5: a wall made only of display nodes
+            if (x.hasRegion() || x.virt) s.walls.push_back(std::move(x));
         }
     return s;
 }

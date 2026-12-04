@@ -130,6 +130,7 @@ struct Scene {
     RECT region{0, 0, 0, 0};
     std::vector<Scene> walls;
     bool hasRegion() const { return region.right > region.left && region.bottom > region.top; }
+    bool virt = false;              // 1.5: shown only on display nodes (no outputs of this PC); drawn off-screen for them
 };
 Scene parseScene(const json& j);
 
@@ -213,6 +214,8 @@ public:
 // If that cannot start (no sound device, no AAC encoder), the recording runs without sound.
 std::unique_ptr<VideoWriter> makeVideoWriter(const std::wstring& pattern, int w, int h, int fps, int segmentSec, int kbps, std::string& error,
                                              bool sound = false, const std::string& soundDevice = "");
+// 1.5 display node: frames encoded for low delay and served as MPEG-TS over SRT, listener on UDP `port` (AES with `pass`).
+std::unique_ptr<VideoWriter> makeNodeStream(int w, int h, int fps, int kbps, int port, const std::string& pass, int latencyMs, std::string& error);
 // 1.3 step 3: join a recording's pieces (a glob pattern of its MP4 files) into one MP4 without re-encoding, optionally
 // only from `startSec` to `endSec` (cut at the nearest key frames). Runs on its own thread; `done` gets
 // {ok, error, bytes} and is called on that thread.

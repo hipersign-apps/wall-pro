@@ -41,6 +41,39 @@ public class Wall
     public int CabH { get; set; }
     [JsonIgnore] public int Width => Cols * Dw;
     [JsonIgnore] public int Height => Rows * Dh;
+    /// <summary>1.5: a wall made only of display nodes (no outputs of this controller); the engine draws it off-screen
+    /// and streams each node its part.</summary>
+    public bool Network { get; set; }
+}
+
+/// <summary>1.5 display node: a small PC (Hipersign Display Node app) or Android box at a display, fed over the network.
+/// It shows one display (Col, Row) of a wall, or the whole wall when Col is -1.</summary>
+public class DisplayNode
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Machine { get; set; } = "";
+    public string Kind { get; set; } = "windows";       // windows, android
+    /// <summary>SHA-256 of the node's own secret key (made by the node on first start).</summary>
+    public string KeyHash { get; set; } = "";
+    public bool Approved { get; set; }
+    /// <summary>Shown on the node's screen until it is approved, to be sure the right display is approved.</summary>
+    public string Code { get; set; } = "";
+    public string? Wall { get; set; }
+    public int Col { get; set; } = -1;
+    public int Row { get; set; } = -1;
+    public int Port { get; set; }
+    /// <summary>SRT passphrase (DPAPI-protected).</summary>
+    public string? Secret { get; set; }
+    public int Fps { get; set; } = 30;
+    /// <summary>Picture quality in kbit/s; 0 = chosen from the size.</summary>
+    public int Kbps { get; set; }
+    public int ScreenW { get; set; } = 1920;
+    public int ScreenH { get; set; } = 1080;
+    public string Version { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public DateTime Added { get; set; } = DateTime.UtcNow;
+    public DateTime Seen { get; set; } = DateTime.UtcNow;
 }
 
 public static class SourceTypes
