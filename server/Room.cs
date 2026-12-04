@@ -302,8 +302,27 @@ public class Room
     /// <summary>0.9: End meeting also ends anything else tied to the meeting (the laptop using the room's camera).</summary>
     public event Func<Task>? Ended;
 
+    /// <summary>4 Dec 2026: when the current meeting started (Start meeting, a booked meeting, or the first share); null
+    /// after End meeting.</summary>
+    public DateTime? MeetingSince { get; private set; }
+
+    /// <summary>4 Dec 2026: Start meeting: screens on, the meeting room on the wall, the camera stays off until someone
+    /// turns it on (or a laptop asks for it with Room Connect).</summary>
+    public void StartMeeting(Actor who)
+    {
+        MeetingSince ??= DateTime.UtcNow;
+        _store.Log(who, "Room", "Started the meeting");
+        Wake();
+        ShowRoom?.Invoke();
+        ApplyLayout(force: true);
+        _store.Touch("room");
+    }
+    /// <summary>Set at start: puts the meeting room layout on the wall.</summary>
+    public Action? ShowRoom;
+
     public async Task EndMeeting(Actor who)
     {
+        MeetingSince = null;
         if (Ended != null) try { await Ended(); } catch { }
         for (int i = 0; i <= Slots; i++) await Stop(i, who, "The meeting has ended. Thank you!");
         await Stop(MiracastSlot, who);
@@ -313,7 +332,7 @@ public class Room
         _store.SaveSettings(s);
         List<Pending> waiting; lock (_lock) waiting = _pending.Values.ToList();
         foreach (var p in waiting) p.Answer.TrySetResult(false);
-        _store.Log(who, "Room", "Ended the meeting: shares stopped, new sharing code");
+        _store.Log(who, "Room", "Ended the meeting: shares stopped, room camera off, new sharing code");
         ApplyLayout(force: true);
         _idleSince = DateTime.UtcNow;
         if (s.RoomScreens && _store.Screens.Count > 0) { _asleep = true; _ = _screens.Power(false, who); }
@@ -344,7 +363,7 @@ public class Room
         }
         FollowMiracast();
         var busy = _wired || Presenters.Count > 0 || Waiting.Count > 0;
-        if (busy) { _idleSince = DateTime.UtcNow; return; }
+        if (busy) { MeetingSince ??= DateTime.UtcNow; _idleSince = DateTime.UtcNow; return; }
         // 1.0: the idle screen keeps the screens on during its hours.
         if (st.RoomSleepMin > 0 && !_asleep && StayOn?.Invoke() != true && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
         {
@@ -375,6 +394,7 @@ public class Room
     /// <summary>0.9: a booked meeting is about to start: screens on (if the room switches them), welcome screen on the wall.</summary>
     public void MeetingStarting()
     {
+        MeetingSince ??= DateTime.UtcNow;
         _idleSince = DateTime.UtcNow;
         if (_store.Screens.Count > 0 && (_asleep || _store.Settings.RoomScreens)) { _asleep = false; _ = _screens.Power(true, Actor.System); }
         ApplyLayout();
@@ -533,6 +553,40 @@ public static class Certs
         try { File.Delete(Path.Combine(dataDir, CustomFile)); } catch { }
         if (_builtIn != null) Current = _builtIn;
         _custom = false;
+    }
+
+    /// <summary>4 Dec 2026: for the /trust page: is the certificate the organisation's own, does it name the address the
+    /// browser used, and its fingerprint (to compare on the PC).</summary>
+    public static object Trust(string host)
+    {
+        var c = Current;
+        if (c == null) return new { https = false };
+        var names = Names(c);
+        var covers = names.Any(n => string.Equals(n, host, StringComparison.OrdinalIgnoreCase)) || host is "localhost" or "127.0.0.1";
+        return new { https = true, own = _custom, covers, names, subject = c.GetNameInfo(X509NameType.SimpleName, false), expires = c.NotAfter.ToString("yyyy-MM-dd"),
+            sha256 = Convert.ToHexString(SHA256.HashData(c.RawData)) };
+    }
+
+    /// <summary>A small Windows command file: adds the certificate to the signed-in user's trusted roots (Windows asks once to
+    /// confirm). No administrator rights needed; for every user of the PC, import the .cer into Local Computer instead.</summary>
+    public static string TrustScript(X509Certificate2 c)
+    {
+        var b64 = Convert.ToBase64String(c.RawData);
+        var sb = new System.Text.StringBuilder();
+        sb.Append("@echo off\r\n");
+        sb.Append("rem Hipersign Wall Pro: trust the security certificate of the controller " + Environment.MachineName + "\r\n");
+        sb.Append("rem so that the console on https, port " + Room.HttpsPort + ", opens without the Not secure warning.\r\n");
+        sb.Append("set F=%TEMP%\\wallpro-" + Environment.MachineName + ".cer\r\n");
+        sb.Append("> \"%F%.b64\" echo -----BEGIN CERTIFICATE-----\r\n");
+        for (int i = 0; i < b64.Length; i += 64) sb.Append(">> \"%F%.b64\" echo " + b64.Substring(i, Math.Min(64, b64.Length - i)) + "\r\n");
+        sb.Append(">> \"%F%.b64\" echo -----END CERTIFICATE-----\r\n");
+        sb.Append("certutil -f -decode \"%F%.b64\" \"%F%\" >nul\r\n");
+        sb.Append("del \"%F%.b64\"\r\n");
+        sb.Append("echo Windows will ask you to confirm installing the certificate \"" + c.GetNameInfo(X509NameType.SimpleName, false) + "\". Choose Yes.\r\n");
+        sb.Append("certutil -user -addstore Root \"%F%\"\r\n");
+        sb.Append("if errorlevel 1 (echo The certificate was not installed.) else (echo Done. Close the browser completely and open the console again with https.)\r\n");
+        sb.Append("del \"%F%\"\r\npause\r\n");
+        return sb.ToString();
     }
 
     public static X509Certificate2 LoadOrCreate(string dataDir)

@@ -106,7 +106,8 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{sys}\sc.exe"; Parameters: "create HipersignWallProHelper binPath= ""\""{app}\server\WallPro.Server.exe\"" --helper"" start= auto DisplayName= ""Hipersign Wall Pro helper"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "config HipersignWallProHelper binPath= ""\""{app}\server\WallPro.Server.exe\"" --helper"" start= auto"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "description HipersignWallProHelper ""Hipersign Wall Pro: sets and locks EDIDs on graphics outputs and capture inputs."""; Flags: runhidden waituntilterminated
-Filename: "{sys}\sc.exe"; Parameters: "failure HipersignWallProHelper reset= 86400 actions= restart/5000/restart/30000//"; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "failure HipersignWallProHelper reset= 3600 actions= restart/5000/restart/5000/restart/10000"; Flags: runhidden waituntilterminated
+Filename: "{sys}\sc.exe"; Parameters: "sdset HipersignWallProHelper D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)S:(AU;FA;CCDCLCSWRPWPDTLOCRRCWDWO;;;WD)"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "start HipersignWallProHelper"; Flags: runhidden waituntilterminated
 #ifdef WithGStreamer
 Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated

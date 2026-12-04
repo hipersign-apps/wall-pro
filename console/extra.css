@@ -83,3 +83,18 @@ table.rt .rtc:disabled:hover{background:none}
 /* 1.4 Standard / Pro */
 .pronote{background:color-mix(in srgb,var(--warn,#f59e0b) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn,#f59e0b) 45%,transparent);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13.5px}
 ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-size:13.5px}ul.profeat li.off{opacity:.65}
+
+/* 4 Dec 2026: upload progress (update packages and other big files) */
+.upl{margin:8px 0;display:grid;gap:6px}
+.upl .ubar{display:block;width:100%;height:8px;margin:0}
+.upl .ubar i{transition:width .2s}
+.btn.disabled{pointer-events:none;opacity:.55}
+#uplFloat:not(:empty){position:fixed;right:18px;bottom:18px;z-index:9000;width:340px;background:var(--panel,#fff);border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.spin{width:18px;height:18px;flex:0 0 18px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* 4 Dec 2026: with the live picture of the wall behind the editor, the labels are already in the picture (the engine
+   draws them); the editor's own label tags would show each label twice. */
+.wall:has(img.snap) .win .cap{display:none}
+.camst{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mute,#5d6879);padding:4px 10px;border:1px solid var(--line);border-radius:99px}
+.camst.on{color:#b42318;border-color:#f3b8b2;background:#fdecea}
+.camst .i{width:16px;height:16px}

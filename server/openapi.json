@@ -1893,7 +1893,34 @@
      "System"
     ],
     "summary": "Installed version and update packages",
-    "description": "`package` (installed version), `signed`, `status` (last update: state idle, applying, started, done, rollingback, rolledback or failed, with `from`, `to`, `message`), `packages` (uploaded .wpu files with version and size), `backups` (versions you can go back to), `recovery`.\n\nNeeds: **Administrator**.",
+    "description": "`package` (installed version), `signed`, `status` (last update: state idle, applying, started, done, rollingback, rolledback or failed, with `from`, `to`, `message`), `packages` (uploaded .wpu files with version and size), `backups` (versions you can go back to), `recovery`, `helper` (the helper service is running) and `helperError`.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/updates/helper/start": {
+   "post": {
+    "tags": [
+     "System"
+    ],
+    "summary": "Start the helper service",
+    "description": "Asks Windows to start the Wall Pro helper service (it installs and undoes updates). `/api/updates` reports `helper` (running or not).\n\nNeeds: **Administrator**.",
     "responses": {
      "200": {
       "description": "Done",
@@ -3362,7 +3389,82 @@
      "Meeting room"
     ],
     "summary": "End the meeting",
-    "description": "Stops every share, new code, screens off if set.\n\nNeeds: **Operator**.",
+    "description": "Stops every share, switches the room camera off (off the wall and no longer sent to a laptop), new code, screens off if set.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/start": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Start the meeting",
+    "description": "Screens on (if set), the meeting room on the wall. The room camera stays off until it is switched on.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ok"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
+  "/api/room/camera": {
+   "post": {
+    "tags": [
+     "Meeting room"
+    ],
+    "summary": "Room camera on or off",
+    "description": "`on`: true shows the room camera on the wall (\"Presenter with camera\") and allows it for a laptop using Room Connect; false takes it off the wall and stops sending it (the microphone keeps working).\n\nNeeds: **Operator**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "on"
+        ]
+       },
+       "example": {
+        "on": false
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Done",

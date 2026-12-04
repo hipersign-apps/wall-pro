@@ -36,9 +36,20 @@ public class Byom : BackgroundService
     /// <summary>1.0: the laptop using the room's camera and microphone, if any.</summary>
     public string? LaptopName { get { lock (_lock) return _laptop == null ? null : _laptopName; } }
 
+    /// <summary>4 Dec 2026: the room camera is switched off for the laptop (privacy); the microphone keeps working.</summary>
+    bool _camOff;
+    public bool CameraSending { get { lock (_lock) return _laptop != null && !_camOff; } }
+    public async Task SetCamera(bool on, Actor who)
+    {
+        Room.Peer? rp; lock (_lock) { _camOff = !on; rp = _roomPage; }
+        if (rp != null) await rp.Post(new { type = "cam", on });
+        _store.Log(who, "Room", on ? "Room camera on for the laptop" : "Room camera off for the laptop (microphone still on)");
+        _store.Touch("room");
+    }
+
     public object View() { lock (_lock) return new
     {
-        on = S.ByomOn, roomPage = _roomPage != null, browser = _browserProblem,
+        on = S.ByomOn, roomPage = _roomPage != null, browser = _browserProblem, camOff = _camOff,
         laptop = _laptop == null ? null : new { name = _laptopName, from = _laptopFrom, since = _since.ToString("o") },
         devices = _devices, live = _live, camera = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker
     }; }
@@ -57,6 +68,7 @@ public class Byom : BackgroundService
         Room.Peer? lp, rp; lock (_lock) { lp = _laptop; rp = _roomPage; }
         if (lp != null) { await lp.Post(new { type = "ended", reason }); try { await lp.Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "ended", CancellationToken.None); } catch { } }
         if (rp != null) await rp.Post(new { type = "bye" });
+        lock (_lock) _camOff = false;   // the next meeting starts with the camera allowed again
     }
 
     // ---------- the room page (off-screen Edge on the controller) ----------
@@ -109,7 +121,8 @@ public class Byom : BackgroundService
         _store.Touch("room");
         _room.MeetingStarting();
         await me.Post(new { type = "joined", room = S.RoomName });
-        await rp.Post(new { type = "laptop", name });
+        bool camOff; lock (_lock) camOff = _camOff;
+        await rp.Post(new { type = "laptop", name, camOff });
         try
         {
             await foreach (var msg in Room.Messages(ws, ct))

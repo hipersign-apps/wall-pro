@@ -126,6 +126,7 @@ var cmds = app.Services.GetRequiredService<Commands>();
 var hub = app.Services.GetRequiredService<Hub>();
 var room = app.Services.GetRequiredService<Room>();
 { var sgn = app.Services.GetRequiredService<Signage>(); room.StayOn = () => store.Settings.SignageOn && store.Settings.SignageItems.Count > 0 && sgn.InHours(DateTime.Now); }
+room.ShowRoom = () => { if (store.Settings.OnWall != "L-room" && store.Layouts.Any(l => l.Id == "L-room")) { store.StopTour(Actor.System); store.SetOnWall("L-room"); } };
 var screens = app.Services.GetRequiredService<ScreenControl>();
 var airplay = app.Services.GetRequiredService<AirPlay>();
 var recorder = app.Services.GetRequiredService<Recorder>();   // 1.3: listens to the engine from the start
@@ -149,11 +150,13 @@ if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("WALLPRO_
 }
 // 1.4: after an update, tell the helper this version is healthy once the console answers and the wall engine is connected
 // (or, on a PC without the engine, after 60 s). If it never does, the helper puts the old version back.
+// 4 Dec 2026: keep trying for as long as the update waits (the helper may be stopped and started later), and try to start
+// the helper service when it is not running; until then the console says so instead of "installed and starting".
 if (!recovery)
     _ = Task.Run(async () =>
     {
-        var t0 = DateTime.UtcNow;
-        while (DateTime.UtcNow - t0 < TimeSpan.FromMinutes(10))
+        var t0 = DateTime.UtcNow; DateTime lastStart = DateTime.MinValue; var warned = false;
+        while (true)
         {
             await Task.Delay(5000);
             var ust = Updates.ReadStatus();
@@ -163,7 +166,14 @@ if (!recovery)
             var engineOk = link.Connected || (!File.Exists(sup.EnginePath) && DateTime.UtcNow - t0 > TimeSpan.FromSeconds(60));
             if (!engineOk || DateTime.UtcNow - t0 < TimeSpan.FromSeconds(15)) continue;
             var r = await HelperClient.Call(new { op = "update.ok", version = mine });
-            store.Log(Actor.System, "System", r["error"] == null ? $"Updated from {ust.From} to {mine}: running normally" : "Update health report: " + (string?)r["error"], r["error"] == null ? "Info" : "Warning");
+            if (r["error"] == null) { store.Log(Actor.System, "System", $"Updated from {ust.From} to {mine}: running normally"); return; }
+            if (r["noHelper"] != null)
+            {
+                if (DateTime.UtcNow - lastStart > TimeSpan.FromMinutes(1)) { lastStart = DateTime.UtcNow; var why = HelperClient.TryStartService(); if (!warned) { warned = true; store.Log(Actor.System, "System", $"Version {mine} is running, but the Wall Pro helper service is not running" + (why == null ? "; asked Windows to start it" : ": " + why), "Warning"); } }
+                await Task.Delay(5000);
+                continue;
+            }
+            store.Log(Actor.System, "System", "Update health report: " + (string?)r["error"], "Warning");
             return;
         }
     });
@@ -205,6 +215,7 @@ app.Use(async (ctx, next) =>
     if (store.Settings.HttpsOnly && !ctx.Request.IsHttps && Room.HttpsPort > 0 && !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress ?? System.Net.IPAddress.Loopback))
     {
         var path = ctx.Request.Path.Value ?? "";
+        if (path.StartsWith("/trust")) { await next(); return; }   // the certificate itself is fetched before it is trusted
         var host = ctx.Request.Host.Host;
         var to = $"https://{(host.Contains(':') ? "[" + host + "]" : host)}:{Room.HttpsPort}{path}{ctx.Request.QueryString}";
         if (path.StartsWith("/api/") || path.StartsWith("/ws"))
@@ -608,9 +619,10 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
 // Packages are uploaded into the data folder, checked here for quick feedback, and installed by the helper service, which
 // checks them again itself. Administrators only.
 string UpdIn() { var d = Path.Combine(dataDir, "updates"); Directory.CreateDirectory(d); return d; }
-app.MapGet("/api/updates", (HttpContext c) =>
+app.MapGet("/api/updates", async (HttpContext c) =>
 {
     var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var hs = await HelperClient.Call(new { op = "status" }, 2500);
     var files = new DirectoryInfo(UpdIn()).GetFiles("*.wpu").OrderByDescending(f => f.LastWriteTimeUtc).Select(f =>
     {
         var m = Updates.Open(f.FullName, out var err);
@@ -621,7 +633,16 @@ app.MapGet("/api/updates", (HttpContext c) =>
     {
         version = typeof(Store).Assembly.GetName().Version?.ToString(3), package = inst?.Version, built = inst?.Built, signed = Updates.InstalledSigned(),
         status = Updates.ReadStatus(), backups = Updates.Backups(), recovery, packages = files,
+        helper = hs["error"] == null, helperError = (string?)hs["error"], now = DateTime.UtcNow,
     });
+});
+app.MapPost("/api/updates/helper/start", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var why = HelperClient.TryStartService();
+    if (why != null) return Bad(why);
+    store.Log(a, "System", "Started the Wall Pro helper service");
+    return Results.Ok();
 });
 app.MapPost("/api/updates/upload", async (HttpContext c) =>
 {
@@ -1078,6 +1099,24 @@ app.MapMethods("/api/alarm/{name}", new[] { "GET", "POST" }, (HttpContext c, str
 app.MapPost("/api/alarms/active/{id}/ack", (HttpContext c, string id, Alarms alarms) => Who(c) is { Level: >= 1 } a ? (alarms.Ack(id, a) ? Results.Ok(new { ok = true }) : Results.NotFound()) : Deny(Who(c)));
 app.MapPost("/api/alarms/active/{id}/clear", (HttpContext c, string id, Alarms alarms) => Who(c) is { Level: >= 1 } a ? (alarms.Clear(id, a, $"cleared by {a.Name}") ? Results.Ok(new { ok = true }) : Results.NotFound()) : Deny(Who(c)));
 
+// 4 Dec 2026: "Not secure" in the browser. The console on HTTP is not encrypted; on HTTPS the browser warns because the
+// controller's certificate is its own. These pages let a PC trust this controller's certificate once, after which
+// https://<controller>:8443 opens without a warning. Public: a certificate is not secret.
+app.MapGet("/trust", () => Results.File(Path.Combine(consoleDir, "trust.html"), "text/html"));
+app.MapGet("/trust/info", (HttpContext c) =>
+{
+    var host = c.Request.Host.Host;
+    var info = Certs.Trust(host);
+    return Results.Ok(new { info, https = Room.HttpsPort > 0 ? $"https://{(host.Contains(':') ? "[" + host + "]" : host)}:{Room.HttpsPort}/" : null,
+        lan = Room.HttpsPort > 0 ? Room.LanAddresses().Select(ip => $"https://{ip}:{Room.HttpsPort}/").ToList() : new List<string>(), name = store.Settings.RoomName });
+});
+app.MapGet("/trust/wallpro.cer", () => Certs.Current is { } cc
+    ? Results.File(cc.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert), "application/pkix-cert", $"wallpro-{Environment.MachineName}.cer")
+    : Results.NotFound());
+app.MapGet("/trust/trust-wallpro.cmd", () => Certs.Current is { } cc
+    ? Results.File(System.Text.Encoding.ASCII.GetBytes(Certs.TrustScript(cc)), "application/octet-stream", $"trust-wallpro-{Environment.MachineName}.cmd")
+    : Results.NotFound());
+
 // The control API, described for integrators (no sign-in needed to read the description).
 app.MapGet("/api/openapi.json", () => Results.File(Path.Combine(AppContext.BaseDirectory, "openapi.json"), "application/json"));
 
@@ -1139,6 +1178,9 @@ object RoomView(bool full, bool edit = false) => new
     cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
         ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
     screenCount = full ? store.Screens.Count : (int?)null,
+    meetingSince = room.MeetingSince?.ToString("o"),
+    // 4 Dec 2026: is the room camera in use (on the wall, or sent to a laptop)?
+    cameraOn = store.Settings.RoomLayout == "camera" && store.Settings.RoomCamera != null && store.Settings.OnWall == "L-room" || app.Services.GetRequiredService<Byom>().CameraSending,
     buttons = full ? store.Settings.RoomButtons.Select(x => new { x.Id, x.Group, x.Label, actions = edit ? x.Actions : null }) : null,
     panelPin = full ? store.Settings.PanelPinHash.Length > 0 : (bool?)null,
     name = store.Settings.RoomName, wifi = store.Settings.RoomWifi, message = store.Settings.RoomMessage, code = store.Settings.RoomCode,
@@ -1266,6 +1308,20 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
     return Results.Ok(RoomView(true));
 });
 app.MapPost("/api/room/end", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); await room.EndMeeting(a); return Results.Ok(RoomView(true)); });
+app.MapPost("/api/room/start", (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); room.StartMeeting(a); return Results.Ok(RoomView(true)); });
+// 4 Dec 2026: one switch for the room camera: on = "Presenter with camera" on the wall (and allowed for a laptop using
+// Room Connect); off = camera off the wall and not sent to the laptop. End meeting always switches it off.
+app.MapPost("/api/room/camera", async (HttpContext c, JsonElement b, Byom byom) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var on = b.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+    var s = store.Settings;
+    if (on && s.RoomCamera == null && byom.LaptopName == null) return Bad("Choose the room camera first (Meeting room → Room settings → Camera).");
+    if (on && s.RoomCamera != null) { s.RoomLayout = "camera"; store.SaveSettings(s); room.ApplyLayout(force: true); }
+    if (!on && s.RoomLayout == "camera") { s.RoomLayout = "auto"; store.SaveSettings(s); room.ApplyLayout(force: true); }
+    await byom.SetCamera(on, a);
+    return Results.Ok(RoomView(true));
+});
 app.MapPost("/api/room/approve", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);

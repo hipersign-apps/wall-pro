@@ -272,6 +272,14 @@ public static class Updates
                     if (st.State != "started" || st.Deadline == null) return;
                     if (DateTime.UtcNow >= st.Deadline)
                     {
+                        // 4 Dec 2026: never undo a version that is plainly running (the server and the wall engine have been up
+                        // for a while); its report may simply not have reached the helper.
+                        if (RunningWell(out var why))
+                        {
+                            Log($"Update to {st.To}: no healthy report reached the helper, but {why}; keeping it");
+                            Healthy(st.To);
+                            return;
+                        }
                         Log($"Update to {st.To}: no healthy report within {HealthSec} s; rolling back to {st.From}");
                         lock (Gate)
                         {
@@ -287,6 +295,26 @@ public static class Updates
             }
             finally { Interlocked.Exchange(ref _watching, 0); }
         });
+    }
+
+    /// <summary>Helper: is the installed version plainly running? A control server (not the helper) up for over a minute
+    /// and, if the wall engine is installed, a wall engine up for over 30 seconds. Windows only; tests use the report.</summary>
+    static bool RunningWell(out string why)
+    {
+        why = "";
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            var now = DateTime.Now;
+            var server = Servers(Environment.ProcessId).Select(p => { try { return (DateTime?)p.StartTime; } catch { return null; } }).Where(t => t != null).Min();
+            if (server == null || now - server < TimeSpan.FromSeconds(60)) return false;
+            var hasEngine = File.Exists(Path.Combine(AppDir, "engine", "WallEngine.exe"));
+            var engine = Process.GetProcessesByName("WallEngine").Select(p => { try { return (DateTime?)p.StartTime; } catch { return null; } }).Where(t => t != null).Min();
+            if (hasEngine && (engine == null || now - engine < TimeSpan.FromSeconds(30))) return false;
+            why = $"the control server has run since {server:HH:mm:ss}" + (hasEngine ? $" and the wall engine since {engine:HH:mm:ss}" : "");
+            return true;
+        }
+        catch { return false; }
     }
 
     /// <summary>Helper: the new version reports itself healthy.</summary>
@@ -365,7 +393,18 @@ public static class Updates
     {
         try { foreach (var d in new DirectoryInfo(UpdDir).GetDirectories("trash-*")) { try { d.Delete(true); } catch { } } } catch { }
         var st = ReadStatus();
-        if (st.State == "started") Watch();
+        if (st.State == "started")
+        {
+            // The helper was not running when the deadline passed (seen 3 Dec 2026: started an hour later, it undid a version
+            // that had run fine all along). Give the running version a fresh wait to report itself before judging it.
+            if (st.Deadline == null || DateTime.UtcNow >= st.Deadline)
+            {
+                st.Deadline = DateTime.UtcNow.AddSeconds(Math.Max(60, HealthSec));
+                WriteStatus(st);
+                Log($"Update to {st.To}: the wait had ended while the helper was not running; waiting {Math.Max(60, HealthSec)} s again for the running version to report");
+            }
+            Watch();
+        }
         if (st.State == "applying")   // the helper stopped in the middle of copying: undo what was done
         {
             var dir = st.Backup != null ? Path.Combine(UpdDir, st.Backup) : new DirectoryInfo(UpdDir).GetDirectories("backup-*").OrderByDescending(d => d.Name).FirstOrDefault()?.FullName;

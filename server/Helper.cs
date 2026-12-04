@@ -49,7 +49,10 @@ public static class Helper
         // 1.4: install updates and roll them back (see Updates). After its own files were replaced the service exits with
         // an error so Windows starts it again (failure action "restart") on the new files; the health wait resumes.
         Updates.HelperLog = Log;
-        Updates.RestartHelper = () => { if (ServiceMode) _ = Task.Run(async () => { await Task.Delay(1500); Log("Restarting the helper on its new files"); Environment.Exit(1); }); };
+        // Windows' failure actions only restart a service a few times a day (3 Dec 2026: after several updates in one day the
+        // helper stayed stopped), so a small separate process also starts it again a few seconds after it exits.
+        Updates.RestartHelper = () => { if (ServiceMode) _ = Task.Run(async () => { await Task.Delay(1500); Log("Restarting the helper on its new files"); StartAgainLater(); Environment.Exit(1); }); };
+        if (ServiceMode) FixServiceSetup();
         Updates.OnHelperStart();
         // Other PCs must reach the console and the share page: remove Windows' own block rules for Wall Pro programs.
         if (ServiceMode) Firewall.RepairInBackground(Log);
@@ -91,6 +94,40 @@ public static class Helper
                 }
             });
         }
+    }
+
+    /// <summary>Starts the service again in a few seconds, from a separate process (it outlives this one).</summary>
+    static void StartAgainLater()
+    {
+        try
+        {
+            var sc = Path.Combine(Environment.SystemDirectory, "sc.exe");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                $"/c ping -n 6 127.0.0.1 >nul & \"{sc}\" start {ServiceName}") { UseShellExecute = false, CreateNoWindow = true });
+        }
+        catch (Exception e) { Log("Could not arrange the restart: " + e.Message); }
+    }
+
+    /// <summary>Each start (also after an update, when the installer did not run): restart on failure every time, not only
+    /// twice a day; start automatically; and let signed-in users start it, so the control server can start it again if
+    /// it was stopped (it only does the few things listed in Handle).</summary>
+    static void FixServiceSetup()
+    {
+        void Sc(string args)
+        {
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "sc.exe"), args)
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+                p.WaitForExit(15000);
+                if (p.ExitCode != 0) Log($"sc {args.Split(' ')[0]}: exit {p.ExitCode}");
+            }
+            catch (Exception e) { Log("sc: " + e.Message); }
+        }
+        Sc($"failure {ServiceName} reset= 3600 actions= restart/5000/restart/5000/restart/10000");
+        Sc($"config {ServiceName} start= auto");
+        // Default service rights, plus RP (start) for interactive users (IU).
+        Sc($"sdset {ServiceName} D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)S:(AU;FA;CCDCLCSWRPWPDTLOCRRCWDWO;;;WD)");
     }
 
     static JsonNode Handle(JsonObject q)
@@ -317,6 +354,21 @@ public static class Helper
 /// <summary>Server side: asks the helper service over its pipe.</summary>
 public static class HelperClient
 {
+    /// <summary>Asks Windows to start the helper service (signed-in users may, since 4 Dec 2026). Null when it was asked.</summary>
+    public static string? TryStartService()
+    {
+        if (!OperatingSystem.IsWindows()) return "The helper runs on Windows only.";
+        try
+        {
+            using var sc = new System.ServiceProcess.ServiceController(Helper.ServiceName);
+            if (sc.Status is System.ServiceProcess.ServiceControllerStatus.Running or System.ServiceProcess.ServiceControllerStatus.StartPending) return null;
+            sc.Start();
+            return null;
+        }
+        catch (InvalidOperationException e) when (e.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 }) { return "The helper service is not installed. Run the Wall Pro installer again (your settings are kept)."; }
+        catch (Exception e) { return "Windows did not let Wall Pro start the helper (" + (e.InnerException?.Message ?? e.Message) + "). Open Services (services.msc), find \"Hipersign Wall Pro helper\" and press Start, or run the Wall Pro installer again."; }
+    }
+
     public static async Task<JsonObject> Call(object request, int timeoutMs = 8000)
     {
         if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("WALLPRO_HELPER_TEST") != "1") return new JsonObject { ["error"] = "EDID settings need Windows.", ["noHelper"] = true };

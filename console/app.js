@@ -26,7 +26,8 @@ const ICON = {
   alarms: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   recordings: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   routing: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
-  sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>'
+  sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>',
+  camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5 22 7v10l-6-3.5"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
@@ -178,6 +179,9 @@ async function reload(what) {
   else if (U.page === 'room' && U.sgDirty) return;
   // 1.1: do not rebuild a page under someone choosing in a list or typing (the list would close); it catches up later.
   else if (document.activeElement?.closest('#view') && document.activeElement.matches('select,textarea,input:not([type=checkbox]):not([type=radio])')) { U.redrawLater = true; return; }   // 1.0: don't lose an idle-screen playlist being edited
+  // 4 Dec 2026: the System page is not rebuilt for every change message (it flickered every few seconds); its cards
+  // update themselves in place when what they show changed.
+  else if (U.page === 'system') { if (what === 'all' || what === 'users') render(); else if (what === 'settings') { loadCentral(); loadUpdates(); } }
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
 function connectWs() {
@@ -654,7 +658,7 @@ function renderProps(force) {
   p.innerHTML = `<h3>Window <button class="btn sm" data-act="desel">Done</button></h3>
   <div class="grp"><label class="f"><span>Source</span><select id="pSrc"${src(w.src)?.locked ? ' disabled title="You do not have access to this source"' : ''}>${(src(w.src)?.locked ? [src(w.src)] : []).concat(D.sources).map(o => `<option value="${esc(o.id)}"${o.id === w.src ? ' selected' : ''}>${esc(o.name)} · ${esc(o.typeLabel)}</option>`).join('')}</select></label>
   <div class="g2">${[['pX', 'X', w.x], ['pY', 'Y', w.y], ['pW', 'Width', w.w], ['pH', 'Height', w.h]].map(([id, lb, val]) => `<label class="f"><span>${lb}</span><input type="number" id="${id}" value="${Math.round(val)}" step="10"></label>`).join('')}</div>
-  <div class="row">${gridOn() ? `<button class="btn sm" data-act="fitgrid"${w.locked ? ' disabled' : ''}>Fit to grid cells</button>` : ''}<button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button></div>
+  <div class="row">${gridOn() ? `<button class="btn sm" data-act="fitgrid"${w.locked ? ' disabled' : ''}>Fit to grid cells</button>` : ''}<button class="btn sm" data-act="fitcell"${w.locked ? ' disabled' : ''}>Fit to display</button><button class="btn sm" data-act="fitwall"${w.locked ? ' disabled' : ''}>Full wall</button>${prevOf(w) ? `<button class="btn sm" data-act="fitback"${w.locked ? ' disabled' : ''} title="Put the window back where it was before it was enlarged">Back to previous size</button>` : ''}</div>
   <div class="row"><label class="ck"><input type="checkbox" id="pLk"${w.locked ? ' checked' : ''}>Locked (cannot be moved, resized or removed)</label></div>${w.group ? '<div class="row"><span class="muted small">In a group: moves with its group.</span><button class="btn sm" data-act="ungroup">Ungroup</button></div>' : ''}</div>
 ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${webCtl(src(w.src))}<p class="muted small" style="margin:0">${esc(src(w.src).fmt || '')}</p></div>` : ''}
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
@@ -896,6 +900,7 @@ document.addEventListener('pointerup', () => {
   if (!d.moved) return;
   hist.push({ lay: U.active, w: d.snap }); fut = fut.filter(h => h.lay !== U.active);
   const n = d.mode === 'mv' ? d.others.length : 1;
+  if (d.w) prevSet(d.w, null);   // moved or resized by hand: its own new place is what counts now
   commit(n > 1 ? `Moved ${n} windows` : `${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
   renderProps(); renderTools();
 });
@@ -969,12 +974,26 @@ function fitTargets(w) {
   return out.filter((t, i) => !out.slice(0, i).some(o => o.x === t.x && o.y === t.y && o.w === t.w && o.h === t.h));
 }
 function fitTo(w, t) { if (w.locked) { toast('This window is locked'); return; } pushHist(); w.x = t.x; w.y = t.y; w.w = t.w; w.h = t.h; renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${t.name}`); }
-function fit(w, mode) { const ts = fitTargets(w), name = { grid: ts[0] && ts[0].name.includes('grid') ? ts[0].name : '', cell: 'its display', wall: 'the full wall' }[mode]; fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
-// Double-click steps through them: grid cell, display, full wall, and round again.
+// 4 Dec 2026: where a window was before it was enlarged (double-click or the Fit buttons), so it can go back there,
+// like restoring a maximised window. Kept per layout and window in this browser.
+const PREV = (() => { try { return JSON.parse(localStorage.getItem('wp.prevpos') || '{}'); } catch (e) { return {}; } })();
+const prevKey = w => (U.active || '') + '/' + w.id;
+const prevOf = w => PREV[prevKey(w)];
+function prevSet(w, v) { const k = prevKey(w); if (v) PREV[k] = v; else delete PREV[k]; try { localStorage.setItem('wp.prevpos', JSON.stringify(PREV)); } catch (e) { } }
+const atTarget = (w, ts) => ts.findIndex(t => Math.abs(t.x - w.x) < 1 && Math.abs(t.y - w.y) < 1 && Math.abs(t.w - w.w) < 1 && Math.abs(t.h - w.h) < 1);
+// Remember the window's own position before it is first enlarged (kept while it only steps from one fit to another;
+// moving or resizing it by hand forgets it).
+function rememberPos(w) { if (w.locked || prevOf(w)) return; prevSet(w, { x: w.x, y: w.y, w: w.w, h: w.h }); }
+function backToPrev(w) { const p = prevOf(w); if (!p) return false; prevSet(w, null); fitTo(w, { ...p, name: 'where it was before' }); return true; }
+function fit(w, mode) { const ts = fitTargets(w), name = { grid: ts[0] && ts[0].name.includes('grid') ? ts[0].name : '', cell: 'its display', wall: 'the full wall' }[mode]; rememberPos(w); fitTo(w, ts.find(t => t.name === name) || ts[ts.length - 1]); }
+// Double-click steps through them: grid cell, display, full wall; one more double-click puts the window back where it
+// was before (or, when that is not known, round again from the grid cell).
 function onDbl(e) {
-  const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w) return;
-  const ts = fitTargets(w), at = ts.findIndex(t => Math.abs(t.x - w.x) < 1 && Math.abs(t.y - w.y) < 1 && Math.abs(t.w - w.w) < 1 && Math.abs(t.h - w.h) < 1);
-  fitTo(w, ts[(at + 1) % ts.length]);
+  const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w || w.locked) { if (w?.locked) toast('This window is locked'); return; }
+  const ts = fitTargets(w), at = atTarget(w, ts);
+  if (at === ts.length - 1 && backToPrev(w)) return;   // full wall: back where it was
+  if (at < ts.length - 1) rememberPos(w);
+  fitTo(w, ts[at < 0 ? 0 : (at + 1) % ts.length]);
 }
 
 // ---------- actions ----------
@@ -992,6 +1011,7 @@ const ACT = {
     try { await api('POST', '/api/updates/rollback'); updWait('Going back to ' + b.from); } catch (e) { toast(e.message, 'bad'); }
   },
   upddel: async name => { try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); loadUpdates(); } catch (e) { toast(e.message, 'bad'); } },
+  updhelper: async () => { try { await api('POST', '/api/updates/helper/start'); toast('Starting the helper service…'); setTimeout(loadUpdates, 4000); } catch (e) { toast(e.message, 'bad'); } },
   updcheck: async () => {
     $('#updChk').innerHTML = '<div class="row" style="gap:8px;margin-top:8px"><div class="spin"></div><span>Checking every file…</span></div>';
     try {
@@ -1098,6 +1118,8 @@ const ACT = {
   roomstop: id => api('POST', '/api/room/stop', { slot: +id }).then(() => render()).catch(fail),
   roomlay: id => api('PUT', '/api/room', { layout: id }).then(() => render()).catch(fail),
   roomon: () => api('POST', '/api/recall', { id: 'L-room' }).then(() => render()).catch(fail),
+  roomstart: async () => { try { await api('POST', '/api/room/start'); toast('Meeting started'); render(); } catch (e) { fail(e); } },
+  roomcam: async on => { try { await api('POST', '/api/room/camera', { on: on === '1' }); toast(on === '1' ? 'Room camera on' : 'Room camera off'); render(); } catch (e) { fail(e); } },
   roomend: async (id, el) => { if (el.dataset.armed) { await api('POST', '/api/room/end').catch(fail); render(); return; } el.dataset.armed = '1'; el.textContent = 'Click again to end the meeting'; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = 'End meeting'; } }, 4000); },
   tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
@@ -1108,6 +1130,7 @@ const ACT = {
   fitgrid: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'grid'); },
   fitcell: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'cell'); },
   fitwall: () => { const w = cur().wins.find(x => x.id === U.sel); w && fit(w, 'wall'); },
+  fitback: () => { const w = cur().wins.find(x => x.id === U.sel); w && backToPrev(w); },
   z: id => { const l = cur(), w = l.wins.find(x => x.id === U.sel); if (!w) return; pushHist(); const o = [...l.wins].sort((a, b) => a.z - b.z), i = o.indexOf(w); o.splice(i, 1); const ni = { front: o.length, back: 0, up: Math.min(o.length, i + 1), down: Math.max(0, i - 1) }[id]; o.splice(ni, 0, w); o.forEach((x, k) => x.z = k + 1); renderStage(); commit(`Layer of ${winName(w)}: ${id}`); },
   saveas: () => modal('Save layout as', `<label class="f"><span>Name</span><input type="text" id="mN" value="${esc(cur().name)} copy"></label><label class="f"><span>Description</span><input type="text" id="mD" value="${esc(cur().desc || '')}"></label>`, async () => {
     const l = await api('POST', '/api/layouts', { name: $('#mN').value, desc: $('#mD').value, wins: cur().wins, wallId: D.wall.id });
@@ -1279,8 +1302,8 @@ function renderSources(v) {
   if (up) up.onchange = async () => {
     const f = up.files[0]; if (!f) return;
     const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
-    toast('Uploading ' + f.name + '…');
-    try { const s = await api('POST', '/api/media', fd); toast(s.name + ' added'); } catch (e) { fail(e); }
+    let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+    try { const s = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); toast(s.name + ' added'); } catch (e) { fail(e); }
     up.value = '';
   };
 }
@@ -1664,7 +1687,11 @@ async function renderRoom(v) {
     ${R.wired ? '<div class="note">Laptop cable connected: its picture is on the wall.</div>' : ''}
     <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot === 0 ? 'AirPlay' : p.slot === 9 ? 'Miracast' : p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
     <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
-    <button class="btn dan" data-act="roomend">End meeting</button>
+    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">${R.meetingSince ? `<span class="pill ok">Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : '<button class="btn pri" data-act="roomstart">Start meeting</button>'}
+      <span class="camst${R.cameraOn ? ' on' : ''}" title="The room camera">${ic('camera')} Camera ${R.cameraOn ? 'on' : 'off'}</span>
+      ${R.cameraOn ? '<button class="btn sm" data-act="roomcam" data-id="0">Switch the camera off</button>' : (R.camera || R.byom?.laptop) ? '<button class="btn sm" data-act="roomcam" data-id="1">Switch the camera on</button>' : ''}
+      <span class="sp"></span><button class="btn dan" data-act="roomend">End meeting</button></div>
+    <p class="muted" style="margin:0;font-size:12.5px">End meeting stops every share, switches the room camera off (off the wall, and no longer sent to a laptop using Room Connect) and makes a new sharing code.</p>
     <p class="muted" style="margin:0;font-size:13px">Visitors open ${R.urls.length ? R.urls.map(u => `<code class="k">${esc(u)}</code>`).join(' or ') : '<b>the HTTPS address</b> (HTTPS is off)'} on a laptop on the same network and type the code. The first time, the browser warns that the certificate is self-signed: choose Advanced, then Continue.${R.airplay ? ` iPhones, iPads and Macs can also use <b>Screen Mirroring</b> and pick <b>${esc(R.name)}</b>${R.airplayCode ? '; the first time in each meeting they type the code' : ''}.` : ''}${R.miracast ? ` Android phones (Smart View, Cast or Screen mirroring) and Windows laptops (Windows key + K) pick <b>${esc(R.miracastName)}</b>.` : ''}</p>
   </div>
   <form class="panel card" id="roomf"><h3>Room settings</h3>
@@ -2060,22 +2087,40 @@ const LIC_PILL = { licensed: ['Licensed', ''], trial: ['Trial', 'warn'], unlicen
 let UPD = null;
 async function loadUpdates() {
   try { UPD = await api('GET', '/api/updates'); } catch (e) { return; }
-  if (!$('#updCard')) return;
-  $('#updCard').innerHTML = updCard();
+  if (!$('#updCard') || UPLOADING) return;
+  if (!setCard($('#updCard'), updCard())) return;
   $('#updF').onchange = e => updUpload(e.target.files[0]);
+  // While an update is in progress, look again now and then; stop when it is over.
+  clearTimeout(loadUpdates.t);
+  if (['applying', 'started', 'rollingback'].includes(UPD.status?.state) && !updStale()) loadUpdates.t = setTimeout(() => { if (U.page === 'system') loadUpdates(); }, 5000);
 }
+// 4 Dec 2026: a card is only redrawn when what it shows changed, and never under someone typing or choosing in it.
+function setCard(el, html) {
+  if (!el) return false;
+  if (el._html === html) return false;
+  const a = document.activeElement;
+  if (a && el.contains(a) && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea')) return false;
+  el.innerHTML = html; el._html = html; return true;
+}
+// "Installed and starting" for longer than its wait: the new version is running, only the helper did not confirm it.
+const updStale = () => { const st = UPD?.status || {}; return st.state === 'started' && st.deadline && new Date(st.deadline) < new Date(UPD.now || Date.now()); };
 function updCard() {
   const u = UPD, st = u.status || {}, back = u.backups?.[0];
   const when = st.updated ? fmtTime(st.updated) : '';
-  const line = { applying: `<div class="twarn">Installing ${esc(st.to)}…</div>`, started: `<div class="twarn">Version ${esc(st.to)} is installed and starting. If it does not run properly within a few minutes, ${esc(st.from)} is put back by itself.</div>`,
+  const startedLine = u.package === st.to && (updStale() || !u.helper)
+    ? `<div class="${u.helper ? 'muted' : 'twarn'}">Version ${esc(st.to)} is running.${u.helper ? ' Waiting for the helper service to confirm it.' : ' The Wall Pro helper service is not running, so the update cannot be confirmed and going back by itself is off.'}</div>`
+    : `<div class="twarn">Version ${esc(st.to)} is installed and starting. If it does not run properly within a few minutes, ${esc(st.from)} is put back by itself.</div>`;
+  const line = { applying: `<div class="twarn">Installing ${esc(st.to)}…</div>`, started: startedLine,
     done: `<p class="muted" style="margin:0">Updated from ${esc(st.from)} to ${esc(st.to)} · ${esc(when)}</p>`, rolledback: `<div class="twarn">${esc(st.message || '')} · ${esc(when)}</div>`,
     rollingback: '<div class="twarn">Putting the earlier version back…</div>', failed: `<div class="tbad">${esc(st.message || 'The update failed.')}</div>` }[st.state] || '';
   return `<h3>Updates</h3>
     ${u.recovery ? `<div class="tbad"><b>Recovery mode.</b> The control server stopped several times in a row, so it started without the wall engine, schedules and alarms. Go back to the earlier version, restore a backup, or look at the event log, then restart normally.<div class="row" style="margin-top:8px">${back ? `<button class="btn sm" data-act="updback">Go back to ${esc(back.from)}</button>` : ''}<button class="btn sm pri" data-act="recexit">Restart normally</button></div></div>` : ''}
+    ${u.helper ? '' : `<div class="tbad" style="margin-bottom:6px"><b>The Wall Pro helper service is not running.</b> Updates cannot be installed or undone until it runs.<div class="row" style="margin-top:6px"><button class="btn sm pri" data-act="updhelper">Start the helper</button></div></div>`}
     <dl class="kv"><dt>Installed</dt><dd>${esc(u.package || u.version)}${u.built ? ` <span class="muted">built ${esc(fmtTime(u.built))}</span>` : ''} ${u.package ? (u.signed ? '<span class="pill ok" title="The installed files are listed in a manifest signed by Hipersign">Signed</span>' : '<span class="pill" title="Installed without a signed manifest (a test build)">Not signed</span>') : ''}</dd></dl>
     ${line}
     <div class="fclist">${(u.packages || []).map(p => `<div class="row" style="justify-content:space-between;gap:8px"><span><b>${esc(p.version || p.name)}</b> <span class="muted">${esc(p.name)} · ${fmtBytes(p.bytes)}${p.error ? '' : ` · ${p.files} files`}</span>${p.error ? `<br><span class="tbad">${esc(p.error)}</span>` : ''}</span>
       <span class="row" style="gap:6px">${p.error || p.version === u.package ? '' : `<button class="btn sm pri" data-act="updapply" data-id="${esc(p.name)}">Install</button>`}<button class="btn sm ghost" data-act="upddel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>
+    <div id="updProg"></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><label class="btn sm">Upload a package (.wpu)…<input type="file" id="updF" accept=".wpu" hidden></label>
       ${back && !u.recovery ? `<button class="btn sm" data-act="updback" title="Undo the last update">Go back to ${esc(back.from)}</button>` : ''}
       <button class="btn sm" data-act="updcheck" title="Compare every installed file with the signed list">Check installation</button></div>
@@ -2093,16 +2138,29 @@ function updWait(what) {
   };
   setTimeout(tick, 5000);
 }
-async function updUpload(f, after) {
+// 4 Dec 2026: big uploads show their progress (a 258 MB package takes a while).
+let UPLOADING = false;
+function uploadWithProgress(url, body, box, label) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    const show = (pct, text) => { if (!box) return; box.innerHTML = `<div class="upl"><div class="row" style="gap:10px;align-items:center"><div class="spin"></div><span>${esc(text)}</span></div><div class="ubar"><i style="width:${pct}%"></i></div></div>`; };
+    show(0, `${label}: starting…`);
+    x.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded * 100 / e.total); show(p, p < 100 ? `${label}: ${p} % (${fmtBytes(e.loaded)} of ${fmtBytes(e.total)})` : `${label}: checking the package…`); } };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch (e) { } if (box) box.innerHTML = ''; x.status >= 200 && x.status < 300 ? resolve(j) : reject(new Error(j.error || 'Upload failed')); };
+    x.onerror = () => { if (box) box.innerHTML = ''; reject(new Error('The upload was interrupted. Check the connection and try again.')); };
+    x.open('POST', url); x.send(body);
+  });
+}
+async function updUpload(f, after, box) {
   if (!f) return;
   const fd = new FormData(); fd.append('file', f);
-  toast(`Uploading ${f.name}…`);
+  UPLOADING = true;
+  const btns = $$('#updCard button, #updCard label.btn, #roBody button, #roBody label.btn'); btns.forEach(b => b.classList.add('disabled'));
   try {
-    const r = await fetch('/api/updates/upload', { method: 'POST', body: fd });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Upload failed');
-    toast(`Package ${j.version} is ready`); (after || loadUpdates)();
+    const j = await uploadWithProgress('/api/updates/upload', fd, box || $('#updProg'), `Uploading ${f.name}`);
+    toast(`Package ${j.version} is ready`);
   } catch (e) { toast(e.message, 'bad'); }
+  finally { UPLOADING = false; btns.forEach(b => b.classList.remove('disabled')); if ($('#updCard')) $('#updCard')._html = null; (after || loadUpdates)(); }
 }
 // 1.4 white-label: a partner's branding package from Hipersign (name, logo, colour, support details).
 async function loadBrand() {
@@ -2150,7 +2208,7 @@ function renderSystem(v) {
   ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
     <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
   ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
-  <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}</dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
+  <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}<div class="muted small" style="margin-top:4px">The browser says "Not secure" on these plain addresses. <a href="/trust" target="_blank" rel="noopener">Remove the warning</a>: trust this controller once on a PC, then use the https address.</div></dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
     <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
     <div class="g2"><label class="f"><span>Telnet port (0 = off)</span><input type="number" id="tp" value="${s.telnetPort}" min="0" max="65535"></label><label class="f"><span>Telnet password (optional)</span><input type="text" id="tw" value="${esc(s.telnetPassword || '')}" autocomplete="off"></label>
@@ -2307,7 +2365,7 @@ async function loadCentral() {
   const box = $('#centralCard'); if (!box) return;
   let c; try { c = await api('GET', '/api/central'); } catch (e) { box.innerHTML = `<h3>Central management</h3><span class="muted">${esc(e.message)}</span>`; return; }
   const ago = d => d ? new Date(d).toLocaleString() : '';
-  box.innerHTML = `<h3>Central management</h3>
+  if (!setCard(box, `<h3>Central management</h3>
     <p class="muted" style="margin:0">Manage and watch every Wall Pro controller and meeting room from one console, across sites.</p>
     ${c.joined ? `<div class="note${c.connected ? '' : ' warn'}">${c.connected ? `Reporting to <b>${esc(c.name)}</b> since ${esc(ago(c.since))}` : `Not connected to <b>${esc(c.name)}</b>${c.problem ? ': ' + esc(c.problem) : ' (trying again)'}`}<br><span class="small">Site: ${esc(c.site || '')} · ${esc(c.url)}${c.pin ? ` · certificate ${esc(c.pin.slice(0, 16))}…` : ''}</span></div>
       <div class="row"><button class="btn" data-act="centralleave">Leave the central console</button></div>`
@@ -2316,7 +2374,7 @@ async function loadCentral() {
       <div class="row"><button class="btn pri">Join</button></div></form>`}
     <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
     ${c.centralOn ? '' : proNote('The central console')}<label class="ck"><input type="checkbox" id="ccOn"${c.centralOn ? ' checked' : ''}${proOff() && !c.centralOn ? ' disabled' : ''}><span>Use this server as the central console (adds the <b>Sites</b> page)</span></label>
-    <div class="row"><input type="text" id="ccName" value="${esc(c.centralName || '')}" placeholder="Name shown to controllers" style="flex:1"><button class="btn" id="ccSave">Save</button>${c.centralOn ? '<a class="btn" href="#sites">Open Sites</a>' : ''}</div>`;
+    <div class="row"><input type="text" id="ccName" value="${esc(c.centralName || '')}" placeholder="Name shown to controllers" style="flex:1"><button class="btn" id="ccSave">Save</button>${c.centralOn ? '<a class="btn" href="#sites">Open Sites</a>' : ''}</div>`)) return;
   const f = $('#cjf');
   if (f) f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Joining…';
     try { const r = await api('POST', '/api/central/join', { url: $('#cjU').value.trim(), code: $('#cjC').value.trim(), site: $('#cjS').value.trim() }); toast(r.connected ? 'Joined ' + r.name : 'Joined; connecting…'); } catch (err) { fail(err); } loadCentral(); };
@@ -2434,10 +2492,11 @@ function roDraw() {
       ${pk.length ? `<div class="ulist">${pk.map(p => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.version)}</b> <span class="muted">${esc(p.name)} · ${fMB(p.bytes)}</span></span>
         <span class="row" style="gap:6px"><button class="btn sm pri" data-act="ronew" data-id="${esc(p.name)}">Send to controllers…</button><button class="btn sm ghost" data-act="roupdel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>`
         : '<p class="muted" style="margin:0">No packages yet. Upload the .wpu file you received from Hipersign.</p>'}
+      <div id="roProg"></div>
       <div class="row" style="margin-top:10px"><label class="btn"><input type="file" accept=".wpu" id="roUp" hidden>Upload a package (.wpu)…</label>
       <span class="muted small">Each controller downloads it from this console and checks Hipersign's signature before installing. Its wall is off for about a minute; a version that does not start properly is undone on the controller by itself.</span></div></div>
     ${RO.list.length ? RO.list.map(roCard).join('') : '<p class="muted">No updates sent yet.</p>'}`;
-  $('#roUp').onchange = e => updUpload(e.target.files[0], roLoad);
+  $('#roUp').onchange = e => updUpload(e.target.files[0], roLoad, $('#roProg'));
 }
 function roCard(r) {
   const n = r.targets.length, done = r.targets.filter(t => t.state === 'done').length, bad = r.targets.filter(t => t.state === 'failed').length, p = RO_PILL[r.state] || [r.state, ''];

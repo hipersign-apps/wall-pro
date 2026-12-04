@@ -26,7 +26,10 @@ async function listDevices() {
 }
 const idOf = (kind, label) => { const d = (devs.all || []).find(x => x.kind === kind && x.label === label); return d ? d.deviceId : undefined; };
 
+// 4 Dec 2026: the room camera can be switched off for the laptop (privacy): then it is not opened at all, only the microphone.
+let camOff = false;
 async function open() {
+  if (camOff) return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(cfg.mic && idOf('audioinput', cfg.mic) ? { deviceId: { exact: idOf('audioinput', cfg.mic) } } : {}) } });
   const camId = cfg.cam ? idOf('videoinput', cfg.cam) : undefined, micId = cfg.mic ? idOf('audioinput', cfg.mic) : undefined;
   const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }; if (camId) v.deviceId = { exact: camId };
   const a = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }; if (micId) a.deviceId = { exact: micId };
@@ -87,8 +90,9 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.type === 'close') { closing = true; say(m.reason + ' This window can be closed.'); window.close(); return; }
     if (m.type === 'config') { const changed = m.cam !== cfg.cam || m.mic !== cfg.mic || m.speaker !== cfg.speaker; cfg = m; if (changed && laptop) start(); }
-    else if (m.type === 'laptop') { laptop = m.name; say('connecting to ' + m.name); await listDevices(); start(); }
-    else if (m.type === 'bye') { laptop = null; stop(); say('ready'); }
+    else if (m.type === 'laptop') { laptop = m.name; camOff = !!m.camOff; say('connecting to ' + m.name); await listDevices(); start(); }
+    else if (m.type === 'cam') { camOff = !m.on; if (laptop) start(); }
+    else if (m.type === 'bye') { laptop = null; camOff = false; stop(); say('ready'); }
     else if (m.type === 'answer' && pc) await pc.setRemoteDescription(m.sdp);
     else if (m.type === 'ice' && pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => {});
   };
