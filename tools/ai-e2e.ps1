@@ -55,7 +55,7 @@ try {
   Put @{ faces = $true } | Out-Null
   Invoke-RestMethod -Method Post "$base/api/room/start" -WebSession $s | Out-Null
   # 1.6e: three made-up people pass the camera (frames sent as the room's video-call page would).
-  $frames = 'faceA.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg', 'faceB.jpg', 'faceA.jpg'
+  $frames = 'faceA.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg', 'faceB.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg'
   foreach ($f in $frames) { Invoke-RestMethod -Method Post "$base/api/ai/faces/frame" -InFile $f -ContentType 'image/jpeg' -WebSession $s | Out-Null; Start-Sleep -Seconds 4 }
   $fm = (Ai).faceModel; Write-Host "  faces: $($fm.state) $($fm.detail) $($fm.error)"
   $mt = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]
