@@ -66,6 +66,9 @@ try {
   do { Start-Sleep -Seconds 10; $m = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]; Write-Host "  notes: $($m.notes) ($($m.words) words) $($m.error)" }
   until ($m.notes -in 'done', 'failed', 'short' -or (Get-Date) -gt $deadline)
   Check ($m.notes -eq 'done') "meeting notes written ($($m.notes) $($m.error))"
+  Check ($m.speakers -eq 1) "one voice told apart in the recording ($($m.speakers))"
+  $tr = Invoke-WebRequest "$base/api/ai/meetings/$($m.id)/transcript" -WebSession $s
+  Check ($tr.Content -match 'Speaker 1: ') 'the transcript names the speaker'
   if ($m.notes -eq 'done') { $n = Invoke-RestMethod "$base/api/ai/meetings/$($m.id)/notes" -WebSession $s; Write-Host $n; Check ($n -match '## Summary' -and $n -match '## Action items') 'the notes have their sections' }
   Check ((Invoke-RestMethod "$base/api/ai/captions" -WebSession $s).on -eq $false) 'captions stop when the meeting ends'
 

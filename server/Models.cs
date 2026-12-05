@@ -564,6 +564,11 @@ public class Settings
     public string AiNotesTo { get; set; } = "";
     public bool AiNotesToOrganizer { get; set; } = true;
     public bool AiNotesEnglish { get; set; } = true;
+    /// <summary>1.6d: tell speakers apart (Speaker 1, 2... per meeting); remember voices that an administrator names
+    /// (voice prints: off unless switched on); put the speaker's name before their captions.</summary>
+    public bool AiSpeakers { get; set; } = true;
+    public bool AiVoices { get; set; }
+    public bool AiCaptionNames { get; set; }
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

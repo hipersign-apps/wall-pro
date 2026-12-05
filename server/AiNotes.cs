@@ -48,6 +48,8 @@ public class AiNotes : BackgroundService
         public string? Error { get; set; }
         public string? SentTo { get; set; }
         public DateTime? SentAt { get; set; }
+        /// <summary>1.6d: names given to the meeting's speakers ("2" → "Priya").</summary>
+        public Dictionary<string, string> Speakers { get; set; } = new();
     }
     static readonly JsonSerializerOptions Opts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
     Meta ReadMeta(string id) { try { return File.Exists(MetaPath(id)) ? JsonSerializer.Deserialize<Meta>(File.ReadAllText(MetaPath(id)), Opts) ?? new() : new(); } catch { return new(); } }
@@ -82,23 +84,82 @@ public class AiNotes : BackgroundService
         }
     }
 
-    record Line(DateTime At, string Text);
+    record Line(DateTime At, string Text, int? Spk = null, string? Known = null);
     List<Line> Lines(string id)
     {
         var list = new List<Line>();
         if (!File.Exists(Transcript(id))) return list;
         foreach (var l in File.ReadAllLines(Transcript(id)))
         {
-            try { var j = JsonNode.Parse(l.TrimStart('﻿')); if ((string?)j?["text"] is { Length: > 0 } t) list.Add(new Line(DateTime.Parse((string)j!["at"]!).ToLocalTime(), t)); } catch { }
+            try { var j = JsonNode.Parse(l.TrimStart('\uFEFF')); if ((string?)j?["text"] is { Length: > 0 } t) list.Add(new Line(DateTime.Parse((string)j!["at"]!).ToLocalTime(), t, (int?)j["spk"], (string?)j["name"])); } catch { }
         }
         return list;
+    }
+
+    /// <summary>Each line with its speaker's name: the name given for the meeting, else a remembered voice, else
+    /// "Speaker n". A phrase too short to tell goes to whoever spoke before it.</summary>
+    List<(Line l, string? who)> Labelled(string id, Meta m)
+    {
+        var res = new List<(Line, string?)>(); int? last = null; string? lastKnown = null;
+        foreach (var l in Lines(id))
+        {
+            var n = l.Spk ?? last; var known = l.Spk != null ? l.Known : lastKnown;
+            last = n; lastKnown = known;
+            res.Add((l, n == null ? null : m.Speakers.TryGetValue(n.Value.ToString(), out var nm) && nm.Length > 0 ? nm : known ?? $"Speaker {n}"));
+        }
+        return res;
+    }
+
+    public object Speakers(string id)
+    {
+        var m = ReadMeta(id); var lines = Lines(id);
+        return lines.Where(l => l.Spk != null).GroupBy(l => l.Spk!.Value).OrderBy(g => g.Key).Select(g => new
+        {
+            n = g.Key, name = m.Speakers.TryGetValue(g.Key.ToString(), out var nm) ? nm : null, known = g.Select(l => l.Known).FirstOrDefault(k => k != null),
+            phrases = g.Count(), words = g.Sum(l => Words(l.Text)), said = g.OrderByDescending(l => l.Text.Length).Take(2).Select(l => l.Text).ToList(),
+            canRemember = File.Exists(VoicesFile(id)),
+        }).ToList();
+    }
+    /// <summary>Words, counting two Chinese characters as one.</summary>
+    static int Words(string t) { var cjk = t.Count(c => c >= 0x3000 && c <= 0x9FFF); return t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - (cjk > 0 ? 1 : 0) + (cjk + 1) / 2; }
+    string VoicesFile(string id) => Path.Combine(Dir, id + ".voices.json");
+
+    /// <summary>Names the meeting's speakers; with "Remember voices" on, the named voices are known from now on.</summary>
+    public string? Name(string id, Dictionary<string, string> names, IEnumerable<int> remember)
+    {
+        var m = ReadMeta(id);
+        foreach (var (k, v) in names)
+        {
+            var name = v.Trim(); if (name.Length > 60) name = name[..60];
+            if (name.Length == 0) m.Speakers.Remove(k); else m.Speakers[k] = name;
+        }
+        SaveMeta(id, m);
+        var want = remember.ToList();
+        if (want.Count == 0) return null;
+        if (!_store.Settings.AiVoices) return "Switch on \"Remember voices\" first.";
+        if (!File.Exists(VoicesFile(id))) return "This meeting's voices were not kept (\"Remember voices\" was off then).";
+        try
+        {
+            var people = JsonNode.Parse(File.ReadAllText(VoicesFile(id)))!.AsArray();
+            foreach (var n in want)
+            {
+                if (!m.Speakers.TryGetValue(n.ToString(), out var name)) continue;
+                var p = people.FirstOrDefault(x => (int?)x?["n"] == n);
+                if (p?["print"] is JsonArray pr) _captions.Speakers.Remember(name, pr.Select(x => (float)x!).ToArray());
+            }
+            _store.Log(Actor.System, "AI", $"Remembered voices from meeting {id}: {string.Join(", ", want.Select(n => m.Speakers.GetValueOrDefault(n.ToString())))}");
+            return null;
+        }
+        catch (Exception e) { return e.Message; }
     }
 
     async Task Write(string id, CancellationToken ct)
     {
         var m = ReadMeta(id);
-        var lines = Lines(id);
-        var words = lines.Sum(l => l.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length + l.Text.Count(c => c >= 0x3000 && c <= 0x9FFF) / 2);
+        var labelled = Labelled(id, m);
+        var lines = labelled.Select(x => x.l).ToList();
+        var named = labelled.Any(x => x.who != null);
+        var words = lines.Sum(l => Words(l.Text));
         if (words < 40) { m.Notes = "short"; m.Error = "The meeting was too short for notes."; SaveMeta(id, m); return; }
         m.Notes = "writing"; m.Error = null; SaveMeta(id, m);
         // The text model may still be loading (or off): wait up to ten minutes.
@@ -106,14 +167,16 @@ public class AiNotes : BackgroundService
         if (!_ai.TextReady) throw new Exception("The text model is not running (Meeting room → Meeting-room AI).");
 
         var lang = _store.Settings.AiNotesEnglish ? "English" : "the main language of the meeting";
-        var system = $"You write meeting notes for a company meeting room. The transcript comes from automatic speech recognition: it may contain mistakes and does not say who is speaking. Never invent facts, names, numbers or dates. Write in {lang}.";
+        var system = $"You write meeting notes for a company meeting room. The transcript comes from automatic speech recognition: it may contain mistakes and {(named ? "starts each line with who spoke (\"Speaker 2\" is a person not yet named)" : "does not say who is speaking")}. Never invent facts, names, numbers or dates. Write in {lang}.";
         var budget = _store.Settings.AiTextModel == "text-small" ? 5000 : 9000;   // words per request, inside the model's context
         var parts = new List<string>(); var cur = new StringBuilder(); int cw = 0;
-        foreach (var l in lines)
+        foreach (var (l, who) in labelled)
         {
             var w = l.Text.Split(' ').Length;
             if (cw + w > budget && cur.Length > 0) { parts.Add(cur.ToString()); cur.Clear(); cw = 0; }
-            cur.Append('[').Append(l.At.ToString("HH:mm")).Append("] ").AppendLine(l.Text); cw += w;
+            cur.Append('[').Append(l.At.ToString("HH:mm")).Append("] ");
+            if (who != null) cur.Append(who).Append(": ");
+            cur.AppendLine(l.Text); cw += w;
         }
         if (cur.Length > 0) parts.Add(cur.ToString());
         string material;
@@ -126,7 +189,7 @@ public class AiNotes : BackgroundService
             material = "Notes on each part of the meeting, in order:\n" + string.Join("\n\n", sums);
         }
         var notes = await _ai.Chat(system,
-            "Write the meeting notes with exactly these Markdown headings:\n## Summary\n(3 to 6 sentences)\n## Decisions\n(bullet points; \"None recorded\" if there were none)\n## Action items\n(bullet points: who, what, and by when if it was said; \"None recorded\" if none)\n## Open questions\n(bullet points; \"None\" if none)\n\n" + material,
+            "Write the meeting notes with exactly these Markdown headings:\n## Summary\n(3 to 6 sentences)\n## Decisions\n(bullet points; \"None recorded\" if there were none)\n## Action items\n(bullet points: who, what, and by when if it was said; \"None recorded\" if none)\n## Who spoke\n(one bullet per person: their name or label and what they mainly said; leave this heading out if the transcript does not say who spoke)\n## Open questions\n(bullet points; \"None\" if none)\n\n" + material,
             1500, ct);
         var head = new StringBuilder();
         head.AppendLine($"# {(string.IsNullOrEmpty(m.Title) ? "Meeting" : m.Title)}");
@@ -181,17 +244,17 @@ public class AiNotes : BackgroundService
             return new
             {
                 id, title = m.Title, organizer = m.Organizer, start = lines.FirstOrDefault()?.At, end = lines.LastOrDefault()?.At,
-                words = lines.Sum(l => l.Text.Split(' ').Length), notes = _working == id ? "writing" : m.Notes, m.Error, m.SentTo, m.SentAt,
+                words = lines.Sum(l => Words(l.Text)), speakers = lines.Where(l => l.Spk != null).Select(l => l.Spk).Distinct().Count(), notes = _working == id ? "writing" : m.Notes, m.Error, m.SentTo, m.SentAt,
             };
         }).ToList();
     }
     public string? NotesText(string id) => File.Exists(NotesPath(id)) ? File.ReadAllText(NotesPath(id)) : null;
     public string? TranscriptText(string id)
     {
-        var lines = Lines(id); if (lines.Count == 0) return null;
-        return string.Join("\n", lines.Select(l => $"[{l.At:HH:mm:ss}] {l.Text}"));
+        var lab = Labelled(id, ReadMeta(id)); if (lab.Count == 0) return null;
+        return string.Join("\n", lab.Select(x => $"[{x.l.At:HH:mm:ss}] {(x.who != null ? x.who + ": " : "")}{x.l.Text}"));
     }
     public bool Exists(string id) => File.Exists(Transcript(id));
-    public void Delete(string id) { foreach (var p in new[] { Transcript(id), NotesPath(id), MetaPath(id) }) try { File.Delete(p); } catch { } }
+    public void Delete(string id) { foreach (var p in new[] { Transcript(id), NotesPath(id), MetaPath(id), VoicesFile(id) }) try { File.Delete(p); } catch { } }
     public void Redo(string id) { var m = ReadMeta(id); m.Notes = "waiting"; m.Error = null; SaveMeta(id, m); Queue(id); }
 }

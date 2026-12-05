@@ -685,6 +685,19 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     }
     if (b["notesToOrganizer"] is JsonValue no) s.AiNotesToOrganizer = (bool?)no ?? true;
     if (b["notesEnglish"] is JsonValue nen) s.AiNotesEnglish = (bool?)nen ?? true;
+    if (b["speakers"] is JsonValue spk) s.AiSpeakers = (bool?)spk ?? true;
+    if (b["voices"] is JsonValue vo)
+    {
+        var want = (bool?)vo ?? false;
+        if (s.AiVoices && !want)
+        {
+            // Voice prints identify people: switching this off deletes every one kept.
+            app.Services.GetRequiredService<AiCaptions>().Speakers.Forget(null);
+            try { foreach (var f in Directory.GetFiles(Path.Combine(ai.Root, "meetings"), "*.voices.json")) File.Delete(f); } catch { }
+        }
+        s.AiVoices = want;
+    }
+    if (b["captionNames"] is JsonValue cn) s.AiCaptionNames = (bool?)cn ?? false;
     if (b["on"] is JsonValue on)
     {
         var want = (bool?)on ?? false;
@@ -777,6 +790,28 @@ app.MapPost("/api/ai/meetings/{id}/send", async (HttpContext c, string id, JsonO
     if (!AiNotes.ValidId(id)) return Results.NotFound();
     var to = ((string?)b["to"] ?? "").Trim();
     if (await notesSvc.Send(id, to.Length > 0 ? to : null) is string err) return Bad(err);
+    return Results.Ok();
+});
+// 1.6d speakers of a meeting: who they were, naming them, remembering their voices.
+app.MapGet("/api/ai/meetings/{id}/speakers", (HttpContext c, string id) =>
+    Who(c) is not { Level: >= 3 } ? Deny(Who(c)) : !AiNotes.ValidId(id) || !notesSvc.Exists(id) ? Results.NotFound() : Results.Ok(notesSvc.Speakers(id)));
+app.MapPut("/api/ai/meetings/{id}/speakers", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!AiNotes.ValidId(id) || !notesSvc.Exists(id)) return Results.NotFound();
+    var names = (b["names"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "") ?? new();
+    if (names.Keys.Any(k => !int.TryParse(k, out _))) return Bad("Speakers are numbered.");
+    var remember = (b["remember"] as JsonArray)?.Select(x => (int?)x ?? 0).Where(x => x > 0).ToList() ?? new();
+    if (notesSvc.Name(id, names, remember) is string err) return Bad(err);
+    store.Log(a, "AI", $"Named the speakers of meeting {id}");
+    return Results.Ok(notesSvc.Speakers(id));
+});
+app.MapDelete("/api/ai/voices", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var name = c.Request.Query["name"].FirstOrDefault();
+    app.Services.GetRequiredService<AiCaptions>().Speakers.Forget(string.IsNullOrEmpty(name) ? null : name);
+    store.Log(a, "AI", string.IsNullOrEmpty(name) ? "Forgot all remembered voices" : $"Forgot the voice of {name}");
     return Results.Ok();
 });
 app.MapDelete("/api/ai/meetings/{id}", (HttpContext c, string id) =>

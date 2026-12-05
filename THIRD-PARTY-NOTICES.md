@@ -18,6 +18,8 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5 and [llama.cpp](https://github.com/ggml-org/llama.cpp) b12939, with ggml | Meeting-room AI (1.6): separate programs in the AI pack (`whisper-server`, `llama-server`), installed in the data folder | MIT |
 | [Whisper](https://github.com/openai/whisper) models (ggml format) | Speech to text, downloaded by the administrator | MIT |
 | [Qwen](https://huggingface.co/Qwen) 3.5 and 3.6 models (GGUF by Unsloth) | Meeting notes, downloaded by the administrator | Apache 2.0 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.7, with [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Who spoke when (1.6d): voice prints, in the AI pack's speakers folder | Apache 2.0 (ONNX Runtime: MIT) |
+| [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ voice model (zh/en, 16 kHz) | Who spoke when | Apache 2.0 |
 | jfk.wav (whisper.cpp sample, a 1961 speech) | "Test the AI" | Public domain |
 | [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
 

@@ -22,7 +22,9 @@ public class AiCaptions : BackgroundService
     readonly ILogger<AiCaptions> _log;
     readonly object _lock = new();
 
-    public AiCaptions(Store store, Ai ai, Room room, EngineLink link, ILogger<AiCaptions> log) { _store = store; _ai = ai; _room = room; _link = link; _log = log; Instance = this; }
+    public AiCaptions(Store store, Ai ai, Room room, EngineLink link, ILogger<AiCaptions> log) { _store = store; _ai = ai; _room = room; _link = link; _log = log; Instance = this; Speakers = new AiSpeakers(ai, store, log); }
+    /// <summary>1.6d: who said each final phrase.</summary>
+    public readonly AiSpeakers Speakers;
     public static AiCaptions? Instance;
 
     /// <summary>Someone's choice for this meeting (panel or console): null = follow the setting.</summary>
@@ -207,16 +209,23 @@ public class AiCaptions : BackgroundService
             var j = await _ai.Transcribe(Wav(pcm), s.AiLanguage is { Length: > 0 } l ? l : "auto", s.AiCaptionsEnglish, prompt, ct);
             var text = Clean((string?)j?["text"] ?? "");
             Language = (string?)j?["language"] ?? Language;
+            (int n, string? known)? who = null;
+            if (final && text.Length > 0)
+            {
+                PrepareMeeting();
+                try { who = await Task.Run(() => Speakers.Who(pcm), ct); } catch (Exception e) when (e is not OperationCanceledException) { _log.LogDebug("Speakers: {Error}", e.Message); }
+            }
             lock (_lock)
             {
                 if (final)
                 {
                     _partial = "";
-                    if (text.Length > 0) { _finals.AddRange(Wrap(text)); while (_finals.Count > 6) _finals.RemoveAt(0); }
+                    var shown = who is { } w && s.AiCaptionNames ? $"{w.known ?? $"Speaker {w.n}"}: {text}" : text;
+                    if (text.Length > 0) { _finals.AddRange(Wrap(shown)); while (_finals.Count > 6) _finals.RemoveAt(0); }
                 }
                 else _partial = text;
             }
-            if (final && text.Length > 0) Record(text);
+            if (final && text.Length > 0) Record(text, who);
             Show();
         }
         catch (OperationCanceledException) { throw; }
@@ -284,16 +293,35 @@ public class AiCaptions : BackgroundService
     string MeetingsDir => Path.Combine(_ai.Root, "meetings");
     public string? CurrentTranscript => _meetingFile;
     /// <summary>At End meeting: this meeting's transcript, and the next words start a new one.</summary>
-    public string? TakeMeeting() { var f = _meetingFile; _meetingFile = null; return f; }
+    public string? TakeMeeting() { var f = _meetingFile; _meetingFile = null; if (f != null) SaveVoices(f); Speakers.NewMeeting(); return f; }
 
-    void Record(string text)
+    /// <summary>With "Remember voices" on, each person's voice print of the meeting is kept with it (so a name given
+    /// later can be remembered), and deleted with it.</summary>
+    void SaveVoices(string transcript)
+    {
+        if (!_store.Settings.AiVoices) return;
+        try
+        {
+            var people = Speakers.People.Select(p => new { n = p.N, count = p.Count, print = p.Sum }).ToList();
+            if (people.Count > 0) File.WriteAllText(Path.ChangeExtension(transcript, ".voices.json"), System.Text.Json.JsonSerializer.Serialize(people));
+        }
+        catch { }
+    }
+
+    string FileFor() => Path.Combine(MeetingsDir, $"{(_room.MeetingSince ?? DateTime.UtcNow.Date).ToLocalTime():yyyy-MM-dd_HHmm}.jsonl");
+
+    /// <summary>A new meeting's first words: the people heard so far belong to the last one.</summary>
+    void PrepareMeeting() { if (_meetingFile != FileFor()) { if (_meetingFile != null) SaveVoices(_meetingFile); Speakers.NewMeeting(); } }
+
+    void Record(string text, (int n, string? known)? who)
     {
         try
         {
-            var since = _room.MeetingSince ?? DateTime.UtcNow.Date;
-            var file = Path.Combine(MeetingsDir, $"{since.ToLocalTime():yyyy-MM-dd_HHmm}.jsonl");
+            var file = FileFor();
             Directory.CreateDirectory(MeetingsDir);
-            var line = new JsonObject { ["at"] = DateTime.UtcNow.ToString("o"), ["text"] = text, ["lang"] = Language }.ToJsonString();
+            var o = new JsonObject { ["at"] = DateTime.UtcNow.ToString("o"), ["text"] = text, ["lang"] = Language };
+            if (who is { } w) { o["spk"] = w.n; if (w.known != null) o["name"] = w.known; }
+            var line = o.ToJsonString();
             File.AppendAllText(file, line + "\n", new UTF8Encoding(false));
             _meetingFile = file;
         }
