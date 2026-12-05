@@ -44,9 +44,11 @@ public class AiAgent : BackgroundService
         var m = Regex.Match(notes, @"## Action items\s*(.*?)(\n## |\z)", RegexOptions.Singleline);
         var section = m.Success ? m.Groups[1].Value.Trim() : "";
         if (section.Length == 0 || Regex.IsMatch(section, @"^\W*none", RegexOptions.IgnoreCase)) return new();
-        var today = DateTime.Now.ToString("yyyy-MM-dd dddd");
+        var meetingDay = DateTime.TryParse(id[..10], out var md) ? md : DateTime.Now.Date;
+        // Small models get weekdays wrong: they are given the next two weeks' dates to read from.
+        var days = string.Join(", ", Enumerable.Range(0, 15).Select(i => meetingDay.AddDays(i)).Select(d => $"{d:dddd} {d:yyyy-MM-dd}{(d == meetingDay ? " (the meeting)" : "")}"));
         var json = await _ai.Chat("You turn meeting action items into JSON. Answer with a JSON array only, no other text.",
-            $"Today is {today}. For each action item give {{\"what\": short task, \"who\": the person's name or null, \"due\": \"yyyy-mm-dd\" or null}}. Work out dates such as \"Friday\" from today.\n\n{section}", 900);
+            $"The meeting was on {meetingDay:dddd yyyy-MM-dd}. The next days are: {days}. \"Friday\" means the first Friday after the meeting, \"next Monday\" the first Monday after it.\nFor each action item give {{\"what\": short task, \"who\": the person's name or null, \"due\": \"yyyy-mm-dd\" (from the list above) or null}}.\n\n{section}", 900);
         var a = Regex.Match(json, @"\[.*\]", RegexOptions.Singleline);
         if (!a.Success) throw new Exception("The text model did not give a list of action items.");
         var list = JsonNode.Parse(a.Value)!.AsArray().Select(x => new Item(((string?)x?["what"] ?? "").Trim(), NullIf((string?)x?["who"]), NullIf((string?)x?["due"])))
