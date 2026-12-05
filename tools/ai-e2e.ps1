@@ -60,6 +60,13 @@ try {
   $fm = (Ai).faceModel; Write-Host "  faces: $($fm.state) $($fm.detail) $($fm.error)"
   $mt = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]
   Check ($mt.people -eq 3) "three people seen by the camera ($($mt.people))"
+  # 1.7: counting people (counts only).
+  $src = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -Body '{"type":"hdmi","name":"Room camera","uri":"Cam"}' -WebSession $s
+  Invoke-RestMethod -Method Put "$base/api/room" -ContentType 'application/json' -Body (@{ camera = $src.id } | ConvertTo-Json) -WebSession $s | Out-Null
+  Put @{ presence = $true } | Out-Null
+  foreach ($i in 1..3) { Invoke-RestMethod -Method Post "$base/api/ai/faces/frame" -InFile faceA.jpg -ContentType 'image/jpeg' -WebSession $s | Out-Null; Start-Sleep -Seconds 6 }
+  $people = (Invoke-RestMethod "$base/api/room" -WebSession $s).people
+  Check ($people -eq 2) "two people counted in the room ($people)"
   $heard = ''; $deadline = (Get-Date).AddSeconds(90)
   do { Start-Sleep -Seconds 3; $c = Invoke-RestMethod "$base/api/ai/captions" -WebSession $s; if ($c.lines) { $heard = $c.lines -join ' ' }; Write-Host "  captions: $($c.state) $($heard)" }
   until ($heard -match 'country' -or (Get-Date) -gt $deadline)

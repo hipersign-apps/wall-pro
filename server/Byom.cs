@@ -39,6 +39,8 @@ public class Byom : BackgroundService
     /// <summary>4 Dec 2026: the room camera is switched off for the laptop (privacy); the microphone keeps working.</summary>
     bool _camOff;
     public bool CameraSending { get { lock (_lock) return _laptop != null && !_camOff; } }
+    /// <summary>1.7: a laptop is connected, so the room page may hold the camera (the engine must leave it alone).</summary>
+    public bool LaptopConnected { get { lock (_lock) return _laptop != null; } }
     public async Task SetCamera(bool on, Actor who)
     {
         Room.Peer? rp; lock (_lock) { _camOff = !on; rp = _roomPage; }
@@ -55,7 +57,7 @@ public class Byom : BackgroundService
     }; }
 
     // 1.6e: with face recognition on, the room page sends a camera frame every 3 s while it holds the camera.
-    object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker, faces = S.AiOn && S.AiFaces };
+    object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker, faces = S.AiOn && (S.AiFaces || S.AiPresence) };
 
     public async Task SettingsChanged()
     {

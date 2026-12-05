@@ -49,7 +49,17 @@ public class AiFaces : BackgroundService
 
     byte[]? _posted; DateTime _postedAt;
     /// <summary>A frame from the room's video-call page (byom-room.html), which holds the camera while it is sent to a laptop.</summary>
-    public void Post(byte[] jpeg) { if (Wanted) lock (_lock) { _posted = jpeg; _postedAt = DateTime.UtcNow; } }
+    public void Post(byte[] jpeg) { if (Wanted || _store.Settings is { AiOn: true, AiPresence: true }) lock (_lock) { _posted = jpeg; _postedAt = DateTime.UtcNow; } }
+    public byte[]? Posted(TimeSpan maxAge) { lock (_lock) return _posted != null && DateTime.UtcNow - _postedAt < maxAge ? _posted : null; }
+
+    /// <summary>1.7: how many faces a camera picture shows (nothing is kept). Null when the models or the picture fail.</summary>
+    public async Task<int?> Count(byte[] jpeg)
+    {
+        if (!Ensure()) return null;
+        var bgr = await Decode(jpeg); if (bgr == null) return null;
+        lock (_detLock) return Detect(bgr, 24).Count;
+    }
+    readonly object _detLock = new();
 
     async Task<byte[]?> Frame()
     {
@@ -108,7 +118,7 @@ public class AiFaces : BackgroundService
     public record Face(float X, float Y, float Wd, float Ht, float Score, float[] Kps);
 
     /// <summary>YuNet on a 640×640 input: the frame halved (640×360) at the top, black below.</summary>
-    List<Face> Detect(byte[] bgr)
+    List<Face> Detect(byte[] bgr, float minWidth = 36)
     {
         const int S = 640;
         var t = new DenseTensor<float>(new[] { 1, 3, S, S });
@@ -147,7 +157,7 @@ public class AiFaces : BackgroundService
         var keep = new List<Face>();
         foreach (var f in faces.OrderByDescending(f => f.Score))
             if (keep.All(k => Iou(k, f) < 0.3f)) keep.Add(f);
-        return keep.Where(f => f.Wd >= 36 && f.Y < H).ToList();   // too small to recognise
+        return keep.Where(f => f.Wd >= minWidth && f.Y < H).ToList();   // too small to recognise
     }
     static float Iou(Face a, Face b)
     {
@@ -242,7 +252,7 @@ public class AiFaces : BackgroundService
         if (jpeg == null) { Set("waiting", "Waiting for the room camera: faces are only looked for while the camera is on."); return; }
         var bgr = await Decode(jpeg);
         if (bgr == null) { Set("error", "The camera picture could not be read."); return; }
-        var faces = Detect(bgr);
+        List<Face> faces; lock (_detLock) faces = Detect(bgr);
         var known = Known();
         var used = new HashSet<int>();
         bool changed = false;

@@ -52,6 +52,8 @@ public class AiNotes : BackgroundService
         public Dictionary<string, string> Speakers { get; set; } = new();
         /// <summary>1.6e: names given to the people seen ("3" → "Priya").</summary>
         public Dictionary<string, string> Faces { get; set; } = new();
+        /// <summary>1.7: the most people the room camera counted at once during the meeting.</summary>
+        public int? Peak { get; set; }
     }
     static readonly JsonSerializerOptions Opts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
     Meta ReadMeta(string id) { try { return File.Exists(MetaPath(id)) ? JsonSerializer.Deserialize<Meta>(File.ReadAllText(MetaPath(id)), Opts) ?? new() : new(); } catch { return new(); } }
@@ -66,6 +68,7 @@ public class AiNotes : BackgroundService
         var b = _booking.Current(DateTime.UtcNow) ?? _booking.Current(DateTime.UtcNow.AddMinutes(-5));
         if (b != null) { m.Title = _booking.Title(b); m.Organizer = b.Organizer; m.OrganizerEmail = b.OrganizerEmail; }
         m.Ended = DateTime.UtcNow;
+        if (AiPresence.Instance?.MeetingPeak is int peak and > 0) m.Peak = peak;
         if (_store.Settings.AiNotes) { m.Notes = "waiting"; Queue(id); }
         SaveMeta(id, m);
         return Task.CompletedTask;
@@ -192,7 +195,8 @@ public class AiNotes : BackgroundService
     /// <summary>"Present: Priya, Ravi and 3 others", for the notes.</summary>
     string? Present(string id)
     {
-        var seen = Seen(id); if (seen.Count == 0) return null;
+        var seen = Seen(id);
+        if (seen.Count == 0) { var pk = ReadMeta(id).Peak; return pk > 0 ? $"People in the room: up to {pk}" : null; }
         var names = seen.Select(x => x.name ?? x.known).Where(x => x != null).Distinct().ToList();
         var others = seen.Count(x => x.name == null && x.known == null);
         var parts = names.ToList(); if (others > 0) parts.Add(names.Count > 0 ? $"{others} {(others == 1 ? "other" : "others")}" : $"{others} {(others == 1 ? "person" : "people")}");

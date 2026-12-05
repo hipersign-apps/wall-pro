@@ -569,6 +569,12 @@ public class Settings
     public bool AiSpeakers { get; set; } = true;
     public bool AiVoices { get; set; }
     public bool AiCaptionNames { get; set; }
+    /// <summary>1.7 smart room: count the people the room camera sees (counts only: no faces kept; the camera stays on,
+    /// its light too); wake the room when someone walks in; screens off and an unbooked meeting ended when nobody has
+    /// been seen for this many minutes (0 = never).</summary>
+    public bool AiPresence { get; set; }
+    public bool AiWakeOnEntry { get; set; } = true;
+    public int AiEmptyMin { get; set; } = 10;
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

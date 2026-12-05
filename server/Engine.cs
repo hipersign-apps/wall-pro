@@ -301,6 +301,9 @@ public class EngineLink : BackgroundService
         if (_store.Settings.RoomHdmi is string rh && _store.Sources.FirstOrDefault(x => x.Id == rh) is Source hs) list.Add(SrcDef(hs, false));
         if (_store.Settings.RoomMiracast && _store.Sources.FirstOrDefault(x => x.Id == "r-miracast") is Source ms) list.Add(SrcDef(ms, false));
         // 1.5: operator screens being sent now keep listening off the wall.
+        // 1.7: counting people keeps the room camera running (unless it is already on the wall, or a laptop's call holds it).
+        if (AiPresence.Instance?.WantsEngineCamera == true && _store.Settings.RoomCamera is string rc && _store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
+            && !(_store.Settings is { RoomLayout: "camera", OnWall: "L-room" })) list.Add(SrcDef(cs, false));
         foreach (var id in Operators.LiveSenders.Keys) if (_store.Sources.FirstOrDefault(x => x.Id == id && x.Type == SourceTypes.Sender) is Source os) list.Add(SrcDef(os, false));
         return list;
     }

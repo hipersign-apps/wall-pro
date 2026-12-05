@@ -220,6 +220,7 @@ const IC = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h9"/>',
   camera: '<path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .6 3.2 2.4 3.5 5.2"/>',
   cc: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>',
   room: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
@@ -304,7 +305,7 @@ function render(force) {
   renderTop();
   // Redraw only what changed, so a finger on a slider or a held camera button is never interrupted.
   if (page === 'draw' && !force && $('drawF')) return;
-  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff, R.captions]);
+  const sig = JSON.stringify([page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff, R.captions, R.people]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
   ({ home: pHome, layout: pLayout, draw: pDraw, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
@@ -395,7 +396,7 @@ function pHome(m) {
       <div class="ways">${R.airplay ? `<span class="way"><b>iPhone, iPad, Mac:</b> Screen Mirroring → ${esc(R.name)}</span>` : ''}${R.miracast ? `<span class="way"><b>Windows, Android:</b> Cast → ${esc(R.miracastName || R.name)}</span>` : ''}<span class="way"><b>Laptop cable:</b> plug in HDMI</span></div>
     </section>
     ${R.booking ? bookCard() + '</div>' + (p.length || w.length ? '<div class="cols" style="grid-template-columns:1fr">' : '<div hidden>') : ''}
-    <section class="card"><h2>${w.length ? 'Waiting to share' : 'Sharing now'}</h2>
+    <section class="card"><h2>${w.length ? 'Waiting to share' : 'Sharing now'}${R.people != null ? `<span style="float:right;font-weight:500;opacity:.75" title="People the room camera counts">${ic('users')} ${R.people}</span>` : ''}</h2>
       ${w.map(x => `<div class="pr wait"><div class="av">${esc((x.name || '?')[0].toUpperCase())}</div><div class="t"><b>${esc(x.name)}</b><span>${esc(x.from || 'wants to share')}</span></div>
         <button class="big sm pri" data-ok="1" data-w="${esc(x.id)}">Let in</button><button class="big sm" data-ok="0" data-w="${esc(x.id)}">Decline</button></div>`).join('')}
       ${w.length && p.length ? '<h2 style="margin-top:6px">Sharing now</h2>' : ''}

@@ -1791,7 +1791,7 @@ async function renderRoom(v) {
     ${R.wired ? '<div class="note">Laptop cable connected: its picture is on the wall.</div>' : ''}
     <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot === 0 ? 'AirPlay' : p.slot === 9 ? 'Miracast' : p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
     <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
-    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">${R.meetingSince ? `<span class="pill ok">Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : '<button class="btn pri" data-act="roomstart">Start meeting</button>'}
+    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">${R.meetingSince ? `<span class="pill ok">Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : '<button class="btn pri" data-act="roomstart">Start meeting</button>'}${R.people != null ? `<span class="pill" title="People the room camera counts">${R.people} ${R.people === 1 ? 'person' : 'people'} in the room</span>` : ''}
       <span class="camst${R.cameraOn ? ' on' : ''}" title="The room camera">${ic('camera')} Camera ${R.cameraOn ? 'on' : 'off'}</span>
       ${R.cameraOn ? '<button class="btn sm" data-act="roomcam" data-id="0">Switch the camera off</button>' : (R.camera || R.byom?.laptop) ? '<button class="btn sm" data-act="roomcam" data-id="1">Switch the camera on</button>' : ''}
       ${R.captions ? `<button class="btn sm${R.captions.on ? ' pri' : ''}" data-act="roomcc" data-id="${R.captions.on ? 0 : 1}" title="Live captions on the wall (meeting-room AI)">Captions ${R.captions.on ? 'on' : 'off'}</button>` : ''}
@@ -1862,6 +1862,7 @@ function aiStatus() {
   const p = (lbl, x) => `<div class="row" style="gap:8px;align-items:baseline"><span class="pill ${AI_PILL[x.state] ?? 'off'}">${lbl}</span><span class="muted small">${esc(x.detail || x.state)}</span></div>`;
   const c = AI.captions;
   return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text)
+    + (AI.presence && AI.presenceStatus ? p('People', { state: AI.presenceStatus.state === 'watching' ? 'running' : AI.presenceStatus.state === 'error' ? 'error' : AI.presenceStatus.state === 'waiting' ? 'starting' : 'stopped', detail: AI.presenceStatus.detail }) : '')
     + (AI.faces && AI.faceModel ? p('Faces', { state: AI.faceModel.state === 'watching' ? 'running' : AI.faceModel.state === 'error' ? 'error' : AI.faceModel.state === 'waiting' ? 'starting' : 'stopped', detail: AI.faceModel.detail || AI.faceModel.error || '' }) : '')
     + (c ? p('Captions', { state: c.state === 'listening' ? 'running' : c.state === 'error' ? 'error' : c.state === 'waiting' ? 'starting' : 'stopped', detail: c.detail + (c.lines?.length ? ' Now: “' + c.lines.join(' ') + '”' : '') }) : '');
 }
@@ -1879,6 +1880,13 @@ function aiWireModels() {
   $$('[data-aidl]').forEach(b => b.onclick = async () => { try { await api('POST', `/api/ai/models/${b.dataset.aidl}/download`); loadAi(false); } catch (e) { fail(e); } });
   $$('[data-aistop]').forEach(b => b.onclick = async () => { try { await api('DELETE', `/api/ai/models/${b.dataset.aistop}/download`); loadAi(false); } catch (e) { fail(e); } });
   $$('[data-aidel]').forEach(b => b.onclick = async () => { if (confirm('Remove this model from the PC? You can download it again later.')) { try { await api('DELETE', `/api/ai/models/${b.dataset.aidel}`); loadAi(false); } catch (e) { fail(e); } } });
+}
+async function aiUse() {
+  let D; try { D = await api('GET', '/api/ai/occupancy?days=14'); } catch { return; }
+  const box = $('#aiUse'); if (!box) return;
+  const h = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  box.innerHTML = `<details><summary class="muted">Room use, last 14 days</summary><table><thead><tr><th>Day</th><th>People in the room</th><th>Most at once</th><th>On average</th><th>Busiest hour</th></tr></thead><tbody>${D.map(d => `<tr><td>${new Date(d.date + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+    <td>${d.watched ? h(d.occupiedMin) : '<span class="muted">not counted</span>'}</td><td>${d.watched ? d.peak : ''}</td><td>${d.occupiedMin ? d.avgPeople : ''}</td><td>${d.busiestHour != null ? `${String(d.busiestHour).padStart(2, '0')}:00` : ''}</td></tr>`).join('')}</tbody></table></details>`;
 }
 const NOTE_ST = { none: 'No notes', waiting: 'Waiting for the text model', writing: 'Writing notes…', done: 'Notes ready', failed: 'Notes failed', short: 'Too short for notes' };
 async function aiMeetings() {
@@ -1947,6 +1955,12 @@ function aiDraw() {
         <label class="f"><span>Text size (% of a screen's height)</span><input type="number" id="aiSize" min="2" max="12" value="${AI.captionSize}"></label>
         <label class="f"><span>Lines</span><select id="aiLines">${[1, 2, 3].map(n => `<option${AI.captionLines === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="f"><span>Place</span><select id="aiTop"><option value="0">Bottom</option><option value="1"${AI.captionTop ? ' selected' : ''}>Top</option></select></label></div>
+      <h4 style="margin:6px 0 0">Smart room</h4>
+      <label class="ck"><input type="checkbox" id="aiPres"${AI.presence ? ' checked' : ''}${AI.camera ? '' : ' disabled'}>Count the people in the room with the room camera${AI.camera ? '' : ' (choose the room camera in Room settings first)'}. Only the number is used, nothing is kept; the camera and its light stay on.</label>
+      <div class="g2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label class="ck" style="align-self:end"><input type="checkbox" id="aiWake"${AI.wakeOnEntry ? ' checked' : ''}>Screens on when someone walks in</label>
+        <label class="f"><span>Empty for this many minutes: screens off and an unbooked meeting ended (0 = never)</span><input type="number" id="aiEmpty" min="0" max="240" value="${AI.emptyMin}"></label>
+        <label class="f"><span>Free a booking when nobody turns up within (minutes, 0 = never)${AI.calendar && AI.calendar !== 'none' ? '' : ' (needs a room calendar)'}</span><input type="number" id="aiNoShow" min="0" max="60" value="${AI.checkInMin}"></label></div>
+      <div id="aiUse"></div>
       <h4 style="margin:6px 0 0">Who spoke</h4>
       <label class="ck"><input type="checkbox" id="aiSpk"${AI.speakers ? ' checked' : ''}>Tell speakers apart by their voices (Speaker 1, Speaker 2… in the transcript and notes; name them afterwards under Meetings)${AI.speakerModel && !AI.speakerModel.available ? ' <span class="muted small">(needs AI pack 1.6.1 or later)</span>' : ''}</label>
       <label class="ck"><input type="checkbox" id="aiVoice"${AI.voices ? ' checked' : ''}>Remember voices that you name, to know those people in later meetings (off by default; voice prints identify people: tell them first. Switching this off deletes every voice kept)</label>
@@ -1968,7 +1982,7 @@ function aiDraw() {
     <div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="f" style="flex:1;margin:0;min-width:260px"><span>No internet? Copy models from a folder or USB stick (the file names above)</span><input type="text" id="aiDir" placeholder="E:\\WallPro-AI"></label><button class="btn" id="aiImp">Copy models</button></div>
     <div class="row" style="align-items:center;flex-wrap:wrap"><span class="muted">AI pack: ${AI.runtime.installed ? `<b>${esc(AI.runtime.version || '')}</b> installed` : '<b>not installed</b>: add the .wpa file from Hipersign'}</span><span class="sp"></span>
       <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
-  aiWireModels(); aiMeetings();
+  aiWireModels(); aiMeetings(); if (AI.presence) aiUse();
   api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
   $$('[data-forgetface]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the face of ${a.dataset.forgetface}?`)) return; try { await api('DELETE', '/api/ai/faces?name=' + encodeURIComponent(a.dataset.forgetface)); loadAi(true); } catch (e) { fail(e); } });
   $$('[data-forget]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the voice of ${a.dataset.forget}?`)) return; try { await api('DELETE', '/api/ai/voices?name=' + encodeURIComponent(a.dataset.forget)); loadAi(true); } catch (e) { fail(e); } });
@@ -1977,6 +1991,7 @@ function aiDraw() {
     if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      presence: $('#aiPres').checked, wakeOnEntry: $('#aiWake').checked, emptyMin: +$('#aiEmpty').value || 0, checkInMin: +$('#aiNoShow').value || 0,
       speakers: $('#aiSpk').checked, voices: $('#aiVoice').checked, captionNames: $('#aiCcName').checked,
       notes: $('#aiNotes').checked, notesEnglish: $('#aiNoteEn').checked, notesEmail: $('#aiMail').checked, notesTo: $('#aiTo').value, notesToOrganizer: $('#aiOrg').checked,
       captionSize: +$('#aiSize').value || 5, captionLines: +$('#aiLines').value || 2, captionTop: $('#aiTop').value === '1', ...($('#aiWall') ? { captionWall: $('#aiWall').value } : {}) }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };

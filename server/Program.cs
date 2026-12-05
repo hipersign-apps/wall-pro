@@ -83,6 +83,8 @@ builder.Services.AddSingleton<AiCaptions>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiCaptions>());
 builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
+builder.Services.AddSingleton<AiPresence>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiPresence>());
 builder.Services.AddSingleton<AiNotes>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiNotes>());
 builder.Services.AddSingleton<AirPlay>();
@@ -706,6 +708,10 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
         s.AiVoices = want;
     }
     if (b["captionNames"] is JsonValue cn) s.AiCaptionNames = (bool?)cn ?? false;
+    if (b["presence"] is JsonValue pr) s.AiPresence = (bool?)pr ?? false;
+    if (b["wakeOnEntry"] is JsonValue we) s.AiWakeOnEntry = (bool?)we ?? true;
+    if (b["emptyMin"] is JsonValue em) s.AiEmptyMin = Math.Clamp((int?)em ?? 10, 0, 240);
+    if (b["checkInMin"] is JsonValue ci) s.CalCheckInMin = Math.Clamp((int?)ci ?? 0, 0, 60);
     if (b["on"] is JsonValue on)
     {
         var want = (bool?)on ?? false;
@@ -858,6 +864,9 @@ app.MapDelete("/api/ai/faces", (HttpContext c) =>
     store.Log(a, "AI", string.IsNullOrEmpty(name) ? "Forgot all remembered faces" : $"Forgot the face of {name}");
     return Results.Ok();
 });
+// 1.7 room use (counts only).
+app.MapGet("/api/ai/occupancy", (HttpContext c) =>
+    Who(c) is not { Level: >= 3 } ? Deny(Who(c)) : Results.Ok(app.Services.GetRequiredService<AiPresence>().Report(Math.Clamp(int.TryParse(c.Request.Query["days"], out var d) ? d : 14, 1, 92))));
 app.MapDelete("/api/ai/voices", (HttpContext c) =>
 {
     var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
@@ -1409,6 +1418,8 @@ object RoomView(bool full, bool edit = false) => new
     screenCount = full ? store.Screens.Count : (int?)null,
     meetingSince = room.MeetingSince?.ToString("o"),
     // 1.6b: the captions button on the panel and the console (only when the meeting-room AI is on).
+    // 1.7: how many people the room camera sees (null when counting is off).
+    people = AiPresence.Instance?.People,
     captions = store.Settings.AiOn ? app.Services.GetRequiredService<AiCaptions>() is var cap ? new { on = cap.Wanted, state = cap.State } : null : null,
     // 4 Dec 2026: is the room camera in use (on the wall, or sent to a laptop)?
     cameraOn = store.Settings.RoomLayout == "camera" && store.Settings.RoomCamera != null && store.Settings.OnWall == "L-room" || app.Services.GetRequiredService<Byom>().CameraSending,

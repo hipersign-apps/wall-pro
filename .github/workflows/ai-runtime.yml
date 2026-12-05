@@ -12,7 +12,7 @@ name: Build AI pack
 on:
   push:
     branches: [main]
-    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', 'server/AiFaces.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
+    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', 'server/AiFaces.cs', 'server/AiPresence.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
   workflow_dispatch:
 
 concurrency:

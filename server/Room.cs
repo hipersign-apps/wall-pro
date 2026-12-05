@@ -365,7 +365,7 @@ public class Room
         var busy = _wired || Presenters.Count > 0 || Waiting.Count > 0;
         if (busy) { MeetingSince ??= DateTime.UtcNow; _idleSince = DateTime.UtcNow; return; }
         // 1.0: the idle screen keeps the screens on during its hours.
-        if (st.RoomSleepMin > 0 && !_asleep && StayOn?.Invoke() != true && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
+        if (st.RoomSleepMin > 0 && !_asleep && StayOn?.Invoke() != true && Occupied?.Invoke() != true && st.OnWall == "L-room" && _store.Screens.Count > 0 && DateTime.UtcNow - _idleSince > TimeSpan.FromMinutes(st.RoomSleepMin))
         {
             _asleep = true;
             _store.Log(Actor.System, "Room", $"Nobody presented for {st.RoomSleepMin} minutes: screens off");
@@ -383,6 +383,32 @@ public class Room
             _asleep = false;
             _ = _screens.Power(true, Actor.System);
         }
+    }
+
+    /// <summary>1.7: true while the room camera sees people (the screens stay on).</summary>
+    public Func<bool>? Occupied;
+    public bool Asleep => _asleep;
+
+    /// <summary>1.7: someone walked in: screens on and the welcome screen, without starting a meeting.</summary>
+    public void WakeForPeople()
+    {
+        _idleSince = DateTime.UtcNow;
+        if (_store.Screens.Count == 0 || !_asleep) return;
+        _asleep = false;
+        _store.Log(Actor.System, "Room", "Someone walked in: screens on");
+        _ = _screens.Power(true, Actor.System);
+        if (_store.Settings.OnWall == "L-room") ApplyLayout();
+        _store.Touch("room");
+    }
+
+    /// <summary>1.7: the room has been empty for a while: screens off (unless someone is still sharing).</summary>
+    public void SleepEmpty(int minutes)
+    {
+        if (_asleep || InUse || _store.Screens.Count == 0) return;
+        _asleep = true;
+        _store.Log(Actor.System, "Room", $"Nobody in the room for {minutes} minute{(minutes == 1 ? "" : "s")}: screens off");
+        _ = _screens.Power(false, Actor.System);
+        _store.Touch("room");
     }
 
     /// <summary>1.0: set at start: true while the idle screen should keep the screens on.</summary>
