@@ -83,6 +83,7 @@ builder.Services.AddSingleton<AiCaptions>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiCaptions>());
 builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
+builder.Services.AddSingleton<AiCommands>();
 builder.Services.AddSingleton<AiPresence>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiPresence>());
 builder.Services.AddSingleton<AiNotes>();
@@ -660,6 +661,7 @@ app.MapPost("/api/updates/helper/start", (HttpContext c) =>
 });
 // ---------- 1.6 meeting-room AI ----------
 var ai = app.Services.GetRequiredService<Ai>(); Ai.Instance = ai;
+app.Services.GetRequiredService<AiCommands>();   // 1.7b: ready before the listener hears anything
 app.MapGet("/api/ai", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(ai.View()) : Deny(Who(c)));
 app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
 {
@@ -709,6 +711,8 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     }
     if (b["captionNames"] is JsonValue cn) s.AiCaptionNames = (bool?)cn ?? false;
     if (b["presence"] is JsonValue pr) s.AiPresence = (bool?)pr ?? false;
+    if (b["voiceCommands"] is JsonValue vc) s.AiVoiceCommands = (bool?)vc ?? false;
+    if (b["wakeWord"] is JsonValue ww) { var v = ((string?)ww ?? "").Trim(); if (v.Length is < 3 or > 30) return Bad("The wake word should be 3 to 30 characters, such as \"Wall Pro\"."); s.AiWakeWord = v; }
     if (b["wakeOnEntry"] is JsonValue we) s.AiWakeOnEntry = (bool?)we ?? true;
     if (b["emptyMin"] is JsonValue em) s.AiEmptyMin = Math.Clamp((int?)em ?? 10, 0, 240);
     if (b["checkInMin"] is JsonValue ci) s.CalCheckInMin = Math.Clamp((int?)ci ?? 0, 0, 60);
@@ -880,6 +884,16 @@ app.MapDelete("/api/ai/meetings/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
     if (!AiNotes.ValidId(id)) return Results.NotFound();
     notesSvc.Delete(id); store.Log(a, "AI", $"Deleted the transcript and notes of meeting {id}"); return Results.Ok();
+});
+// 1.7b: try a voice command by typing it ("Wall Pro, captions on"), as if it had been heard.
+app.MapPost("/api/ai/commands/try", async (HttpContext c, JsonObject b) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    var cmds = app.Services.GetRequiredService<AiCommands>();
+    if (!cmds.On) return Bad("Switch on voice commands first.");
+    var text = ((string?)b["text"] ?? "").Trim();
+    if (!await cmds.Handle(text)) return Bad($"That does not start with the wake word \"{store.Settings.AiWakeWord}\".");
+    return Results.Ok(cmds.Last.First());
 });
 app.MapPost("/api/ai/test", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await ai.Test()) : Deny(Who(c)));
 app.MapPost("/api/updates/upload", async (HttpContext c) =>

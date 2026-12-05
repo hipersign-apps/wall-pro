@@ -575,6 +575,10 @@ public class Settings
     public bool AiPresence { get; set; }
     public bool AiWakeOnEntry { get; set; } = true;
     public int AiEmptyMin { get; set; } = 10;
+    /// <summary>1.7b: voice commands ("Wall Pro, start the meeting"); the microphone is listened to all the time, but
+    /// only commands are acted on and nothing else is kept outside meetings.</summary>
+    public bool AiVoiceCommands { get; set; }
+    public string AiWakeWord { get; set; } = "Wall Pro";
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

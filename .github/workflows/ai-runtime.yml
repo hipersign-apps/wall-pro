@@ -12,7 +12,7 @@ name: Build AI pack
 on:
   push:
     branches: [main]
-    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', 'server/AiFaces.cs', 'server/AiPresence.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
+    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', 'server/AiFaces.cs', 'server/AiPresence.cs', 'server/AiCommands.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
   workflow_dispatch:
 
 concurrency:
@@ -128,7 +128,14 @@ jobs:
           & $ff -hide_banner -loglevel error -y -f lavfi -i color=c=gray:s=1280x720 -i f1.jpg -filter_complex "[1]scale=220:220[a];[0][a]overlay=600:300" -frames:v 1 faceB.jpg
           & $ff -hide_banner -loglevel error -y -f lavfi -i color=c=gray:s=1280x720 -i f100.jpg -i f10.jpg -filter_complex "[1]scale=280:280[a];[2]scale=320:320[b];[0][a]overlay=100:150[x];[x][b]overlay=850:200" -frames:v 1 faceC.jpg
           # About 40 seconds of speech with pauses: the whisper.cpp sample three times.
-          & dist/operator/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -t 2 -i anullsrc=r=16000:cl=mono -i ai-runtime/samples/jfk.wav -filter_complex "[0][1][0][1][0][1][0]concat=n=7:v=0:a=1" -ar 16000 -ac 1 speech.wav
+          # 1.7b: a spoken voice command (Windows' own speech voice) between the speeches: "Wall Pro, camera off."
+          powershell -NoProfile -Command { Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v.Rate = -1; $v.SetOutputToWaveFile("$PWD\cmd.wav"); $v.Speak('Wall Pro, camera off.'); $v.Dispose() }
+          if (Test-Path cmd.wav) {
+            & dist/operator/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -t 2 -i anullsrc=r=16000:cl=mono -i ai-runtime/samples/jfk.wav -i cmd.wav -filter_complex "[2]aresample=16000,aformat=channel_layouts=mono[c];[0][1][0][c][0][1][0][1][0]concat=n=9:v=0:a=1" -ar 16000 -ac 1 speech.wav
+          } else {
+            Write-Host "No Windows speech voice: the voice command check is skipped"
+            & dist/operator/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -t 2 -i anullsrc=r=16000:cl=mono -i ai-runtime/samples/jfk.wav -filter_complex "[0][1][0][1][0][1][0]concat=n=7:v=0:a=1" -ar 16000 -ac 1 speech.wav
+          }
 
       - name: Test the AI pack with the server
         id: e2e

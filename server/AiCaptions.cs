@@ -54,6 +54,9 @@ public class AiCaptions : BackgroundService
     string? _meetingFile;
     public string? Language { get; private set; }
     public string State { get { lock (_lock) return _state; } }
+    /// <summary>1.7b: captions are shown (and kept); otherwise the listener only runs for voice commands.</summary>
+    public bool ShowsCaptions => Wanted;
+    bool Listen => Wanted || AiCommands.Instance?.On == true;
 
     public object View()
     {
@@ -105,7 +108,7 @@ public class AiCaptions : BackgroundService
         while (!ct.IsCancellationRequested)
         {
             if (DateTime.UtcNow - lastClean > TimeSpan.FromHours(6)) { CleanOld(); lastClean = DateTime.UtcNow; }
-            if (Wanted && _ai.SpeechReady)
+            if (Listen && _ai.SpeechReady)
             {
                 try { await Run(ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
@@ -113,7 +116,7 @@ public class AiCaptions : BackgroundService
             }
             else
             {
-                Set(Wanted ? "waiting" : "off", Wanted ? "Waiting for the speech model (Meeting room → Meeting-room AI)." : _store.Settings.AiOn ? "Captions are off." : "The meeting-room AI is off.");
+                Set(Listen ? "waiting" : "off", Listen ? "Waiting for the speech model (Meeting room → Meeting-room AI)." : _store.Settings.AiOn ? "Captions are off." : "The meeting-room AI is off.");
                 await Delay(1000, ct);
             }
         }
@@ -136,7 +139,7 @@ public class AiCaptions : BackgroundService
         Job.Add(p);
         var err = new StringBuilder();
         _ = Task.Run(async () => { try { while (await p.StandardError.ReadLineAsync() is string l) lock (err) { if (err.Length < 2000) err.AppendLine(l); } } catch { } });
-        Set("listening", "Listening to the room microphone.");
+        Set("listening", Wanted ? "Listening to the room microphone." : "Listening for voice commands only (no captions, nothing kept).");
         _log.LogInformation("Captions started ({Args})", args);
         lock (_lock) { _finals.Clear(); _partial = ""; }
         var stream = p.StandardOutput.BaseStream;
@@ -147,7 +150,7 @@ public class AiCaptions : BackgroundService
         bool speaking = false; int silentFrames = 0, voicedFrames = 0;
         Task? pending = null; DateTime lastPartial = DateTime.MinValue;
         using var reg = cts.Token.Register(() => { try { if (!p.HasExited) p.Kill(true); } catch { } });
-        _ = Task.Run(async () => { try { while (!cts.IsCancellationRequested) { await Task.Delay(500); if (!Wanted || !_ai.SpeechReady || _kick) { _kick = false; cts.Cancel(); } } } catch { } });
+        _ = Task.Run(async () => { try { while (!cts.IsCancellationRequested) { await Task.Delay(500); if (!Listen || !_ai.SpeechReady || _kick) { _kick = false; cts.Cancel(); } } } catch { } });
         try
         {
             while (!cts.IsCancellationRequested)
@@ -181,7 +184,7 @@ public class AiCaptions : BackgroundService
                     else { lock (_lock) _partial = ""; Show(); }
                     pending = null;
                 }
-                else if ((pending == null || pending.IsCompleted) && segSec > 1.0 && DateTime.UtcNow - lastPartial > TimeSpan.FromSeconds(1.2))
+                else if (Wanted && (pending == null || pending.IsCompleted) && segSec > 1.0 && DateTime.UtcNow - lastPartial > TimeSpan.FromSeconds(1.2))
                 {
                     lastPartial = DateTime.UtcNow;
                     var audio = seg.ToArray();
@@ -209,6 +212,9 @@ public class AiCaptions : BackgroundService
             var j = await _ai.Transcribe(Wav(pcm), s.AiLanguage is { Length: > 0 } l ? l : "auto", s.AiCaptionsEnglish, prompt, ct);
             var text = Clean((string?)j?["text"] ?? "");
             Language = (string?)j?["language"] ?? Language;
+            // 1.7b: "Wall Pro, …" is a command for the room, not meeting speech.
+            if (final && text.Length > 0 && AiCommands.Instance is { On: true } cmds && await cmds.Handle(text)) { lock (_lock) _partial = ""; Show(); return; }
+            if (!Wanted) return;
             (int n, string? known)? who = null;
             if (final && text.Length > 0)
             {
@@ -274,7 +280,7 @@ public class AiCaptions : BackgroundService
         var s = _store.Settings;
         List<string> lines; lock (_lock) lines = Lines();
         _lastShown = DateTime.UtcNow;
-        if (!s.AiCaptionsOnWall) return;
+        if (!s.AiCaptionsOnWall || !Wanted) return;
         _link.Send(new { type = "captions", wall = string.IsNullOrEmpty(s.AiCaptionWall) ? "main" : s.AiCaptionWall, lines, size = Math.Clamp(s.AiCaptionSize, 2, 12), pos = s.AiCaptionTop ? "top" : "bottom" });
     }
     /// <summary>Sample captions for 8 seconds, to check their size and place on the wall.</summary>

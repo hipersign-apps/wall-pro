@@ -52,7 +52,9 @@ try {
   Check ($t.text -like 'answered*' -and $t.text.Length -gt 15) 'the text model answered'
 
   # 1.6b captions during a meeting, 1.6c notes when it ends.
-  Put @{ faces = $true } | Out-Null
+  Put @{ faces = $true; voiceCommands = $true } | Out-Null
+  $t = Invoke-RestMethod -Method Post "$base/api/ai/commands/try" -ContentType 'application/json' -Body '{"text":"Wall Pro, side by side please"}' -WebSession $s
+  Check ($t.command -eq 'layout-side') "a typed voice command is understood ($($t.command): $($t.result))"
   Invoke-RestMethod -Method Post "$base/api/room/start" -WebSession $s | Out-Null
   # 1.6e: three made-up people pass the camera (frames sent as the room's video-call page would).
   $frames = 'faceA.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg', 'faceB.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg'
@@ -85,6 +87,11 @@ try {
   Check ($tr.Content -match 'Speaker 1: ') 'the transcript names the speaker'
   if ($m.notes -eq 'done') { $n = Invoke-RestMethod "$base/api/ai/meetings/$($m.id)/notes" -WebSession $s; Write-Host $n; Check ($n -match '## Summary' -and $n -match '## Action items') 'the notes have their sections' }
   Check ((Invoke-RestMethod "$base/api/ai/captions" -WebSession $s).on -eq $false) 'captions stop when the meeting ends'
+  if (Test-Path cmd.wav) {
+    $h = @((Ai).heard)
+    $h | ForEach-Object { Write-Host "  heard: $($_.text) -> $($_.command) $($_.result)" }
+    Check (@($h | Where-Object { $_.command -eq 'camera-off' }).Count -gt 0) 'the spoken voice command was carried out'
+  }
 
   Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
   $deadline = (Get-Date).AddMinutes(3)

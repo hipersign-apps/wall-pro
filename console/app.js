@@ -1961,6 +1961,10 @@ function aiDraw() {
         <label class="f"><span>Empty for this many minutes: screens off and an unbooked meeting ended (0 = never)</span><input type="number" id="aiEmpty" min="0" max="240" value="${AI.emptyMin}"></label>
         <label class="f"><span>Free a booking when nobody turns up within (minutes, 0 = never)${AI.calendar && AI.calendar !== 'none' ? '' : ' (needs a room calendar)'}</span><input type="number" id="aiNoShow" min="0" max="60" value="${AI.checkInMin}"></label></div>
       <div id="aiUse"></div>
+      <label class="ck"><input type="checkbox" id="aiVc"${AI.voiceCommands ? ' checked' : ''}>Voice commands: say the wake word, then a command (the microphone is listened to all the time; outside meetings only commands are acted on and nothing is kept)</label>
+      <div class="g2"><label class="f"><span>Wake word</span><input type="text" id="aiWw" value="${esc(AI.wakeWord || 'Wall Pro')}" maxlength="30"></label>
+        <div class="f"><span>Try one (type what someone would say)</span><div class="row" style="gap:6px"><input type="text" id="aiTry" placeholder="${esc(AI.wakeWord || 'Wall Pro')}, captions on" style="flex:1"><button type="button" class="btn" id="aiTryB">Try</button></div></div></div>
+      <div class="muted small">Commands: ${(AI.commands || []).map(esc).join(' · ')}. Other languages and wordings are understood when a text model is running.${AI.heard?.length ? '<br>Last heard: ' + AI.heard.slice(0, 3).map(h => `“${esc(h.text)}” → ${esc(h.result)}`).join(' · ') : ''}</div>
       <h4 style="margin:6px 0 0">Who spoke</h4>
       <label class="ck"><input type="checkbox" id="aiSpk"${AI.speakers ? ' checked' : ''}>Tell speakers apart by their voices (Speaker 1, Speaker 2… in the transcript and notes; name them afterwards under Meetings)${AI.speakerModel && !AI.speakerModel.available ? ' <span class="muted small">(needs AI pack 1.6.1 or later)</span>' : ''}</label>
       <label class="ck"><input type="checkbox" id="aiVoice"${AI.voices ? ' checked' : ''}>Remember voices that you name, to know those people in later meetings (off by default; voice prints identify people: tell them first. Switching this off deletes every voice kept)</label>
@@ -1991,10 +1995,12 @@ function aiDraw() {
     if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      voiceCommands: $('#aiVc').checked, wakeWord: $('#aiWw').value,
       presence: $('#aiPres').checked, wakeOnEntry: $('#aiWake').checked, emptyMin: +$('#aiEmpty').value || 0, checkInMin: +$('#aiNoShow').value || 0,
       speakers: $('#aiSpk').checked, voices: $('#aiVoice').checked, captionNames: $('#aiCcName').checked,
       notes: $('#aiNotes').checked, notesEnglish: $('#aiNoteEn').checked, notesEmail: $('#aiMail').checked, notesTo: $('#aiTo').value, notesToOrganizer: $('#aiOrg').checked,
       captionSize: +$('#aiSize').value || 5, captionLines: +$('#aiLines').value || 2, captionTop: $('#aiTop').value === '1', ...($('#aiWall') ? { captionWall: $('#aiWall').value } : {}) }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
+  $('#aiTryB').onclick = async () => { try { const h = await api('POST', '/api/ai/commands/try', { text: $('#aiTry').value }); toast(`${h.command ? h.command + ': ' : ''}${h.result}`, h.command ? '' : 'bad'); loadAi(true); } catch (e) { fail(e); } };
   $('#aiTest').onclick = async () => { const r = $('#aiTestR'); r.textContent = 'Testing… (the first answer can take a minute)';
     try { const j = await api('POST', '/api/ai/test'); r.innerHTML = `Speech: ${esc(j.speech)}<br>Text: ${esc(j.text)}`; } catch (err) { r.textContent = err.message; } };
   $('#aiImp').onclick = async () => { const b = $('#aiImp'); b.disabled = true; b.textContent = 'Copying and checking…';

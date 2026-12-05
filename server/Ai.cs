@@ -552,6 +552,8 @@ public class Ai : BackgroundService
             faceModel = AiFaces.Instance?.Status(),
             presence = s.AiPresence, wakeOnEntry = s.AiWakeOnEntry, emptyMin = s.AiEmptyMin, checkInMin = s.CalCheckInMin, calendar = s.CalSource, camera = s.RoomCamera != null,
             presenceStatus = AiPresence.Instance?.Status(),
+            voiceCommands = s.AiVoiceCommands, wakeWord = s.AiWakeWord,
+            commands = AiCommands.List.Select(c => c.Says), heard = AiCommands.Instance?.Last,
             speakerModel = AiCaptions.Instance?.Speakers is { } sp ? new { available = sp.Available, error = sp.Error, remembered = sp.Voices().Select(v => new { v.Name, v.Updated }) } : null,
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },
             runtime = new { installed = RuntimeInstalled, version = RuntimeVersion },
