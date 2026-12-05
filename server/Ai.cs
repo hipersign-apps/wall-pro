@@ -549,6 +549,7 @@ public class Ai : BackgroundService
             notes = s.AiNotes, notesEmail = s.AiNotesEmail, notesTo = s.AiNotesTo, notesToOrganizer = s.AiNotesToOrganizer, notesEnglish = s.AiNotesEnglish,
             mailReady = !string.IsNullOrWhiteSpace(s.SmtpHost),
             speakers = s.AiSpeakers, voices = s.AiVoices, captionNames = s.AiCaptionNames,
+            faceModel = AiFaces.Instance?.Status(),
             speakerModel = AiCaptions.Instance?.Speakers is { } sp ? new { available = sp.Available, error = sp.Error, remembered = sp.Voices().Select(v => new { v.Name, v.Updated }) } : null,
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },
             runtime = new { installed = RuntimeInstalled, version = RuntimeVersion },

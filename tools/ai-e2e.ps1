@@ -52,7 +52,14 @@ try {
   Check ($t.text -like 'answered*' -and $t.text.Length -gt 15) 'the text model answered'
 
   # 1.6b captions during a meeting, 1.6c notes when it ends.
+  Put @{ faces = $true } | Out-Null
   Invoke-RestMethod -Method Post "$base/api/room/start" -WebSession $s | Out-Null
+  # 1.6e: three made-up people pass the camera (frames sent as the room's video-call page would).
+  $frames = 'faceA.jpg', 'faceC.jpg', 'faceA.jpg', 'faceC.jpg', 'faceB.jpg', 'faceA.jpg'
+  foreach ($f in $frames) { Invoke-RestMethod -Method Post "$base/api/ai/faces/frame" -InFile $f -ContentType 'image/jpeg' -WebSession $s | Out-Null; Start-Sleep -Seconds 4 }
+  $fm = (Ai).faceModel; Write-Host "  faces: $($fm.state) $($fm.detail) $($fm.error)"
+  $mt = @(Invoke-RestMethod "$base/api/ai/meetings" -WebSession $s)[0]
+  Check ($mt.people -eq 3) "three people seen by the camera ($($mt.people))"
   $heard = ''; $deadline = (Get-Date).AddSeconds(90)
   do { Start-Sleep -Seconds 3; $c = Invoke-RestMethod "$base/api/ai/captions" -WebSession $s; if ($c.lines) { $heard = $c.lines -join ' ' }; Write-Host "  captions: $($c.state) $($heard)" }
   until ($heard -match 'country' -or (Get-Date) -gt $deadline)

@@ -4,6 +4,7 @@ name: Build AI pack
 #   whisper/  whisper.cpp's whisper-server, built here with Vulkan (whisper.cpp publishes no Windows Vulkan build)
 #   llama/    llama.cpp's official Windows Vulkan build (llama-server and the ggml libraries it needs)
 #   speakers/ sherpa-onnx (Apache 2.0) and the 3D-Speaker CAM++ voice model (Apache 2.0), for "who spoke when"
+#   faces/    YuNet (MIT) and SFace (Apache 2.0) from the OpenCV model zoo, for "who was in the room"
 #   samples/  jfk.wav from whisper.cpp (public domain), used by "Test the AI"
 # The artifact is unsigned; Hipersign signs it into a .wpa with tools/make-update.py --ai-pack and the update key.
 # It runs only when the AI code changes (a Windows build of whisper.cpp takes a while).
@@ -11,7 +12,7 @@ name: Build AI pack
 on:
   push:
     branches: [main]
-    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
+    paths: ['server/Ai.cs', 'server/AiCaptions.cs', 'server/AiNotes.cs', 'server/AiSpeakers.cs', 'server/AiFaces.cs', '.github/workflows/ai-runtime.yml', 'tools/ai-e2e.ps1']
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +26,8 @@ env:
   VULKAN_VERSION: 1.4.357.0
   SHERPA_TAG: v1.13.7
   SHERPA_SHA256: ebbcb8e6ef5ba4fb2444810fb7cc8dc0154e66f84a2101bf7c5cbcc16ce497a9
+  YUNET_SHA256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+  SFACE_SHA256: 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
   SPEAKER_MODEL_SHA256: 53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b
 
 jobs:
@@ -92,6 +95,17 @@ jobs:
           curl.exe -sSL -o "$out\LICENSE-sherpa-onnx.txt" "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$env:SHERPA_TAG/LICENSE"
           Get-ChildItem $out | Format-Table Name, Length
 
+      - name: Add the face models (who was in the room)
+        run: |
+          $out = "ai-runtime\faces"; New-Item -ItemType Directory -Force $out | Out-Null
+          $z = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models"
+          curl.exe -sSL --max-time 300 -o "$out\yunet.onnx" "$z/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+          curl.exe -sSL --max-time 300 -o "$out\sface.onnx" "$z/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+          if ((Get-FileHash "$out\yunet.onnx" -Algorithm SHA256).Hash.ToLower() -ne $env:YUNET_SHA256) { throw "YuNet does not match its SHA-256" }
+          if ((Get-FileHash "$out\sface.onnx" -Algorithm SHA256).Hash.ToLower() -ne $env:SFACE_SHA256) { throw "SFace does not match its SHA-256" }
+          curl.exe -sSL -o "$out\LICENSE-YuNet.txt" "https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/LICENSE"
+          curl.exe -sSL -o "$out\LICENSE-SFace.txt" "https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_recognition_sface/LICENSE"
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -106,6 +120,13 @@ jobs:
           Expand-Archive $z "$env:RUNNER_TEMP\ffx"
           New-Item -ItemType Directory -Force dist/operator | Out-Null
           Copy-Item (Get-ChildItem "$env:RUNNER_TEMP\ffx" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName dist/operator/ffmpeg.exe
+          # Three made-up people (StyleGAN faces, not real people) in camera-sized frames, for the face test.
+          $f = "https://huggingface.co/datasets/javi22/this-person-does-not-exist-10k/resolve/main"
+          foreach ($n in 1, 10, 100) { curl.exe -sSL -o "f$n.jpg" "$f/face%20($n).jpg" }
+          $ff = "dist/operator/ffmpeg.exe"
+          & $ff -hide_banner -loglevel error -y -f lavfi -i color=c=gray:s=1280x720 -i f1.jpg -i f10.jpg -filter_complex "[1]scale=300:300[a];[2]scale=260:260[b];[0][a]overlay=150:200[x];[x][b]overlay=800:250" -frames:v 1 faceA.jpg
+          & $ff -hide_banner -loglevel error -y -f lavfi -i color=c=gray:s=1280x720 -i f1.jpg -filter_complex "[1]scale=220:220[a];[0][a]overlay=600:300" -frames:v 1 faceB.jpg
+          & $ff -hide_banner -loglevel error -y -f lavfi -i color=c=gray:s=1280x720 -i f100.jpg -i f10.jpg -filter_complex "[1]scale=280:280[a];[2]scale=320:320[b];[0][a]overlay=100:150[x];[x][b]overlay=850:200" -frames:v 1 faceC.jpg
           # About 40 seconds of speech with pauses: the whisper.cpp sample three times.
           & dist/operator/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -t 2 -i anullsrc=r=16000:cl=mono -i ai-runtime/samples/jfk.wav -filter_complex "[0][1][0][1][0][1][0]concat=n=7:v=0:a=1" -ar 16000 -ac 1 speech.wav
 

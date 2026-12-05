@@ -20,6 +20,9 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [Qwen](https://huggingface.co/Qwen) 3.5 and 3.6 models (GGUF by Unsloth) | Meeting notes, downloaded by the administrator | Apache 2.0 |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.7, with [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Who spoke when (1.6d): voice prints, in the AI pack's speakers folder | Apache 2.0 (ONNX Runtime: MIT) |
 | [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ voice model (zh/en, 16 kHz) | Who spoke when | Apache 2.0 |
+| [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) face detector (2023mar) | Who was in the room (1.6e), in the AI pack's faces folder | MIT |
+| [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) face recognition model (2021dec) | Who was in the room | Apache 2.0 |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) .NET bindings (Microsoft.ML.OnnxRuntime.Managed 1.27.1) | Runs the face models with the ONNX Runtime from the AI pack | MIT |
 | jfk.wav (whisper.cpp sample, a 1961 speech) | "Test the AI" | Public domain |
 | [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
 

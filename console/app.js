@@ -1862,6 +1862,7 @@ function aiStatus() {
   const p = (lbl, x) => `<div class="row" style="gap:8px;align-items:baseline"><span class="pill ${AI_PILL[x.state] ?? 'off'}">${lbl}</span><span class="muted small">${esc(x.detail || x.state)}</span></div>`;
   const c = AI.captions;
   return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text)
+    + (AI.faces && AI.faceModel ? p('Faces', { state: AI.faceModel.state === 'watching' ? 'running' : AI.faceModel.state === 'error' ? 'error' : AI.faceModel.state === 'waiting' ? 'starting' : 'stopped', detail: AI.faceModel.detail || AI.faceModel.error || '' }) : '')
     + (c ? p('Captions', { state: c.state === 'listening' ? 'running' : c.state === 'error' ? 'error' : c.state === 'waiting' ? 'starting' : 'stopped', detail: c.detail + (c.lines?.length ? ' Now: “' + c.lines.join(' ') + '”' : '') }) : '');
 }
 function aiModels() {
@@ -1885,20 +1886,33 @@ async function aiMeetings() {
   const box = $('#aiMeet'); if (!box) return;
   const t = d => d ? new Date(d).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   box.innerHTML = L.length ? `<table><thead><tr><th>Meeting</th><th>Heard</th><th>Notes</th><th></th></tr></thead><tbody>${L.map(m => `<tr data-mid="${esc(m.id)}"><td><b>${esc(m.title || 'Meeting')}</b><br><span class="muted small">${t(m.start)}${m.end ? '–' + new Date(m.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></td>
-    <td class="nowrap">${m.words} words${m.speakers ? `<br><span class="muted small">${m.speakers} ${m.speakers === 1 ? 'voice' : 'voices'}</span>` : ''}</td><td><span class="pill ${m.notes === 'done' ? '' : m.notes === 'failed' ? 'bad' : m.notes === 'writing' || m.notes === 'waiting' ? 'warn' : 'off'}">${NOTE_ST[m.notes] || m.notes}</span>${m.error && m.notes !== 'done' ? `<br><span class="muted small">${esc(m.error)}</span>` : ''}${m.sentTo ? `<br><span class="muted small">Sent to ${esc(m.sentTo)}</span>` : ''}</td>
-    <td class="acts">${m.notes === 'done' ? '<button class="btn sm" data-mact="view">Notes</button><button class="btn sm" data-mact="send">Email</button>' : ''}${m.speakers ? '<button class="btn sm" data-mact="spk">Speakers</button>' : ''}<button class="btn sm" data-mact="tr">Transcript</button><button class="btn sm" data-mact="redo">${m.notes === 'done' ? 'Write again' : 'Write notes'}</button><button class="btn sm" data-mact="del">Delete</button></td></tr>`).join('')}</tbody></table>`
+    <td class="nowrap">${m.heard ? `${m.words} words` : '<span class="muted">Nothing heard</span>'}${m.speakers ? `<br><span class="muted small">${m.speakers} ${m.speakers === 1 ? 'voice' : 'voices'}</span>` : ''}${m.people ? `<br><span class="muted small">${m.people} ${m.people === 1 ? 'person' : 'people'} seen</span>` : ''}</td><td><span class="pill ${m.notes === 'done' ? '' : m.notes === 'failed' ? 'bad' : m.notes === 'writing' || m.notes === 'waiting' ? 'warn' : 'off'}">${NOTE_ST[m.notes] || m.notes}</span>${m.error && m.notes !== 'done' ? `<br><span class="muted small">${esc(m.error)}</span>` : ''}${m.sentTo ? `<br><span class="muted small">Sent to ${esc(m.sentTo)}</span>` : ''}</td>
+    <td class="acts">${m.notes === 'done' ? '<button class="btn sm" data-mact="view">Notes</button><button class="btn sm" data-mact="send">Email</button>' : ''}${m.speakers ? '<button class="btn sm" data-mact="spk">Speakers</button>' : ''}${m.people ? '<button class="btn sm" data-mact="ppl">People</button>' : ''}${m.heard ? `<button class="btn sm" data-mact="tr">Transcript</button><button class="btn sm" data-mact="redo">${m.notes === 'done' ? 'Write again' : 'Write notes'}</button>` : ''}<button class="btn sm" data-mact="del">Delete</button></td></tr>`).join('')}</tbody></table>`
     : '<span class="muted">No meetings yet. With captions on, each meeting\'s words are kept here and its notes written when it ends.</span>';
   $$('#aiMeet [data-mact]').forEach(b => b.onclick = async () => {
     const id = b.closest('tr').dataset.mid, a = b.dataset.mact;
     try {
       if (a === 'view') { const r = await fetch(`/api/ai/meetings/${id}/notes`); modal('Meeting notes', `<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;font:inherit">${esc(await r.text())}</pre>`); }
       else if (a === 'tr') exportFile(`/api/ai/meetings/${id}/transcript`);
+      else if (a === 'ppl') {
+        const F = await api('GET', `/api/ai/meetings/${id}/faces`);
+        modal('Who was in the room', F.length ? `<p class="muted">People the room camera saw. Name them for the notes; tick "Remember" to know them in later meetings.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">${F.map(f => `<div>
+          ${f.picture ? `<img src="/api/ai/meetings/${id}/faces/${f.n}" style="width:112px;height:112px;border-radius:8px;display:block" alt="Person ${f.n}">` : ''}
+          <label class="f" style="margin:4px 0 0"><span class="small">Person ${f.n}${f.known ? ` (looks like ${esc(f.known)})` : ''}</span><input type="text" data-face="${f.n}" value="${esc(f.name || '')}" placeholder="${esc(f.known || 'Name')}" maxlength="60"></label>
+          <label class="ck small" style="margin:2px 0 0"><input type="checkbox" data-frem="${f.n}">Remember</label></div>`).join('')}</div>` : '<p class="muted">No one was recognised in this meeting (faces are only looked for while the room camera is on).</p>', F.length ? async () => {
+          const names = {}; $$('[data-face]').forEach(i => names[i.dataset.face] = i.value);
+          await api('PUT', `/api/ai/meetings/${id}/faces`, { names, remember: $$('[data-frem]').filter(c => c.checked).map(c => +c.dataset.frem) });
+          toast('Names saved'); loadAi(true);
+        } : null, 'Save names');
+      }
       else if (a === 'spk') {
         const P = await api('GET', `/api/ai/meetings/${id}/speakers`);
+        const seen = AI.faces ? await api('GET', `/api/ai/meetings/${id}/faces`).catch(() => []) : [];
+        const sugg = [...new Set([...seen.map(f => f.name || f.known), ...(AI.speakerModel?.remembered || []).map(v => v.name)].filter(Boolean))];
         modal('Who spoke', `<p class="muted">Give each voice a name. The transcript and the notes use the names (press "Write again" for new notes).</p>${P.map(p => `<div style="border-top:1px solid var(--line);padding:8px 0">
-          <div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;margin:0"><span>Speaker ${p.n}${p.known ? ` (sounds like ${esc(p.known)})` : ''} · ${p.phrases} phrases, ${p.words} words</span><input type="text" data-spk="${p.n}" value="${esc(p.name || '')}" placeholder="${esc(p.known || 'Name')}" maxlength="60"></label>
+          <div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;margin:0"><span>Speaker ${p.n}${p.known ? ` (sounds like ${esc(p.known)})` : ''} · ${p.phrases} phrases, ${p.words} words</span><input type="text" data-spk="${p.n}" value="${esc(p.name || '')}" placeholder="${esc(p.known || 'Name')}" maxlength="60" list="spkSugg"></label>
           ${p.canRemember ? `<label class="ck" style="margin:0 0 6px"><input type="checkbox" data-rem="${p.n}">Remember this voice</label>` : ''}</div>
-          ${p.said.map(t => `<div class="muted small">“${esc(t)}”</div>`).join('')}</div>`).join('')}`, async () => {
+          ${p.said.map(t => `<div class="muted small">“${esc(t)}”</div>`).join('')}</div>`).join('')}${sugg.length ? `<datalist id="spkSugg">${sugg.map(n => `<option value="${esc(n)}">`).join('')}</datalist><p class="muted small">Seen or known in this room: ${sugg.map(esc).join(', ')}</p>` : ''}`, async () => {
           const names = {}; $$('[data-spk]').forEach(i => names[i.dataset.spk] = i.value);
           await api('PUT', `/api/ai/meetings/${id}/speakers`, { names, remember: $$('[data-rem]').filter(c => c.checked).map(c => +c.dataset.rem) });
           toast('Names saved'); aiMeetings(); loadAi(true);
@@ -1922,7 +1936,8 @@ function aiDraw() {
       <div class="g2"><label class="f"><span>Speech model (captions)</span><select id="aiSp">${opt('speech')}</select></label><label class="f"><span>Text model (meeting notes)</span><select id="aiTx">${opt('text')}</select></label></div>
       <div class="g2"><label class="f"><span>Keep transcripts and notes for this many days</span><input type="number" id="aiDays" min="1" max="365" value="${AI.notesDays}"></label>
         <label class="ck" style="align-self:end"><input type="checkbox" id="aiGpu"${AI.gpu ? ' checked' : ''}>Use the graphics (switch off to use only the processor)</label></div>
-      <label class="ck"><input type="checkbox" id="aiFace"${AI.faces ? ' checked' : ''}>Recognise people by face to name speakers (off by default; tell people in the room before switching it on)</label>
+      <label class="ck"><input type="checkbox" id="aiFace"${AI.faces ? ' checked' : ''}>Recognise who is in the room by face, while the room camera is on in a meeting (off by default; tell people first. Switching this off deletes every face kept)${AI.faceModel && !AI.faceModel.available ? ' <span class="muted small">(needs AI pack 1.6.2 or later)</span>' : ''}</label>
+      ${AI.faces && AI.faceModel?.remembered?.length ? `<div class="muted small">Faces known: ${AI.faceModel.remembered.map(v => `${esc(v.name)} <a href="#" data-forgetface="${esc(v.name)}">forget</a>`).join(' · ')}</div>` : ''}
       <h4 style="margin:6px 0 0">Live captions</h4>
       <label class="ck"><input type="checkbox" id="aiCcAuto"${AI.captionsAuto ? ' checked' : ''}>Captions during meetings (anyone can switch them off or on from the touch panel or this page)</label>
       <div class="g2"><label class="f"><span>Language spoken</span><select id="aiLang">${AI_LANGS.map(([k, l]) => `<option value="${k}"${AI.language === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -1955,9 +1970,11 @@ function aiDraw() {
       <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
   aiWireModels(); aiMeetings();
   api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
+  $$('[data-forgetface]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the face of ${a.dataset.forgetface}?`)) return; try { await api('DELETE', '/api/ai/faces?name=' + encodeURIComponent(a.dataset.forgetface)); loadAi(true); } catch (e) { fail(e); } });
   $$('[data-forget]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the voice of ${a.dataset.forget}?`)) return; try { await api('DELETE', '/api/ai/voices?name=' + encodeURIComponent(a.dataset.forget)); loadAi(true); } catch (e) { fail(e); } });
   $('#aiForm').onsubmit = async e => { e.preventDefault();
     if (AI.voices && !$('#aiVoice').checked && !confirm('Switching off "Remember voices" deletes every voice kept. Go on?')) return;
+    if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
       speakers: $('#aiSpk').checked, voices: $('#aiVoice').checked, captionNames: $('#aiCcName').checked,

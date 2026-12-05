@@ -81,6 +81,8 @@ builder.Services.AddSingleton<Ai>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Ai>());
 builder.Services.AddSingleton<AiCaptions>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiCaptions>());
+builder.Services.AddSingleton<AiFaces>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
 builder.Services.AddSingleton<AiNotes>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiNotes>());
 builder.Services.AddSingleton<AirPlay>();
@@ -665,7 +667,13 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     if (b["textModel"] is JsonValue tm) { var v = (string?)tm ?? ""; if (v != "" && Ai.Find(v) is not { Kind: "text" }) return Bad("Unknown text model."); s.AiTextModel = v; }
     if (b["gpu"] is JsonValue g) s.AiGpu = (bool?)g ?? true;
     if (b["notesDays"] is JsonValue nd) s.AiNotesDays = Math.Clamp((int?)nd ?? 30, 1, 365);
-    if (b["faces"] is JsonValue fc) s.AiFaces = (bool?)fc ?? false;
+    if (b["faces"] is JsonValue fc)
+    {
+        var want = (bool?)fc ?? false;
+        // Face prints and pictures identify people: switching faces off deletes every one kept.
+        if (s.AiFaces && !want) app.Services.GetRequiredService<AiFaces>().DeleteAll();
+        s.AiFaces = want;
+    }
     if (b["captionsAuto"] is JsonValue ca) s.AiCaptionsAuto = (bool?)ca ?? true;
     if (b["language"] is JsonValue lg) { var v = (string?)lg ?? "auto"; if (v is not ("auto" or "en" or "hi" or "ar" or "zh" or "yue" or "es" or "de" or "it" or "fr")) return Bad("Unknown language."); s.AiLanguage = v; }
     if (b["captionsEnglish"] is JsonValue ce) s.AiCaptionsEnglish = (bool?)ce ?? false;
@@ -805,6 +813,50 @@ app.MapPut("/api/ai/meetings/{id}/speakers", (HttpContext c, string id, JsonObje
     if (notesSvc.Name(id, names, remember) is string err) return Bad(err);
     store.Log(a, "AI", $"Named the speakers of meeting {id}");
     return Results.Ok(notesSvc.Speakers(id));
+});
+// 1.6e faces of a meeting.
+var facesSvc = app.Services.GetRequiredService<AiFaces>();
+app.MapPost("/api/ai/faces/frame", async (HttpContext c) =>
+{
+    // Only the room's own video-call page (on this PC, with the room token) sends camera frames.
+    if (c.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip)) return Results.StatusCode(403);
+    // (An administrator signed in on this PC may send them too: the AI test does.)
+    if ((c.Request.Query["t"].FirstOrDefault() is not { Length: > 0 } t || t != store.Settings.RoomToken) && Who(c) is not { Level: >= 3 }) return Results.StatusCode(403);
+    using var ms = new MemoryStream(); await c.Request.Body.CopyToAsync(ms);
+    if (ms.Length is > 0 and < 4_000_000) facesSvc.Post(ms.ToArray());
+    return Results.Ok();
+});
+app.MapGet("/api/ai/meetings/{id}/faces", (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    return Results.Ok(notesSvc.Faces(id));
+});
+app.MapGet("/api/ai/meetings/{id}/faces/{n:int}", (HttpContext c, string id, int n) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    if (!AiNotes.ValidId(id) || !AiFaces.ValidN(n) || !File.Exists(facesSvc.Picture(id, n))) return Results.NotFound();
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.File(File.ReadAllBytes(facesSvc.Picture(id, n)), "image/bmp");
+});
+app.MapPut("/api/ai/meetings/{id}/faces", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    var names = (b["names"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "") ?? new();
+    if (names.Keys.Any(k => !int.TryParse(k, out _))) return Bad("People are numbered.");
+    var remember = (b["remember"] as JsonArray)?.Select(x => (int?)x ?? 0).Where(x => x > 0).ToList() ?? new();
+    if (notesSvc.NameFaces(id, names, remember) is string err) return Bad(err);
+    store.Log(a, "AI", $"Named the people seen in meeting {id}");
+    return Results.Ok(notesSvc.Faces(id));
+});
+app.MapDelete("/api/ai/faces", (HttpContext c) =>
+{
+    var a = Who(c); if (a == null || a.Level < 3) return Deny(a);
+    var name = c.Request.Query["name"].FirstOrDefault();
+    facesSvc.Forget(string.IsNullOrEmpty(name) ? null : name);
+    store.Log(a, "AI", string.IsNullOrEmpty(name) ? "Forgot all remembered faces" : $"Forgot the face of {name}");
+    return Results.Ok();
 });
 app.MapDelete("/api/ai/voices", (HttpContext c) =>
 {

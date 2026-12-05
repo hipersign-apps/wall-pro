@@ -50,6 +50,8 @@ public class AiNotes : BackgroundService
         public DateTime? SentAt { get; set; }
         /// <summary>1.6d: names given to the meeting's speakers ("2" → "Priya").</summary>
         public Dictionary<string, string> Speakers { get; set; } = new();
+        /// <summary>1.6e: names given to the people seen ("3" → "Priya").</summary>
+        public Dictionary<string, string> Faces { get; set; } = new();
     }
     static readonly JsonSerializerOptions Opts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
     Meta ReadMeta(string id) { try { return File.Exists(MetaPath(id)) ? JsonSerializer.Deserialize<Meta>(File.ReadAllText(MetaPath(id)), Opts) ?? new() : new(); } catch { return new(); } }
@@ -153,6 +155,50 @@ public class AiNotes : BackgroundService
         catch (Exception e) { return e.Message; }
     }
 
+    // ---------- 1.6e people seen ----------
+
+    /// <summary>The people seen in a meeting (in two frames or more: one frame can be a poster or a passer-by).</summary>
+    public List<(int n, int count, string? name, string? known)> Seen(string id)
+    {
+        var m = ReadMeta(id); var list = new List<(int, int, string?, string?)>();
+        if (AiFaces.Instance?.Meeting(id) is not JsonArray a) return list;
+        foreach (var p in a)
+        {
+            int n = (int?)p?["n"] ?? 0, count = (int?)p?["count"] ?? 0;
+            if (n == 0 || count < 2) continue;
+            list.Add((n, count, m.Faces.TryGetValue(n.ToString(), out var nm) && nm.Length > 0 ? nm : null, (string?)p!["known"]));
+        }
+        return list;
+    }
+    public object Faces(string id) => Seen(id).Select(x => new { x.n, x.count, x.name, x.known, picture = File.Exists(AiFaces.Instance?.Picture(id, x.n) ?? "") }).ToList();
+
+    public string? NameFaces(string id, Dictionary<string, string> names, IEnumerable<int> remember)
+    {
+        var m = ReadMeta(id);
+        foreach (var (k, v) in names) { var name = v.Trim(); if (name.Length > 60) name = name[..60]; if (name.Length == 0) m.Faces.Remove(k); else m.Faces[k] = name; }
+        SaveMeta(id, m);
+        var want = remember.ToList(); if (want.Count == 0) return null;
+        if (!_store.Settings.AiFaces) return "Switch on face recognition first.";
+        if (AiFaces.Instance?.Meeting(id) is not JsonArray a) return "This meeting's faces were not kept.";
+        foreach (var n in want)
+        {
+            if (!m.Faces.TryGetValue(n.ToString(), out var name)) continue;
+            if (a.FirstOrDefault(x => (int?)x?["n"] == n)?["print"] is JsonArray pr) AiFaces.Instance.Remember(name, pr.Select(x => (float)x!).ToArray());
+        }
+        _store.Log(Actor.System, "AI", $"Remembered faces from meeting {id}: {string.Join(", ", want.Select(n => m.Faces.GetValueOrDefault(n.ToString())))}");
+        return null;
+    }
+
+    /// <summary>"Present: Priya, Ravi and 3 others", for the notes.</summary>
+    string? Present(string id)
+    {
+        var seen = Seen(id); if (seen.Count == 0) return null;
+        var names = seen.Select(x => x.name ?? x.known).Where(x => x != null).Distinct().ToList();
+        var others = seen.Count(x => x.name == null && x.known == null);
+        var parts = names.ToList(); if (others > 0) parts.Add(names.Count > 0 ? $"{others} {(others == 1 ? "other" : "others")}" : $"{others} {(others == 1 ? "person" : "people")}");
+        return parts.Count == 0 ? null : "Present: " + (parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1]);
+    }
+
     async Task Write(string id, CancellationToken ct)
     {
         var m = ReadMeta(id);
@@ -194,6 +240,7 @@ public class AiNotes : BackgroundService
         var head = new StringBuilder();
         head.AppendLine($"# {(string.IsNullOrEmpty(m.Title) ? "Meeting" : m.Title)}");
         head.AppendLine($"{_store.Settings.RoomName} · {lines[0].At:dddd d MMMM yyyy, HH:mm}–{lines[^1].At:HH:mm}");
+        if (Present(id) is string present) { head.AppendLine(); head.AppendLine(present); }
         head.AppendLine();
         head.AppendLine(notes.Trim());
         head.AppendLine();
@@ -238,13 +285,14 @@ public class AiNotes : BackgroundService
     public object List()
     {
         if (!Directory.Exists(Dir)) return Array.Empty<object>();
-        return Directory.GetFiles(Dir, "*.jsonl").OrderByDescending(f => f).Take(60).Select(f =>
+        // A meeting is listed when something was heard (transcript) or seen (faces).
+        return Directory.GetFiles(Dir, "*.jsonl").Concat(Directory.GetFiles(Dir, "*.faces.json")).Select(IdOf).Distinct().OrderByDescending(x => x).Take(60).Select(id =>
         {
-            var id = IdOf(f); var m = ReadMeta(id); var lines = Lines(id);
+            var m = ReadMeta(id); var lines = Lines(id);
             return new
             {
                 id, title = m.Title, organizer = m.Organizer, start = lines.FirstOrDefault()?.At, end = lines.LastOrDefault()?.At,
-                words = lines.Sum(l => Words(l.Text)), speakers = lines.Where(l => l.Spk != null).Select(l => l.Spk).Distinct().Count(), notes = _working == id ? "writing" : m.Notes, m.Error, m.SentTo, m.SentAt,
+                words = lines.Sum(l => Words(l.Text)), speakers = lines.Where(l => l.Spk != null).Select(l => l.Spk).Distinct().Count(), notes = _working == id ? "writing" : m.Notes, people = Seen(id).Count, heard = File.Exists(Transcript(id)), m.Error, m.SentTo, m.SentAt,
             };
         }).ToList();
     }
@@ -255,6 +303,6 @@ public class AiNotes : BackgroundService
         return string.Join("\n", lab.Select(x => $"[{x.l.At:HH:mm:ss}] {(x.who != null ? x.who + ": " : "")}{x.l.Text}"));
     }
     public bool Exists(string id) => File.Exists(Transcript(id));
-    public void Delete(string id) { foreach (var p in new[] { Transcript(id), NotesPath(id), MetaPath(id), VoicesFile(id) }) try { File.Delete(p); } catch { } }
+    public void Delete(string id) { foreach (var p in new[] { Transcript(id), NotesPath(id), MetaPath(id), VoicesFile(id), Path.Combine(Dir, id + ".faces.json") }.Concat(Directory.Exists(Dir) ? Directory.GetFiles(Dir, id + ".face-*.bmp") : Array.Empty<string>())) try { File.Delete(p); } catch { } }
     public void Redo(string id) { var m = ReadMeta(id); m.Notes = "waiting"; m.Error = null; SaveMeta(id, m); Queue(id); }
 }

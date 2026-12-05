@@ -106,5 +106,13 @@ try {
   bc.postMessage({ hello: true, born });
 } catch (e) { }
 navigator.mediaDevices.addEventListener('devicechange', () => listDevices());
+// 1.6e: with face recognition on (and only then), one camera frame every 3 s goes to Wall Pro on this PC.
+setInterval(() => {
+  const v = $('v');
+  if (!cfg.faces || !stream || !stream.getVideoTracks().some(x => x.enabled && x.readyState === 'live') || !v.videoWidth) return;
+  const w = Math.min(1280, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth), c = document.createElement('canvas');
+  c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h);
+  c.toBlob(b => b && fetch(`/api/ai/faces/frame?t=${encodeURIComponent(t)}`, { method: 'POST', body: b, headers: { 'content-type': 'image/jpeg' } }).catch(() => { }), 'image/jpeg', 0.85);
+}, 3000);
 connect();
 </script></body></html>

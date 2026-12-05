@@ -54,7 +54,8 @@ public class Byom : BackgroundService
         devices = _devices, live = _live, camera = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker
     }; }
 
-    object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker };
+    // 1.6e: with face recognition on, the room page sends a camera frame every 3 s while it holds the camera.
+    object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker, faces = S.AiOn && S.AiFaces };
 
     public async Task SettingsChanged()
     {
