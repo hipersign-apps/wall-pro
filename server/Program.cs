@@ -84,6 +84,8 @@ if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiC
 builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
 builder.Services.AddSingleton<AiCommands>();
+builder.Services.AddSingleton<AiFraming>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
 builder.Services.AddSingleton<AiPresence>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiPresence>());
 builder.Services.AddSingleton<AiNotes>();
@@ -289,7 +291,7 @@ object SourceView(Source s) => new
 {
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
-    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
+    s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, s.Visca, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null,
     sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null
 };
@@ -711,6 +713,8 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     }
     if (b["captionNames"] is JsonValue cn) s.AiCaptionNames = (bool?)cn ?? false;
     if (b["presence"] is JsonValue pr) s.AiPresence = (bool?)pr ?? false;
+    if (b["framing"] is JsonValue fr) s.AiFraming = (bool?)fr ?? false;
+    if (b["ptzTrack"] is JsonValue pt) s.AiPtzTrack = (bool?)pt ?? false;
     if (b["voiceCommands"] is JsonValue vc) s.AiVoiceCommands = (bool?)vc ?? false;
     if (b["wakeWord"] is JsonValue ww) { var v = ((string?)ww ?? "").Trim(); if (v.Length is < 3 or > 30) return Bad("The wake word should be 3 to 30 characters, such as \"Wall Pro\"."); s.AiWakeWord = v; }
     if (b["wakeOnEntry"] is JsonValue we) s.AiWakeOnEntry = (bool?)we ?? true;
@@ -723,6 +727,7 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
         s.AiOn = want;
     }
     store.SaveSettings(s); ai.Kick();
+    _ = app.Services.GetRequiredService<Byom>().SettingsChanged();   // the room's video-call page: frames and framing
     store.Log(a, "AI", s.AiOn != was ? (s.AiOn ? $"Meeting-room AI switched on ({s.AiSpeechModel}, {s.AiTextModel})" : "Meeting-room AI switched off")
         : $"AI settings changed ({s.AiSpeechModel}, {s.AiTextModel}, {(s.AiGpu ? "graphics" : "processor only")}, notes kept {s.AiNotesDays} days, faces {(s.AiFaces ? "on" : "off")})");
     return Results.Ok(ai.View());
@@ -1225,6 +1230,27 @@ app.MapPost("/api/sources/{id}/ptz", async (HttpContext c, string id, JsonElemen
     if (!a.CanSource(id)) return NoRight("source");
     double D(string n) => b.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
     var key = "ptz:" + id;
+    if (!string.IsNullOrWhiteSpace(s.Visca))
+    {
+        // 1.7: VISCA over IP cameras.
+        try
+        {
+            switch (Str(b, "action"))
+            {
+                case "move": await Visca.Move(s.Visca, D("pan"), D("tilt"), D("zoom")); break;
+                case "stop": await Visca.Stop(s.Visca); break;
+                case "home": await Visca.Home(s.Visca); break;
+                case "preset": if (!int.TryParse(Str(b, "preset"), out var pn)) return Bad("Choose a preset."); store.Log(a, "Source", $"{s.Name}: preset {pn + 1}"); await Visca.Recall(s.Visca, pn); break;
+                case "save":
+                    if (a.Level < 2) return Deny(a);
+                    var slot = int.TryParse(Str(b, "preset"), out var sn) ? sn : Math.Clamp((int)D("slot"), 0, 127);
+                    store.Log(a, "Source", $"{s.Name}: saved preset {slot + 1}"); await Visca.Store(s.Visca, slot); break;
+                default: return Bad("Unknown camera action.");
+            }
+            return Results.Ok(new { ok = true });
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or Onvif.OnvifException or OperationCanceledException) { return Bad("The camera did not answer: " + e.Message); }
+    }
     switch (Str(b, "action"))
     {
         case "move": return await PtzDo(a, s, onvif, async (x, u, p, prof) => { await onvif.Move(x, u, p, prof, D("pan"), D("tilt"), D("zoom"), key); return null; });
@@ -1247,6 +1273,8 @@ app.MapGet("/api/sources/{id}/ptz/presets", async (HttpContext c, string id, Onv
     var a = Who(c); if (a == null) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
+    // VISCA presets have numbers, not names: the first eight are offered.
+    if (!string.IsNullOrWhiteSpace(s.Visca)) return Results.Ok(new { ok = true, result = Enumerable.Range(0, 8).Select(n => new Onvif.Preset(n.ToString(), $"Preset {n + 1}")) });
     return await PtzDo(a, s, onvif, async (x, u, p, prof) => await onvif.Presets(x, u, p, prof));
 });
 
@@ -1428,7 +1456,7 @@ object RoomView(bool full, bool edit = false) => new
     byom = full ? app.Services.GetRequiredService<Byom>().View() : (store.Settings.ByomOn ? new { on = true } : null),
     volume = full ? store.Settings.MasterVolume : (int?)null, mute = full ? store.Settings.MasterMute : (bool?)null,
     cameraInfo = full && store.Settings.RoomCamera is string rc && store.Sources.FirstOrDefault(x => x.Id == rc) is Source cs
-        ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null } : null,
+        ? new { cs.Id, cs.Name, ptz = cs.Ptz && cs.Onvif != null || !string.IsNullOrWhiteSpace(cs.Visca) } : null,
     screenCount = full ? store.Screens.Count : (int?)null,
     meetingSince = room.MeetingSince?.ToString("o"),
     // 1.6b: the captions button on the panel and the console (only when the meeting-room AI is on).
@@ -2583,6 +2611,7 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
         s.Id = Store.NewId("s"); s.State = "idle"; s.Fmt = ""; s.Secret = Secrets.Protect(s.Secret); s.Token = null;
         if (s.Type != SourceTypes.Stream || s.Onvif is not { Length: > 0 } ov || !Uri.TryCreate(ov, UriKind.Absolute, out _)) { s.Onvif = null; s.OnvifProfile = null; s.Ptz = false; }
     }
+    s.Visca = string.IsNullOrWhiteSpace(s.Visca) ? null : s.Visca.Trim()[..Math.Min(80, s.Visca.Trim().Length)];
     store.SaveSource(s); if (old == null) Grant(a, source: s.Id);
     store.Log(a, "Source", $"{(old == null ? "Added" : "Edited")} {SourceTypes.Label(s.Type).ToLowerInvariant()} {s.Name}");
     return Results.Ok(SourceView(s));

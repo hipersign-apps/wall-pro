@@ -49,7 +49,7 @@ public class AiFaces : BackgroundService
 
     byte[]? _posted; DateTime _postedAt;
     /// <summary>A frame from the room's video-call page (byom-room.html), which holds the camera while it is sent to a laptop.</summary>
-    public void Post(byte[] jpeg) { if (Wanted || _store.Settings is { AiOn: true, AiPresence: true }) lock (_lock) { _posted = jpeg; _postedAt = DateTime.UtcNow; } }
+    public void Post(byte[] jpeg) { if (Wanted || _store.Settings.AiOn && (_store.Settings.AiPresence || _store.Settings.AiFraming || _store.Settings.AiPtzTrack)) lock (_lock) { _posted = jpeg; _postedAt = DateTime.UtcNow; } }
     public byte[]? Posted(TimeSpan maxAge) { lock (_lock) return _posted != null && DateTime.UtcNow - _postedAt < maxAge ? _posted : null; }
 
     /// <summary>1.7: how many faces a camera picture shows (nothing is kept). Null when the models or the picture fail.</summary>
@@ -60,6 +60,33 @@ public class AiFaces : BackgroundService
         lock (_detLock) return Detect(bgr, 24).Count;
     }
     readonly object _detLock = new();
+
+    /// <summary>1.7 framing and tracking: the faces in a camera picture, as fractions of the picture (0..1).</summary>
+    public record Box(double X, double Y, double W, double H, double Score);
+    public async Task<List<Box>?> Find(byte[] jpeg)
+    {
+        if (!Ensure()) return null;
+        var (jw, jh) = JpegSize(jpeg);
+        var bgr = await Decode(jpeg); if (bgr == null) return null;
+        // The picture was fitted into 1280×720 from the top left; faces are measured against the part it fills.
+        double k = jw > 0 && jh > 0 ? Math.Min((double)W / jw, (double)H / jh) : 1, cw = jw > 0 ? jw * k : W, ch = jh > 0 ? jh * k : H;
+        List<Face> faces; lock (_detLock) faces = Detect(bgr, 20);
+        return faces.Select(f => new Box(f.X / cw, f.Y / ch, f.Wd / cw, f.Ht / ch, f.Score)).Where(b => b.X < 1 && b.Y < 1).ToList();
+    }
+
+    /// <summary>Width and height from a JPEG's frame header (0, 0 if not found).</summary>
+    public static (int w, int h) JpegSize(byte[] j)
+    {
+        for (int i = 2; i + 9 < j.Length;)
+        {
+            if (j[i] != 0xFF) { i++; continue; }
+            var m = j[i + 1];
+            if (m is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC) return ((j[i + 7] << 8) | j[i + 8], (j[i + 5] << 8) | j[i + 6]);
+            if (m == 0xD8 || m == 0x01 || m is >= 0xD0 and <= 0xD7) { i += 2; continue; }
+            i += 2 + ((j[i + 2] << 8) | j[i + 3]);
+        }
+        return (0, 0);
+    }
 
     async Task<byte[]?> Frame()
     {

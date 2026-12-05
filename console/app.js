@@ -1358,7 +1358,10 @@ function renderSources(v) {
 }
 const RES = [['1280x720', '1280×720'], ['1920x1080', '1920×1080'], ['2560x1440', '2560×1440'], ['3840x2160', '3840×2160']];
 const resSel = s => `<label class="f"><span>Resolution</span><select id="fRes">${RES.map(([k, l]) => `<option value="${k}"${k === (s.width || 1920) + 'x' + (s.height || 1080) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
-function srcFields(t, s = {}) {
+// 1.7: PTZ cameras that speak VISCA over IP (cameras and capture inputs).
+const viscaField = s => `<label class="f"><span>PTZ over VISCA (optional): the camera's address, e.g. 192.168.1.60:52381 (Sony) or tcp:192.168.1.60:5678</span><input type="text" id="fVi" value="${esc(s.visca || '')}" placeholder="192.168.1.60:52381"></label>`;
+function srcFields(t, s = {}) { const f = srcFields0(t, s); return t === 'stream' || t === 'hdmi' ? f + viscaField(s) : f; }
+function srcFields0(t, s = {}) {
   const v = k => esc(s[k] ?? '');
   if (t === 'hdmi') {
     const ins = D.engine.audioIn || [];
@@ -1396,7 +1399,7 @@ function srcModal(s) {
     const t = edit ? s.type : $('#fT').value;
     const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : ($('#fDg').checked ? 'wgc:' : 'window:') + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
       feed: $('#fFd') ? $('#fFd').value.trim() : undefined, feedMin: +($('#fFm')?.value || 10),
-      color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, loop: $('#fLp') ? $('#fLp').value === '1' : (s ? s.loop !== false : true), reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null,
+      color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, loop: $('#fLp') ? $('#fLp').value === '1' : (s ? s.loop !== false : true), reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null, visca: $('#fVi') ? $('#fVi').value : (s ? s.visca : null),
       width: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[0]), height: +(($('#fRes')?.value || (s ? s.width + 'x' + s.height : '1920x1080')).split('x')[1]), audioDevice: $('#fAd') ? $('#fAd').value : s?.audioDevice };
     const r = edit ? await api('PUT', '/api/sources/' + s.id, body) : await api('POST', '/api/sources', body);
     U.pv = r.id; toast(edit ? 'Saved ' + r.name : r.name + ' added');
@@ -1863,6 +1866,7 @@ function aiStatus() {
   const c = AI.captions;
   return (AI.blocker && AI.on ? `<div class="note warn">${esc(AI.blocker)}</div>` : '') + p('Speech (captions)', AI.speech) + p('Text (meeting notes)', AI.text)
     + (AI.presence && AI.presenceStatus ? p('People', { state: AI.presenceStatus.state === 'watching' ? 'running' : AI.presenceStatus.state === 'error' ? 'error' : AI.presenceStatus.state === 'waiting' ? 'starting' : 'stopped', detail: AI.presenceStatus.detail }) : '')
+    + ((AI.framing || AI.ptzTrack) && AI.framingStatus ? p('Camera', { state: AI.framingStatus.state === 'running' ? 'running' : AI.framingStatus.state === 'error' ? 'error' : AI.framingStatus.state === 'waiting' ? 'starting' : 'stopped', detail: AI.framingStatus.detail }) : '')
     + (AI.faces && AI.faceModel ? p('Faces', { state: AI.faceModel.state === 'watching' ? 'running' : AI.faceModel.state === 'error' ? 'error' : AI.faceModel.state === 'waiting' ? 'starting' : 'stopped', detail: AI.faceModel.detail || AI.faceModel.error || '' }) : '')
     + (c ? p('Captions', { state: c.state === 'listening' ? 'running' : c.state === 'error' ? 'error' : c.state === 'waiting' ? 'starting' : 'stopped', detail: c.detail + (c.lines?.length ? ' Now: “' + c.lines.join(' ') + '”' : '') }) : '');
 }
@@ -1965,6 +1969,8 @@ function aiDraw() {
       <div class="g2"><label class="f"><span>Wake word</span><input type="text" id="aiWw" value="${esc(AI.wakeWord || 'Wall Pro')}" maxlength="30"></label>
         <div class="f"><span>Try one (type what someone would say)</span><div class="row" style="gap:6px"><input type="text" id="aiTry" placeholder="${esc(AI.wakeWord || 'Wall Pro')}, captions on" style="flex:1"><button type="button" class="btn" id="aiTryB">Try</button></div></div></div>
       <div class="muted small">Commands: ${(AI.commands || []).map(esc).join(' · ')}. Other languages and wordings are understood when a text model is running.${AI.heard?.length ? '<br>Last heard: ' + AI.heard.slice(0, 3).map(h => `“${esc(h.text)}” → ${esc(h.result)}`).join(' · ') : ''}</div>
+      <label class="ck"><input type="checkbox" id="aiFrm"${AI.framing ? ' checked' : ''}${AI.camera ? '' : ' disabled'}>Auto framing: the camera picture (on the wall and in a laptop's call) closes in on the people in the room</label>
+      <label class="ck"><input type="checkbox" id="aiTrk"${AI.ptzTrack ? ' checked' : ''}${AI.cameraPtz ? '' : ' disabled'}>Follow the presenter with the PTZ camera${AI.cameraPtz ? '' : ' (the room camera needs ONVIF pan/tilt or a VISCA address)'}</label>
       <h4 style="margin:6px 0 0">Who spoke</h4>
       <label class="ck"><input type="checkbox" id="aiSpk"${AI.speakers ? ' checked' : ''}>Tell speakers apart by their voices (Speaker 1, Speaker 2… in the transcript and notes; name them afterwards under Meetings)${AI.speakerModel && !AI.speakerModel.available ? ' <span class="muted small">(needs AI pack 1.6.1 or later)</span>' : ''}</label>
       <label class="ck"><input type="checkbox" id="aiVoice"${AI.voices ? ' checked' : ''}>Remember voices that you name, to know those people in later meetings (off by default; voice prints identify people: tell them first. Switching this off deletes every voice kept)</label>
@@ -1995,6 +2001,7 @@ function aiDraw() {
     if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      framing: $('#aiFrm').checked, ptzTrack: $('#aiTrk').checked,
       voiceCommands: $('#aiVc').checked, wakeWord: $('#aiWw').value,
       presence: $('#aiPres').checked, wakeOnEntry: $('#aiWake').checked, emptyMin: +$('#aiEmpty').value || 0, checkInMin: +$('#aiNoShow').value || 0,
       speakers: $('#aiSpk').checked, voices: $('#aiVoice').checked, captionNames: $('#aiCcName').checked,

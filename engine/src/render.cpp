@@ -650,8 +650,16 @@ ID2D1Image* Renderer::adjust(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const Wi
 // Draws a picture into the window: stretched, fitted with bars, or filling the window and cropped.
 void Renderer::drawBitmapShaped(ID2D1DeviceContext* dc, ID2D1Bitmap1* bmp, const WinDef& w, D2D1_RECT_F r, D2D1_INTERPOLATION_MODE mode) {
     D2D1_SIZE_F bs = bmp->GetSize();
-    D2D1_RECT_F src = D2D1::RectF(float(bs.width * w.crop[0] / 100), float(bs.height * w.crop[1] / 100),
-                                  float(bs.width * (1 - w.crop[2] / 100)), float(bs.height * (1 - w.crop[3] / 100)));
+    double crop[4] = {w.crop[0], w.crop[1], w.crop[2], w.crop[3]};
+    if (auto f = framing.find(w.src.id); f != framing.end()) {
+        // ease towards the server's framing over about a second
+        const double now = nowSeconds(), dt = std::clamp(now - f->second.at, 0.0, 0.5);
+        f->second.at = now;
+        const double a = 1 - std::exp(-dt / 0.45);
+        for (int i = 0; i < 4; ++i) { f->second.cur[i] += (f->second.target[i] - f->second.cur[i]) * a; crop[i] = f->second.cur[i]; }
+    }
+    D2D1_RECT_F src = D2D1::RectF(float(bs.width * crop[0] / 100), float(bs.height * crop[1] / 100),
+                                  float(bs.width * (1 - crop[2] / 100)), float(bs.height * (1 - crop[3] / 100)));
     const float sw = src.right - src.left, sh = src.bottom - src.top, rw = r.right - r.left, rh = r.bottom - r.top;
     D2D1_RECT_F dst = r;
     if (w.fit == "fit" && sw > 0 && sh > 0) {

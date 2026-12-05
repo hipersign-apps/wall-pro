@@ -69,6 +69,12 @@ try {
   foreach ($i in 1..3) { Invoke-RestMethod -Method Post "$base/api/ai/faces/frame" -InFile faceA.jpg -ContentType 'image/jpeg' -WebSession $s | Out-Null; Start-Sleep -Seconds 6 }
   $people = (Invoke-RestMethod "$base/api/room" -WebSession $s).people
   Check ($people -eq 2) "two people counted in the room ($people)"
+  # 1.7c: auto framing closes in on one person.
+  Put @{ framing = $true } | Out-Null
+  foreach ($i in 1..3) { Invoke-RestMethod -Method Post "$base/api/ai/faces/frame" -InFile faceB.jpg -ContentType 'image/jpeg' -WebSession $s | Out-Null; Start-Sleep -Seconds 3 }
+  $fs = (Ai).framingStatus; Write-Host "  framing: $($fs.detail) crop $($fs.crop -join ',')"
+  Check ((($fs.crop | Measure-Object -Sum).Sum) -gt 20) 'auto framing closes in on the person'
+  Put @{ framing = $false } | Out-Null
   $heard = ''; $deadline = (Get-Date).AddSeconds(90)
   do { Start-Sleep -Seconds 3; $c = Invoke-RestMethod "$base/api/ai/captions" -WebSession $s; if ($c.lines) { $heard = $c.lines -join ' ' }; Write-Host "  captions: $($c.state) $($heard)" }
   until ($heard -match 'country' -or (Get-Date) -gt $deadline)

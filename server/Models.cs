@@ -122,6 +122,9 @@ public class Source
     public string? Onvif { get; set; }
     public string? OnvifProfile { get; set; }
     public bool Ptz { get; set; }
+    /// <summary>1.7: a VISCA over IP camera's address (e.g. 192.168.1.60:52381, or tcp:192.168.1.60:5678); with it the
+    /// camera's pan, tilt, zoom and presets go over VISCA.</summary>
+    public string? Visca { get; set; }
     /// <summary>Web, VNC and RDP: the resolution the remote screen or page is rendered at.</summary>
     public int Width { get; set; } = 1920;
     public int Height { get; set; } = 1080;
@@ -579,6 +582,10 @@ public class Settings
     /// only commands are acted on and nothing else is kept outside meetings.</summary>
     public bool AiVoiceCommands { get; set; }
     public string AiWakeWord { get; set; } = "Wall Pro";
+    /// <summary>1.7: auto framing (the camera picture cut to the people, on the wall and in the laptop's call), and
+    /// presenter tracking with a PTZ camera (ONVIF or VISCA over IP).</summary>
+    public bool AiFraming { get; set; }
+    public bool AiPtzTrack { get; set; }
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

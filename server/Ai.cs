@@ -53,6 +53,7 @@ public class Ai : BackgroundService
     };
 
     readonly Store _store;
+    Store store => _store;
     readonly Licence _licence;
     readonly EngineLink _link;
     readonly Health _health;
@@ -553,6 +554,8 @@ public class Ai : BackgroundService
             presence = s.AiPresence, wakeOnEntry = s.AiWakeOnEntry, emptyMin = s.AiEmptyMin, checkInMin = s.CalCheckInMin, calendar = s.CalSource, camera = s.RoomCamera != null,
             presenceStatus = AiPresence.Instance?.Status(),
             voiceCommands = s.AiVoiceCommands, wakeWord = s.AiWakeWord,
+            framing = s.AiFraming, ptzTrack = s.AiPtzTrack, framingStatus = AiFraming.Instance?.Status(),
+            cameraPtz = s.RoomCamera is string rcid && store.Sources.FirstOrDefault(x => x.Id == rcid) is Source rcs && (!string.IsNullOrWhiteSpace(rcs.Visca) || rcs.Ptz && rcs.Onvif != null),
             commands = AiCommands.List.Select(c => c.Says), heard = AiCommands.Instance?.Last,
             speakerModel = AiCaptions.Instance?.Speakers is { } sp ? new { available = sp.Available, error = sp.Error, remembered = sp.Voices().Select(v => new { v.Name, v.Updated }) } : null,
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },

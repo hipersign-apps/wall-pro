@@ -288,6 +288,10 @@ public:
     // 1.6 meeting-room AI: live captions along the bottom (or top) of a wall; the last line may still change.
     struct Captions { std::string wall = "main"; std::vector<std::wstring> lines; float size = 0.05f; bool top = false; double at = 0; };
     Captions captions;
+    // 1.7 auto framing: a crop for one source (the room camera) that the server moves to keep people in the picture;
+    // the engine eases towards it so the picture glides instead of jumping.
+    struct Framing { double target[4] = {0, 0, 0, 0}, cur[4] = {0, 0, 0, 0}; double at = 0; };
+    std::map<std::string, Framing> framing;
     bool noInk = false;                 // snapshot without the drawing (the drawing pages draw it themselves)
     // 0.9: a point on the screen (desktop pixels) as a position on the main wall (0..1); false when outside it.
     bool screenToWall(const Scene& sc, POINT p, float& nx, float& ny);

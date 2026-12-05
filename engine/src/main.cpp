@@ -457,6 +457,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                     it->x = float(m.value("x", 0.0)); it->y = float(m.value("y", 0.0));
                     it->color = hexColor(m.value("color", std::string("#3e63dd"))); it->at = nowSeconds();
                 }
+            } else if (type == "framing") {                // 1.7: auto framing of the room camera
+                const std::string src = m.value("src", std::string());
+                if (m.value("off", false) || !m.contains("crop")) g_r.framing.erase(src);
+                else if (m["crop"].is_array() && m["crop"].size() == 4) {
+                    auto& f = g_r.framing[src];
+                    const bool fresh = f.at == 0;
+                    for (int i = 0; i < 4; ++i) { f.target[i] = std::clamp(m["crop"][i].get<double>(), 0.0, 60.0); if (fresh) f.cur[i] = 0; }
+                    if (fresh) f.at = nowSeconds();
+                }
             } else if (type == "captions") {               // 1.6: live captions from the meeting-room AI
                 auto& c = g_r.captions;
                 c.lines.clear();
