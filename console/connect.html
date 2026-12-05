@@ -158,6 +158,11 @@ $('go').onclick = () => {
     const m = JSON.parse(e.data);
     if (m.type === 'joined') { $('room').textContent = m.room || 'Meeting room'; show(true); tellHost({ type: 'joined', room: m.room }); }
     else if (m.type === 'ended') { stopping = true; end(); fail(m.reason); tellHost({ type: 'ended', reason: m.reason }); }
+    else if (m.type === 'join') {
+      // 1.8 one-touch join: the app opens the link in the meeting app; in a browser a click is needed to open it.
+      if (host) tellHost({ type: 'join', url: m.url, title: m.title });
+      else { $('prob').innerHTML = `The room asks to join <b></b>: <a target="_blank" rel="noopener">open the meeting</a>`; $('prob').querySelector('b').textContent = m.title || 'the meeting'; $('prob').querySelector('a').href = m.url; $('prob').hidden = false; }
+    }
     else if (m.type === 'problem') { $('prob').textContent = m.text; $('prob').hidden = false; }
     else if (m.type === 'offer') await answer(m.sdp);
     else if (m.type === 'ice' && pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => {});

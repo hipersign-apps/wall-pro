@@ -172,6 +172,16 @@ public sealed class MainForm : Form
                 _tray.ShowBalloonTip(3000, "Connected to " + (string?)m["room"], "Choose \"Hipersign Room Camera\" in your meeting app. Your meeting sound plays in the room.", ToolTipIcon.Info);
                 _sound.Start(_mute.Checked);
                 break;
+            case "join":
+                // 1.8 one-touch join: only meeting links (Teams, Zoom, Meet, Webex) are opened, in the app that handles them.
+                var url = (string?)m!["url"] ?? "";
+                if (Uri.TryCreate(url, UriKind.Absolute, out var ju) && ju.Scheme == "https" &&
+                    (ju.Host is "teams.microsoft.com" or "teams.live.com" or "meet.google.com" || ju.Host.EndsWith(".zoom.us") || ju.Host == "zoom.us" || ju.Host.EndsWith(".webex.com")))
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ju.AbsoluteUri) { UseShellExecute = true }); } catch { }
+                    _tray.ShowBalloonTip(4000, "Joining " + ((string?)m["title"] ?? "the meeting"), "In the meeting app choose the camera \"Hipersign Room Camera\"; the sound plays in the room.", ToolTipIcon.Info);
+                }
+                break;
             case "ended":
                 _joined = false; Text = "Hipersign Room Connect"; _sound.Stop();
                 break;

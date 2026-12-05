@@ -54,6 +54,9 @@ public class AiNotes : BackgroundService
         public Dictionary<string, string> Faces { get; set; } = new();
         /// <summary>1.7: the most people the room camera counted at once during the meeting.</summary>
         public int? Peak { get; set; }
+        /// <summary>1.8: the action items sent to Hipersign ERP.</summary>
+        public List<string>? ErpSent { get; set; }
+        public DateTime? ErpAt { get; set; }
     }
     static readonly JsonSerializerOptions Opts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
     Meta ReadMeta(string id) { try { return File.Exists(MetaPath(id)) ? JsonSerializer.Deserialize<Meta>(File.ReadAllText(MetaPath(id)), Opts) ?? new() : new(); } catch { return new(); } }
@@ -251,6 +254,7 @@ public class AiNotes : BackgroundService
         head.AppendLine("_Written by the meeting-room AI from automatic captions: check names, numbers and dates._");
         await File.WriteAllTextAsync(NotesPath(id), head.ToString(), new UTF8Encoding(false), ct);
         m.Notes = "done"; SaveMeta(id, m);
+        try { Written?.Invoke(id); } catch { }
         _store.Log(Actor.System, "AI", $"Meeting notes written ({id}, {words} words heard)");
     }
 
@@ -284,6 +288,29 @@ public class AiNotes : BackgroundService
         catch (Exception e) { var err = "The email could not be sent: " + (e.InnerException?.Message ?? e.Message); _store.Log(Actor.System, "AI", $"Meeting notes {id}: {err}", "Warning"); return err; }
     }
 
+    /// <summary>1.8: new notes were written (action items go on to the ERP from here).</summary>
+    public event Action<string>? Written;
+    public Meta MetaOf(string id) => ReadMeta(id);
+    public void SaveMetaOf(string id, Meta m) => SaveMeta(id, m);
+
+    /// <summary>An email with the alert mail settings (shift reports).</summary>
+    public async Task Mail(string to, string subject, string body)
+    {
+        var st = _store.Settings;
+        if (string.IsNullOrWhiteSpace(st.SmtpHost)) throw new Exception("Set up email first (System → Alerts: mail server).");
+        using var msg = new MailMessage
+        {
+            From = new MailAddress(string.IsNullOrWhiteSpace(st.AlertFrom) ? (string.IsNullOrWhiteSpace(st.SmtpUser) ? "wallpro@localhost" : st.SmtpUser) : st.AlertFrom, st.RoomName is { Length: > 0 } rn ? rn : "Hipersign Wall Pro"),
+            Subject = subject, Body = body, BodyEncoding = Encoding.UTF8, SubjectEncoding = Encoding.UTF8,
+        };
+        foreach (var a in to.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)) msg.To.Add(a);
+#pragma warning disable SYSLIB0014
+        using var smtp = new SmtpClient(st.SmtpHost, st.SmtpPort > 0 ? st.SmtpPort : 587) { EnableSsl = st.SmtpTls, Timeout = 20000 };
+#pragma warning restore SYSLIB0014
+        if (!string.IsNullOrWhiteSpace(st.SmtpUser)) smtp.Credentials = new NetworkCredential(st.SmtpUser, Secrets.Unprotect(st.SmtpSecret) ?? "");
+        await smtp.SendMailAsync(msg);
+    }
+
     // ---------- the console ----------
 
     public object List()
@@ -296,7 +323,7 @@ public class AiNotes : BackgroundService
             return new
             {
                 id, title = m.Title, organizer = m.Organizer, start = lines.FirstOrDefault()?.At, end = lines.LastOrDefault()?.At,
-                words = lines.Sum(l => Words(l.Text)), speakers = lines.Where(l => l.Spk != null).Select(l => l.Spk).Distinct().Count(), notes = _working == id ? "writing" : m.Notes, people = Seen(id).Count, heard = File.Exists(Transcript(id)), m.Error, m.SentTo, m.SentAt,
+                words = lines.Sum(l => Words(l.Text)), speakers = lines.Where(l => l.Spk != null).Select(l => l.Spk).Distinct().Count(), notes = _working == id ? "writing" : m.Notes, erp = m.ErpSent?.Count, people = Seen(id).Count, heard = File.Exists(Transcript(id)), m.Error, m.SentTo, m.SentAt,
             };
         }).ToList();
     }

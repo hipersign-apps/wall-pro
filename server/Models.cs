@@ -586,6 +586,20 @@ public class Settings
     /// presenter tracking with a PTZ camera (ONVIF or VISCA over IP).</summary>
     public bool AiFraming { get; set; }
     public bool AiPtzTrack { get; set; }
+    /// <summary>1.8: Hipersign ERP (Frappe/ERPNext) for action items: address, API key and secret (protected), ToDo or
+    /// Task, and sending them by themselves after each meeting's notes.</summary>
+    public string AiErpUrl { get; set; } = "";
+    public string AiErpKey { get; set; } = "";
+    public string? AiErpSecret { get; set; }
+    public string AiErpDoctype { get; set; } = "ToDo";
+    public bool AiErpAuto { get; set; }
+    /// <summary>1.8 control rooms: shift changes ("06:00, 14:00, 22:00") when a shift report is written, and emailed.</summary>
+    public string AiShiftTimes { get; set; } = "";
+    public bool AiShiftEmail { get; set; } = true;
+    /// <summary>1.8: the MCP server for AI agents (/mcp, with the API key), and whether agents may read meeting notes
+    /// and ask about past meetings.</summary>
+    public bool AiMcp { get; set; }
+    public bool AiMcpNotes { get; set; }
     public bool ByomOn { get; set; }
     /// <summary>0.9 whiteboard: touches on the room's own touch screen draw on the wall.</summary>
     public bool RoomTouchInk { get; set; }

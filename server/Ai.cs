@@ -554,6 +554,8 @@ public class Ai : BackgroundService
             presence = s.AiPresence, wakeOnEntry = s.AiWakeOnEntry, emptyMin = s.AiEmptyMin, checkInMin = s.CalCheckInMin, calendar = s.CalSource, camera = s.RoomCamera != null,
             presenceStatus = AiPresence.Instance?.Status(),
             voiceCommands = s.AiVoiceCommands, wakeWord = s.AiWakeWord,
+            erpUrl = s.AiErpUrl, erpKey = s.AiErpKey, erpSecretSet = !string.IsNullOrEmpty(s.AiErpSecret), erpDoctype = s.AiErpDoctype, erpAuto = s.AiErpAuto,
+            shiftTimes = s.AiShiftTimes, shiftEmail = s.AiShiftEmail, mcp = s.AiMcp, mcpNotes = s.AiMcpNotes,
             framing = s.AiFraming, ptzTrack = s.AiPtzTrack, framingStatus = AiFraming.Instance?.Status(),
             cameraPtz = s.RoomCamera is string rcid && store.Sources.FirstOrDefault(x => x.Id == rcid) is Source rcs && (!string.IsNullOrWhiteSpace(rcs.Visca) || rcs.Ptz && rcs.Onvif != null),
             commands = AiCommands.List.Select(c => c.Says), heard = AiCommands.Instance?.Last,

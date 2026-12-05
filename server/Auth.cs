@@ -269,6 +269,8 @@ public class Auth
             };
         }
         var key = ctx.Request.Headers["X-Api-Key"].ToString();
+        // 1.8: AI agents (MCP) send the API key as a bearer token.
+        if (string.IsNullOrEmpty(key) && token != null && !ctx.Request.Cookies.ContainsKey(Cookie)) key = token;
         if (!string.IsNullOrEmpty(key) && CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.UTF8.GetBytes(key), System.Text.Encoding.UTF8.GetBytes(_store.Settings.ApiKey)))
             return new Actor("api", "API client", Roles.Api);

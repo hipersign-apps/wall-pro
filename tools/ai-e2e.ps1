@@ -93,6 +93,33 @@ try {
   Check ($tr.Content -match 'Speaker 1: ') 'the transcript names the speaker'
   if ($m.notes -eq 'done') { $n = Invoke-RestMethod "$base/api/ai/meetings/$($m.id)/notes" -WebSession $s; Write-Host $n; Check ($n -match '## Summary' -and $n -match '## Action items') 'the notes have their sections' }
   Check ((Invoke-RestMethod "$base/api/ai/captions" -WebSession $s).on -eq $false) 'captions stop when the meeting ends'
+
+  # 1.8: action items to Hipersign ERP (a stand-in ERP), ask the room, a shift report, the MCP server.
+  $erp = Start-Process python -ArgumentList 'tools/frappe-mock.py', '8098' -PassThru -RedirectStandardOutput "$data\erp.log"
+  Start-Sleep -Seconds 2
+  Put @{ erpUrl = 'http://127.0.0.1:8098'; erpKey = 'testkey'; erpSecret = 'testsecret' } | Out-Null
+  $u = Invoke-RestMethod -Method Post "$base/api/ai/erp/test" -WebSession $s
+  Check ($u.user -eq 'wallpro@hipersign.test') "connected to the ERP ($($u.user))"
+  if ($m.notes -eq 'done') {
+    try {
+      $r = Invoke-RestMethod -Method Post "$base/api/ai/meetings/$($m.id)/erp" -WebSession $s -TimeoutSec 300
+      $r.made | ForEach-Object { Write-Host "  ERP: $_" }
+      Check (@($r.made).Count -ge 1) "action items sent to the ERP ($(@($r.made).Count))"
+    } catch { $msg = $_.ErrorDetails.Message; Write-Host "  ERP: $msg"; Check ($msg -match 'no action items') "action items to the ERP: $msg" }
+  }
+  Stop-Process $erp -Force -ErrorAction SilentlyContinue
+  $ans = Invoke-RestMethod -Method Post "$base/api/ai/ask" -ContentType 'application/json' -Body '{"question":"What did the speaker ask people to do for their country?"}' -WebSession $s -TimeoutSec 300
+  Write-Host "  ask: $($ans.text) [$($ans.meetings -join '; ')]"
+  Check (@($ans.meetings).Count -ge 1 -and $ans.text.Length -gt 10) 'the room answers a question about a past meeting'
+  $sh = Invoke-RestMethod -Method Post "$base/api/ai/shift" -ContentType 'application/json' -Body '{"hours":2}' -WebSession $s -TimeoutSec 300
+  Check ($sh.text -match '## Summary') 'a shift report is written from the log'
+  Put @{ mcp = $true; mcpNotes = $true } | Out-Null
+  $key = (Invoke-RestMethod "$base/api/state" -WebSession $s).apiKey
+  $hdr = @{ Authorization = "Bearer $key" }
+  $tl = Invoke-RestMethod -Method Post "$base/mcp" -Headers $hdr -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  Check (@($tl.result.tools).Count -ge 15) "the MCP server lists its tools ($(@($tl.result.tools).Count))"
+  $rs = Invoke-RestMethod -Method Post "$base/mcp" -Headers $hdr -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"room_status","arguments":{}}}'
+  Check (-not $rs.result.isError -and $rs.result.content[0].text -match '"name"') 'an agent reads the room status over MCP'
   if (Test-Path cmd.wav) {
     $h = @((Ai).heard)
     $h | ForEach-Object { Write-Host "  heard: $($_.text) -> $($_.command) $($_.result)" }

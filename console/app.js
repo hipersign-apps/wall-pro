@@ -1885,6 +1885,13 @@ function aiWireModels() {
   $$('[data-aistop]').forEach(b => b.onclick = async () => { try { await api('DELETE', `/api/ai/models/${b.dataset.aistop}/download`); loadAi(false); } catch (e) { fail(e); } });
   $$('[data-aidel]').forEach(b => b.onclick = async () => { if (confirm('Remove this model from the PC? You can download it again later.')) { try { await api('DELETE', `/api/ai/models/${b.dataset.aidel}`); loadAi(false); } catch (e) { fail(e); } } });
 }
+async function aiShifts() {
+  let L; try { L = await api('GET', '/api/ai/shifts'); } catch { return; }
+  const box = $('#aiShifts'); if (!box || !L.length) return;
+  box.innerHTML = `<details><summary class="muted">Shift reports (${L.length})</summary>${L.map(r => `<div class="row" style="align-items:center;gap:8px;padding:4px 0"><span style="flex:1">${esc(r.first || r.id)}</span><button type="button" class="btn sm" data-shv="${r.id}">Read</button><button type="button" class="btn sm" data-shw="${r.id}">Show on the wall</button></div>`).join('')}</details>`;
+  $$('[data-shv]').forEach(b => b.onclick = async () => { const t = await (await fetch('/api/ai/shifts/' + b.dataset.shv)).text(); modal('Shift report', `<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;font:inherit">${esc(t)}</pre>`); });
+  $$('[data-shw]').forEach(b => b.onclick = async () => { try { await api('POST', `/api/ai/shifts/${b.dataset.shw}/wall`); toast('Summary on the wall for a minute'); } catch (e) { fail(e); } });
+}
 async function aiUse() {
   let D; try { D = await api('GET', '/api/ai/occupancy?days=14'); } catch { return; }
   const box = $('#aiUse'); if (!box) return;
@@ -1899,12 +1906,13 @@ async function aiMeetings() {
   const t = d => d ? new Date(d).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   box.innerHTML = L.length ? `<table><thead><tr><th>Meeting</th><th>Heard</th><th>Notes</th><th></th></tr></thead><tbody>${L.map(m => `<tr data-mid="${esc(m.id)}"><td><b>${esc(m.title || 'Meeting')}</b><br><span class="muted small">${t(m.start)}${m.end ? '–' + new Date(m.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></td>
     <td class="nowrap">${m.heard ? `${m.words} words` : '<span class="muted">Nothing heard</span>'}${m.speakers ? `<br><span class="muted small">${m.speakers} ${m.speakers === 1 ? 'voice' : 'voices'}</span>` : ''}${m.people ? `<br><span class="muted small">${m.people} ${m.people === 1 ? 'person' : 'people'} seen</span>` : ''}</td><td><span class="pill ${m.notes === 'done' ? '' : m.notes === 'failed' ? 'bad' : m.notes === 'writing' || m.notes === 'waiting' ? 'warn' : 'off'}">${NOTE_ST[m.notes] || m.notes}</span>${m.error && m.notes !== 'done' ? `<br><span class="muted small">${esc(m.error)}</span>` : ''}${m.sentTo ? `<br><span class="muted small">Sent to ${esc(m.sentTo)}</span>` : ''}</td>
-    <td class="acts">${m.notes === 'done' ? '<button class="btn sm" data-mact="view">Notes</button><button class="btn sm" data-mact="send">Email</button>' : ''}${m.speakers ? '<button class="btn sm" data-mact="spk">Speakers</button>' : ''}${m.people ? '<button class="btn sm" data-mact="ppl">People</button>' : ''}${m.heard ? `<button class="btn sm" data-mact="tr">Transcript</button><button class="btn sm" data-mact="redo">${m.notes === 'done' ? 'Write again' : 'Write notes'}</button>` : ''}<button class="btn sm" data-mact="del">Delete</button></td></tr>`).join('')}</tbody></table>`
+    <td class="acts">${m.notes === 'done' ? `<button class="btn sm" data-mact="view">Notes</button><button class="btn sm" data-mact="send">Email</button>${AI.erpUrl ? `<button class="btn sm" data-mact="erp" title="Action items to Hipersign ERP">${m.erp ? `ERP (${m.erp})` : 'To ERP'}</button>` : ''}` : ''}${m.speakers ? '<button class="btn sm" data-mact="spk">Speakers</button>' : ''}${m.people ? '<button class="btn sm" data-mact="ppl">People</button>' : ''}${m.heard ? `<button class="btn sm" data-mact="tr">Transcript</button><button class="btn sm" data-mact="redo">${m.notes === 'done' ? 'Write again' : 'Write notes'}</button>` : ''}<button class="btn sm" data-mact="del">Delete</button></td></tr>`).join('')}</tbody></table>`
     : '<span class="muted">No meetings yet. With captions on, each meeting\'s words are kept here and its notes written when it ends.</span>';
   $$('#aiMeet [data-mact]').forEach(b => b.onclick = async () => {
     const id = b.closest('tr').dataset.mid, a = b.dataset.mact;
     try {
       if (a === 'view') { const r = await fetch(`/api/ai/meetings/${id}/notes`); modal('Meeting notes', `<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;font:inherit">${esc(await r.text())}</pre>`); }
+      else if (a === 'erp') { b.disabled = true; b.textContent = 'Sending…'; try { const r = await api('POST', `/api/ai/meetings/${id}/erp`); modal('Sent to Hipersign ERP', `<ul>${r.made.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`); } finally { aiMeetings(); } }
       else if (a === 'tr') exportFile(`/api/ai/meetings/${id}/transcript`);
       else if (a === 'ppl') {
         const F = await api('GET', `/api/ai/meetings/${id}/faces`);
@@ -1971,6 +1979,19 @@ function aiDraw() {
       <div class="muted small">Commands: ${(AI.commands || []).map(esc).join(' · ')}. Other languages and wordings are understood when a text model is running.${AI.heard?.length ? '<br>Last heard: ' + AI.heard.slice(0, 3).map(h => `“${esc(h.text)}” → ${esc(h.result)}`).join(' · ') : ''}</div>
       <label class="ck"><input type="checkbox" id="aiFrm"${AI.framing ? ' checked' : ''}${AI.camera ? '' : ' disabled'}>Auto framing: the camera picture (on the wall and in a laptop's call) closes in on the people in the room</label>
       <label class="ck"><input type="checkbox" id="aiTrk"${AI.ptzTrack ? ' checked' : ''}${AI.cameraPtz ? '' : ' disabled'}>Follow the presenter with the PTZ camera${AI.cameraPtz ? '' : ' (the room camera needs ONVIF pan/tilt or a VISCA address)'}</label>
+      <h4 style="margin:6px 0 0">Hipersign ERP (action items)</h4>
+      <div class="g2" style="grid-template-columns:2fr 1fr 1fr 1fr"><label class="f"><span>ERP address</span><input type="url" id="aiErpU" value="${esc(AI.erpUrl || '')}" placeholder="https://nexus365.hipersignerp.cloud"></label>
+        <label class="f"><span>API key</span><input type="text" id="aiErpK" value="${esc(AI.erpKey || '')}" autocomplete="off"></label>
+        <label class="f"><span>API secret${AI.erpSecretSet ? ' (set; leave empty to keep)' : ''}</span><input type="password" id="aiErpS" autocomplete="new-password"></label>
+        <label class="f"><span>Create</span><select id="aiErpD"><option value="ToDo">ToDo</option><option value="Task"${AI.erpDoctype === 'Task' ? ' selected' : ''}>Task</option></select></label></div>
+      <div class="row" style="align-items:center"><label class="ck" style="margin:0"><input type="checkbox" id="aiErpA"${AI.erpAuto ? ' checked' : ''}>Send each meeting's action items by themselves when its notes are written</label><span class="sp"></span><button type="button" class="btn" id="aiErpT">Test the connection</button></div>
+      <h4 style="margin:6px 0 0">AI agents (MCP)</h4>
+      <label class="ck"><input type="checkbox" id="aiMcp"${AI.mcp ? ' checked' : ''}>Let AI agents control the room and walls (MCP server at <code>${esc(location.origin)}/mcp</code>, signing in with the API key from System → Control systems)</label>
+      <label class="ck"><input type="checkbox" id="aiMcpN"${AI.mcpNotes ? ' checked' : ''}>…and read meeting notes, ask about past meetings and write shift reports</label>
+      <h4 style="margin:6px 0 0">Control room shift reports</h4>
+      <div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="f" style="flex:1;margin:0;min-width:220px"><span>Shift changes (a report is written at each)</span><input type="text" id="aiShT" value="${esc(AI.shiftTimes || '')}" placeholder="06:00, 14:00, 22:00"></label>
+        <label class="ck" style="margin:0 0 8px"><input type="checkbox" id="aiShE"${AI.shiftEmail ? ' checked' : ''}>Email them to the notes' addresses</label>
+        <button type="button" class="btn" id="aiShN">Write a report now</button></div><div id="aiShifts"></div>
       <h4 style="margin:6px 0 0">Who spoke</h4>
       <label class="ck"><input type="checkbox" id="aiSpk"${AI.speakers ? ' checked' : ''}>Tell speakers apart by their voices (Speaker 1, Speaker 2… in the transcript and notes; name them afterwards under Meetings)${AI.speakerModel && !AI.speakerModel.available ? ' <span class="muted small">(needs AI pack 1.6.1 or later)</span>' : ''}</label>
       <label class="ck"><input type="checkbox" id="aiVoice"${AI.voices ? ' checked' : ''}>Remember voices that you name, to know those people in later meetings (off by default; voice prints identify people: tell them first. Switching this off deletes every voice kept)</label>
@@ -1986,13 +2007,19 @@ function aiDraw() {
       <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" id="aiTest">Test the AI</button><button type="button" class="btn" data-act="aiprev">Show sample captions</button><span class="muted small" id="aiTestR"></span></div>
     </form>
     <div id="aiStat" style="display:grid;gap:6px">${aiStatus()}</div>
-    <h4 style="margin:6px 0 0">Meetings (kept ${AI.notesDays} days)</h4><div class="scroll" id="aiMeet"><span class="muted">Loading…</span></div>
+    <h4 style="margin:6px 0 0">Meetings (kept ${AI.notesDays} days)</h4>
+    <div class="row" style="gap:6px"><input type="text" id="aiAsk" placeholder="Ask the room about past meetings: what did we decide about the budget?" style="flex:1" maxlength="500"><button type="button" class="btn" id="aiAskB">Ask</button></div><div id="aiAns"></div>
+    <div class="scroll" id="aiMeet"><span class="muted">Loading…</span></div>
     <h4 style="margin:6px 0 0">Models</h4>
     <div class="scroll" id="aiModels">${aiModels()}</div>
     <div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="f" style="flex:1;margin:0;min-width:260px"><span>No internet? Copy models from a folder or USB stick (the file names above)</span><input type="text" id="aiDir" placeholder="E:\\WallPro-AI"></label><button class="btn" id="aiImp">Copy models</button></div>
     <div class="row" style="align-items:center;flex-wrap:wrap"><span class="muted">AI pack: ${AI.runtime.installed ? `<b>${esc(AI.runtime.version || '')}</b> installed` : '<b>not installed</b>: add the .wpa file from Hipersign'}</span><span class="sp"></span>
       <label class="btn">${AI.runtime.installed ? 'Update the AI pack…' : 'Add the AI pack…'}<input type="file" id="aiPack" accept=".wpa" hidden></label></div><div id="aiProg"></div>`;
-  aiWireModels(); aiMeetings(); if (AI.presence) aiUse();
+  aiWireModels(); aiMeetings();
+  $('#aiAskB').onclick = async () => { const b = $('#aiAskB'), q = $('#aiAsk').value.trim(); if (!q) return; b.disabled = true; $('#aiAns').innerHTML = '<span class="muted">Reading the meetings…</span>';
+    try { const r = await api('POST', '/api/ai/ask', { question: q }); $('#aiAns').innerHTML = `<div class="note" style="white-space:pre-wrap">${esc(r.text)}${r.meetings.length ? `<div class="muted small" style="margin-top:6px">From: ${r.meetings.map(esc).join(' · ')}</div>` : ''}</div>`; }
+    catch (e) { $('#aiAns').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; } finally { b.disabled = false; } };
+  $('#aiAsk').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#aiAskB').click(); } }; if (AI.presence) aiUse();
   api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
   $$('[data-forgetface]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the face of ${a.dataset.forgetface}?`)) return; try { await api('DELETE', '/api/ai/faces?name=' + encodeURIComponent(a.dataset.forgetface)); loadAi(true); } catch (e) { fail(e); } });
   $$('[data-forget]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the voice of ${a.dataset.forget}?`)) return; try { await api('DELETE', '/api/ai/voices?name=' + encodeURIComponent(a.dataset.forget)); loadAi(true); } catch (e) { fail(e); } });
@@ -2001,12 +2028,17 @@ function aiDraw() {
     if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
+      erpUrl: $('#aiErpU').value, erpKey: $('#aiErpK').value, ...($('#aiErpS').value ? { erpSecret: $('#aiErpS').value } : {}), erpDoctype: $('#aiErpD').value, erpAuto: $('#aiErpA').checked,
+      mcp: $('#aiMcp').checked, mcpNotes: $('#aiMcpN').checked, shiftTimes: $('#aiShT').value, shiftEmail: $('#aiShE').checked,
       framing: $('#aiFrm').checked, ptzTrack: $('#aiTrk').checked,
       voiceCommands: $('#aiVc').checked, wakeWord: $('#aiWw').value,
       presence: $('#aiPres').checked, wakeOnEntry: $('#aiWake').checked, emptyMin: +$('#aiEmpty').value || 0, checkInMin: +$('#aiNoShow').value || 0,
       speakers: $('#aiSpk').checked, voices: $('#aiVoice').checked, captionNames: $('#aiCcName').checked,
       notes: $('#aiNotes').checked, notesEnglish: $('#aiNoteEn').checked, notesEmail: $('#aiMail').checked, notesTo: $('#aiTo').value, notesToOrganizer: $('#aiOrg').checked,
       captionSize: +$('#aiSize').value || 5, captionLines: +$('#aiLines').value || 2, captionTop: $('#aiTop').value === '1', ...($('#aiWall') ? { captionWall: $('#aiWall').value } : {}) }); toast('AI settings saved'); loadAi(true); } catch (err) { fail(err); } };
+  $('#aiErpT').onclick = async () => { try { const r = await api('POST', '/api/ai/erp/test'); toast('Connected to the ERP as ' + r.user); } catch (e) { fail(e); } };
+  $('#aiShN').onclick = async () => { const b = $('#aiShN'); b.disabled = true; b.textContent = 'Writing…'; try { const r = await api('POST', '/api/ai/shift', {}); modal('Shift report', `<pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;font:inherit">${esc(r.text)}</pre>`); aiShifts(); } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Write a report now'; } };
+  aiShifts();
   $('#aiTryB').onclick = async () => { try { const h = await api('POST', '/api/ai/commands/try', { text: $('#aiTry').value }); toast(`${h.command ? h.command + ': ' : ''}${h.result}`, h.command ? '' : 'bad'); loadAi(true); } catch (e) { fail(e); } };
   $('#aiTest').onclick = async () => { const r = $('#aiTestR'); r.textContent = 'Testing… (the first answer can take a minute)';
     try { const j = await api('POST', '/api/ai/test'); r.innerHTML = `Speech: ${esc(j.speech)}<br>Text: ${esc(j.text)}`; } catch (err) { r.textContent = err.message; } };

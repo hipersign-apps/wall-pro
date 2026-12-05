@@ -89,6 +89,8 @@ if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiF
 builder.Services.AddSingleton<AiPresence>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiPresence>());
 builder.Services.AddSingleton<AiNotes>();
+builder.Services.AddSingleton<AiAgent>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiNotes>());
 builder.Services.AddSingleton<AirPlay>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
@@ -714,6 +716,25 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
     if (b["captionNames"] is JsonValue cn) s.AiCaptionNames = (bool?)cn ?? false;
     if (b["presence"] is JsonValue pr) s.AiPresence = (bool?)pr ?? false;
     if (b["framing"] is JsonValue fr) s.AiFraming = (bool?)fr ?? false;
+    if (b["erpUrl"] is JsonValue eu)
+    {
+        var v = ((string?)eu ?? "").Trim().TrimEnd('/');
+        if (v.Length > 0 && (!Uri.TryCreate(v, UriKind.Absolute, out var euu) || euu.Scheme is not ("https" or "http"))) return Bad("The ERP address should look like https://nexus365.hipersignerp.cloud.");
+        s.AiErpUrl = v;
+    }
+    if (b["erpKey"] is JsonValue ek) s.AiErpKey = ((string?)ek ?? "").Trim();
+    if (b["erpSecret"] is JsonValue es && ((string?)es ?? "").Trim() is { Length: > 0 } esv) s.AiErpSecret = Secrets.Protect(esv);
+    if (b["erpDoctype"] is JsonValue ed) s.AiErpDoctype = (string?)ed == "Task" ? "Task" : "ToDo";
+    if (b["erpAuto"] is JsonValue ea) s.AiErpAuto = (bool?)ea ?? false;
+    if (b["shiftTimes"] is JsonValue sht)
+    {
+        var parts = ((string?)sht ?? "").Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(x => !TimeSpan.TryParse(x, out var ts) || ts < TimeSpan.Zero || ts >= TimeSpan.FromDays(1))) return Bad("Shift changes are times such as 06:00, 14:00, 22:00.");
+        s.AiShiftTimes = string.Join(", ", parts);
+    }
+    if (b["shiftEmail"] is JsonValue she) s.AiShiftEmail = (bool?)she ?? true;
+    if (b["mcp"] is JsonValue mcpv) { var mcpOn = (bool?)mcpv ?? false; if (mcpOn && string.IsNullOrEmpty(s.ApiKey)) s.ApiKey = Store.NewKey(); s.AiMcp = mcpOn; }
+    if (b["mcpNotes"] is JsonValue mn) s.AiMcpNotes = (bool?)mn ?? false;
     if (b["ptzTrack"] is JsonValue pt) s.AiPtzTrack = (bool?)pt ?? false;
     if (b["voiceCommands"] is JsonValue vc) s.AiVoiceCommands = (bool?)vc ?? false;
     if (b["wakeWord"] is JsonValue ww) { var v = ((string?)ww ?? "").Trim(); if (v.Length is < 3 or > 30) return Bad("The wake word should be 3 to 30 characters, such as \"Wall Pro\"."); s.AiWakeWord = v; }
@@ -900,6 +921,44 @@ app.MapPost("/api/ai/commands/try", async (HttpContext c, JsonObject b) =>
     if (!await cmds.Handle(text)) return Bad($"That does not start with the wake word \"{store.Settings.AiWakeWord}\".");
     return Results.Ok(cmds.Last.First());
 });
+// 1.8 action items to Hipersign ERP, ask the room, shift reports, MCP.
+var agent = app.Services.GetRequiredService<AiAgent>();
+app.MapPost("/api/ai/erp/test", async (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    try { return Results.Ok(new { user = await agent.TestErp() }); } catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/ai/meetings/{id}/erp", async (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    try { return Results.Ok(new { made = await agent.SendToErp(id, a) }); } catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/ai/meetings/{id}/items", async (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
+    if (!AiNotes.ValidId(id)) return Results.NotFound();
+    try { return Results.Ok(await agent.Items(id)); } catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/ai/ask", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var q = ((string?)b["question"] ?? "").Trim(); if (q.Length is < 3 or > 500) return Bad("Ask a question (up to 500 characters).");
+    try { var r = await agent.Ask(q); store.Log(a, "AI", $"Asked the room: {q}"); return Results.Ok(r); } catch (Exception e) { return Bad(e.Message); }
+});
+app.MapPost("/api/ai/shift", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    try { return Results.Ok(await agent.Shift((int?)b["hours"] is int h ? Math.Clamp(h, 1, 24) : null, a)); } catch (Exception e) { return Bad(e.Message); }
+});
+app.MapGet("/api/ai/shifts", (HttpContext c) => Who(c) is { Level: >= 2 } ? Results.Ok(agent.ShiftList()) : Deny(Who(c)));
+app.MapGet("/api/ai/shifts/{id}", (HttpContext c, string id) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : agent.ShiftText(id) is string t ? Results.Text(t, "text/markdown; charset=utf-8") : Results.NotFound());
+app.MapPost("/api/ai/shifts/{id}/wall", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    return agent.ShowOnWall(id, a) is string err ? Bad(err) : Results.Ok();
+});
+Mcp.Map(app, Who);
 app.MapPost("/api/ai/test", async (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(await ai.Test()) : Deny(Who(c)));
 app.MapPost("/api/updates/upload", async (HttpContext c) =>
 {
@@ -1592,6 +1651,18 @@ app.MapPut("/api/room", (HttpContext c, JsonElement b) =>
     return Results.Ok(RoomView(true));
 });
 app.MapPost("/api/room/end", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); await room.EndMeeting(a); return Results.Ok(RoomView(true)); });
+// 1.8 one-touch join of the booked Teams, Zoom, Meet or Webex call (through the laptop connected with Room Connect).
+app.MapPost("/api/room/join", async (HttpContext c, Booking bk, Byom byom) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var now = DateTime.UtcNow;
+    var m = bk.Current(now) ?? bk.Meetings.FirstOrDefault(x => x.Start > now && x.Start <= now.AddMinutes(15));
+    if (m?.JoinUrl == null) return Bad("The booked meeting has no Teams, Zoom, Meet or Webex link.");
+    if (await byom.Join(m.JoinUrl, bk.Title(m)) is string err) return Bad(err);
+    room.StartMeeting(a);
+    store.Log(a, "Room", $"Joining the {m.Platform} call of \"{bk.Title(m)}\" on {byom.LaptopName}");
+    return Results.Ok(RoomView(true));
+});
 app.MapPost("/api/room/start", (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a); room.StartMeeting(a); return Results.Ok(RoomView(true)); });
 // 4 Dec 2026: one switch for the room camera: on = "Presenter with camera" on the wall (and allowed for a laptop using
 // Room Connect); off = camera off the wall and not sent to the laptop. End meeting always switches it off.

@@ -340,6 +340,7 @@ function bookCard() {
         : `<div class="bkst free"><b>Free</b><span class="muted">${nx ? 'until ' + hm(nx.start) : 'for the rest of the day'}</span></div>${nx ? `<div class="muted">Next: <b style="color:var(--ink)">${esc(nx.title)}</b> at ${hm(nx.start)}</div>` : ''}`}
     ${earlyCheckIn(B) ? `<div class="ci"><span><b>${esc(B.next.title)}</b> starts at ${hm(B.next.start)}.</span><button class="big sm pri" data-bk="checkin">Check in</button></div>` : ''}
     ${B.checkInNeeded ? `<div class="ci"><span>Check in by <b>${hm(B.checkInBy)}</b> or the room is given back.</span><button class="big sm pri" data-bk="checkin">Check in</button></div>` : ''}
+    ${(c || nx && new Date(nx.start) - Date.now() < 15 * 60000) && (c || nx).join ? `<div class="ci"><span>${esc((c || nx).join)} meeting${R.byom && R.byom.laptop ? ` · opens on ${esc(R.byom.laptop.name || "the laptop")}` : ' · connect a laptop with Room Connect'}</span><button class="big sm pri" data-bk="join">Join</button></div>` : ''}
     <div class="row">${c && B.writable ? `<button class="big sm" data-bk="extend" data-n="15">+15 min</button><button class="big sm" data-bk="extend" data-n="30">+30 min</button>`
         : !c && B.canBook ? bookMins().map(x => `<button class="big sm${x.n === 30 ? ' pri' : ''}" data-bk="book" data-n="${x.n}"${x.ok ? '' : ' disabled'}>Book ${x.n} min</button>`).join('') : ''}</div>
     ${B.error ? `<div class="warnline">Calendar: ${esc(B.error)}</div>` : ''}
@@ -348,8 +349,8 @@ function bookCard() {
 function wireBooking(m) {
   m.querySelectorAll('[data-bk]').forEach(b => b.onclick = async () => {
     const k = b.dataset.bk, n = +b.dataset.n || 0;
-    const r = await act(() => api('POST', '/api/room/' + (k === 'book' ? 'book' : k === 'extend' ? 'extend' : k === 'end' ? 'release' : 'checkin'), n ? { minutes: n } : undefined),
-      k === 'book' ? `Booked for ${n} minutes` : k === 'extend' ? `Extended by ${n} minutes` : k === 'end' ? 'The room is free' : 'Checked in');
+    const r = await act(() => api('POST', '/api/room/' + (k === 'join' ? 'join' : k === 'book' ? 'book' : k === 'extend' ? 'extend' : k === 'end' ? 'release' : 'checkin'), n ? { minutes: n } : undefined),
+      k === 'join' ? 'Opening the meeting on the laptop' : k === 'book' ? `Booked for ${n} minutes` : k === 'extend' ? `Extended by ${n} minutes` : k === 'end' ? 'The room is free' : 'Checked in');
     if (r) { R = r; render(true); }
   });
 }

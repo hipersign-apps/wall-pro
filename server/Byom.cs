@@ -59,6 +59,16 @@ public class Byom : BackgroundService
     // 1.6e: with face recognition on, the room page sends a camera frame every 3 s while it holds the camera.
     object Config() => new { type = "config", cam = S.ByomCamera, mic = S.ByomMic, speaker = S.ByomSpeaker, faces = S.AiOn && (S.AiFaces || S.AiPresence || S.AiFraming || S.AiPtzTrack), framing = S.AiOn && S.AiFraming };
 
+    /// <summary>1.8 one-touch join: the booked meeting's link goes to the laptop connected with Room Connect, which opens
+    /// it in Teams, Zoom, Meet or Webex with the room's camera, microphone and speakers already chosen.</summary>
+    public async Task<string?> Join(string url, string title)
+    {
+        Room.Peer? lp; lock (_lock) lp = _laptop;
+        if (lp == null) return "Connect a laptop with Room Connect first, then press Join: the meeting opens on it with the room's camera, microphone and speakers.";
+        await lp.Post(new { type = "join", url, title });
+        return null;
+    }
+
     /// <summary>1.7: the part of the camera picture the laptop's call should show (null = all of it).</summary>
     public async Task SendFraming(double[]? crop)
     {

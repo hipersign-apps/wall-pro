@@ -8,7 +8,21 @@ using System.Text.Json.Nodes;
 namespace WallPro;
 
 /// <summary>0.9: one meeting on the room's calendar (times in UTC).</summary>
-public record Meeting(string Id, string Title, string Organizer, DateTime Start, DateTime End, bool Private, string? OrganizerEmail = null);
+public record Meeting(string Id, string Title, string Organizer, DateTime Start, DateTime End, bool Private, string? OrganizerEmail = null, string? JoinUrl = null)
+{
+    /// <summary>1.8: the Teams, Zoom, Meet or Webex link in a meeting's text (its location, description or body).</summary>
+    public static string? FindJoin(params string?[] texts)
+    {
+        foreach (var t in texts)
+        {
+            if (string.IsNullOrEmpty(t)) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"https://(teams\.microsoft\.com/(l/meetup-join|meet)/|teams\.live\.com/meet/|([a-z0-9-]+\.)?zoom\.us/(j|my|w)/|meet\.google\.com/[a-z]|([a-z0-9-]+\.)?webex\.com/(meet|join|[a-z0-9-]+/j\.php))[^\s""'<>\\]*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success) return System.Net.WebUtility.HtmlDecode(m.Value).TrimEnd('.', ',', ')', ';');
+        }
+        return null;
+    }
+    public string? Platform => JoinUrl == null ? null : JoinUrl.Contains("teams.") ? "Teams" : JoinUrl.Contains("zoom.us") ? "Zoom" : JoinUrl.Contains("meet.google") ? "Google Meet" : JoinUrl.Contains("webex") ? "Webex" : "Online meeting";
+}
 
 /// <summary>0.9: a booking kept by Wall Pro itself (calendar source "local").</summary>
 public class LocalBooking
@@ -251,7 +265,7 @@ public class Booking
         if (!On) return null;
         var now = DateTime.UtcNow;
         var cur = Current(now); var nx = Next(now);
-        object M(Meeting m) => new { id = full ? m.Id : null, title = Title(m), organizer = S.CalShowTitles && !m.Private ? m.Organizer : null, start = m.Start.ToString("o"), end = m.End.ToString("o"), checkedIn = CheckedIn(m.Id) };
+        object M(Meeting m) => new { id = full ? m.Id : null, title = Title(m), organizer = S.CalShowTitles && !m.Private ? m.Organizer : null, start = m.Start.ToString("o"), end = m.End.ToString("o"), checkedIn = CheckedIn(m.Id), join = m.Platform };
         var localToday = DateTime.Now.Date;
         return new
         {
@@ -305,7 +319,7 @@ public class Booking
     {
         if (string.IsNullOrWhiteSpace(S.CalMailbox)) throw new CalendarException("Fill in the room's mailbox address.");
         var list = new List<Meeting>();
-        string? url = $"/v1.0/users/{Uri.EscapeDataString(S.CalMailbox)}/calendarView?startDateTime={from:yyyy-MM-ddTHH:mm:ssZ}&endDateTime={to:yyyy-MM-ddTHH:mm:ssZ}&$top=100&$orderby=start/dateTime&$select=id,subject,organizer,start,end,sensitivity,isCancelled,showAs";
+        string? url = $"/v1.0/users/{Uri.EscapeDataString(S.CalMailbox)}/calendarView?startDateTime={from:yyyy-MM-ddTHH:mm:ssZ}&endDateTime={to:yyyy-MM-ddTHH:mm:ssZ}&$top=100&$orderby=start/dateTime&$select=id,subject,organizer,start,end,sensitivity,isCancelled,showAs,onlineMeeting,location,bodyPreview";
         for (int page = 0; url != null && page < 5; page++)
         {
             var j = await Ms(HttpMethod.Get, url, null);
@@ -314,7 +328,8 @@ public class Booking
                 if (e == null || ((bool?)e["isCancelled"] ?? false) || (string?)e["showAs"] == "free") continue;
                 DateTime T(JsonNode? n) => DateTime.SpecifyKind(DateTime.Parse((string)n!["dateTime"]!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal), DateTimeKind.Utc);
                 list.Add(new Meeting((string)e["id"]!, (string?)e["subject"] ?? "", (string?)e["organizer"]?["emailAddress"]?["name"] ?? "",
-                    T(e["start"]), T(e["end"]), (string?)e["sensitivity"] is "private" or "confidential", (string?)e["organizer"]?["emailAddress"]?["address"]));
+                    T(e["start"]), T(e["end"]), (string?)e["sensitivity"] is "private" or "confidential", (string?)e["organizer"]?["emailAddress"]?["address"],
+                    Meeting.FindJoin((string?)e["onlineMeeting"]?["joinUrl"], (string?)e["location"]?["displayName"], (string?)e["bodyPreview"])));
             }
             var next = (string?)j?["@odata.nextLink"];
             url = next == null ? null : next.StartsWith(Graph) ? next[Graph.Length..] : null;
@@ -375,7 +390,8 @@ public class Booking
             if (e["attendees"] is JsonArray att && att.Any(a => ((bool?)a?["self"] ?? false) && (string?)a?["responseStatus"] == "declined")) continue;
             DateTime T(JsonNode? n) => DateTimeOffset.Parse((string)n!["dateTime"]!, CultureInfo.InvariantCulture).UtcDateTime;
             list.Add(new Meeting((string)e["id"]!, (string?)e["summary"] ?? "", (string?)e["organizer"]?["displayName"] ?? (string?)e["organizer"]?["email"] ?? "",
-                T(e["start"]), T(e["end"]), (string?)e["visibility"] is "private" or "confidential", (string?)e["organizer"]?["email"]));
+                T(e["start"]), T(e["end"]), (string?)e["visibility"] is "private" or "confidential", (string?)e["organizer"]?["email"],
+                Meeting.FindJoin((string?)e["hangoutLink"], (string?)e["conferenceData"]?["entryPoints"]?[0]?["uri"], (string?)e["location"], (string?)e["description"])));
         }
         return list;
     }
@@ -432,18 +448,19 @@ public static class Ics
             else if (One(e, "DURATION") is string dur) de = ds + Duration(dur);
             else de = ds.AddHours(1);
             var len = de - ds; var uid = One(e, "UID") ?? Guid.NewGuid().ToString("N");
+            var join = Meeting.FindJoin(One(e, "X-MICROSOFT-SKYPETEAMSMEETINGURL"), One(e, "X-GOOGLE-CONFERENCE"), Unesc(One(e, "LOCATION") ?? ""), Unesc(One(e, "DESCRIPTION") ?? ""), One(e, "URL"));
             var title = Unesc(One(e, "SUMMARY") ?? "");
             var org = e.TryGetValue("ORGANIZER", out var o) ? Cn(o[0].p) ?? o[0].v.Replace("mailto:", "", StringComparison.OrdinalIgnoreCase) : "";
             var priv = (One(e, "CLASS") ?? "").ToUpperInvariant() is "PRIVATE" or "CONFIDENTIAL";
             if (e.ContainsKey("RECURRENCE-ID"))
             {
-                if (ds < to && de > from) outp.Add(new Meeting(uid + "@" + ds.ToString("yyyyMMddTHHmm"), title, org, ds, de, priv));
+                if (ds < to && de > from) outp.Add(new Meeting(uid + "@" + ds.ToString("yyyyMMddTHHmm"), title, org, ds, de, priv, null, join));
                 continue;
             }
             var ex = new HashSet<DateTime>((e.TryGetValue("EXDATE", out var xl) ? xl : new()).SelectMany(x => x.v.Split(',').Select(v => Time((x.p, v)).t)));
             foreach (var m in moved.Where(m => One(m, "UID") == uid)) ex.Add(Time(m["RECURRENCE-ID"][0]).t);
             foreach (var st in Occurrences(ds, One(e, "RRULE"), from - len, to))
-                if (!ex.Contains(st) && st < to && st + len > from) outp.Add(new Meeting(uid + "@" + st.ToString("yyyyMMddTHHmm"), title, org, st, st + len, priv));
+                if (!ex.Contains(st) && st < to && st + len > from) outp.Add(new Meeting(uid + "@" + st.ToString("yyyyMMddTHHmm"), title, org, st, st + len, priv, null, join));
         }
         return outp;
     }
