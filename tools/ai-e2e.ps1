@@ -107,6 +107,16 @@ try {
       Check (@($r.made).Count -ge 1) "action items sent to the ERP ($(@($r.made).Count))"
     } catch { $msg = $_.ErrorDetails.Message; Write-Host "  ERP: $msg"; Check ($msg -match 'no action items') "action items to the ERP: $msg" }
   }
+  # A meeting whose notes have action items (written here as the notes would be), to see them arrive in the ERP.
+  $mid = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') + '_0930'
+  $md = "$data\ai\meetings"
+  Set-Content "$md\$mid.jsonl" ('{"at":"' + (Get-Date).AddDays(-1).ToUniversalTime().ToString('o') + '","text":"Priya will send the budget to finance by Friday."}') -Encoding utf8
+  Set-Content "$md\$mid.notes.md" "# Budget review`n`n## Summary`nThe budget was reviewed.`n## Decisions`n- Keep the Q1 budget.`n## Action items`n- Priya: send the budget to finance by Friday.`n- Ravi: book the training room for next Monday.`n## Open questions`n- None" -Encoding utf8
+  Set-Content "$md\$mid.meta.json" '{"title":"Budget review","notes":"done"}' -Encoding utf8
+  $r = Invoke-RestMethod -Method Post "$base/api/ai/meetings/$mid/erp" -WebSession $s -TimeoutSec 300
+  $r.made | ForEach-Object { Write-Host "  ERP: $_" }
+  $got = Invoke-RestMethod "http://127.0.0.1:8098/made" -Headers @{ Authorization = 'token testkey:testsecret' }
+  Check (@($got).Count -ge 2 -and ($got | Where-Object { $_.description -match 'budget' })) "action items arrived in the ERP as ToDos ($(@($got).Count))"
   Stop-Process $erp -Force -ErrorAction SilentlyContinue
   $ans = Invoke-RestMethod -Method Post "$base/api/ai/ask" -ContentType 'application/json' -Body '{"question":"What did the speaker ask people to do for their country?"}' -WebSession $s -TimeoutSec 300
   Write-Host "  ask: $($ans.text) [$($ans.meetings -join '; ')]"
@@ -114,7 +124,7 @@ try {
   $sh = Invoke-RestMethod -Method Post "$base/api/ai/shift" -ContentType 'application/json' -Body '{"hours":2}' -WebSession $s -TimeoutSec 300
   Check ($sh.text -match '## Summary') 'a shift report is written from the log'
   Put @{ mcp = $true; mcpNotes = $true } | Out-Null
-  $key = (Invoke-RestMethod "$base/api/state" -WebSession $s).apiKey
+  $key = (Invoke-RestMethod "$base/api/state" -WebSession $s).settings.apiKey
   $hdr = @{ Authorization = "Bearer $key" }
   $tl = Invoke-RestMethod -Method Post "$base/mcp" -Headers $hdr -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
   Check (@($tl.result.tools).Count -ge 15) "the MCP server lists its tools ($(@($tl.result.tools).Count))"
