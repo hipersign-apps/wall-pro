@@ -80,9 +80,11 @@ jobs:
         run: |
           $out = "ai-runtime\speakers"; New-Item -ItemType Directory -Force $out | Out-Null
           $t = "$env:RUNNER_TEMP\sherpa.tar.bz2"
-          curl.exe -sSL -o $t "https://github.com/k2-fsa/sherpa-onnx/releases/download/$env:SHERPA_TAG/sherpa-onnx-$env:SHERPA_TAG-win-x64-shared-MT-Release-no-tts-lib.tar.bz2"
+          curl.exe -sSL --max-time 600 -o $t "https://github.com/k2-fsa/sherpa-onnx/releases/download/$env:SHERPA_TAG/sherpa-onnx-$env:SHERPA_TAG-win-x64-shared-MT-Release-no-tts-lib.tar.bz2"
           if ((Get-FileHash $t -Algorithm SHA256).Hash.ToLower() -ne $env:SHERPA_SHA256) { throw "sherpa-onnx download does not match its SHA-256" }
-          tar -xjf $t -C $env:RUNNER_TEMP
+          Write-Host "downloaded $((Get-Item $t).Length) bytes"
+          7z x $t "-o$env:RUNNER_TEMP" -y | Out-Null
+          7z x "$env:RUNNER_TEMP\sherpa-onnx-$env:SHERPA_TAG-win-x64-shared-MT-Release-no-tts-lib.tar" "-o$env:RUNNER_TEMP" -y | Out-Null
           Copy-Item "$env:RUNNER_TEMP\sherpa-onnx-$env:SHERPA_TAG-win-x64-shared-MT-Release-no-tts-lib\lib\*.dll" $out
           Remove-Item "$out\sherpa-onnx-cxx-api.dll"
           curl.exe -sSL -o "$out\speaker.onnx" "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
