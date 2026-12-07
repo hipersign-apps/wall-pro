@@ -1,0 +1,23 @@
+# 1.9 Hipersign RoomBook server with automatic HTTPS (Caddy gets and renews a Let's Encrypt certificate).
+#   1. Point a DNS name at this server (e.g. booking.customer.com), open ports 80 and 443.
+#   2. ROOMBOOK_HOST=booking.customer.com docker compose up -d
+#   3. Open https://booking.customer.com, sign in as admin / admin (a new password is required),
+#      add the licence key, the calendar accounts and the rooms; door panels use the same address.
+# On a LAN without a DNS name, skip Caddy and use http://<server-ip>:8080 directly (roombook service only).
+services:
+  roombook:
+    image: hipersign/roombook
+    build: { context: ../.., dockerfile: deploy/roombook-server/Dockerfile }
+    restart: unless-stopped
+    volumes: [ "roombook-data:/data" ]
+    ports: [ "8080:8080" ]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [ roombook ]
+    ports: [ "80:80", "443:443" ]
+    command: caddy reverse-proxy --from ${ROOMBOOK_HOST:?set ROOMBOOK_HOST to the server's DNS name} --to roombook:8080
+    volumes: [ "caddy-data:/data" ]
+volumes:
+  roombook-data:
+  caddy-data:

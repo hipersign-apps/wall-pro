@@ -43,6 +43,7 @@ public class Store
     public List<Recording> Recordings { get; private set; } = new();
     public List<Rollout> Rollouts { get; private set; } = new();
     public List<DisplayNode> Nodes { get; private set; } = new();
+    public List<Space> Spaces { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -126,6 +127,7 @@ public class Store
                 case "recording": Recordings.Add(JsonSerializer.Deserialize<Recording>(json, Json.Opts)!); break;
                 case "rollout": Rollouts.Add(JsonSerializer.Deserialize<Rollout>(json, Json.Opts)!); break;
                 case "node": Nodes.Add(JsonSerializer.Deserialize<DisplayNode>(json, Json.Opts)!); break;
+                case "space": Spaces.Add(JsonSerializer.Deserialize<Space>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -260,8 +262,10 @@ public class Store
     public void DeleteRollout(string id) { lock (_lock) { Rollouts.RemoveAll(x => x.Id == id); Del("rollout", id); } Done("fleet"); }
     public void SaveUsage(UsageDay u) { lock (_lock) { Upsert(Usage, u, x => x.Id); Put("usage", u.Id, u); } }
     public void SavePanel(Panel p) { lock (_lock) { Upsert(Panels, p, x => x.Id); Put("panel", p.Id, p); } Done("panels"); }
-    public void SaveBooking(LocalBooking b) { lock (_lock) { Upsert(Bookings, b, x => x.Id); Put("booking", b.Id, b); } Done("room"); }
-    public void DeleteBooking(string id) { lock (_lock) { Bookings.RemoveAll(x => x.Id == id); Del("booking", id); } Done("room"); }
+    public void SaveBooking(LocalBooking b) { lock (_lock) { Upsert(Bookings, b, x => x.Id); Put("booking", b.Id, b); } Done(b.Space == "" ? "room" : "spaces"); }
+    public void DeleteBooking(string id) { string sp; lock (_lock) { sp = Bookings.FirstOrDefault(x => x.Id == id)?.Space ?? ""; Bookings.RemoveAll(x => x.Id == id); Del("booking", id); } Done(sp == "" ? "room" : "spaces"); }
+    public void SaveSpace(Space s) { lock (_lock) { Upsert(Spaces, s, x => x.Id); Put("space", s.Id, s); } Done("spaces"); }
+    public void DeleteSpace(string id) { lock (_lock) { Spaces.RemoveAll(x => x.Id == id); Del("space", id); foreach (var b in Bookings.Where(b => b.Space == id).ToList()) { Bookings.Remove(b); Del("booking", b.Id); } } Done("spaces"); }
     public void DeletePanel(string id) { lock (_lock) { Panels.RemoveAll(x => x.Id == id); Del("panel", id); } Done("panels"); }
     public void DeleteAlarm(string id) { lock (_lock) { AlarmRules.RemoveAll(x => x.Id == id); Del("alarm", id); } Done("alarms"); }
     public void DeleteGroup(string id) { lock (_lock) { Groups.RemoveAll(x => x.Id == id); Del("group", id); } Done("users"); }

@@ -232,6 +232,37 @@ public class Panel
     public string? Ip { get; set; }
     /// <summary>0.9: "table" (full room control) or "door" (booking status outside the room).</summary>
     public string Mode { get; set; } = "table";
+    /// <summary>1.9: the bookable space a door panel belongs to; empty = this controller's own meeting room.</summary>
+    public string? Space { get; set; }
+    /// <summary>1.9: what the RoomBook Panel app reports about itself (app version, device, Android, LED driver).</summary>
+    public string? App { get; set; }
+    public string? Device { get; set; }
+    public string? Os { get; set; }
+    public string? Led { get; set; }
+    /// <summary>1.9: how the panel's LED bar is driven: "auto", "none", "sysfs:&lt;path pattern&gt;" or "intent:&lt;action&gt;".</summary>
+    public string LedDriver { get; set; } = "auto";
+}
+
+/// <summary>1.9 RoomBook: a bookable room without its own Wall Pro PC (or on another controller), shown on door panels.</summary>
+public class Space
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Site { get; set; } = "";
+    public string Floor { get; set; } = "";
+    public int Capacity { get; set; }
+    /// <summary>Equipment words shown as icons: screen, video, whiteboard, phone, projector, accessible.</summary>
+    public List<string> Equipment { get; set; } = new();
+    /// <summary>local, ms365, google, ics or none.</summary>
+    public string Source { get; set; } = "local";
+    public string Mailbox { get; set; } = "";
+    public string GoogleId { get; set; } = "";
+    /// <summary>Protected (Secrets) published calendar address.</summary>
+    public string? IcsUrl { get; set; }
+    public bool ShowTitles { get; set; } = true;
+    public bool AllowBook { get; set; } = true;
+    public int CheckInMin { get; set; }
+    public DateTime Created { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>1.0: one slide of the idle screen (signage) played on the room screen while nobody uses the room.</summary>
@@ -537,6 +568,15 @@ public class Settings
     public int CalCheckInMin { get; set; }
     public bool CalAutoStart { get; set; } = true;
     public bool CalAutoEnd { get; set; } = true;
+    /// <summary>1.9 RoomBook: calendar accounts shared by all bookable spaces (empty = use this room's calendar account).</summary>
+    public string BookMsTenant { get; set; } = "";
+    public string BookMsClient { get; set; } = "";
+    public string? BookMsSecret { get; set; }
+    public string? BookGoogleKey { get; set; }
+    public string BookGoogleUser { get; set; } = "";
+    /// <summary>1.9: logo and colour on door panels; minutes a door panel offers when booking now.</summary>
+    public string BookColor { get; set; } = "";
+    public List<int> BookLengths { get; set; } = new() { 15, 30, 60 };
     /// <summary>0.9 bring your own meeting: lend the room's camera, microphone and speakers to a laptop.</summary>
     /// <summary>1.6 meeting-room AI: off until an administrator switches it on (and the licence has the AI add-on).</summary>
     public bool AiOn { get; set; }

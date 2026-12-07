@@ -24,6 +24,7 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) face recognition model (2021dec) | Who was in the room | Apache 2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) .NET bindings (Microsoft.ML.OnnxRuntime.Managed 1.27.1) | Runs the face models with the ONNX Runtime from the AI pack | MIT |
 | jfk.wav (whisper.cpp sample, a 1961 speech) | "Test the AI" | Public domain |
+| [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.12, AndroidX Core, [OkHttp](https://square.github.io/okhttp/) 4.12 | RoomBook Panel Android app (1.9): the door page and its requests to the server | Apache 2.0 |
 | [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
 
 The source of GStreamer, including any version shipped with this installer, is available from

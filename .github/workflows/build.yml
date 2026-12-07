@@ -54,6 +54,8 @@ jobs:
           ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare.apk
           cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode.apk   # 1.5: display node player for Android boxes
+          cp roombook/build/outputs/apk/release/roombook-release.apk ../HipersignRoomBook.apk   # 1.9: RoomBook Panel (door displays, any Android 8+)
+          echo "{\"versionCode\":$BUILD_NUMBER,\"versionName\":\"1.9.$BUILD_NUMBER\"}" > ../HipersignRoomBook.json
           ABI_ALL=1 ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare-test.apk
           cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode-test.apk
@@ -64,9 +66,22 @@ jobs:
           path: |
             HipersignShare.apk
             HipersignDisplayNode.apk
+            HipersignRoomBook.apk
+            HipersignRoomBook.json
 
       - name: Build the control server for the test
         run: dotnet build server/WallPro.Server.csproj -c Release
+
+      - name: 1.9 RoomBook server test (bookable rooms, door panels, Microsoft 365 and ICS calendars in a stand-in)
+        id: rbserver
+        continue-on-error: true
+        run: |
+          python3 tools/calendar-mock.py --port 8098 > e2e-calmock.log 2>&1 &
+          mkdir -p /tmp/rb-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/rb-data WALLPRO_MSLOGIN_URL=http://127.0.0.1:8098/ms WALLPRO_GRAPH_URL=http://127.0.0.1:8098/graph ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8090 > $GITHUB_WORKSPACE/e2e-rbserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8090/door >/dev/null && break; sleep 1; done
+          python3 tools/roombook-test.py --base http://127.0.0.1:8090 --mock http://127.0.0.1:8098
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8090" || true
 
       - name: Enable KVM for the emulator (and make disk room for it)
         run: |
@@ -110,6 +125,20 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: python3 tools/android-node-e2e.py HipersignDisplayNode-test.apk
 
+      - name: End-to-end test of RoomBook Panel in the emulator (1.9 door display)
+        id: e2eroombook
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 2048M
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/android-roombook-e2e.py HipersignRoomBook.apk
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -120,10 +149,10 @@ jobs:
             e2e-server.log
           if-no-files-found: ignore
 
-      - name: Mark the Android build failed when the display node test failed (the APKs above are kept)
-        if: always() && steps.e2enode.outcome == 'failure'
+      - name: Mark the Android build failed when the display node or RoomBook tests failed (the APKs above are kept)
+        if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure')
         run: |
-          echo "::error::Android display node test failed (see the step above and the android-e2e pictures)"
+          echo "::error::display node: ${{ steps.e2enode.outcome }}, RoomBook server: ${{ steps.rbserver.outcome }}, RoomBook Panel: ${{ steps.e2eroombook.outcome }} (see the steps above and the android-e2e pictures)"
           exit 1
 
   windows:
@@ -278,6 +307,7 @@ jobs:
           if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
           New-Item -ItemType Directory -Force dist/android | Out-Null
           if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }
+          if (Test-Path HipersignShare-apk/HipersignRoomBook.apk) { Copy-Item HipersignShare-apk/HipersignRoomBook.apk, HipersignShare-apk/HipersignRoomBook.json dist/android/ } else { Write-Host "::warning::RoomBook Panel app not built" }
           if (Test-Path HipersignShare-apk/HipersignDisplayNode.apk) { New-Item -ItemType Directory -Force dist/node | Out-Null; Copy-Item HipersignShare-apk/HipersignDisplayNode.apk dist/node/ } else { Write-Host "::warning::Android display node app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse

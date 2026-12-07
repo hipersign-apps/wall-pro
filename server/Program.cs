@@ -107,6 +107,8 @@ builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
 if (!recovery) builder.Services.AddHostedService<BookingTicker>();
+builder.Services.AddSingleton<Spaces>();
+if (!recovery) builder.Services.AddHostedService<SpacesTicker>();
 builder.Services.AddSingleton<Byom>();
 builder.Services.AddSingleton<Ink>();
 builder.Services.AddSingleton<Signage>();
@@ -261,6 +263,19 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+// 1.9: a RoomBook door panel of another room only reaches its own door calls, nothing else on this server.
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path.Value ?? "";
+    if ((p.StartsWith("/api/") || p.StartsWith("/ws")) && !p.StartsWith("/api/door") && p is not ("/api/panel/pin" or "/api/panel/me")
+        && ctx.Request.Headers.ContainsKey("X-Panel-Key") && auth.Resolve(ctx) is { IsPanel: true, Role: "Door panel" })
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "A door panel can only show and book its own room." });
+        return;
+    }
+    await next();
+});
 // How long the server itself took for an API call (diagnostics: tells a slow server from a slow network or client).
 app.Use(async (ctx, next) =>
 {
@@ -371,7 +386,9 @@ object StateFor(Actor a)
     engine = EngineView(),
     server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
         // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
-        lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList(), centralOn = store.Settings.CentralOn }
+        lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList(), centralOn = store.Settings.CentralOn,
+        // 1.9: "booking" = a RoomBook server only (Linux, on-premise or in Hipersign's cloud): no wall, no meeting room PC.
+        role = Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking" ? "booking" : "controller" }
     };
 }
 object LockedView(Source s) => new { s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.State, s.Fmt, locked = true, s.Items, Addr = "" };
@@ -2028,14 +2045,17 @@ app.MapPost("/panel/pair", (HttpContext c, Panels panels) =>
 });
 app.MapGet("/panel/pair/{id}", (HttpContext c, string id, Panels panels) => { c.Response.Headers.CacheControl = "no-store"; return panels.Poll(id) is object o ? Results.Ok(o) : Results.NotFound(); });
 app.MapGet("/api/panels", (HttpContext c) => Who(c) is { Level: >= 2 }
-    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
+    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, p.Space, p.App, p.Device, p.Os, p.Led, p.LedDriver, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
     : Deny(Who(c)));
 app.MapPost("/api/panels", (HttpContext c, JsonElement b, Panels panels) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var name = Clean(Str(b, "name"), 60); if (name.Length == 0) name = "Touch panel " + (store.Panels.Count + 1);
     var p = panels.Approve(Str(b, "code") ?? "", name, a);
-    if (p != null && Str(b, "mode") == "door") { p.Mode = "door"; store.SavePanel(p); }
+    // 1.9: a door panel may belong to a bookable space instead of this controller's room.
+    var space = Str(b, "space") is { Length: > 0 } spid && store.Spaces.Any(x => x.Id == spid) ? spid : null;
+    if (Str(b, "space") is { Length: > 0 } && space == null) return Bad("That room no longer exists.");
+    if (p != null && (Str(b, "mode") == "door" || space != null)) { p.Mode = "door"; p.Space = space; store.SavePanel(p); }
     return p == null ? Bad("No panel is showing that code. Open /panel on the tablet and type the six digits it shows.") : Results.Ok(new { p.Id, p.Name });
 });
 app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
@@ -2044,6 +2064,13 @@ app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
     var p = store.Panels.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     var name = Clean(Str(b, "name"), 60); if (name.Length == 0) return Bad("Name the panel.");
     p.Name = name; if (Str(b, "mode") is "door" or "table") p.Mode = Str(b, "mode")!;
+    if (b.TryGetProperty("space", out var spv))
+    {
+        var sid = spv.ValueKind == JsonValueKind.String ? spv.GetString() : null;
+        if (!string.IsNullOrEmpty(sid) && store.Spaces.All(x => x.Id != sid)) return Bad("That room no longer exists.");
+        p.Space = string.IsNullOrEmpty(sid) ? null : sid; if (p.Space != null) p.Mode = "door";
+    }
+    if (Str(b, "ledDriver") is string ld) p.LedDriver = ld == "auto" || ld == "none" || ld.StartsWith("sysfs:") || ld.StartsWith("intent:") ? Clean(ld, 200) : "auto";
     store.SavePanel(p); return Results.Ok();
 });
 app.MapDelete("/api/panels/{id}", (HttpContext c, string id) =>
@@ -2112,8 +2139,178 @@ async Task<IResult> Cal(HttpContext c, Func<Actor, Task> f)
 int Mins(JsonElement b, int d) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty("minutes", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : d;
 app.MapPost("/api/room/book", (HttpContext c, JsonElement b, Booking bk) => Cal(c, a => bk.BookNow(Mins(b, 30), Str(b, "title"), a)));
 app.MapPost("/api/room/extend", (HttpContext c, JsonElement b, Booking bk) => Cal(c, a => bk.Extend(Mins(b, 15), a)));
-app.MapPost("/api/room/checkin", (HttpContext c, Booking bk) => Cal(c, a => { bk.CheckIn(a); return Task.CompletedTask; }));
+app.MapPost("/api/room/checkin", (HttpContext c, Booking bk) => Cal(c, a => bk.CheckInFresh(a)));
 app.MapPost("/api/room/release", (HttpContext c, Booking bk) => Cal(c, a => bk.EndEarly(a)));
+
+// ---------- 1.9 RoomBook: bookable spaces and their door panels ----------
+var roombookApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignRoomBook.apk"));
+string CleanEquip(string e) => e is "screen" or "video" or "whiteboard" or "phone" or "projector" or "accessible" or "ac" ? e : "";
+object BookAccounts() { var s = store.Settings; return new { msTenant = s.BookMsTenant, msClient = s.BookMsClient, msSecretSet = !string.IsNullOrEmpty(s.BookMsSecret),
+    googleKeySet = !string.IsNullOrEmpty(s.BookGoogleKey), googleUser = s.BookGoogleUser,
+    roomMs = !string.IsNullOrEmpty(s.CalMsClient), roomGoogle = !string.IsNullOrEmpty(s.CalGoogleKey), color = s.BookColor, lengths = s.BookLengths }; }
+app.MapGet("/api/spaces", (HttpContext c, Spaces spaces, Licence lic) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var d = lic.Doors();
+    return Results.Ok(new { spaces = spaces.List(true), accounts = a.Level >= 3 ? BookAccounts() : null,
+        licence = new { ok = d.Ok, allowed = d.Allowed == int.MaxValue ? -1 : d.Allowed, message = d.Message, used = store.Panels.Count(p => !string.IsNullOrEmpty(p.Space)) },
+        app = RoomBookApp() });
+});
+IResult? ReadSpace(JsonElement b, Space sp)
+{
+    bool Bo(string n, bool d) => b.TryGetProperty(n, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : d;
+    if (Str(b, "name") is string n) sp.Name = Clean(n, 60);
+    if (sp.Name.Length == 0) return Bad("Name the room.");
+    if (store.Spaces.Any(x => x.Id != sp.Id && string.Equals(x.Name, sp.Name, StringComparison.OrdinalIgnoreCase) && x.Site == (Str(b, "site") ?? sp.Site))) return Bad("Another room on this site has that name.");
+    if (Str(b, "site") is string si) sp.Site = Clean(si, 60);
+    if (Str(b, "floor") is string fl) sp.Floor = Clean(fl, 30);
+    if (b.TryGetProperty("capacity", out var cp) && cp.ValueKind == JsonValueKind.Number) sp.Capacity = Math.Clamp(cp.GetInt32(), 0, 2000);
+    if (b.TryGetProperty("equipment", out var eq) && eq.ValueKind == JsonValueKind.Array)
+        sp.Equipment = eq.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => CleanEquip(x.GetString()!)).Where(x => x.Length > 0).Distinct().ToList();
+    if (Str(b, "source") is string src) sp.Source = src is "none" or "local" or "ms365" or "google" or "ics" ? src : "local";
+    if (Str(b, "mailbox") is string mb) sp.Mailbox = Clean(mb, 200);
+    if (Str(b, "googleId") is string gi) sp.GoogleId = Clean(gi, 300);
+    if (Str(b, "ics") is string ics && ics.Length > 0) sp.IcsUrl = Secrets.Protect(ics.Trim());
+    if (sp.Source == "ms365" && !sp.Mailbox.Contains('@')) return Bad("Type the room's Microsoft 365 mailbox address (room@company.com).");
+    if (sp.Source == "google" && sp.GoogleId.Length == 0) return Bad("Type the room's Google calendar ID.");
+    if (sp.Source == "ics" && string.IsNullOrEmpty(sp.IcsUrl)) return Bad("Paste the room's published calendar (ICS) address.");
+    sp.ShowTitles = Bo("showTitles", sp.ShowTitles); sp.AllowBook = Bo("allowBook", sp.AllowBook);
+    if (b.TryGetProperty("checkInMin", out var cm) && cm.ValueKind == JsonValueKind.Number) sp.CheckInMin = Math.Clamp(cm.GetInt32(), 0, 60);
+    return null;
+}
+app.MapPost("/api/spaces", async (HttpContext c, JsonElement b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (store.Spaces.Count >= 2000) return Bad("At most 2000 rooms per server.");
+    var sp = new Space { Id = Store.NewId("sp") };
+    if (ReadSpace(b, sp) is IResult err) return err;
+    store.SaveSpace(sp); store.Log(a, "Booking", $"Added bookable room {sp.Name}");
+    if (spaces.Of(sp.Id) is Booking bk) await bk.Refresh();
+    return Results.Ok(spaces.Card(sp, true));
+});
+app.MapPut("/api/spaces/{id}", async (HttpContext c, string id, JsonElement b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var sp = store.Spaces.FirstOrDefault(x => x.Id == id); if (sp == null) return Results.NotFound();
+    var copy = JsonSerializer.Deserialize<Space>(JsonSerializer.Serialize(sp, Json.Opts), Json.Opts)!;
+    if (ReadSpace(b, copy) is IResult err) return err;
+    store.SaveSpace(copy); spaces.Reset(id); store.Log(a, "Booking", $"Changed bookable room {copy.Name}");
+    if (spaces.Of(id) is Booking bk) await bk.Refresh();
+    return Results.Ok(spaces.Card(copy, true));
+});
+app.MapDelete("/api/spaces/{id}", (HttpContext c, string id, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var sp = store.Spaces.FirstOrDefault(x => x.Id == id); if (sp == null) return Results.NotFound();
+    foreach (var p in store.Panels.Where(p => p.Space == id).ToList()) store.DeletePanel(p.Id);
+    store.DeleteSpace(id); spaces.Forget(id); store.Log(a, "Booking", $"Removed bookable room {sp.Name} and its door panels");
+    return Results.Ok();
+});
+app.MapPost("/api/spaces/{id}/test", async (HttpContext c, string id, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var bk = spaces.Of(id); if (bk == null) return Results.NotFound();
+    await bk.Refresh();
+    return Results.Ok(new { ok = bk.Error == null, error = bk.Error, count = bk.Meetings.Count });
+});
+app.MapPut("/api/spaces-accounts", (HttpContext c, JsonElement b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings;
+    if (Str(b, "msTenant") is string t) s.BookMsTenant = Clean(t, 100);
+    if (Str(b, "msClient") is string ci) s.BookMsClient = Clean(ci, 100);
+    if (Str(b, "msSecret") is string se && se.Length > 0) s.BookMsSecret = Secrets.Protect(se.Trim());
+    if (Str(b, "googleKey") is string gk && gk.Length > 0)
+    {
+        try { var k = JsonDocument.Parse(gk).RootElement; if (!k.TryGetProperty("private_key", out _) || !k.TryGetProperty("client_email", out _)) return Bad("That is not a service account key: it has no private_key or client_email."); }
+        catch { return Bad("Paste the whole service account key file (JSON)."); }
+        s.BookGoogleKey = Secrets.Protect(gk.Trim());
+    }
+    if (Str(b, "googleUser") is string gu) s.BookGoogleUser = Clean(gu, 200);
+    if (b.TryGetProperty("clearMs", out var cms) && cms.ValueKind == JsonValueKind.True) { s.BookMsTenant = s.BookMsClient = ""; s.BookMsSecret = null; }
+    if (b.TryGetProperty("clearGoogle", out var cg) && cg.ValueKind == JsonValueKind.True) { s.BookGoogleKey = null; s.BookGoogleUser = ""; }
+    if (Str(b, "color") is string col) s.BookColor = System.Text.RegularExpressions.Regex.IsMatch(col, "^#[0-9a-fA-F]{6}$") ? col : "";
+    if (b.TryGetProperty("lengths", out var ls) && ls.ValueKind == JsonValueKind.Array)
+    {
+        var l = ls.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => Math.Clamp(x.GetInt32(), 5, 240)).Distinct().OrderBy(x => x).Take(4).ToList();
+        if (l.Count > 0) s.BookLengths = l;
+    }
+    store.SaveSettings(s); spaces.ResetAll(); store.Log(a, "Booking", "Changed RoomBook calendar accounts and door panel options");
+    return Results.Ok(BookAccounts());
+});
+
+// The RoomBook Panel Android app ({app}\android\HipersignRoomBook.apk), with its version beside it for the app's own updates.
+object RoomBookApp()
+{
+    int code = 0; string? name = null;
+    try { var j = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(roombookApk, ".json"))).RootElement; code = j.GetProperty("versionCode").GetInt32(); name = j.GetProperty("versionName").GetString(); } catch { }
+    return new { available = File.Exists(roombookApk), versionCode = code, versionName = name, size = File.Exists(roombookApk) ? new FileInfo(roombookApk).Length : 0 };
+}
+app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignRoomBook.apk") : Results.NotFound("RoomBook Panel is not installed with this server."));
+app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
+app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "door.html"), "text/html"); });
+
+// Door panels: everything goes through the panel's own key (X-Panel-Key) and acts on its own room only.
+(Panel? p, Booking? bk) DoorOf(HttpContext c, Spaces spaces)
+{
+    var a = Who(c); if (a is not { IsPanel: true }) return (null, null);
+    var p = store.Panels.FirstOrDefault(x => "panel:" + x.Id == a.Id); if (p == null) return (null, null);
+    return (p, spaces.Of(p.Space));
+}
+object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
+{
+    var sp = string.IsNullOrEmpty(p.Space) ? null : store.Spaces.FirstOrDefault(x => x.Id == p.Space);
+    bool licensed = true; string? mark = null;
+    if (sp != null)
+    {
+        var d = lic.Doors();
+        var mine = store.Panels.Where(x => !string.IsNullOrEmpty(x.Space)).OrderBy(x => x.Created).ToList().FindIndex(x => x.Id == p.Id);
+        licensed = d.Ok && mine < d.Allowed;
+        if (!licensed) mark = "Unlicensed · Hipersign RoomBook";
+    }
+    var now = DateTime.UtcNow;
+    var free = bk.Current(now) == null ? (bk.Next(now)?.Start - now)?.TotalMinutes ?? 24 * 60 : 0;
+    var b = brand.Active;
+    return new
+    {
+        panel = new { p.Id, p.Name, ledDriver = p.LedDriver },
+        room = sp == null ? new { name = store.Settings.RoomName is { Length: > 0 } rn ? rn : "Meeting room", site = "", floor = "", capacity = 0, equipment = new List<string>() }
+                          : new { name = sp.Name, site = sp.Site, floor = sp.Floor, capacity = sp.Capacity, equipment = sp.Equipment },
+        state = Spaces.State(bk), booking = bk.View(false),
+        lengths = store.Settings.BookLengths.Where(m => m <= free).ToList(),
+        brand = new { product = b?.Product ?? "Hipersign RoomBook", accent = store.Settings.BookColor is { Length: > 0 } bc ? bc : b?.Accent, logo = b != null && brand.Logo != null },
+        lang = store.Settings.Lang, licensed, mark,
+        serverTime = now.ToString("o"), tzMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes,
+        app = RoomBookApp()
+    };
+}
+app.MapGet("/api/door", (HttpContext c, Spaces spaces, Licence lic, Brand brand) =>
+{
+    c.Response.Headers.CacheControl = "no-store";
+    var (p, bk) = DoorOf(c, spaces); if (p == null) return Results.Unauthorized();
+    if (bk == null) return Results.Ok(new { removed = true });
+    if (p.LastSeen == null || DateTime.UtcNow - p.LastSeen > TimeSpan.FromSeconds(60)) { p.LastSeen = DateTime.UtcNow; store.SavePanel(p); }
+    return Results.Ok(DoorState(p, bk, lic, brand));
+});
+app.MapPost("/api/door/hello", (HttpContext c, JsonElement b, Spaces spaces) =>
+{
+    var (p, _) = DoorOf(c, spaces); if (p == null) return Results.Unauthorized();
+    p.App = Clean(Str(b, "app"), 40); p.Device = Clean(Str(b, "device"), 80); p.Os = Clean(Str(b, "os"), 40); p.Led = Clean(Str(b, "led"), 60);
+    p.LastSeen = DateTime.UtcNow; p.Ip = c.Connection.RemoteIpAddress?.MapToIPv4().ToString(); store.SavePanel(p);
+    return Results.Ok(new { ledDriver = p.LedDriver });
+});
+async Task<IResult> Door(HttpContext c, Spaces spaces, Licence lic, Brand brand, Func<Booking, Actor, Task> f)
+{
+    var (p, bk) = DoorOf(c, spaces); if (p == null) return Results.Unauthorized();
+    if (bk == null) return Bad("This door panel's room was removed.");
+    try { await f(bk, Who(c)!); return Results.Ok(DoorState(p, bk, lic, brand)); }
+    catch (CalendarException e) { return Bad(e.Message); }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return Bad("The calendar service cannot be reached: " + e.Message); }
+}
+app.MapPost("/api/door/book", (HttpContext c, JsonElement b, Spaces s, Licence l, Brand br) => Door(c, s, l, br, (bk, a) => bk.BookNow(Mins(b, 30), Str(b, "title"), a)));
+app.MapPost("/api/door/extend", (HttpContext c, JsonElement b, Spaces s, Licence l, Brand br) => Door(c, s, l, br, (bk, a) => bk.Extend(Mins(b, 15), a)));
+app.MapPost("/api/door/checkin", (HttpContext c, Spaces s, Licence l, Brand br) => Door(c, s, l, br, (bk, a) => bk.CheckInFresh(a)));
+app.MapPost("/api/door/end", (HttpContext c, Spaces s, Licence l, Brand br) => Door(c, s, l, br, (bk, a) => bk.EndEarly(a)));
 List<RoomButton>? ParseButtons(JsonElement arr, out string? err)
 {
     err = null; var list = new List<RoomButton>();

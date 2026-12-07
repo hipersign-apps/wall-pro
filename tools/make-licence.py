@@ -38,6 +38,7 @@ def make(a):
             "issued": datetime.date.today().isoformat()}
     if a.brand: body["brand"] = a.brand
     if a.ai: body["ai"] = a.ai
+    if a.doors: body["doors"] = a.doors
     data = json.dumps(body, separators=(",", ":")).encode()
     r, s = decode_dss_signature(priv.sign(data, ec.ECDSA(hashes.SHA256())))
     sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")   # IEEE P1363, as .NET expects
@@ -62,6 +63,7 @@ ap.add_argument("--brand", help="white-label partner id (its branding package is
 ap.add_argument("--displays", type=int, default=0, help="most displays allowed (0 = any)")
 ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent)")
 ap.add_argument("--ai", help="last day of the yearly meeting-room AI add-on, yyyy-mm-dd")
+ap.add_argument("--doors", type=int, default=0, help="RoomBook door panels for other rooms (1.9)")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")
 a = ap.parse_args()
 if a.check: check(a.check)

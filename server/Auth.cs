@@ -261,6 +261,10 @@ public class Auth
             if (p == null) return null;
             if (p.LastSeen == null || DateTime.UtcNow - p.LastSeen > TimeSpan.FromMinutes(5))
             { p.LastSeen = DateTime.UtcNow; p.Ip = ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString(); _store.SavePanel(p); }
+            // 1.9: a RoomBook door panel of another room may only use its own room's booking (view level: no walls, sources or room control).
+            if (!string.IsNullOrEmpty(p.Space))
+                return new Actor("panel:" + p.Id, "Door panel " + p.Name, "Door panel")
+                { Srcs = new HashSet<string>(), Lays = new HashSet<string>(), WallIds = new HashSet<string>(), IsPanel = true };
             var cam = _store.Settings.RoomCamera;
             return new Actor("panel:" + p.Id, "Touch panel " + p.Name, Roles.Operator)
             {

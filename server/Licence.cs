@@ -25,7 +25,7 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -81,6 +81,17 @@ public class Licence
             : new AiInfo(false, "expired", $"The AI add-on ended on {until:d MMM yyyy}. Ask Hipersign to renew it; the rest of Wall Pro keeps working.", key.Ai, 0);
     }
 
+    /// <summary>1.9 RoomBook: door panels for spaces are licensed by number ("doors" in the key). A room's own door panel is free.
+    /// During the trial any number may be used; past the number (or without a valid key) the extra panels show a small mark.</summary>
+    public (bool Ok, int Allowed, string Message) Doors()
+    {
+        var st = Current();
+        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
+        if (key == null) return st.State == "trial" ? (true, int.MaxValue, $"RoomBook trial: any number of door panels for {st.DaysLeft} more days.") : (false, 0, "Door panels for other rooms need RoomBook on this server's licence. Ask Hipersign.");
+        if (st.State is "wrong-machine" or "expired") return (false, 0, "RoomBook needs a valid licence for this server.");
+        return key.Doors > 0 ? (true, key.Doors, $"RoomBook for {key.Doors} door panel{(key.Doors == 1 ? "" : "s")}.") : (false, 0, "This licence has no RoomBook door panels. Ask Hipersign to add them.");
+    }
+
     readonly Store _store;
     static string? _machine;
 
@@ -133,7 +144,8 @@ public class Licence
                 S("expires") is { Length: > 0 } ex ? ex : null, S("machine") is { Length: > 0 } m ? m : "*", S("issued") is { Length: > 0 } iss ? iss : null,
                 S("tier") == "standard" ? "standard" : "pro",   // keys made before 1.4 have no tier: they keep everything
                 r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null,
-                S("ai") is { Length: > 0 } ai ? ai : null);
+                S("ai") is { Length: > 0 } ai ? ai : null,
+                r.TryGetProperty("doors", out var dr) && dr.ValueKind == JsonValueKind.Number ? dr.GetInt32() : 0);
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }

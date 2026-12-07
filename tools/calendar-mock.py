@@ -18,6 +18,7 @@ ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8098
 UTC = dt.timezone.utc
 MAILBOX, GCAL = "boardroom@contoso.com", "boardroom@group.calendar.google.com"
 events = {}   # id -> dict(subject, start, end, organizer, email, private, cancelled, declined)
+others = {}   # 1.9 RoomBook: more room mailboxes (any name@contoso.com except nobody@), each its own calendar, empty at first
 calls = []
 
 def now(): return dt.datetime.now(UTC).replace(second=0, microsecond=0)
@@ -53,13 +54,14 @@ class H(BaseHTTPRequestHandler):
         return True
     def route(self, method):
         u = urlparse(self.path); p = unquote(u.path); q = parse_qs(u.query); calls.append(f"{method} {p}")
-        if p == "/state": return self.send(200, {k: {**v, "start": v["start"].isoformat(), "end": v["end"].isoformat()} for k, v in events.items()} | {"_calls": calls[-30:]})
-        if p == "/reset": seed(); return self.send(200, {"ok": True})
-        if p == "/add":   # /add?subject=X&from=<minutes from now>&to=<minutes>
+        if p == "/state": return self.send(200, {k: {**v, "start": v["start"].isoformat(), "end": v["end"].isoformat()} for k, v in events.items()} | {"_calls": calls[-30:], "_others": {mb: {k: {**v, "start": v["start"].isoformat(), "end": v["end"].isoformat()} for k, v in e.items()} for mb, e in others.items()}})
+        if p == "/reset": seed(); others.clear(); return self.send(200, {"ok": True})
+        if p == "/add":   # /add?subject=X&from=<minutes from now>&to=<minutes>[&mailbox=room@contoso.com]
             i = uuid.uuid4().hex[:12]; n = now()
-            events[i] = dict(subject=q["subject"][0], start=n + dt.timedelta(minutes=float(q["from"][0])), end=n + dt.timedelta(minutes=float(q["to"][0])), organizer="Test", email="test@contoso.com", private=False, cancelled=False, declined=False)
+            mb = q.get("mailbox", [MAILBOX])[0].lower()
+            (events if mb == MAILBOX else others.setdefault(mb, {}))[i] = dict(subject=q["subject"][0], start=n + dt.timedelta(minutes=float(q["from"][0])), end=n + dt.timedelta(minutes=float(q["to"][0])), organizer="Test", email="test@contoso.com", private=False, cancelled=False, declined=False)
             return self.send(200, {"id": i})
-        if p == "/clear": events.clear(); return self.send(200, {"ok": True})
+        if p == "/clear": events.clear(); others.clear(); return self.send(200, {"ok": True})
         # ---- Microsoft identity platform + Graph ----
         if re.fullmatch(r"/ms/[^/]+/oauth2/v2.0/token", p) and method == "POST":
             b = self.body()
@@ -68,26 +70,28 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/graph/v1.0/users/([^/]+)/(calendarView|events)(?:/([^/]+))?(?:/(decline))?", p)
         if m:
             if not self.auth("ms-token"): return
-            if m.group(1).lower() != MAILBOX: return self.send(404, {"error": {"code": "ErrorInvalidUser", "message": "The requested user is invalid."}})
+            mbx = m.group(1).lower()
+            if mbx != MAILBOX and (not mbx.endswith("@contoso.com") or mbx.startswith("nobody@")): return self.send(404, {"error": {"code": "ErrorInvalidUser", "message": "The requested user is invalid."}})
+            ev = events if mbx == MAILBOX else others.setdefault(mbx, {})
             if m.group(2) == "calendarView":
                 a, b = parse_t(q["startDateTime"][0]), parse_t(q["endDateTime"][0])
                 val = [dict(id=i, subject=e["subject"], isCancelled=False, showAs="busy", sensitivity="private" if e["private"] else "normal",
                             organizer={"emailAddress": {"name": e["organizer"], "address": e["email"]}},
                             start={"dateTime": iso(e["start"]), "timeZone": "UTC"}, end={"dateTime": iso(e["end"]), "timeZone": "UTC"})
-                       for i, e in sorted(events.items(), key=lambda x: x[1]["start"]) if not e["cancelled"] and not e["declined"] and e["end"] > a and e["start"] < b]
+                       for i, e in sorted(ev.items(), key=lambda x: x[1]["start"]) if not e["cancelled"] and not e["declined"] and e["end"] > a and e["start"] < b]
                 return self.send(200, {"value": val})
             eid = m.group(3)
             if method == "POST" and not eid:
                 b = self.body(); i = uuid.uuid4().hex[:12]
-                events[i] = dict(subject=b["subject"], start=parse_t(b["start"]["dateTime"]), end=parse_t(b["end"]["dateTime"]), organizer="Boardroom", email=MAILBOX, private=False, cancelled=False, declined=False)
+                ev[i] = dict(subject=b["subject"], start=parse_t(b["start"]["dateTime"]), end=parse_t(b["end"]["dateTime"]), organizer="Boardroom", email=mbx, private=False, cancelled=False, declined=False)
                 return self.send(201, {"id": i})
-            if eid not in events: return self.send(404, {"error": {"code": "ErrorItemNotFound", "message": "The specified object was not found in the store."}})
+            if eid not in ev: return self.send(404, {"error": {"code": "ErrorItemNotFound", "message": "The specified object was not found in the store."}})
             if method == "PATCH":
                 b = self.body()
-                if "end" in b: events[eid]["end"] = parse_t(b["end"]["dateTime"])
+                if "end" in b: ev[eid]["end"] = parse_t(b["end"]["dateTime"])
                 return self.send(200, {"id": eid})
-            if method == "DELETE": events[eid]["cancelled"] = True; return self.send(204)
-            if method == "POST" and m.group(4): events[eid]["declined"] = True; return self.send(202)
+            if method == "DELETE": ev[eid]["cancelled"] = True; return self.send(204)
+            if method == "POST" and m.group(4): ev[eid]["declined"] = True; return self.send(202)
         # ---- Google ----
         if p == "/google/token" and method == "POST":
             b = self.body()

@@ -74,6 +74,9 @@ Source: "..\dist\manifest.sig"; DestDir: "{app}"; Flags: ignoreversion skipifsou
 #ifdef WithShareApp
 Source: "..\dist\android\HipersignShare.apk"; DestDir: "{app}\android"; Flags: ignoreversion
 #endif
+; 1.9: RoomBook Panel, served to door panels at /app/roombook-panel.apk (its version beside it for the app's own updates).
+Source: "..\dist\android\HipersignRoomBook.apk"; DestDir: "{app}\android"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\android\HipersignRoomBook.json"; DestDir: "{app}\android"; Flags: ignoreversion skipifsourcedoesntexist
 #ifdef WithRoomConnect
 ; 0.9: laptops download Hipersign Room Connect from the room itself (/app/room-connect.exe, linked from /connect).
 Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\connect"; Flags: ignoreversion

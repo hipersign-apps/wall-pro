@@ -29,12 +29,15 @@ const ICON = {
   recordings: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   routing: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
   sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>',
-  camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5 22 7v10l-6-3.5"/>'
+  camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5 22 7v10l-6-3.5"/>',
+  booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['booking', 'Room booking', 2], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 1.0: the Sites page exists only on a central console.
-const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn));
+const BOOKING_ONLY = ['booking', 'users', 'logs', 'system', 'api'];
+const bookingRole = () => D && D.server && D.server.role === 'booking';
+const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && (!bookingRole() || BOOKING_ONLY.includes(n[0]));
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -162,7 +165,7 @@ async function start() {
   if (!U.active || !lay(U.active)) U.active = D.onWall;
   if (U.live) U.active = D.onWall;
   connectWs();
-  go(location.hash.slice(1) || 'wall');
+  go(location.hash.slice(1) || (bookingRole() ? 'booking' : 'wall'));
 }
 async function reload(what) {
   // 4 Dec 2026: never swap the data under a window being moved or resized (the drag kept changing the old copy, so
@@ -198,6 +201,7 @@ function connectWs() {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
+    if (m.type === 'changed' && (m.what === 'spaces' || m.what === 'panels') && U.page === 'booking') { rbSoon(); return; }
     // 1.5: display nodes report often: only the Display nodes list refreshes, never the whole page.
     if (m.type === 'changed' && (m.what === 'nodes' || m.what === 'nodeview')) { if ($('#nodeBox')) loadNodes(); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
@@ -220,7 +224,7 @@ function renderTop() {
   } else $('#machine').textContent = D.server.machine;
   $('#whoName').textContent = `${D.me.name} · ${D.me.role}`;
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
-  $('#stats').innerHTML = e.connected
+  $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
@@ -250,13 +254,13 @@ const proOff = () => D.licence && D.licence.pro === false;
 const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).</div>` : '';
 function renderNav() {
   $('#nav').innerHTML = NAV.filter(navOk).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
-    `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`;
+    (bookingRole() ? `<div class="foot">Hipersign RoomBook</div>` : `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`);
 }
 function go(p) {
   // 0.8: the installer's last page opens #hwcheck to run the hardware check straight away.
   if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
   const item = NAV.find(n => n[0] === p);
-  if (!item || !navOk(item)) p = 'wall';
+  if (!item || !navOk(item)) p = bookingRole() ? 'booking' : 'wall';
   U.page = p; U.sel = null; U.sgDirty = false;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
@@ -265,7 +269,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -2697,6 +2701,131 @@ async function loadCentral() {
   if (f) f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Joining…';
     try { const r = await api('POST', '/api/central/join', { url: $('#cjU').value.trim(), code: $('#cjC').value.trim(), site: $('#cjS').value.trim() }); toast(r.connected ? 'Joined ' + r.name : 'Joined; connecting…'); } catch (err) { fail(err); } loadCentral(); };
   $('#ccSave').onclick = async () => { try { await api('PUT', '/api/central', { on: $('#ccOn').checked, name: $('#ccName').value.trim() }); toast('Saved'); D = prep(await api('GET', '/api/state')); renderNav(); loadCentral(); } catch (e) { fail(e); } };
+}
+
+// ---------- 1.9 RoomBook: bookable rooms without their own Wall Pro PC, and their door panels ----------
+let RB = null, rbT = 0, rbTick = 0;
+const RB_SRC = { local: 'Wall Pro calendar', ms365: 'Microsoft 365 room mailbox', google: 'Google room calendar', ics: 'Published calendar link (read-only)', none: 'No calendar (status only)' };
+const RB_EQ = [['screen', 'Screen'], ['video', 'Video call'], ['whiteboard', 'Whiteboard'], ['phone', 'Phone'], ['projector', 'Projector'], ['ac', 'Air conditioning'], ['accessible', 'Accessible']];
+const RB_ST = { free: ['Available', ''], busy: ['In use', 'off'], checkin: ['Waiting for check-in', 'warn'], soon: ['Starting soon', 'warn'], off: ['No calendar', 'warn'] };
+const rbTime = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function rbSoon() { clearTimeout(rbT); rbT = setTimeout(() => { if (U.page === 'booking' && !$('#modalRoot .mask')) rbLoad(); }, 600); }
+async function rbLoad() { try { RB = await api('GET', '/api/spaces'); } catch (e) { $('#rbBody') && ($('#rbBody').innerHTML = `<p class="muted">${esc(e.message)}</p>`); return; } if (U.page === 'booking') rbDraw(); }
+function renderBooking(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Room booking</h1><p id="rbSub">Hipersign RoomBook: door panels for every meeting room, including rooms without a Wall Pro PC.</p></div>
+    <div class="row"><button class="btn" data-rb="pair">Pair a door panel</button>${can(3) ? '<button class="btn" data-rb="accounts">Calendar accounts</button>' : ''}<button class="btn pri" data-rb="add">Add a room</button></div></div>
+    <div id="rbBody"><p class="muted">Loading…</p></div>`;
+  v.onclick = rbClick;
+  clearInterval(rbTick); rbTick = setInterval(() => { if (U.page !== 'booking') return clearInterval(rbTick); rbSoon(); }, 30000);
+  if (RB) rbDraw(); rbLoad();
+}
+function rbDraw() {
+  const b = $('#rbBody'); if (!b || !RB) return;
+  const L = RB.licence || {}, sp = RB.spaces || [];
+  $('#rbSub').innerHTML = `${sp.length} room${sp.length === 1 ? '' : 's'} · ${esc(L.message || '')}${L.allowed > 0 ? ` (${L.used} in use)` : ''}`;
+  const panels = sp.flatMap(s => s.panels.map(p => ({ ...p, room: s.name, space: s.id })));
+  b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Where</th><th>Seats</th><th>Calendar</th><th>Now</th><th>Door panels</th><th></th></tr></thead><tbody>${sp.map(s => {
+      const st = RB_ST[s.state] || RB_ST.off;
+      const now = s.now ? `${esc(s.now.title)} · until ${rbTime(s.now.end)}` : s.next ? `Next ${rbTime(s.next.start)}: ${esc(s.next.title)}` : 'Free all day';
+      const on = s.panels.filter(p => p.online).length;
+      return `<tr><td><b>${esc(s.name)}</b>${s.equipment.length ? `<div class="muted small">${esc(s.equipment.map(e => (RB_EQ.find(x => x[0] === e) || [e, e])[1]).join(', '))}</div>` : ''}</td>
+        <td>${esc([s.floor, s.site].filter(Boolean).join(' · ') || '–')}</td><td>${s.capacity || '–'}</td>
+        <td>${esc(RB_SRC[s.source] || s.source)}${s.mailbox && s.source === 'ms365' ? `<div class="muted small">${esc(s.mailbox)}</div>` : ''}${s.error ? `<div class="small" style="color:var(--bad)">${esc(s.error)}</div>` : ''}</td>
+        <td><span class="pill ${st[1]}">${st[0]}</span><div class="muted small">${now}</div></td>
+        <td>${s.panels.length ? `${on}/${s.panels.length} online` : '<span class="muted">None</span>'}</td>
+        <td class="acts"><button class="btn sm" data-rb="pairto" data-id="${esc(s.id)}">Pair panel</button> <button class="btn sm" data-rb="test" data-id="${esc(s.id)}">Check calendar</button> <button class="btn sm" data-rb="edit" data-id="${esc(s.id)}">Edit</button> <button class="btn sm dan" data-rb="del" data-id="${esc(s.id)}">Remove</button></td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="muted">No rooms yet. Add each meeting room that should have a door panel. This controller\'s own meeting room is on the Meeting room page.</td></tr>'}</tbody></table></div>
+  <div class="sec"><h2>Door panels</h2><div class="panel scroll"><table class="stack"><thead><tr><th>Panel</th><th>Room</th><th>Status</th><th>App</th><th>Device</th><th>LED bar</th><th></th></tr></thead><tbody>${panels.map(p => `<tr>
+      <td><b>${esc(p.name)}</b></td><td>${esc(p.room)}</td><td><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span><div class="muted small">${p.online ? '' : 'Last seen ' + fAgo(p.lastSeen)}</div></td>
+      <td>${esc(p.app || '–')}</td><td>${esc([p.device, p.os].filter(Boolean).join(' · ') || '–')}</td><td>${esc(p.led || '–')}</td>
+      <td class="acts"><button class="btn sm" data-rb="pedit" data-id="${esc(p.id)}">Edit</button> <button class="btn sm dan" data-rb="pdel" data-id="${esc(p.id)}">Remove</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No door panels paired yet.</td></tr>'}</tbody></table></div></div>
+  <div class="sec"><h2>Setting up a door panel</h2><div class="panel card"><ol style="margin:0;padding-inline-start:20px;display:grid;gap:6px">
+    <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>RoomBook Panel</b> from <a href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
+    <li><b>Any other tablet or screen</b> with a browser: open <b>${esc(location.origin)}/door</b> in full screen.</li>
+    <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
+    <li>For a locked kiosk, choose RoomBook Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
+    <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set on the Meeting room page.</li></ol></div></div>`;
+}
+function rbRoomForm(s) {
+  s = s || { name: '', site: '', floor: '', capacity: 0, equipment: [], source: 'local', mailbox: '', googleId: '', showTitles: true, allowBook: true, checkInMin: 0 };
+  const sites = [...new Set((RB.spaces || []).map(x => x.site).filter(Boolean))];
+  return `<div class="g2"><label class="f"><span>Room name</span><input type="text" id="rN" maxlength="60" value="${esc(s.name)}" required></label><label class="f"><span>Seats</span><input type="number" id="rC" min="0" max="2000" value="${s.capacity || ''}"></label></div>
+    <div class="g2"><label class="f"><span>Site or building</span><input type="text" id="rS" maxlength="60" value="${esc(s.site)}" list="rSl"><datalist id="rSl">${sites.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label><label class="f"><span>Floor</span><input type="text" id="rF" maxlength="30" value="${esc(s.floor)}"></label></div>
+    <div class="f"><span>Equipment shown on the panel</span><div class="row" style="flex-wrap:wrap;gap:6px 16px">${RB_EQ.map(([k, l]) => `<label class="ck"><input type="checkbox" data-eq="${k}"${s.equipment.includes(k) ? ' checked' : ''}>${l}</label>`).join('')}</div></div>
+    <label class="f"><span>Calendar</span><select id="rSrc">${Object.entries(RB_SRC).map(([k, l]) => `<option value="${k}"${s.source === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f" data-rs="ms365"${s.source === 'ms365' ? '' : ' hidden'}><span>Room mailbox (uses the Microsoft 365 account under Calendar accounts)</span><input type="email" id="rM" value="${esc(s.mailbox || '')}" placeholder="huddle-2@company.com"></label>
+    <label class="f" data-rs="google"${s.source === 'google' ? '' : ' hidden'}><span>Google room calendar ID</span><input type="text" id="rG" value="${esc(s.googleId || '')}" placeholder="c_188...@resource.calendar.google.com"></label>
+    <label class="f" data-rs="ics"${s.source === 'ics' ? '' : ' hidden'}><span>Published calendar address${s.icsSet ? ' (saved; paste to replace)' : ''}</span><input type="url" id="rI" placeholder="https://…/calendar.ics"></label>
+    <label class="ck"><input type="checkbox" id="rT"${s.showTitles ? ' checked' : ''}>Show meeting titles (private meetings show only the organiser)</label>
+    <label class="ck"><input type="checkbox" id="rB"${s.allowBook ? ' checked' : ''}>People can book the room at the door</label>
+    <label class="f"><span>Free the room if nobody checks in at the door within</span><select id="rCi">${[0, 5, 10, 15, 20, 30].map(n => `<option value="${n}"${s.checkInMin === n ? ' selected' : ''}>${n ? n + ' minutes' : 'Never (no check-in)'}</option>`).join('')}</select></label>`;
+}
+function rbRoomRead() {
+  return { name: $('#rN').value, capacity: +$('#rC').value || 0, site: $('#rS').value, floor: $('#rF').value, equipment: $$('[data-eq]').filter(x => x.checked).map(x => x.dataset.eq),
+    source: $('#rSrc').value, mailbox: $('#rM').value, googleId: $('#rG').value, ics: $('#rI').value, showTitles: $('#rT').checked, allowBook: $('#rB').checked, checkInMin: +$('#rCi').value };
+}
+function rbWireSrc() { const f = () => $$('[data-rs]').forEach(x => x.hidden = x.dataset.rs !== $('#rSrc').value); $('#rSrc').onchange = f; }
+function rbPair(spaceId) {
+  const sp = RB.spaces || [];
+  if (!sp.length) return toast('Add a room first', 'err');
+  modal('Pair a door panel', `<p class="muted" style="margin:0">Open RoomBook Panel on the device (or ${esc(location.origin)}/door in its browser): it shows a six-digit code.</p>
+    <label class="f"><span>Code on the panel</span><input type="text" id="pC" inputmode="numeric" maxlength="7" placeholder="123 456" required></label>
+    <div class="g2"><label class="f"><span>Room</span><select id="pR">${sp.map(s => `<option value="${esc(s.id)}"${s.id === spaceId ? ' selected' : ''}>${esc(s.name)}${s.site ? ' · ' + esc(s.site) : ''}</option>`).join('')}</select></label>
+    <label class="f"><span>Panel name</span><input type="text" id="pN" maxlength="60" placeholder="Door of the room"></label></div>`, async () => {
+    const room = sp.find(s => s.id === $('#pR').value);
+    await api('POST', '/api/panels', { code: $('#pC').value, name: $('#pN').value || (room ? room.name + ' door' : ''), mode: 'door', space: $('#pR').value });
+    toast('Door panel paired'); rbLoad();
+  }, 'Pair');
+}
+async function rbClick(e) {
+  const t = e.target.closest('[data-rb]'); if (!t) return;
+  const k = t.dataset.rb, id = t.dataset.id, s = (RB?.spaces || []).find(x => x.id === id);
+  if (k === 'add' || k === 'edit') {
+    modal(k === 'add' ? 'Add a room' : 'Edit ' + s.name, rbRoomForm(s), async () => {
+      await api(k === 'add' ? 'POST' : 'PUT', k === 'add' ? '/api/spaces' : '/api/spaces/' + id, rbRoomRead());
+      toast(k === 'add' ? 'Room added' : 'Room saved'); rbLoad();
+    }, k === 'add' ? 'Add' : 'Save');
+    rbWireSrc();
+  }
+  if (k === 'del') { if (!confirm(`Remove ${s.name}? Its door panels are unpaired and its Wall Pro calendar bookings deleted (Microsoft 365 and Google calendars are not touched).`)) return; await api('DELETE', '/api/spaces/' + id).catch(fail); toast('Room removed'); rbLoad(); }
+  if (k === 'test') { t.disabled = true; try { const r = await api('POST', `/api/spaces/${id}/test`); toast(r.ok ? `Calendar OK: ${r.count} meeting${r.count === 1 ? '' : 's'} today and tomorrow` : r.error, r.ok ? '' : 'err'); } catch (err) { fail(err); } t.disabled = false; rbLoad(); }
+  if (k === 'pair') rbPair('');
+  if (k === 'pairto') rbPair(id);
+  if (k === 'pedit') {
+    const p = (RB.spaces || []).flatMap(x => x.panels.map(q => ({ ...q, space: x.id }))).find(q => q.id === id);
+    const all = await api('GET', '/api/panels').catch(() => []); const full = all.find(q => q.id === id) || {};
+    const drv = full.ledDriver || 'auto';
+    modal('Door panel ' + p.name, `<div class="g2"><label class="f"><span>Name</span><input type="text" id="qN" maxlength="60" value="${esc(p.name)}"></label>
+      <label class="f"><span>Room</span><select id="qR">${RB.spaces.map(s => `<option value="${esc(s.id)}"${s.id === p.space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label></div>
+      <label class="f"><span>LED bar</span><select id="qL"><option value="auto"${drv === 'auto' ? ' selected' : ''}>Automatic (known panel models)</option><option value="none"${drv === 'none' ? ' selected' : ''}>None: colour on the screen only</option><option value="custom"${/^(sysfs|intent):/.test(drv) ? ' selected' : ''}>Custom (from the panel maker's developer kit)</option></select></label>
+      <label class="f" id="qCw"${/^(sysfs|intent):/.test(drv) ? '' : ' hidden'}><span>Custom LED control: <code>sysfs:/path/with/{r}{g}{b}</code> or <code>intent:com.maker.LED_ACTION</code></span><input type="text" id="qC" value="${esc(/^(sysfs|intent):/.test(drv) ? drv : '')}"></label>
+      <p class="muted small" style="margin:0">${esc([p.device, p.os, p.app && 'app ' + p.app, p.led && 'LED: ' + p.led].filter(Boolean).join(' · '))}</p>`, async () => {
+      const l = $('#qL').value === 'custom' ? $('#qC').value.trim() : $('#qL').value;
+      await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l });
+      toast('Door panel saved'); rbLoad();
+    });
+    $('#qL').onchange = () => $('#qCw').hidden = $('#qL').value !== 'custom';
+  }
+  if (k === 'pdel') { if (!confirm('Remove this door panel? It shows its pairing code again.')) return; await api('DELETE', '/api/panels/' + id).catch(fail); toast('Door panel removed'); rbLoad(); }
+  if (k === 'accounts') {
+    const a = RB.accounts || {};
+    modal('Calendar accounts for all rooms', `<p class="muted" style="margin:0">One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page${a.roomMs || a.roomGoogle ? ' (one is set there)' : ''}.</p>
+      <h4 style="margin:6px 0 0">Microsoft 365</h4>
+      <div class="g2"><label class="f"><span>Tenant (domain or ID)</span><input type="text" id="aT" value="${esc(a.msTenant || '')}" placeholder="contoso.onmicrosoft.com"></label><label class="f"><span>Application (client) ID</span><input type="text" id="aC" value="${esc(a.msClient || '')}"></label></div>
+      <label class="f"><span>Client secret${a.msSecretSet ? ' (saved; type to replace)' : ''}</span><input type="password" id="aK" autocomplete="new-password"></label>
+      <p class="muted small" style="margin:0">Microsoft Entra → App registrations → API permissions → Microsoft Graph → Application permission <b>Calendars.ReadWrite</b> → Grant admin consent. Limit it to the room mailboxes with an application access policy in Exchange Online.</p>
+      <h4 style="margin:6px 0 0">Google Workspace</h4>
+      <label class="f"><span>Service account key (JSON)${a.googleKeySet ? ' (saved; paste to replace)' : ''}</span><textarea id="aG" rows="3" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>
+      <label class="f"><span>Act as user (optional, domain-wide delegation)</span><input type="email" id="aU" value="${esc(a.googleUser || '')}"></label>
+      <h4 style="margin:6px 0 0">Door panels</h4>
+      <div class="g2"><label class="f"><span>Accent colour</span><input type="color" id="aCol" value="${esc(a.color || '#4775ff')}"></label>
+      <label class="f"><span>Book-now lengths, minutes</span><input type="text" id="aL" value="${esc((a.lengths || [15, 30, 60]).join(', '))}" placeholder="15, 30, 60"></label></div>
+      <div class="row">${a.msClient ? '<label class="ck"><input type="checkbox" id="aXm">Remove the Microsoft 365 account</label>' : ''}${a.googleKeySet ? '<label class="ck"><input type="checkbox" id="aXg">Remove the Google account</label>' : ''}</div>`, async () => {
+      await api('PUT', '/api/spaces-accounts', { msTenant: $('#aT').value, msClient: $('#aC').value, msSecret: $('#aK').value, googleKey: $('#aG').value, googleUser: $('#aU').value,
+        color: $('#aCol').value, lengths: $('#aL').value.split(/[^0-9]+/).filter(Boolean).map(Number), clearMs: !!$('#aXm')?.checked, clearGoogle: !!$('#aXg')?.checked });
+      toast('Calendar accounts saved'); rbLoad();
+    });
+  }
 }
 
 // On the central console: the Sites page.

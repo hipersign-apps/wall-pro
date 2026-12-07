@@ -307,6 +307,20 @@ if ($rv.booking.now) { throw 'room still booked after End now' }
 Write-Host 'booking: book, refuse double booking, extend, end now OK'
 Invoke-RestMethod -Method Put "$base/api/room/calendar" -ContentType 'application/json' -WebSession $s -Body '{"source":"none"}' | Out-Null
 
+Write-Host "=== 1.9: RoomBook (a bookable room without its own PC, and its door panel)"
+$sp = Invoke-RestMethod -Method Post "$base/api/spaces" -ContentType 'application/json' -WebSession $s -Body '{"name":"CI huddle","site":"Build machine","capacity":4,"source":"local"}'
+$pp = Invoke-RestMethod -Method Post "$base/panel/pair"
+Invoke-RestMethod -Method Post "$base/api/panels" -ContentType 'application/json' -WebSession $s -Body (@{ code = $pp.code; name = 'CI door'; mode = 'door'; space = $sp.id } | ConvertTo-Json) | Out-Null
+$dk = @{ 'X-Panel-Key' = (Invoke-RestMethod "$base/panel/pair/$($pp.id)").key }
+$dv = Invoke-RestMethod -Method Post "$base/api/door/book" -Headers $dk -ContentType 'application/json' -Body '{"minutes":30}'
+if ($dv.state -ne 'busy' -or $dv.room.name -ne 'CI huddle') { throw 'RoomBook: booking at the door did not work' }
+$dv = Invoke-RestMethod -Method Post "$base/api/door/end" -Headers $dk
+if ($dv.state -ne 'free') { throw 'RoomBook: End now at the door did not free the room' }
+try { Invoke-RestMethod "$base/api/sources" -Headers $dk | Out-Null; throw 'door panel reached the sources' } catch { if ($_.Exception.Message -eq 'door panel reached the sources') { throw } }
+$ai = Invoke-RestMethod "$base/app/roombook-panel/info"
+Write-Host "RoomBook: door book and end OK, door panel kept to its room; RoomBook Panel app in the install: $($ai.available) (version $($ai.versionName))"
+Invoke-RestMethod -Method Delete "$base/api/spaces/$($sp.id)" -WebSession $s | Out-Null
+
 Write-Host "=== 0.9: bring your own meeting (room media window in Edge)"
 Invoke-RestMethod -Method Put "$base/api/room/byom" -ContentType 'application/json' -WebSession $s -Body '{"on":true}' | Out-Null
 $bv = $null

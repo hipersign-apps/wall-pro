@@ -1,0 +1,374 @@
+<!doctype html>
+<!-- 1.9 RoomBook Panel: the door display of one bookable room. Runs in any browser (http://<server>:8080/door) and inside
+     the RoomBook Panel Android app, which bundles this same file and passes requests, the LED bar and settings through
+     window.RoomBook. Self-contained: no other files are loaded, so it keeps working (from its cache) when the network drops. -->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0e13">
+<title>RoomBook Panel</title>
+<style>
+[hidden]{display:none !important}
+:root{color-scheme:dark;--bg:#0b0e13;--p1:#131821;--p2:#1b2230;--line:#273041;--ink:#f3f5f9;--mute:#9aa4b6;
+  --free:#16a34a;--busy:#dc2626;--soon:#f59e0b;--off:#64748b;--st:var(--free);--acc:#4775ff;--r:22px}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.35 Inter,"Segoe UI",Roboto,system-ui,sans-serif;overflow:hidden;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+[dir=rtl] body{font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",Roboto,system-ui,sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* the status colour also glows round the edge, so it reads from down the corridor even without an LED bar */
+#glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 10px var(--st),inset 0 0 60px 10px color-mix(in srgb,var(--st) 45%,transparent);z-index:5;transition:box-shadow .4s}
+#app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);height:100vh;height:100dvh;padding:10px}
+@media (orientation:portrait){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}}
+#status{background:var(--st);border-radius:var(--r) 0 0 var(--r);padding:34px 38px 30px;display:flex;flex-direction:column;gap:14px;min-height:0;transition:background .4s;position:relative}
+[dir=rtl] #status{border-radius:0 var(--r) var(--r) 0}
+@media (orientation:portrait){#status,[dir=rtl] #status{border-radius:var(--r) var(--r) 0 0}}
+.top{display:flex;align-items:center;gap:14px;color:#fff}
+#room{margin:0;font-size:34px;font-weight:700;letter-spacing:-.01em;line-height:1.15;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clock{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums}
+.meta{display:flex;flex-wrap:wrap;gap:8px 16px;color:rgba(255,255,255,.88);font-size:16px;font-weight:550}
+.meta span{display:inline-flex;align-items:center;gap:6px}
+.meta .ic{width:19px;height:19px}
+#word{font-size:64px;font-weight:800;line-height:1;letter-spacing:-.02em;color:#fff;margin-top:auto}
+#line{font-size:24px;font-weight:600;color:#fff;min-height:1.3em}
+#sub{font-size:19px;color:rgba(255,255,255,.9);min-height:1.3em}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:64px;padding:0 26px;border-radius:18px;font-size:21px;font-weight:700;
+  background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.btn.ghost{background:rgba(0,0,0,.22);color:#fff;box-shadow:none}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.5}
+#side{background:var(--p1);border-radius:0 var(--r) var(--r) 0;padding:28px 26px 20px;display:flex;flex-direction:column;min-height:0}
+[dir=rtl] #side{border-radius:var(--r) 0 0 var(--r)}
+@media (orientation:portrait){#side,[dir=rtl] #side{border-radius:0 0 var(--r) var(--r)}}
+#side h2{margin:0 0 14px;font-size:17px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+#agenda{list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:10px;align-content:start;flex:1}
+#agenda li{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;padding:14px 16px;border-radius:16px;background:var(--p2);border-inline-start:5px solid var(--line)}
+#agenda li.now{border-inline-start-color:var(--st);background:color-mix(in srgb,var(--st) 16%,var(--p2))}
+#agenda li.past{opacity:.45}
+#agenda .t{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+#agenda .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda .o{grid-column:2;color:var(--mute);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda .empty{display:block;background:none;border:0;color:var(--mute);padding:8px 2px}
+.foot{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--mute);font-size:14px}
+.foot img{height:26px;max-width:140px;object-fit:contain}
+#net{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;background:#3b2a10;color:#fbbf24;font-weight:650}
+#mark{color:#fca5a5;font-weight:650}
+/* sheets */
+.veil{position:fixed;inset:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:20px}
+.sheet{background:var(--p1);border:1px solid var(--line);border-radius:24px;padding:28px;width:min(560px,100%);display:grid;gap:18px}
+.sheet h3{margin:0;font-size:26px}
+.sheet p{margin:0;color:var(--mute)}
+.lens{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.lens button{min-height:80px;border-radius:18px;background:var(--p2);border:2px solid var(--line);font-size:24px;font-weight:750}
+.lens button.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 22%,var(--p2))}
+.row{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.sheet .btn{background:var(--acc);color:#fff}
+.sheet .btn.ghost{background:var(--p2);color:var(--ink)}
+input{font:inherit;width:100%;min-height:58px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:14px 22px;border-radius:14px;font-weight:600;z-index:20;max-width:90vw}
+/* pairing */
+#pair{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:30;padding:24px}
+#pair .code{font-size:clamp(64px,14vw,120px);font-weight:800;letter-spacing:.12em;font-variant-numeric:tabular-nums;margin:14px 0}
+#pair p{color:var(--mute);max-width:560px;margin:6px auto}
+#pair .brandline{font-weight:700;font-size:22px;color:var(--ink)}
+</style></head>
+<body>
+<div id="glow"></div>
+<div id="app" hidden>
+  <section id="status">
+    <div class="top"><h1 id="room"></h1><div id="clock"></div></div>
+    <div class="meta" id="meta"></div>
+    <div id="word"></div>
+    <div id="line"></div>
+    <div id="sub"></div>
+    <div class="acts" id="acts"></div>
+  </section>
+  <aside id="side">
+    <h2 id="todayH"></h2>
+    <ul id="agenda"></ul>
+    <div class="foot"><img id="logo" alt="" hidden><span id="prod"></span><span style="flex:1"></span><span id="net" hidden></span><span id="mark" hidden></span></div>
+  </aside>
+</div>
+<div id="pair" hidden><div>
+  <div class="brandline" id="pairBrand">Hipersign RoomBook</div>
+  <div id="pairServer" hidden>
+    <p id="pairServerP"></p>
+    <input id="srv" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="192.168.1.20:8080">
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn" id="srvGo" style="background:var(--acc);color:#fff"></button></div>
+  </div>
+  <div id="pairCode" hidden>
+    <p id="pairP1"></p><div class="code" id="code">------</div><p id="pairP2"></p>
+  </div>
+  <p id="pairErr" style="color:#fca5a5"></p>
+</div></div>
+<div class="veil" id="veil" hidden><div class="sheet" id="sheet"></div></div>
+<div id="toast" hidden></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const NATIVE = window.RoomBook || null;          // set by the Android app
+const T = {
+  en: { free: 'Available', busy: 'In use', soon: 'Starting soon', checkin: 'Check in now', off: 'Not bookable',
+    freeAllDay: 'Free for the rest of the day', freeUntil: 'Free until {t}', until: 'Until {t}', next: 'Next: {n} at {t}', nextAt: 'Next meeting at {t}',
+    checkBy: 'Check in by {t}, or the room is released', book: 'Book now', bookFor: 'Book this room', bookHow: 'How long do you need it?',
+    confirm: 'Book', cancel: 'Cancel', checkIn: 'Check in', extend: '+{m} min', end: 'End now', endSure: 'Tap again to end', today: 'Today',
+    nothing: 'No more meetings today', offline: 'Offline', offlineSince: 'Offline since {t}', booked: 'Booked until {t}', ended: 'The room is free',
+    extended: 'Extended', checkedIn: 'Checked in', people: '{n} people', hm: '{h} h {m} min', mins: '{m} min',
+    pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
+    pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
+    noServer: 'The server cannot be reached. Check the address and the network.', removed: 'This panel was removed from its room.',
+    pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', wrongPin: 'Wrong PIN.',
+    eq: { screen: 'Screen', video: 'Video call', whiteboard: 'Whiteboard', phone: 'Phone', projector: 'Projector', accessible: 'Accessible', ac: 'Air conditioning' } },
+  ar: { free: 'متاحة', busy: 'مشغولة', soon: 'تبدأ قريبًا', checkin: 'سجّل الحضور الآن', off: 'غير قابلة للحجز',
+    freeAllDay: 'متاحة لبقية اليوم', freeUntil: 'متاحة حتى {t}', until: 'حتى {t}', next: 'التالي: {n} الساعة {t}', nextAt: 'الاجتماع التالي الساعة {t}',
+    checkBy: 'سجّل الحضور قبل {t} وإلا تُلغى الحجزة', book: 'احجز الآن', bookFor: 'احجز هذه الغرفة', bookHow: 'كم من الوقت تحتاج؟',
+    confirm: 'احجز', cancel: 'إلغاء', checkIn: 'تسجيل الحضور', extend: '+{m} دقيقة', end: 'إنهاء الآن', endSure: 'اضغط مرة أخرى للإنهاء', today: 'اليوم',
+    nothing: 'لا توجد اجتماعات أخرى اليوم', offline: 'غير متصل', offlineSince: 'غير متصل منذ {t}', booked: 'محجوزة حتى {t}', ended: 'الغرفة متاحة',
+    extended: 'تم التمديد', checkedIn: 'تم تسجيل الحضور', people: '{n} أشخاص', hm: '{h} س {m} د', mins: '{m} د',
+    pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
+    pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
+    noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
+    pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', wrongPin: 'رقم سري خاطئ.',
+    eq: { screen: 'شاشة', video: 'مكالمة فيديو', whiteboard: 'سبورة', phone: 'هاتف', projector: 'جهاز عرض', accessible: 'مناسبة لذوي الإعاقة', ac: 'تكييف' } }
+};
+let L = T.en;
+const tr = (k, v = {}) => (L[k] || T.en[k] || k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const IC = {
+  people: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 8v-1.5a3.5 3.5 0 0 0-2.6-3.4M15.5 4.1a3.5 3.5 0 0 1 0 6.8"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  screen: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  whiteboard: '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m8 21 2-4m6 4-2-4M7 13l3-3 2 2 4-4"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  projector: '<rect x="2" y="8" width="20" height="9" rx="2"/><circle cx="16" cy="12.5" r="2.5"/><path d="M6 12h4M5 17v2m14-2v2"/>',
+  accessible: '<circle cx="12" cy="4.5" r="1.8"/><path d="M12 7v6h5l2 6M7 10a6 6 0 1 0 6.5 9"/>', ac: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><path d="M12 19h.01" stroke-width="3"/><path d="M3 3l18 18"/>'
+};
+const svg = (k, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24">${IC[k] || ''}</svg>`;
+
+// ---------- where the server is, and the panel's key ----------
+const store = {
+  get(k) { try { return NATIVE ? NATIVE.get(k) || '' : localStorage.getItem('rb.' + k) || ''; } catch { return ''; } },
+  set(k, v) { try { NATIVE ? NATIVE.set(k, v) : localStorage.setItem('rb.' + k, v); } catch { } }
+};
+let server = NATIVE ? store.get('server') : location.origin;
+let key = store.get('key');
+// requests: the app makes them natively (any certificate it pinned, no mixed-content limits); a browser uses fetch.
+let seq = 0; const waits = {};
+window.__rb = (id, status, text) => { const w = waits[id]; if (w) { delete waits[id]; w({ status, text }); } };
+function call(method, path, body) {
+  const headers = { 'Content-Type': 'application/json' }; if (key) headers['X-Panel-Key'] = key;
+  if (NATIVE) return new Promise(res => { const id = ++seq; waits[id] = res; NATIVE.request(id, method, server + path, JSON.stringify(headers), body ? JSON.stringify(body) : '');
+    setTimeout(() => { if (waits[id]) { delete waits[id]; res({ status: 0, text: '' }); } }, 20000); });
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 15000);
+  return fetch(server + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: ctl.signal })
+    .then(async r => ({ status: r.status, text: await r.text() })).catch(() => ({ status: 0, text: '' }));
+}
+async function api(method, path, body) {
+  const r = await call(method, path, body);
+  let j = null; try { j = r.text ? JSON.parse(r.text) : null; } catch { }
+  return { ok: r.status >= 200 && r.status < 300, status: r.status, j, err: (j && (j.error || j.detail || j.title)) || (typeof j === 'string' ? j : '') };
+}
+
+// ---------- time in the server's zone (the room's local time, whatever the tablet's own zone) ----------
+let tzMin = 0, skew = 0;
+const nowMs = () => Date.now() + skew;
+const local = iso => new Date(new Date(iso).getTime() + tzMin * 60000);
+const hhmm = d => String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+const at = iso => hhmm(local(iso));
+const dur = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? tr('hm', { h: Math.floor(m / 60), m: m % 60 }) : tr('mins', { m }); };
+
+// ---------- state: from the server, or (offline) worked out from the last copy ----------
+let S = null, online = true, lastOk = 0, busyAct = false;
+function cached() { try { return JSON.parse(store.get('state') || 'null'); } catch { return null; } }
+function offlineView(c) {
+  // The calendar is known up to the last refresh: work out the colour from today's meetings and the clock.
+  const now = nowMs(), today = (c.booking && c.booking.today) || [];
+  const cur = today.find(m => new Date(m.start) <= now && new Date(m.end) > now);
+  const nx = today.filter(m => new Date(m.start) > now).sort((a, b) => new Date(a.start) - new Date(b.start))[0];
+  const st = !c.booking ? 'off' : cur ? 'busy' : nx && new Date(nx.start) - now <= 600000 ? 'soon' : 'free';
+  return Object.assign({}, c, { state: st, lengths: [], booking: Object.assign({}, c.booking, { now: cur || null, next: nx || null, freeUntil: cur ? null : nx ? nx.start : null, canBook: false, checkInNeeded: false }) });
+}
+
+const COL = { free: '#16a34a', busy: '#dc2626', soon: '#f59e0b', checkin: '#f59e0b', off: '#64748b' };
+let ledWas = '';
+function led(st) {
+  const c = COL[st] || COL.off;
+  document.documentElement.style.setProperty('--st', c);
+  if (NATIVE && ledWas !== c) { ledWas = c; try { NATIVE.setLed(c); } catch { } }
+}
+
+function render() {
+  if (!S) return;
+  const v = online ? S : offlineView(S);
+  const b = v.booking;
+  const lang = /^ar|arab/i.test(v.lang || '') ? 'ar' : 'en';
+  if (L !== T[lang]) { L = T[lang]; document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; }
+  if (v.brand && v.brand.accent) document.documentElement.style.setProperty('--acc', v.brand.accent);
+  led(v.state);
+  $('#room').textContent = v.room.name;
+  const meta = [];
+  if (v.room.capacity) meta.push(`<span>${svg('people')}${esc(tr('people', { n: v.room.capacity }))}</span>`);
+  if (v.room.floor || v.room.site) meta.push(`<span>${svg('pin')}${esc([v.room.floor, v.room.site].filter(Boolean).join(' · '))}</span>`);
+  for (const e of v.room.equipment || []) meta.push(`<span title="${esc(L.eq[e] || e)}">${svg(e)}${esc(L.eq[e] || e)}</span>`);
+  $('#meta').innerHTML = meta.join('');
+  $('#word').textContent = tr(v.state);
+  const now = nowMs();
+  let line = '', sub = '';
+  if (!b) { line = ''; }
+  else if (b.now) {
+    line = b.now.title || '';
+    sub = tr('until', { t: at(b.now.end) }) + (b.now.organizer ? ' · ' + b.now.organizer : '');
+    if (b.checkInNeeded && b.checkInBy) sub = tr('checkBy', { t: at(b.checkInBy) });
+  } else {
+    line = b.freeUntil ? tr('freeUntil', { t: at(b.freeUntil) }) + ' · ' + dur(new Date(b.freeUntil) - now) : tr('freeAllDay');
+    if (b.next) sub = tr('next', { n: b.next.title || '', t: at(b.next.start) });
+  }
+  $('#line').textContent = line; $('#sub').textContent = sub;
+  // actions
+  const acts = [];
+  if (online && b) {
+    if (b.checkInNeeded || (b.next && !b.now && new Date(b.next.start) - now <= 600000 && !b.next.checkedIn && b.checkIn)) acts.push(`<button class="btn" data-a="checkin">${tr('checkIn')}</button>`);
+    if (!b.now && b.canBook && (v.lengths || []).length) acts.push(`<button class="btn" data-a="book">${tr('book')}</button>`);
+    if (b.now && b.writable) { acts.push(`<button class="btn ghost" data-a="extend">${tr('extend', { m: 15 })}</button>`); acts.push(`<button class="btn ghost" data-a="end">${tr('end')}</button>`); }
+  }
+  $('#acts').innerHTML = acts.join('');
+  // agenda
+  $('#todayH').textContent = tr('today');
+  const list = ((b && b.today) || []).filter(m => new Date(m.end) > now - 3600000);
+  $('#agenda').innerHTML = list.length ? list.map(m => {
+    const cls = new Date(m.end) <= now ? 'past' : new Date(m.start) <= now ? 'now' : '';
+    return `<li class="${cls}"><span class="t">${at(m.start)}–${at(m.end)}</span><span class="n">${esc(m.title || '')}</span>${m.organizer ? `<span class="o">${esc(m.organizer)}</span>` : ''}</li>`;
+  }).join('') : `<li class="empty">${tr('nothing')}</li>`;
+  $('#prod').textContent = (v.brand && v.brand.product) || 'Hipersign RoomBook';
+  $('#net').hidden = online; if (!online) $('#net').innerHTML = svg('wifi') + esc(lastOk ? tr('offlineSince', { t: hhmm(new Date(lastOk + tzMin * 60000)) }) : tr('offline'));
+  $('#mark').hidden = !v.mark; $('#mark').textContent = v.mark || '';
+  $('#app').hidden = false;
+}
+
+function tick() { $('#clock').textContent = S ? hhmm(new Date(nowMs() + tzMin * 60000)) : ''; if (S && !online) render(); }
+setInterval(tick, 1000);
+
+let pollT = null;
+async function refresh() {
+  clearTimeout(pollT);
+  const r = await api('GET', '/api/door');
+  if (r.ok && r.j && r.j.removed) { showPair(tr('removed')); return; }
+  if (r.status === 401) { key = ''; store.set('key', ''); startPair(); return; }
+  if (r.ok && r.j) {
+    S = r.j; online = true; lastOk = Date.now();
+    tzMin = S.tzMinutes || 0; skew = new Date(S.serverTime).getTime() - Date.now();
+    store.set('state', JSON.stringify(S));
+    if (NATIVE && S.app && S.app.versionCode && NATIVE.version && S.app.versionCode > NATIVE.version()) try { NATIVE.update(server + '/app/roombook-panel.apk', S.app.versionCode); } catch { }
+  } else { online = false; if (!S) { S = cached(); if (S) { tzMin = S.tzMinutes || 0; } } }
+  if (S) { render(); tick(); }
+  pollT = setTimeout(refresh, online ? 10000 : 5000);
+}
+
+// ---------- actions ----------
+function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(e._t); e._t = setTimeout(() => e.hidden = true, 3500); }
+async function act(path, body, ok) {
+  if (busyAct) return; busyAct = true;
+  try {
+    const r = await api('POST', path, body);
+    if (r.ok && r.j) { S = r.j; store.set('state', JSON.stringify(S)); online = true; render(); if (ok) toast(typeof ok === 'function' ? ok(S) : ok); }
+    else toast(r.err || (r.status ? 'Error ' + r.status : tr('noServer')));
+  } finally { busyAct = false; }
+}
+function sheet(html) { $('#sheet').innerHTML = html; $('#veil').hidden = false; }
+function closeSheet() { $('#veil').hidden = true; $('#sheet').innerHTML = ''; }
+$('#veil').addEventListener('click', e => { if (e.target.id === 'veil') closeSheet(); });
+let endArmed = 0;
+$('#acts').addEventListener('click', e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  if (a === 'checkin') act('/api/door/checkin', {}, tr('checkedIn'));
+  if (a === 'extend') act('/api/door/extend', { minutes: 15 }, tr('extended'));
+  if (a === 'end') {
+    if (Date.now() - endArmed > 4000) { endArmed = Date.now(); e.target.textContent = tr('endSure'); setTimeout(() => render(), 4000); return; }
+    endArmed = 0; act('/api/door/end', {}, tr('ended'));
+  }
+  if (a === 'book') {
+    const ls = S.lengths || []; let pick = ls.includes(30) ? 30 : ls[0];
+    sheet(`<h3>${tr('bookFor')}</h3><p>${tr('bookHow')}</p><div class="lens">${ls.map(m => `<button data-m="${m}" class="${m === pick ? 'on' : ''}">${m >= 60 && m % 60 === 0 ? m / 60 + ' h' : m + ' min'}</button>`).join('')}</div>
+      <div class="row"><button class="btn ghost" data-x="cancel">${tr('cancel')}</button><button class="btn" data-x="go">${tr('confirm')}</button></div>`);
+    $('#sheet').onclick = ev => {
+      const m = ev.target.closest('[data-m]'); if (m) { pick = +m.dataset.m; $('#sheet').querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', +x.dataset.m === pick)); return; }
+      const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
+      closeSheet(); if (x === 'go') act('/api/door/book', { minutes: pick }, s => tr('booked', { t: s.booking && s.booking.now ? at(s.booking.now.end) : '' }));
+    };
+  }
+});
+
+// ---------- hidden settings: tap the clock five times, then the panel PIN ----------
+let taps = [];
+$('#clock').addEventListener('click', () => {
+  taps = taps.filter(t => Date.now() - t < 2500); taps.push(Date.now());
+  if (taps.length < 5) return; taps = [];
+  sheet(`<h3>${tr('pin')}</h3><p>${tr('pinP')}</p><input id="pinIn" type="password" inputmode="numeric" autocomplete="off"><p id="pinErr" style="color:#fca5a5"></p>
+    <div class="row"><button class="btn ghost" data-x="cancel">${tr('cancel')}</button><button class="btn" data-x="ok">${tr('ok')}</button></div>`);
+  setTimeout(() => $('#pinIn').focus(), 50);
+  $('#sheet').onclick = async ev => {
+    const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
+    if (x === 'cancel') return closeSheet();
+    const r = await api('POST', '/api/panel/pin', { pin: $('#pinIn').value });
+    if (!r.ok) { $('#pinErr').textContent = r.err || tr('wrongPin'); return; }
+    settingsSheet();
+  };
+});
+function settingsSheet() {
+  sheet(`<h3>${tr('pin')}</h3><div class="row" style="justify-content:flex-start">
+    <button class="btn ghost" data-x="reload">${tr('reload')}</button>${NATIVE ? `<button class="btn ghost" data-x="led">${tr('ledTest')}</button><button class="btn ghost" data-x="server">${tr('server')}</button>` : ''}
+    <button class="btn ghost" data-x="unpair">${tr('unpair')}</button></div><div class="row"><button class="btn" data-x="close">${tr('close')}</button></div>`);
+  $('#sheet').onclick = async ev => {
+    const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
+    if (x === 'close') return closeSheet();
+    if (x === 'reload') return location.reload();
+    if (x === 'led') { for (const c of ['#dc2626', '#16a34a', '#f59e0b', '#2563eb']) { NATIVE.setLed(c); await new Promise(r => setTimeout(r, 900)); } ledWas = ''; render(); return; }
+    if (x === 'unpair') { await api('DELETE', '/api/panel/me'); key = ''; store.set('key', ''); store.set('state', ''); closeSheet(); S = null; startPair(); return; }
+    if (x === 'server') { key = ''; store.set('key', ''); store.set('state', ''); server = ''; store.set('server', ''); closeSheet(); S = null; startPair(); }
+  };
+}
+
+// ---------- pairing ----------
+function showPair(err) { $('#app').hidden = true; $('#pair').hidden = false; $('#pairErr').textContent = err || ''; led('off'); }
+let pairT = null;
+async function startPair() {
+  clearTimeout(pollT); clearTimeout(pairT);
+  for (const [id, k] of [['#pairServerP', 'pairServer'], ['#srvGo', 'connect'], ['#pairP1', 'pairP1'], ['#pairP2', 'pairP2']]) $(id).textContent = tr(k);
+  showPair('');
+  if (NATIVE && !server) { $('#pairServer').hidden = false; $('#pairCode').hidden = true; setTimeout(() => $('#srv').focus(), 100); return; }
+  $('#pairServer').hidden = true; $('#pairCode').hidden = false;
+  const r = await api('POST', '/panel/pair');
+  if (!r.ok || !r.j) { $('#pairErr').textContent = tr('noServer'); pairT = setTimeout(startPair, 8000); return; }
+  $('#code').textContent = r.j.code.replace(/(\d{3})(\d{3})/, '$1 $2');
+  const id = r.j.id;
+  const poll = async () => {
+    const p = await api('GET', '/panel/pair/' + id);
+    if (p.ok && p.j && p.j.state === 'paired') { key = p.j.key; store.set('key', key); $('#pair').hidden = true; hello(); refresh(); return; }
+    if (p.status === 404) return startPair();     // the code ran out
+    pairT = setTimeout(poll, 2500);
+  };
+  pairT = setTimeout(poll, 2500);
+}
+$('#srvGo').addEventListener('click', () => {
+  let v = $('#srv').value.trim(); if (!v) return;
+  if (!/^https?:\/\//i.test(v)) v = 'http://' + v;
+  if (!/:\d+$/.test(v.replace(/\/+$/, '')) && /^http:/i.test(v)) v = v.replace(/\/+$/, '') + ':8080';
+  server = v.replace(/\/+$/, ''); store.set('server', server); startPair();
+});
+function hello() {
+  if (!NATIVE) {
+    const ua = navigator.userAgent, br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    const os = /Android [\d.]+/.exec(ua)?.[0] || (/iPad|iPhone/.test(ua) ? 'iPadOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '');
+    return api('POST', '/api/door/hello', { app: 'Browser', device: br, os, led: 'screen' });
+  }
+  let info = {}; try { info = JSON.parse(NATIVE.info()); } catch { }
+  api('POST', '/api/door/hello', info).then(r => { if (r.ok && r.j && NATIVE.setLedDriver) try { NATIVE.setLedDriver(r.j.ledDriver || 'auto'); ledWas = ''; render(); } catch { } });
+}
+
+// Start: the last known screen straight away (from the cache), then the server.
+S = cached(); if (S) { tzMin = S.tzMinutes || 0; online = false; render(); }
+if (!key || (NATIVE && !server)) startPair(); else { hello(); refresh(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
+</script>
+</body></html>
