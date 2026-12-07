@@ -114,7 +114,7 @@ const T = {
     checkBy: 'Check in by {t}, or the room is released', book: 'Book now', bookFor: 'Book this room', bookHow: 'How long do you need it?',
     confirm: 'Book', cancel: 'Cancel', checkIn: 'Check in', extend: '+{m} min', end: 'End now', endSure: 'Tap again to end', today: 'Today',
     nothing: 'No more meetings today', offline: 'Offline', offlineSince: 'Offline since {t}', booked: 'Booked until {t}', ended: 'The room is free',
-    extended: 'Extended', checkedIn: 'Checked in', people: '{n} people', hm: '{h} h {m} min', mins: '{m} min',
+    extended: 'Extended', checkedIn: 'Checked in', people: '{n} people', hm: '{h} h {m} min', mins: '{m} min', hours: '{h} h',
     pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
     pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
     noServer: 'The server cannot be reached. Check the address and the network.', removed: 'This panel was removed from its room.',
@@ -125,7 +125,7 @@ const T = {
     checkBy: 'سجّل الحضور قبل {t} وإلا تُلغى الحجزة', book: 'احجز الآن', bookFor: 'احجز هذه الغرفة', bookHow: 'كم من الوقت تحتاج؟',
     confirm: 'احجز', cancel: 'إلغاء', checkIn: 'تسجيل الحضور', extend: '+{m} دقيقة', end: 'إنهاء الآن', endSure: 'اضغط مرة أخرى للإنهاء', today: 'اليوم',
     nothing: 'لا توجد اجتماعات أخرى اليوم', offline: 'غير متصل', offlineSince: 'غير متصل منذ {t}', booked: 'محجوزة حتى {t}', ended: 'الغرفة متاحة',
-    extended: 'تم التمديد', checkedIn: 'تم تسجيل الحضور', people: '{n} أشخاص', hm: '{h} س {m} د', mins: '{m} د',
+    extended: 'تم التمديد', checkedIn: 'تم تسجيل الحضور', people: '{n} أشخاص', hm: '{h} س {m} د', mins: '{m} دقيقة', hours: '{h} ساعة',
     pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
     noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
@@ -289,7 +289,7 @@ $('#acts').addEventListener('click', e => {
   }
   if (a === 'book') {
     const ls = S.lengths || []; let pick = ls.includes(30) ? 30 : ls[0];
-    sheet(`<h3>${tr('bookFor')}</h3><p>${tr('bookHow')}</p><div class="lens">${ls.map(m => `<button data-m="${m}" class="${m === pick ? 'on' : ''}">${m >= 60 && m % 60 === 0 ? m / 60 + ' h' : m + ' min'}</button>`).join('')}</div>
+    sheet(`<h3>${tr('bookFor')}</h3><p>${tr('bookHow')}</p><div class="lens">${ls.map(m => `<button data-m="${m}" class="${m === pick ? 'on' : ''}">${m >= 60 && m % 60 === 0 ? tr('hours', { h: m / 60 }) : tr('mins', { m })}</button>`).join('')}</div>
       <div class="row"><button class="btn ghost" data-x="cancel">${tr('cancel')}</button><button class="btn" data-x="go">${tr('confirm')}</button></div>`);
     $('#sheet').onclick = ev => {
       const m = ev.target.closest('[data-m]'); if (m) { pick = +m.dataset.m; $('#sheet').querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', +x.dataset.m === pick)); return; }
