@@ -9,17 +9,18 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 hipersign MODULE-IDENTITY
-    LAST-UPDATED "202611270000Z"
+    LAST-UPDATED "202612070000Z"
     ORGANIZATION "Hipersign"
     CONTACT-INFO "Hipersign support"
     DESCRIPTION
         "Hipersign Wall Pro video wall controller: status, hardware health, sources, screens and problems,
          with notifications when a problem starts and when it clears. Read-only (SNMP v1 / v2c).
-         The enterprise number 61868 is a placeholder until Hipersign's own IANA Private Enterprise Number
-         is assigned."
+         Enterprise number 67962 is Hipersign's IANA Private Enterprise Number."
+    REVISION "202612070000Z"
+    DESCRIPTION "Hipersign's own IANA enterprise number 67962 (was the placeholder 61868)."
     REVISION "202611270000Z"
     DESCRIPTION "First version (Wall Pro 0.8)."
-    ::= { enterprises 61868 }
+    ::= { enterprises 67962 }
 
 wallPro          OBJECT IDENTIFIER ::= { hipersign 1 }
 wallProTraps     OBJECT IDENTIFIER ::= { wallPro 0 }

@@ -13,10 +13,10 @@ namespace WallPro;
 public class Snmp : BackgroundService
 {
     /// <summary>
-    /// Enterprise subtree. 1.3.6.1.4.1.{Pen}. Hipersign should register its own free Private Enterprise Number with
-    /// IANA (https://pen.iana.org) and put it here and in the MIB; until then this placeholder is used.
+    /// Enterprise subtree. 1.3.6.1.4.1.{Pen}: Hipersign's own IANA Private Enterprise Number, assigned December 2026
+    /// (it replaced the placeholder 61868 used until then). Must match HIPERSIGN-WALLPRO-MIB.
     /// </summary>
-    public const int Pen = 61868;
+    public const int Pen = 67962;
     public static readonly uint[] Root = { 1, 3, 6, 1, 4, 1, Pen, 1 };          // wallPro
     static readonly uint[] Traps = { 1, 3, 6, 1, 4, 1, Pen, 1, 0 };             // wallProTraps
     static readonly uint[] SysUpTime = { 1, 3, 6, 1, 2, 1, 1, 3, 0 };
