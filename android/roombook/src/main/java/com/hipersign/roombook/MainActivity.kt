@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) { }
     }
 
-    private fun version(): Int = try { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() } catch (_: Exception) { 0 }
+    private fun appVersion(): Int = try { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() } catch (_: Exception) { 0 }
     private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
 
     // ---------- requests: system certificates, or the server's own certificate pinned the first time it is seen ----------
@@ -142,7 +142,7 @@ class MainActivity : Activity() {
     // ---------- updates of the app from the server (silent when the app is the device owner) ----------
     private var updating = 0L
     private fun update(url: String, code: Int) {
-        if (code <= version() || System.currentTimeMillis() - updating < 3_600_000) return
+        if (code <= appVersion() || System.currentTimeMillis() - updating < 3_600_000) return
         updating = System.currentTimeMillis()
         io.execute {
             try {
@@ -165,9 +165,9 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun get(k: String): String = prefs.getString("v:$k", "") ?: ""
         @JavascriptInterface fun set(k: String, v: String) { prefs.edit().putString("v:$k", v).apply() }
-        @JavascriptInterface fun version(): Int = version()
+        @JavascriptInterface fun version(): Int = appVersion()
         @JavascriptInterface fun info(): String = JSONObject()
-            .put("app", "${versionName()} (${version()})")
+            .put("app", "${versionName()} (${appVersion()})")
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
             .put("os", "Android ${Build.VERSION.RELEASE}")
             .put("led", led.describe()).toString()
