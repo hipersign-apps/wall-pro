@@ -175,6 +175,9 @@ public class Nodes
         if (!_on.TryGetValue(n.Id, out var c)) return;
         object msg;
         if (!n.Approved) msg = new { t = "pair", code = n.Code, controller = Environment.MachineName };
+        // 10 Dec 2026 (note 26): past the licence's number of display nodes (after a smaller licence), the newest wait.
+        else if (Licence.Instance?.Seats("nodes") is var (allowed, why) && _store.Nodes.Where(x => x.Approved).OrderBy(x => x.Port).ToList().FindIndex(x => x.Id == n.Id) >= allowed)
+            msg = new { t = "idle", name = n.Name, text = "Not licensed: " + why };
         else if (Part(n) is { } p)
             msg = new { t = "play", name = n.Name, port = n.Port, pass = Secrets.Unprotect(n.Secret) ?? "", latency = Latency, w = p.pw, h = p.ph,
                         label = p.wall.Name + (n.Col >= 0 ? $" – display {n.Row * p.wall.Cols + n.Col + 1}" : " (whole wall)") };

@@ -27,7 +27,7 @@ public class Licence
 
     public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false);
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
-    public record Line(string Tier, int Qty, string? Until, string? Ai);
+    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -38,8 +38,6 @@ public class Licence
     {
         ("ownership", "Wall ownership (take control, hand over)"),
         ("routing", "Routing matrix and Telnet ROUTE"),
-        ("operator", "Hipersign Operator app (mouse across the wall)"),
-        ("nodes", "Display nodes (displays fed over the network)"),
         ("central", "Central console (Sites) for other controllers"),
         ("recording", "Recording the wall, windows and sources"),
     };
@@ -106,7 +104,8 @@ public class Licence
         {
             if (!ProductIds.Contains(e.Name) || e.Value.ValueKind != JsonValueKind.Object) continue;
             string? S(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null;
-            d[e.Name] = new Line(S("tier") ?? "pro", e.Value.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? Math.Max(0, q.GetInt32()) : 0, S("until"), S("ai"));
+            int? I(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(0, v.GetInt32()) : null;
+            d[e.Name] = new Line(S("tier") ?? "pro", I("qty") ?? 0, S("until"), S("ai"), I("ops"), I("nodes"));
         }
         return d;
     }
@@ -116,7 +115,7 @@ public class Licence
     {
         if (k.Prods != null) return k.Prods;
         var d = new Dictionary<string, Line>();
-        if (k.Edition != "room") d["videowall"] = new Line(k.Tier, k.Displays, k.Expires, k.Ai);
+        if (k.Edition != "room") d["videowall"] = new Line(k.Tier, k.Displays, k.Expires, k.Ai, k.Tier == "pro" ? 0 : null, k.Tier == "pro" ? 0 : null);   // old Pro keys keep any number of operator PCs and nodes
         d["rooms"] = new Line(k.Tier, 1, k.Expires, k.Ai);
         if (k.Doors > 0) d["booking"] = new Line("pro", k.Doors, k.Expires, null);
         return d;
@@ -156,6 +155,21 @@ public class Licence
                 return new(id, "trial", $"Trial: {d} day{(d == 1 ? "" : "s")} left", l.Tier, l.Qty, l.Until, d, l.Ai);
         return null;
     }
+    /// <summary>10 Dec 2026 (note 26): how many operator PCs ("operator") or display nodes ("nodes") may be used at once.
+    /// On the Video Wall line: Standard includes 1 of each, Pro 2 operator PCs and 4 nodes; the key can carry more (0 = any).
+    /// During a trial any number.</summary>
+    public (int Allowed, string Message) Seats(string kind)
+    {
+        var w = ProductState("videowall");
+        var name = kind == "operator" ? "operator PC" : "display node";
+        if (w.State is "trial" or "unlicensed") return (int.MaxValue, $"Any number of {name}s during the trial.");
+        var key = MainKey(); var line = key != null && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
+        if (line == null) return (0, $"{char.ToUpper(name[0]) + name[1..]}s come with Video Wall. Ask Hipersign, or try Video Wall free for 90 days.");
+        var n = (kind == "operator" ? line.Ops : line.Nodes) ?? (line.Tier == "standard" ? 1 : kind == "operator" ? 2 : 4);
+        if (n == 0) return (int.MaxValue, $"Any number of {name}s.");
+        return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
+    }
+
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
     public List<SuiteProduct> Products(bool bookingOnly) =>
         ProductIds.Select(id => bookingOnly && id != "booking" ? new SuiteProduct(id, "off", null) : ProductState(id)).ToList();

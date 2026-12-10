@@ -561,6 +561,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(),
         products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
+        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) } },
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
 // 10 Dec 2026: "Try free for 90 days" for one product: the licence server gives a trial key for this PC (once per product).
@@ -2587,19 +2588,16 @@ app.Map("/ws/node", async (HttpContext c, Nodes nodes) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
     using var ws = await c.WebSockets.AcceptWebSocketAsync();
-    if (licence.Block("nodes") is string pro)
-    {
-        await ws.SendAsync(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { t = "denied", text = pro })), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
-        return;
-    }
     await nodes.Serve(c, ws);
 });
 app.MapGet("/api/nodes", (HttpContext c, Nodes nodes) => Who(c) is { Level: >= 2 } ? Results.Ok(new { nodes = nodes.View(), portBase = Nodes.PortBase }) : Deny(Who(c)));
 app.MapPost("/api/nodes/{id}/approve", (HttpContext c, string id, JsonElement b, Nodes nodes) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
-    if (licence.Block("nodes") is string pro) return Results.Json(new { error = pro, pro = true }, statusCode: 403);
     if (store.Nodes.FirstOrDefault(x => x.Id == id) is not DisplayNode n) return Results.NotFound();
+    // 10 Dec 2026 (note 26): display nodes are counted on the licence.
+    var (allowed, why) = licence.Seats("nodes");
+    if (!n.Approved && store.Nodes.Count(x => x.Approved) >= allowed) return Results.Json(new { error = why, licence = true }, statusCode: 403);
     var err = nodes.Approve(a, n, Str(b, "code"));
     if (err == null && b.ValueKind == JsonValueKind.Object && b.TryGetProperty("wall", out _)) err = nodes.Set(a, n, b);
     return err == null ? Results.Ok(new { ok = true }) : Bad(err);
@@ -2646,7 +2644,6 @@ app.Map("/ws/operator", async (HttpContext c, Operators ops) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
     var a = Who(c); if (a is not { Level: >= 1 } || owners.KeyOf(a) == null) { c.Response.StatusCode = 401; return; }
-    if (licence.Block("operator") is string pro) { c.Response.StatusCode = 403; await c.Response.WriteAsync(pro); return; }
     using var ws = await c.WebSockets.AcceptWebSocketAsync();
     await ops.Serve(c, a, ws);
 });

@@ -65,6 +65,8 @@ void PutProducts(JsonObject body, List<Line> lines, bool trial)
         var j = new JsonObject { ["tier"] = l.Tier, ["qty"] = l.Qty };
         if (l.Until is { Length: > 0 }) j["until"] = l.Until;
         if (l.Ai is { Length: > 0 }) j["ai"] = l.Ai;
+        if (l.Ops is { } ops) j["ops"] = ops;        // note 26: operator PCs (blank = the tier's own: Standard 1, Pro 2)
+        if (l.Nodes is { } nodes) j["nodes"] = nodes; // display nodes (Standard 1, Pro 4)
         if (trial) j["trial"] = 1;
         prods[l.P] = j;
     }
@@ -85,7 +87,7 @@ string TrialKey(string machine, string product, string until) {
     PutProducts(body, new() { new Line(product, Tiers[product][^1], 0, until, product is "videowall" or "rooms" ? until : null) }, true);
     return Sign(body);
 }
-string Describe(Order o) { var l = Lines(o); return l.Count == 0 ? $"{o.Edition} {o.Tier}, {o.Displays} displays" : string.Join("; ", l.Select(x => $"{x.P} {x.Tier} ×{x.Qty}{(x.Until != null ? " until " + x.Until : "")}{(x.Ai != null ? ", AI until " + x.Ai : "")}")); }
+string Describe(Order o) { var l = Lines(o); return l.Count == 0 ? $"{o.Edition} {o.Tier}, {o.Displays} displays" : string.Join("; ", l.Select(x => $"{x.P} {x.Tier} ×{x.Qty}{(x.Until != null ? " until " + x.Until : "")}{(x.Ai != null ? ", AI until " + x.Ai : "")}{(x.Ops != null ? $", {x.Ops} operator PCs" : "")}{(x.Nodes != null ? $", {x.Nodes} nodes" : "")}")); }
 
 string MakeKey(Order o, string keyId, string machine)
 {
@@ -262,7 +264,8 @@ Order? FromBody(JsonElement b, Order? old)
             var tier = S(ln, "tier") ?? Tiers[p][^1]; if (!Tiers[p].Contains(tier)) return null;
             var qty = ln.TryGetProperty("qty", out var q) && q.TryGetInt32(out var qi) ? Math.Max(0, qi) : 0;
             string? D(string n) => S(ln, n) is { } x && x.Trim().Length > 0 ? x.Trim() : null;
-            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null);
+            int? N(string n) => p == "videowall" && ln.TryGetProperty(n, out var nv) && nv.TryGetInt32(out var ni) && ni >= 0 ? ni : null;
+            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"));
             if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _)) return null;
             lines.Add(l);
         }
@@ -330,7 +333,7 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 
 record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null);
 /// <summary>10 Dec 2026: one product of an order: videowall (qty = displays), rooms (rooms), booking (door panels), signage (players).</summary>
-record Line(string P, string Tier, int Qty, string? Until, string? Ai);
+record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null);
 record Trial(string Machine, string Product, string Started, string Until, string Key, string Note, string How);
 record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
 

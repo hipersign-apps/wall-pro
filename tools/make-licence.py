@@ -10,8 +10,9 @@ Make a key for one customer PC:
 Licence key v2 (10 Dec 2026): one key for every Hipersign product the customer bought, one --product each:
   python make-licence.py --key hipersign-licence-private.pem --customer "Acme" --machine ABCDE-FGHIJ-KLMNO-PQRST \
       --product videowall:pro:16:2027-12-31:ai=2027-12-31 --product booking:pro:20
-  PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY]
-    videowall  standard|pro             QTY = displays (0 = any)
+  PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY][:ops=N][:nodes=N]
+    videowall  standard|pro             QTY = displays (0 = any); ops = operator PCs, nodes = display nodes
+                                        (left out: Standard 1 and 1, Pro 2 and 4; 0 = any)
     rooms      standard|pro             QTY = rooms
     booking    standard|pro|workplace   QTY = door panels
     signage    standard|pro             QTY = players
@@ -60,6 +61,9 @@ def make(a):
         line = {"tier": tier, "qty": qty}
         for extra in parts[3:]:
             if extra.startswith("ai="): datetime.date.fromisoformat(extra[3:]); line["ai"] = extra[3:]
+            elif extra.startswith("ops=") or extra.startswith("nodes="):
+                if p != "videowall": sys.exit("ops= and nodes= go on the videowall line.")
+                k, v = extra.split("=", 1); line[k] = int(v)
             elif extra: datetime.date.fromisoformat(extra); line["until"] = extra
         if "ai" in line and p not in ("videowall", "rooms"): sys.exit("Only videowall and rooms have the AI add-on.")
         lines[p] = line

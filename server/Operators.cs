@@ -35,6 +35,8 @@ public class Operators
         public readonly ConcurrentDictionary<string, string> Sends = new(); public bool AllowControl;
     }
     readonly ConcurrentDictionary<string, Pc> _pcs = new();
+    /// <summary>How many different operator PCs are connected now (for System → Licence).</summary>
+    public int Machines() => _pcs.Values.Where(x => x.Machine.Length > 0 && x.Ws?.State == WebSocketState.Open).Select(x => x.Machine).Distinct(StringComparer.OrdinalIgnoreCase).Count();
     public IEnumerable<object> View() => _pcs.Values.OrderBy(p => p.Machine).Select(p => new
     {
         p.Id, machine = p.Machine, user = p.User, version = p.Version, ip = p.Ip, edge = p.Edge, wall = p.Wall, onWall = p.OnWall, color = p.Color,
@@ -81,6 +83,18 @@ public class Operators
         switch ((string?)m["t"])
         {
             case "hello":
+                {   // 10 Dec 2026 (note 26): operator PCs are counted on the licence (different PCs connected at once).
+                    var mach = Clip((string?)m["machine"], 60);
+                    var others = _pcs.Values.Where(x => x != pc && x.Machine.Length > 0 && x.Ws?.State == WebSocketState.Open).Select(x => x.Machine).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var (allowed, why) = Licence.Instance?.Seats("operator") ?? (int.MaxValue, "");
+                    if (!others.Contains(mach, StringComparer.OrdinalIgnoreCase) && others.Count >= allowed)
+                    {
+                        await Send(pc, new { t = "denied", text = $"{why} {others.Count} operator PC{(others.Count == 1 ? " is" : "s are")} connected now ({string.Join(", ", others)})." });
+                        _store.Log(pc.Who!, "Control", $"Operator PC {mach} refused: the licence allows {allowed} operator PC{(allowed == 1 ? "" : "s")}", "Refused");
+                        try { await pc.Ws!.CloseAsync(WebSocketCloseStatus.PolicyViolation, "licence", CancellationToken.None); } catch { }
+                        return;
+                    }
+                }
                 pc.Machine = Clip((string?)m["machine"], 60); pc.Version = Clip((string?)m["version"], 20);
                 pc.Edge = (string?)m["edge"] is "top" or "bottom" or "left" or "right" ? (string)m["edge"]! : "top";
                 var wall = (string?)m["wall"];

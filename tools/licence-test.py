@@ -54,6 +54,7 @@ if p["videowall"]["state"] == "trial":
 
 # ---- an old key (Controller edition, 5 door panels) maps to products ----
 s, r = add(key("--customer", "Old Co", "--edition", "controller", "--tier", "pro", "--displays", "8", "--doors", "5", "--ai", day(100))); ok(s == 200, "old key accepted", r)
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] > 100000 and l["seats"]["displayNodes"]["allowed"] > 100000, "old Pro key keeps any number of operator PCs and nodes")
 p = prods()
 ok(p["videowall"]["state"] == "licensed" and p["videowall"]["qty"] == 8, "old Controller key: Video Wall with 8 displays", p["videowall"])
 ok(p["rooms"]["state"] == "licensed", "old Controller key: Meeting Rooms")
@@ -68,6 +69,30 @@ ok(p["rooms"]["state"] == "off" and p["rooms"]["canTry"], "v2 key without Meetin
 ok(p["booking"]["state"] == "off", "v2 key without Room Booking: off")
 s, l = wp("GET", "/api/licence"); ok(l["tier"] == "standard" and not l["pro"], "the old tier field follows the Video Wall line (Standard turns Pro features off)")
 s, st = wp("GET", "/api/state"); ok([x for x in st["products"] if x["id"] == "rooms"][0]["state"] == "off", "the console's state lists the products")
+
+# ---- note 26: operator PCs and display nodes counted on the Video Wall line ----
+s, l = wp("GET", "/api/licence")
+ok(l["seats"]["operatorPcs"]["allowed"] == 1 and l["seats"]["displayNodes"]["allowed"] == 1, "Standard Video Wall: 1 operator PC and 1 display node", l["seats"])
+import websocket
+s, lg = req(opener(), A.base, "POST", "/api/login", {"username": "admin", "password": "admin"})
+tok = lg["token"]; wsu = A.base.replace("http", "ws") + "/ws/operator"
+w1 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w1.recv()
+w1.send(json.dumps({"t": "hello", "machine": "OPS-PC-1", "version": "test"}))
+import time; time.sleep(0.5)
+w2 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w2.recv()
+w2.send(json.dumps({"t": "hello", "machine": "OPS-PC-2", "version": "test"}))
+m = json.loads(w2.recv()); ok(m.get("t") == "denied" and "1 operator PC" in m.get("text", ""), "a second operator PC is refused with Standard", m)
+w3 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w3.recv()
+w3.send(json.dumps({"t": "hello", "machine": "OPS-PC-1", "version": "test"})); time.sleep(0.5)
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["used"] == 1, "the same PC connecting twice counts once", l["seats"])
+for w in (w1, w2, w3):
+    try: w.close()
+    except Exception: pass
+s, r = add(key("--customer", "New Co", "--product", f"videowall:pro:16:{day(365)}")); p = prods()
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 2 and l["seats"]["displayNodes"]["allowed"] == 4, "Pro Video Wall: 2 operator PCs and 4 display nodes", l["seats"])
+s, r = add(key("--customer", "New Co", "--product", f"videowall:pro:16:{day(365)}:ops=6:nodes=0")); s, l = wp("GET", "/api/licence")
+ok(l["seats"]["operatorPcs"]["allowed"] == 6 and l["seats"]["displayNodes"]["allowed"] > 100000, "add-ons on the key: 6 operator PCs and any number of nodes", l["seats"])
+s, r = add(key("--customer", "New Co", "--product", f"videowall:standard:16:{day(365)}"))
 
 # ---- a 90-day trial of Meeting Rooms, once per PC ----
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 200 and r["state"] == "trial" and 88 <= r["daysLeft"] <= 90, "Meeting Rooms 90-day trial started", r)
@@ -84,7 +109,7 @@ s, rb = wp("GET", "/api/spaces"); ok(s == 200, "Room Booking page works during t
 
 # ---- an order with product lines, activated online ----
 s, o = ls("POST", "/admin/api/orders", {"customer": "Suite Co", "seats": 1, "products": [
-    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365)}, {"p": "booking", "tier": "pro", "qty": 12}]})
+    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365), "ops": 5, "nodes": 10}, {"p": "booking", "tier": "pro", "qty": 12}]})
 ok(s == 200, "order with two product lines created", o)
 code = o["order"]["code"]
 s, r = ls("POST", "/admin/api/orders", {"customer": "Bad", "products": [{"p": "booking", "tier": "gold", "qty": 1}]}); ok(s == 400, "an unknown tier is refused")
@@ -94,6 +119,7 @@ ok(p["videowall"]["state"] == "licensed" and p["videowall"]["qty"] == 24 and p["
 ok(p["booking"]["state"] == "licensed" and p["booking"]["qty"] == 12, "online key: Room Booking, 12 panels", p["booking"])
 ok(p["rooms"]["state"] == "trial", "the Meeting Rooms trial is still running beside the new licence")
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "active", "AI add-on from the Video Wall line", l["ai"])
+ok(l["seats"]["operatorPcs"]["allowed"] == 5 and l["seats"]["displayNodes"]["allowed"] == 10, "online order: 5 operator PCs and 10 display nodes", l["seats"])
 
 # ---- the order changes: more panels and Meeting Rooms added; the controller gets it at check-in ----
 s, r = ls("PUT", "/admin/api/orders/" + o["order"]["id"], {"products": [
