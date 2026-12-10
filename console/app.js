@@ -297,7 +297,9 @@ function renderNav() {
 function renderSwitch() {
   const el = $('#prodSw'); if (!el) return;
   const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr);
-  const html = `<button class="prodbtn" data-act="prodmenu" aria-haspopup="true" title="Switch product">${ic('apps')}<span class="pn"><b>Hipersign</b> ${esc(P.name)}</span><span class="caret">▾</span></button>`;
+  // 10 Dec 2026 (note 3): the Hipersign mark (a partner's own logo when a white-label brand is in use).
+  const B = window.I18N?.brand, mark = B?.logo || '/brand/hipersign-mark-192.png';
+  const html = `<button class="prodbtn" data-act="prodmenu" aria-haspopup="true" title="Switch product"><img class="hmark" src="${esc(mark)}" alt=""><span class="pn"><b>${esc(B?.company || B?.product || 'Hipersign')}</b> ${esc(P.name)}</span><span class="caret" aria-hidden="true">${ic('apps')}</span></button>`;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
 function prodMenu() {

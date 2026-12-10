@@ -191,3 +191,24 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .rtt.cur{border-color:var(--good);box-shadow:inset 3px 0 0 var(--good)}
 .rtt .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .rtt .tile{width:44px;height:26px;border-radius:5px;display:grid;place-items:center;flex:none}.rtt .tile b{color:#fff;font-size:9.5px;letter-spacing:.04em}
+
+/* ---------- 10 Dec 2026 (note 3): the Hipersign colours, taken from the logo ----------
+   purple #694c9c → blue #125aa7 → cyan #55caf1 (the play mark adds lilac #a580b9 and deep purple #54357e) */
+:root{--hs-purple:#694c9c;--hs-blue:#125aa7;--hs-cyan:#55caf1;--hs-lilac:#a580b9;
+  --acc:light-dark(#125aa7,#3b82d6);--acc-ink:light-dark(#125aa7,#8ec2ff);--acc-bg:light-dark(#e7f0fb,#122641);
+  --hs-grad:linear-gradient(135deg,#694c9c 0%,#125aa7 55%,#55caf1 100%)}
+.btn.pri{background:linear-gradient(135deg,#1767be,#125aa7 60%,#3f57a8);border-color:#125aa7}
+.prodbtn .hmark{width:28px;height:28px;object-fit:contain;flex:none}
+.prodbtn .pn b{background:linear-gradient(180deg,var(--hs-purple) 15%,var(--hs-blue) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .prodbtn .pn b{background:linear-gradient(180deg,#b9a1e6,#79b4f2);-webkit-background-clip:text;background-clip:text}}
+:root[data-theme=dark] .prodbtn .pn b{background:linear-gradient(180deg,#b9a1e6,#79b4f2);-webkit-background-clip:text;background-clip:text}
+.prodbtn .caret .i{width:15px;height:15px;color:var(--muted)}
+.side a.on{box-shadow:inset 3px 0 0 var(--hs-purple)}
+.ptile .i{background:linear-gradient(135deg,color-mix(in srgb,var(--hs-purple) 16%,transparent),color-mix(in srgb,var(--hs-blue) 16%,transparent))}
+.loginlogo{justify-content:flex-start}.fulllogo{height:42px;width:auto;max-width:100%}
+.loginart{background:radial-gradient(110% 90% at 0% 0%,#694c9c 0%,#2b3f8f 38%,#125aa7 62%,#0a2a55 100%)}
+.loginart::after{background:color-mix(in srgb,#55caf1 45%,transparent)}
+.la-mark{width:76px;height:auto;filter:drop-shadow(0 6px 18px rgba(0,0,0,.35))}
+.la-tiles span{background:rgba(255,255,255,.10)}
+.userchip .av{background:var(--hs-grad)}
+.navtrial{color:#8a5a00}

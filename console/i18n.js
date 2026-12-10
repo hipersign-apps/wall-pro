@@ -90,8 +90,9 @@
     I.brand = BR;
     document.title = brandify(document.title);
     if (BR.accent) { const st = document.createElement('style'); st.textContent = `:root{--acc:${BR.accent}!important;--accent:${BR.accent}!important;--acc2:${BR.accent}!important}.brand i{background:${BR.accent}!important}`; document.head.appendChild(st); }
+    document.querySelectorAll('.la-mark').forEach(m => { if (BR.logo) m.src = BR.logo; else m.remove(); });
     if (BR.logo) document.querySelectorAll('.brand').forEach(b => {
-      const old = b.querySelector('svg, i'); const img = document.createElement('img');
+      const old = b.querySelector('svg, i, img.fulllogo'); const img = document.createElement('img');
       img.src = BR.logo; img.alt = ''; img.className = 'brandlogo'; img.style.cssText = 'height:1.6em;width:auto;max-width:6em;object-fit:contain;flex:none';
       if (old) old.replaceWith(img); else b.prepend(img);
     });
