@@ -111,7 +111,8 @@ public sealed class Sending : IDisposable
     {
         var t = (string.Join("\n", lines) + "\n" + last).ToLowerInvariant();
         if (EngineOff) return "The wall engine is not running on the controller, so nothing receives the picture. Start it from the console (System → Engine).";
-        if (t.Contains("badsecret") || t.Contains("password") || t.Contains("passphrase") || t.Contains("rejected"))
+        // Only SRT's own rejection counts (the address in FFmpeg's lines also holds the word "passphrase").
+        if (t.Contains("badsecret") || t.Contains("incorrect passphrase") || t.Contains("rejecting per reception"))
             return "The controller refused the picture (the passphrase did not match). Stop sending and send again.";
         if (t.Contains("timed out") || t.Contains("timeout") || t.Contains("connection setup failure") || t.Contains("i/o error") || t.Contains("input/output error") || t.Contains("connection refused"))
             return echo switch
