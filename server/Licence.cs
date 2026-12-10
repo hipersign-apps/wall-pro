@@ -25,7 +25,9 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false);
+    /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
+    public record Line(string Tier, int Qty, string? Until, string? Ai);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -67,49 +69,104 @@ public class Licence
     public record AiInfo(bool Allowed, string State, string Message, string? Until, int? DaysLeft);
     public AiInfo Ai()
     {
-        var st = Current();
-        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
-        if (key == null)
-            return st.State == "trial" ? new AiInfo(true, "trial", "The AI can be tried during the trial. Afterwards it needs the yearly AI add-on.", null, st.DaysLeft)
-                                       : new AiInfo(false, "none", "The meeting-room AI needs the yearly AI add-on on this PC's licence. Ask Hipersign.", null, null);
-        if (st.State is "wrong-machine" or "expired") return new AiInfo(false, "none", "The AI needs a valid licence for this PC.", null, null);
-        if (key.Ai == null || !DateTime.TryParse(key.Ai, out var until))
-            return new AiInfo(false, "none", "This licence has no AI add-on. Ask Hipersign to add the yearly meeting-room AI.", null, null);
-        var days = (int)Math.Ceiling((until.Date.AddDays(1) - DateTime.Now).TotalDays);
-        return days > 0
-            ? new AiInfo(true, "active", $"AI add-on until {until:d MMM yyyy}.", key.Ai, days)
-            : new AiInfo(false, "expired", $"The AI add-on ended on {until:d MMM yyyy}. Ask Hipersign to renew it; the rest of Wall Pro keeps working.", key.Ai, 0);
+        // 10 Dec 2026: the AI add-on of the Video Wall or Meeting Rooms line (licence key v2 or an old key); otherwise a
+        // running product trial lets it be tried.
+        var w = ProductState("videowall"); var r = ProductState("rooms");
+        var ai = new[] { w, r }.Where(x => x.State == "licensed").Select(x => x.Ai).Where(x => x != null && DateTime.TryParse(x, out _)).OrderByDescending(x => x).FirstOrDefault();
+        var days = DaysTo(ai) ?? 0;
+        if (ai != null && days > 0) return new AiInfo(true, "active", $"AI add-on until {DateTime.Parse(ai):d MMM yyyy}.", ai, days);
+        if (w.State == "trial" || r.State == "trial")
+        {
+            var t = w.State == "trial" ? w : r;
+            return new AiInfo(true, "trial", "The AI can be tried during the trial. Afterwards it needs the yearly AI add-on.", t.Until, t.DaysLeft);
+        }
+        if (ai != null) return new AiInfo(false, "expired", $"The AI add-on ended on {DateTime.Parse(ai):d MMM yyyy}. Ask Hipersign to renew it; the rest keeps working.", ai, 0);
+        return new AiInfo(false, "none", MainKey() == null ? "The meeting-room AI needs the yearly AI add-on on this PC's licence. Ask Hipersign." : "This licence has no AI add-on. Ask Hipersign to add the yearly AI.", null, null);
     }
 
     /// <summary>1.9 RoomBook: door panels for spaces are licensed by number ("doors" in the key). A room's own door panel is free.
     /// During the trial any number may be used; past the number (or without a valid key) the extra panels show a small mark.</summary>
     public (bool Ok, int Allowed, string Message) Doors()
     {
-        var st = Current();
-        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
-        if (key == null) return st.State == "trial" ? (true, int.MaxValue, $"RoomBook trial: any number of door panels for {st.DaysLeft} more days.") : (false, 0, "Door panels for other rooms need RoomBook on this server's licence. Ask Hipersign.");
-        if (st.State is "wrong-machine" or "expired") return (false, 0, "RoomBook needs a valid licence for this server.");
-        return key.Doors > 0 ? (true, key.Doors, $"RoomBook for {key.Doors} door panel{(key.Doors == 1 ? "" : "s")}.") : (false, 0, "This licence has no RoomBook door panels. Ask Hipersign to add them.");
+        // 10 Dec 2026: from the Room Booking product (licence key v2, old "doors" keys, or its 90-day trial).
+        var p = ProductState("booking");
+        if (p.State == "trial") return (true, p.Qty > 0 ? p.Qty : int.MaxValue, $"RoomBook trial: any number of door panels for {p.DaysLeft} more days.");
+        if (p.State == "licensed") return p.Qty > 0 ? (true, p.Qty, $"RoomBook for {p.Qty} door panel{(p.Qty == 1 ? "" : "s")}.") : (true, int.MaxValue, "RoomBook for any number of door panels.");
+        if (p.State == "expired") return (false, 0, "The Room Booking licence has ended. Ask Hipersign to renew it.");
+        return (false, 0, "Door panels for other rooms need Room Booking on this server's licence. Ask Hipersign, or try it free for 90 days.");
     }
 
-    /// <summary>10 Dec 2026 (note 19): the Hipersign products this server runs, each "licensed", "trial" or "off". The
-    /// console shows a menu for each product that is not off; the others are offered under "More Hipersign products".
-    /// Until licence key v2 lists the products itself, they follow from today's key: the Controller edition is the video
-    /// wall (with the meeting room), the Room edition the meeting room, door panels RoomBook; Signage is still to come.</summary>
-    public record SuiteProduct(string Id, string State, string? Note);
-    public List<SuiteProduct> Products(bool bookingOnly)
+    // ---------- 10 Dec 2026: licence key v2, one key for every Hipersign product, and 90-day product trials ----------
+    public static readonly string[] ProductIds = { "videowall", "rooms", "booking", "signage" };
+    static Dictionary<string, Line>? ReadProducts(JsonElement r)
     {
-        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
-        var list = new List<SuiteProduct>();
-        string S(bool on) => on ? (key == null ? "trial" : "licensed") : "off";
-        var wall = !bookingOnly && (key == null || key.Edition != "room");
-        var rooms = !bookingOnly;
-        var booking = bookingOnly || Doors().Ok || key is { Edition: "room" };
-        list.Add(new("videowall", S(wall), null));
-        list.Add(new("rooms", S(rooms), null));
-        list.Add(new("booking", S(booking), null));
-        list.Add(new("signage", "soon", "Coming in a later version"));
-        return list;
+        if (!r.TryGetProperty("products", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+        var d = new Dictionary<string, Line>();
+        foreach (var e in p.EnumerateObject())
+        {
+            if (!ProductIds.Contains(e.Name) || e.Value.ValueKind != JsonValueKind.Object) continue;
+            string? S(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null;
+            d[e.Name] = new Line(S("tier") ?? "pro", e.Value.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? Math.Max(0, q.GetInt32()) : 0, S("until"), S("ai"));
+        }
+        return d;
+    }
+    /// <summary>The products a key licenses. Keys from before v2: the Controller edition is the video wall and the meeting
+    /// room; the Room edition the meeting room; door panels Room Booking.</summary>
+    public static Dictionary<string, Line> LinesOf(Key k)
+    {
+        if (k.Prods != null) return k.Prods;
+        var d = new Dictionary<string, Line>();
+        if (k.Edition != "room") d["videowall"] = new Line(k.Tier, k.Displays, k.Expires, k.Ai);
+        d["rooms"] = new Line(k.Tier, 1, k.Expires, k.Ai);
+        if (k.Doors > 0) d["booking"] = new Line("pro", k.Doors, k.Expires, null);
+        return d;
+    }
+    static int? DaysTo(string? until) => until != null && DateTime.TryParse(until, out var u) ? (int)Math.Ceiling((u.Date.AddDays(1) - DateTime.Now).TotalDays) : null;
+    bool ForThisPc(Key k) => k.Machine == "*" || string.Equals(k.Machine, MachineId(), StringComparison.OrdinalIgnoreCase);
+    Key? MainKey() => _store.Settings.LicenceKey is { Length: > 0 } t && Parse(t, out _) is { } k && ForThisPc(k) && !k.Trial ? k : null;
+    List<Key> TrialKeys() => _store.Settings.TrialKeys.Select(t => Parse(t, out _)).Where(k => k != null && k.Trial && ForThisPc(k)).Select(k => k!).ToList();
+
+    /// <summary>One product's licence on this PC: licensed, expired, trial, trial-ended, off (or soon, for Signage).</summary>
+    public record SuiteProduct(string Id, string State, string? Note, string? Tier = null, int Qty = 0, string? Until = null, int? DaysLeft = null, string? Ai = null, bool CanTry = false);
+    public SuiteProduct ProductState(string id)
+    {
+        var main = MainKey();
+        if (main != null && LinesOf(main).TryGetValue(id, out var l))
+        {
+            var dl = DaysTo(l.Until);
+            if (dl is null or > 0) return new(id, "licensed", null, l.Tier, l.Qty, l.Until, dl, l.Ai);
+            // An ended product falls back to a running trial of it, if there is one.
+            if (TrialLine(id) is not { } tl) return new(id, "expired", $"Ended on {DateTime.Parse(l.Until!):d MMM yyyy}", l.Tier, l.Qty, l.Until, 0, l.Ai);
+        }
+        if (TrialLine(id) is { } t) return t;
+        var ended = TrialKeys().FirstOrDefault(k => LinesOf(k).ContainsKey(id));
+        if (ended != null) { var u = LinesOf(ended)[id].Until; return new(id, "trial-ended", $"The 90-day trial ended on {(u != null ? DateTime.Parse(u).ToString("d MMM yyyy") : "")}", Until: u, DaysLeft: 0); }
+        // No key at all: the first 30 days are a trial of everything (as since 0.8).
+        if (_store.Settings.LicenceKey is not { Length: > 0 } && Current() is { State: "trial" } st && id != "signage")
+            return new(id, "trial", $"Trial: {st.DaysLeft} days left", "pro", 0, null, st.DaysLeft, CanTry: true);
+        if (id == "signage") return new(id, "soon", "Coming in a later version");
+        // No key and the first 30 days are over: everything keeps working with the "Unlicensed copy" mark, as since 0.8.
+        if (_store.Settings.LicenceKey is not { Length: > 0 }) return new(id, "unlicensed", "The trial has ended: ask Hipersign for a licence", CanTry: true);
+        return new(id, "off", null, CanTry: true);
+    }
+    SuiteProduct? TrialLine(string id)
+    {
+        foreach (var k in TrialKeys())
+            if (LinesOf(k).TryGetValue(id, out var l) && DaysTo(l.Until) is > 0 and var d)
+                return new(id, "trial", $"Trial: {d} day{(d == 1 ? "" : "s")} left", l.Tier, l.Qty, l.Until, d, l.Ai);
+        return null;
+    }
+    public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
+    public List<SuiteProduct> Products(bool bookingOnly) =>
+        ProductIds.Select(id => bookingOnly && id != "booking" ? new SuiteProduct(id, "off", null) : ProductState(id)).ToList();
+
+    /// <summary>Starts this PC's 90-day trial of a product on Hipersign's licence server (once per PC and product).</summary>
+    public async Task<string?> StartTrial(string product)
+    {
+        if (!ProductIds.Contains(product) || product == "signage") return "There is no trial of that product yet.";
+        var (j, err) = await Call("/v1/trial", new { machine = MachineId(), product, name = Environment.MachineName, version = Version });
+        if (err != null) return err;
+        return Apply(Str(j, "key") ?? "");
     }
 
     readonly Store _store;
@@ -165,7 +222,8 @@ public class Licence
                 S("tier") == "standard" ? "standard" : "pro",   // keys made before 1.4 have no tier: they keep everything
                 r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null,
                 S("ai") is { Length: > 0 } ai ? ai : null,
-                r.TryGetProperty("doors", out var dr) && dr.ValueKind == JsonValueKind.Number ? dr.GetInt32() : 0);
+                r.TryGetProperty("doors", out var dr) && dr.ValueKind == JsonValueKind.Number ? dr.GetInt32() : 0,
+                ReadProducts(r), r.TryGetProperty("trial", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.GetInt32() == 1);
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }
@@ -204,6 +262,9 @@ public class Licence
         {
             var start = TrialStart();
             var left = TrialDays - (int)Math.Floor(Math.Max(0, (DateTime.UtcNow - start).TotalDays));
+            // 10 Dec 2026: after the first 30 days, a running 90-day trial of Video Wall or Meeting Rooms keeps the wall unmarked.
+            if (left <= 0 && (TrialLine("videowall") ?? TrialLine("rooms")) is { } pt)
+                return new Info("trial", $"{(pt.Id == "videowall" ? "Video Wall" : "Meeting Rooms")} trial: {pt.DaysLeft} day{(pt.DaysLeft == 1 ? "" : "s")} left. Ask Hipersign for a licence.", null, "trial", null, 0, pt.Until, pt.DaysLeft, machine, null);
             return left > 0
                 ? new Info("trial", $"Trial: {left} day{(left == 1 ? "" : "s")} left. Send the Machine ID to Hipersign for a licence key.", null, "trial", null, 0, null, left, machine, null)
                 : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",
@@ -218,8 +279,16 @@ public class Licence
             days = (int)Math.Ceiling((exp.Date.AddDays(1) - DateTime.Now).TotalDays);
             if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
         }
+        if (key.Prods != null && key.Prods.TryGetValue("videowall", out var vw) && DaysTo(vw.Until) is <= 0 && TrialLine("videowall") == null)
+            return new Info("expired", $"Video Wall ended on {DateTime.Parse(vw.Until!):d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, vw.Until, 0, machine, key.Id);
         if (key.Displays > 0 && displays > key.Displays)
             return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
+        if (key.Prods != null)
+        {   // licence key v2: the products, each with its own quantity and date
+            static string Nm(string id) => id switch { "videowall" => "Video Wall", "rooms" => "Meeting Rooms", "booking" => "Room Booking", _ => "Digital Signage" };
+            var parts = key.Prods.Select(p => $"{Nm(p.Key)} {(p.Value.Tier == "standard" ? "Standard" : p.Value.Tier == "workplace" ? "Workplace" : "Pro")}{(p.Value.Until != null && DateTime.TryParse(p.Value.Until, out var pu) ? $" until {pu:d MMM yyyy}" : "")}");
+            return new Info("licensed", $"Licence for {key.Customer}: {string.Join(", ", parts)}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
+        }
         var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";
         return new Info("licensed", $"{edition} for {key.Customer}: {(key.Displays > 0 ? $"up to {key.Displays} displays" : "any number of displays")}{until}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
     }
@@ -299,7 +368,14 @@ public class Licence
         if (key == null) return err;
         if (key.Machine != "*" && !string.Equals(key.Machine, MachineId(), StringComparison.OrdinalIgnoreCase))
             return $"This key is for another PC ({key.Machine}). This PC's Machine ID is {MachineId()}.";
-        var s = _store.Settings; s.LicenceKey = text.Trim(); _store.SaveSettings(s);
+        var s = _store.Settings;
+        if (key.Trial)
+        {   // a product trial: kept beside the licence key, replacing an older trial key of the same product
+            var mine = LinesOf(key).Keys.ToHashSet();
+            s.TrialKeys = s.TrialKeys.Where(t => Parse(t, out _) is not { } k || !LinesOf(k).Keys.Any(mine.Contains)).Append(text.Trim()).ToList();
+        }
+        else s.LicenceKey = text.Trim();
+        _store.SaveSettings(s);
         Invalidate();
         return null;
     }

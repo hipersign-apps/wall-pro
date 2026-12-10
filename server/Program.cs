@@ -560,7 +560,20 @@ app.MapGet("/api/licence", (HttpContext c) =>
     return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(),
+        products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
+});
+// 10 Dec 2026: "Try free for 90 days" for one product: the licence server gives a trial key for this PC (once per product).
+app.MapPost("/api/licence/trial", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var product = Str(b, "product") ?? "";
+    if (Licence.On(licence.ProductState(product))) return Bad("This product is already licensed or in its trial here.");
+    var err = await licence.StartTrial(product);
+    if (err != null) return Bad(err);
+    store.Log(a, "System", $"Started the 90-day trial of {product}");
+    lastMark = licence.Current().Watermark; link.SendScene(); store.Touch("all");
+    return Results.Ok(licence.ProductState(product));
 });
 // 1.4 online activation: with the code Hipersign sent; the key comes back from the licence server.
 app.MapPost("/api/licence/activate", async (HttpContext c, JsonElement b) =>

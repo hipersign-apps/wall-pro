@@ -778,6 +778,8 @@ public class Settings
     public string? DirBindSecret { get; set; }
     /// <summary>0.8 licensing: the licence key, and when the 30-day trial started (protected).</summary>
     public string? LicenceKey { get; set; }
+    /// <summary>10 Dec 2026: 90-day product trial keys (from the licence server, or from Hipersign for a site without internet).</summary>
+    public List<string> TrialKeys { get; set; } = new();
     /// <summary>1.4: default language of the console, the wall's own screens and the share pages ("en", "ar").</summary>
     public string? Language { get; set; }
     // 1.4 online activation: the code the key came from (for "Move to another PC" and the daily check-in), the licence

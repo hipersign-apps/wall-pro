@@ -45,6 +45,48 @@ string NormMachine(string? m) => (m ?? "").Trim().ToUpperInvariant();
 bool MachineOk(string m) => System.Text.RegularExpressions.Regex.IsMatch(m, "^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$");
 string B64u(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+// ---------- 10 Dec 2026: licence key v2, one key for every Hipersign product ----------
+// An order lists product lines: the product, its tier, how many (displays, rooms, door panels, players), its last day and
+// (Video Wall and Meeting Rooms) the last day of the yearly AI add-on. The key carries them as "products", plus the old
+// fields worked out from them, so a controller from before v2 still understands the key.
+string[] ProductIds = { "videowall", "rooms", "booking", "signage" };
+Dictionary<string, string[]> Tiers = new() { ["videowall"] = new[] { "standard", "pro" }, ["rooms"] = new[] { "standard", "pro" }, ["booking"] = new[] { "standard", "pro", "workplace" }, ["signage"] = new[] { "standard", "pro" } };
+List<Line> Lines(Order o)
+{
+    if (string.IsNullOrEmpty(o.Products)) return new();
+    try { return JsonSerializer.Deserialize<List<Line>>(o.Products, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); } catch { return new(); }
+}
+string? Latest(IEnumerable<string?> days) { var l = days.ToList(); if (l.Count == 0 || l.Any(d => d == null)) return null; return l.Max(); }
+void PutProducts(JsonObject body, List<Line> lines, bool trial)
+{
+    var prods = new JsonObject();
+    foreach (var l in lines)
+    {
+        var j = new JsonObject { ["tier"] = l.Tier, ["qty"] = l.Qty };
+        if (l.Until is { Length: > 0 }) j["until"] = l.Until;
+        if (l.Ai is { Length: > 0 }) j["ai"] = l.Ai;
+        if (trial) j["trial"] = 1;
+        prods[l.P] = j;
+    }
+    body["products"] = prods;
+    // The old fields, for controllers from before v2.
+    var wall = lines.FirstOrDefault(l => l.P == "videowall"); var rooms = lines.FirstOrDefault(l => l.P == "rooms"); var book = lines.FirstOrDefault(l => l.P == "booking");
+    body["edition"] = wall != null ? "controller" : "room";
+    body["tier"] = (wall ?? rooms)?.Tier == "standard" ? "standard" : "pro";
+    body["displays"] = wall?.Qty ?? 0;
+    body["expires"] = Latest(lines.Select(l => l.Until is { Length: > 0 } u ? u : null));
+    if (book != null) body["doors"] = book.Qty;
+    var ai = new[] { wall?.Ai, rooms?.Ai }.Where(x => x is { Length: > 0 }).Max();
+    if (ai != null) body["ai"] = ai;
+}
+string Sign(JsonObject body) { var data = Encoding.UTF8.GetBytes(body.ToJsonString()); return "HWP1." + B64u(data) + "." + B64u(signer.SignData(data, HashAlgorithmName.SHA256)); }
+string TrialKey(string machine, string product, string until) {
+    var body = new JsonObject { ["id"] = "T-" + Rand(10), ["customer"] = "Trial", ["machine"] = machine, ["issued"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["online"] = 1, ["trial"] = 1 };
+    PutProducts(body, new() { new Line(product, Tiers[product][^1], 0, until, product is "videowall" or "rooms" ? until : null) }, true);
+    return Sign(body);
+}
+string Describe(Order o) { var l = Lines(o); return l.Count == 0 ? $"{o.Edition} {o.Tier}, {o.Displays} displays" : string.Join("; ", l.Select(x => $"{x.P} {x.Tier} ×{x.Qty}{(x.Until != null ? " until " + x.Until : "")}{(x.Ai != null ? ", AI until " + x.Ai : "")}")); }
+
 string MakeKey(Order o, string keyId, string machine)
 {
     var body = new JsonObject
@@ -54,11 +96,12 @@ string MakeKey(Order o, string keyId, string machine)
     };
     if (o.Brand is { Length: > 0 }) body["brand"] = o.Brand;
     if (o.Ai is { Length: > 0 }) body["ai"] = o.Ai;   // 1.6: last day of the yearly meeting-room AI add-on
-    var data = Encoding.UTF8.GetBytes(body.ToJsonString());
-    return "HWP1." + B64u(data) + "." + B64u(signer.SignData(data, HashAlgorithmName.SHA256));   // IEEE P1363, as Wall Pro expects
+    if (o.Doors > 0) body["doors"] = o.Doors;           // 1.9: RoomBook door panels
+    if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines, false);
+    return Sign(body);   // IEEE P1363, as Wall Pro expects
 }
 // What the key says, without the issue date: when this changes, the controller gets a new key on its next check-in.
-string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}" + (o.Ai is { Length: > 0 } ai ? "|ai:" + ai : "");
+string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}" + (o.Ai is { Length: > 0 } ai ? "|ai:" + ai : "") + (o.Doors > 0 ? "|doors:" + o.Doors : "") + (o.Products is { Length: > 0 } pr ? "|p:" + pr : "");
 
 (int status, object body) Activate(string? codeIn, string? machineIn, string? name, string? version)
 {
@@ -68,7 +111,8 @@ string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Exp
     var o = db.OrderByCode(code);
     if (o == null) return (404, new { error = "This activation code is not known. Check it, or ask Hipersign." });
     if (o.Revoked) return (403, new { error = "This activation code has been withdrawn. Ask Hipersign." });
-    if (o.Expires is { Length: > 0 } ex && DateTime.TryParse(ex, out var exp) && exp.Date < DateTime.UtcNow.Date)
+    var lastDay = Lines(o) is { Count: > 0 } ls ? Latest(ls.Select(l => l.Until is { Length: > 0 } u ? u : null)) : o.Expires;
+    if (lastDay is { Length: > 0 } ex && DateTime.TryParse(ex, out var exp) && exp.Date < DateTime.UtcNow.Date)
         return (403, new { error = $"The licence for this code ended on {exp:d MMM yyyy}. Ask Hipersign to renew it." });
     var act = db.Activations(o.Id).FirstOrDefault(a => a.Machine == machine && a.Released == null);
     if (act == null)
@@ -123,6 +167,27 @@ app.MapPost("/v1/refresh", (JsonElement b) =>
     db.UpdateKey(act); db.Log(o.Id, $"New key sent to {act.Machine} (order changed)");
     return Results.Ok(new { status = "updated", key = act.Key });
 });
+// 10 Dec 2026: a 90-day trial of one product, once per machine. Asking again during the trial (after reinstalling, say)
+// gives the same key back; after it ends the answer is no.
+const int TrialDays = 90;
+app.MapPost("/v1/trial", (HttpContext c, JsonElement b) =>
+{
+    if (Braked(c)) return Results.Json(new { error = "Too many tries. Wait a minute." }, statusCode: 429);
+    var machine = NormMachine(S(b, "machine")); var product = S(b, "product") ?? "";
+    if (!MachineOk(machine)) return Results.Json(new { error = "The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST." }, statusCode: 400);
+    if (!ProductIds.Contains(product) || product == "signage") return Results.Json(new { error = "There is no trial of that product yet." }, statusCode: 400);
+    var t = db.Trial(machine, product);
+    if (t != null)
+    {
+        if (DateTime.Parse(t.Until).Date >= DateTime.UtcNow.Date) return Results.Ok(new { key = t.Key, until = t.Until, again = true });
+        return Results.Json(new { error = $"The 90-day trial on this PC ended on {DateTime.Parse(t.Until):d MMM yyyy}. Ask Hipersign for a licence." }, statusCode: 409);
+    }
+    var until = DateTime.UtcNow.Date.AddDays(TrialDays - 1).ToString("yyyy-MM-dd");
+    var key = TrialKey(machine, product, until);
+    db.AddTrial(new Trial(machine, product, DateTime.UtcNow.ToString("o"), until, key, S(b, "name") ?? "", "online"));
+    return Results.Ok(new { key, until });
+});
+
 // "Move to another PC": frees this PC's place on the code.
 app.MapPost("/v1/release", (JsonElement b) =>
 {
@@ -168,13 +233,13 @@ app.MapPost("/admin/api/login", async (HttpContext c, JsonElement b) =>
 app.MapPost("/admin/api/logout", (HttpContext c) => { if (c.Request.Cookies["hlsid"] is { } t) sessions.TryRemove(t, out _); return Results.Ok(new { ok = true }); });
 app.MapGet("/admin/api/orders", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new
 {
-    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, o.Ai, used = acts.Count(a => a.Released == null) }; })
+    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, o.Ai, o.Doors, products = Lines(o), summary = Describe(o), used = acts.Count(a => a.Released == null) }; })
 }));
 app.MapGet("/admin/api/orders/{id}", (HttpContext c, string id) =>
 {
     if (!Admin(c)) return Results.Unauthorized();
     var o = db.Order(id); if (o == null) return Results.NotFound();
-    return Results.Ok(new { order = o, activations = db.Activations(id).Select(a => new { a.Id, a.Machine, a.KeyId, a.Name, a.Version, a.Activated, a.LastSeen, a.Released, upToDate = a.Terms == Terms(o) }), log = db.LogOf(id) });
+    return Results.Ok(new { order = o, products = Lines(o), activations = db.Activations(id).Select(a => new { a.Id, a.Machine, a.KeyId, a.Name, a.Version, a.Activated, a.LastSeen, a.Released, upToDate = a.Terms == Terms(o) }), log = db.LogOf(id) });
 });
 Order? FromBody(JsonElement b, Order? old)
 {
@@ -186,7 +251,23 @@ Order? FromBody(JsonElement b, Order? old)
         Math.Max(1, PickI("seats", old?.Seats ?? 1)), Pick("note", old?.Note ?? ""), S(b, "brand") is { } br ? (br.Trim().Length == 0 ? null : br.Trim()) : old?.Brand,
         b.TryGetProperty("revoked", out var rv) && rv.ValueKind is JsonValueKind.True or JsonValueKind.False ? rv.GetBoolean() : old?.Revoked ?? false,
         old?.Created ?? DateTime.UtcNow.ToString("o"),
-        S(b, "ai") is { } ai ? (ai.Trim().Length == 0 ? null : ai.Trim()) : old?.Ai);
+        S(b, "ai") is { } ai ? (ai.Trim().Length == 0 ? null : ai.Trim()) : old?.Ai,
+        PickI("doors", old?.Doors ?? 0), old?.Products);
+    if (b.TryGetProperty("products", out var pv) && pv.ValueKind == JsonValueKind.Array)
+    {
+        var lines = new List<Line>();
+        foreach (var ln in pv.EnumerateArray())
+        {
+            var p = S(ln, "p") ?? ""; if (!ProductIds.Contains(p) || lines.Any(x => x.P == p)) return null;
+            var tier = S(ln, "tier") ?? Tiers[p][^1]; if (!Tiers[p].Contains(tier)) return null;
+            var qty = ln.TryGetProperty("qty", out var q) && q.TryGetInt32(out var qi) ? Math.Max(0, qi) : 0;
+            string? D(string n) => S(ln, n) is { } x && x.Trim().Length > 0 ? x.Trim() : null;
+            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null);
+            if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _)) return null;
+            lines.Add(l);
+        }
+        o = o with { Products = lines.Count == 0 ? null : JsonSerializer.Serialize(lines, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }) };
+    }
     if (o.Customer.Length == 0) return null;
     if (o.Expires != null && !DateTime.TryParse(o.Expires, out _)) return null;
     if (o.Ai != null && !DateTime.TryParse(o.Ai, out _)) return null;
@@ -195,17 +276,31 @@ Order? FromBody(JsonElement b, Order? old)
 app.MapPost("/admin/api/orders", (HttpContext c, JsonElement b) =>
 {
     if (!Admin(c)) return Results.Unauthorized();
-    var o = FromBody(b, null); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
-    db.SaveOrder(o); db.Log(o.Id, $"Order created: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Ai != null ? $", AI add-on until {o.Ai}" : "")}");
+    var o = FromBody(b, null); if (o == null) return Results.BadRequest(new { error = "Give the customer, at most one line per product with a known tier, and dates like 2027-12-31 (or none)." });
+    db.SaveOrder(o); db.Log(o.Id, $"Order created: {Describe(o)}, {o.Seats} PC(s)");
     return Results.Ok(new { order = o });
 });
 app.MapPut("/admin/api/orders/{id}", (HttpContext c, string id, JsonElement b) =>
 {
     if (!Admin(c)) return Results.Unauthorized();
     var old = db.Order(id); if (old == null) return Results.NotFound();
-    var o = FromBody(b, old); if (o == null) return Results.BadRequest(new { error = "Give the customer, and an end date like 2027-12-31 (or none)." });
-    db.SaveOrder(o); db.Log(o.Id, $"Order changed: {o.Edition} {o.Tier}, {o.Displays} displays, {o.Seats} PC(s), until {o.Expires ?? "permanent"}{(o.Ai != null ? $", AI add-on until {o.Ai}" : "")}{(o.Revoked ? ", WITHDRAWN" : "")}");
+    var o = FromBody(b, old); if (o == null) return Results.BadRequest(new { error = "Give the customer, at most one line per product with a known tier, and dates like 2027-12-31 (or none)." });
+    db.SaveOrder(o); db.Log(o.Id, $"Order changed: {Describe(o)}, {o.Seats} PC(s){(o.Revoked ? ", WITHDRAWN" : "")}");
     return Results.Ok(new { order = o });
+});
+app.MapGet("/admin/api/trials", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new { trials = db.Trials() }));
+// A trial key for a site without internet (or a longer trial Hipersign agrees to): made here, recorded like an online one.
+app.MapPost("/admin/api/trials", (HttpContext c, JsonElement b) =>
+{
+    if (!Admin(c)) return Results.Unauthorized();
+    var machine = NormMachine(S(b, "machine")); var product = S(b, "product") ?? "";
+    var days = b.TryGetProperty("days", out var dv) && dv.TryGetInt32(out var di) ? Math.Clamp(di, 1, 365) : TrialDays;
+    if (!MachineOk(machine)) return Results.BadRequest(new { error = "The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST." });
+    if (!ProductIds.Contains(product)) return Results.BadRequest(new { error = "Choose a product." });
+    var until = DateTime.UtcNow.Date.AddDays(days - 1).ToString("yyyy-MM-dd");
+    var key = TrialKey(machine, product, until);
+    db.AddTrial(new Trial(machine, product, DateTime.UtcNow.ToString("o"), until, key, S(b, "note") ?? "", "admin"));
+    return Results.Ok(new { key, until });
 });
 app.MapPost("/admin/api/activations/{id}/release", (HttpContext c, long id) =>
 {
@@ -233,7 +328,10 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 <label>Machine ID</label><input type="text" name="machine" placeholder="ABCDE-FGHIJ-KLMNO-PQRST" value="{{H(machine)}}"><button>Make the licence file</button></form></main></body></html>
 """;
 
-record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null);
+record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null);
+/// <summary>10 Dec 2026: one product of an order: videowall (qty = displays), rooms (rooms), booking (door panels), signage (players).</summary>
+record Line(string P, string Tier, int Qty, string? Until, string? Ai);
+record Trial(string Machine, string Product, string Started, string Until, string Key, string Note, string How);
 record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
 
 class Db
@@ -248,6 +346,9 @@ class Db
             CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, at TEXT, text TEXT);
             """);
         try { Run("ALTER TABLE orders ADD COLUMN ai TEXT"); } catch (SqliteException) { }   // 1.6: AI add-on; already there after the first start
+        try { Run("ALTER TABLE orders ADD COLUMN doors INT DEFAULT 0"); } catch (SqliteException) { }   // 1.9 RoomBook door panels
+        try { Run("ALTER TABLE orders ADD COLUMN products TEXT"); } catch (SqliteException) { }        // 10 Dec 2026: licence key v2
+        Run("CREATE TABLE IF NOT EXISTS trials(machine TEXT, product TEXT, started TEXT, until TEXT, key TEXT, note TEXT, how TEXT, PRIMARY KEY(machine, product));");
     }
     SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
     void Run(string sql, params (string, object?)[] ps)
@@ -263,15 +364,15 @@ class Db
         }
     }
     static string? N(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11), N(r, 12));
+    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11), N(r, 12), r.IsDBNull(13) ? 0 : r.GetInt32(13), N(r, 14));
     static Activation A(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), N(r, 6) ?? "", N(r, 7) ?? "", r.GetString(8), r.GetString(9), N(r, 10));
-    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai";
+    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products";
     const string AC = "id,order_id,machine,key_id,key,terms,name,version,activated,last_seen,released";
     public List<Order> Orders() => Query($"SELECT {OC} FROM orders ORDER BY created DESC", O);
     public Order? Order(string id) => Query($"SELECT {OC} FROM orders WHERE id=$i", O, ("$i", id)).FirstOrDefault();
     public Order? OrderByCode(string code) => Query($"SELECT {OC} FROM orders WHERE code=$c", O, ("$c", code)).FirstOrDefault();
-    public void SaveOrder(Order o) => Run("INSERT INTO orders(id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai) VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr,$ai) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r,ai=$ai",
-        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created), ("$ai", o.Ai));
+    public void SaveOrder(Order o) => Run("INSERT INTO orders(id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products) VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr,$ai,$do,$pr) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r,ai=$ai,doors=$do,products=$pr",
+        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created), ("$ai", o.Ai), ("$do", o.Doors), ("$pr", o.Products));
     public List<Activation> Activations(string orderId) => Query($"SELECT {AC} FROM activations WHERE order_id=$o ORDER BY id", A, ("$o", orderId));
     public Activation? ActivationByKey(string keyId, string machine) => Query($"SELECT {AC} FROM activations WHERE key_id=$k AND machine=$m", A, ("$k", keyId), ("$m", machine)).FirstOrDefault();
     public Activation? ActivationById(long id) => Query($"SELECT {AC} FROM activations WHERE id=$i", A, ("$i", id)).FirstOrDefault();
@@ -282,5 +383,9 @@ class Db
         ("$s", DateTime.UtcNow.ToString("o")), ("$n", string.IsNullOrEmpty(name) ? null : name), ("$v", string.IsNullOrEmpty(version) ? null : version), ("$i", id));
     public void Release(long id) => Run("UPDATE activations SET released=$r WHERE id=$i", ("$r", DateTime.UtcNow.ToString("o")), ("$i", id));
     public void Log(string orderId, string text) => Run("INSERT INTO log(order_id,at,text) VALUES($o,$a,$t)", ("$o", orderId), ("$a", DateTime.UtcNow.ToString("o")), ("$t", text));
+    public Trial? Trial(string machine, string product) => Query("SELECT machine,product,started,until,key,note,how FROM trials WHERE machine=$m AND product=$p", r => new Trial(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), N(r, 5) ?? "", N(r, 6) ?? ""), ("$m", machine), ("$p", product)).FirstOrDefault();
+    public List<Trial> Trials() => Query("SELECT machine,product,started,until,key,note,how FROM trials ORDER BY started DESC LIMIT 500", r => new Trial(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), N(r, 5) ?? "", N(r, 6) ?? ""));
+    public void AddTrial(Trial t) => Run("INSERT INTO trials(machine,product,started,until,key,note,how) VALUES($m,$p,$s,$u,$k,$n,$h) ON CONFLICT(machine,product) DO UPDATE SET started=$s,until=$u,key=$k,note=$n,how=$h",
+        ("$m", t.Machine), ("$p", t.Product), ("$s", t.Started), ("$u", t.Until), ("$k", t.Key), ("$n", t.Note), ("$h", t.How));
     public List<object> LogOf(string orderId) => Query("SELECT at,text FROM log WHERE order_id=$o ORDER BY id DESC LIMIT 100", r => (object)new { at = r.GetString(0), text = r.GetString(1) }, ("$o", orderId));
 }

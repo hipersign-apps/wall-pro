@@ -227,3 +227,5 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .bar{flex:1;min-width:6px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
 .bar i{display:block;width:100%;max-width:28px;border-radius:4px 4px 0 0;background:var(--hs-grad,var(--acc));min-height:2px}
 .bar span{font-size:10px;color:var(--muted);white-space:nowrap}
+.lprods{display:grid;gap:6px}.lprod{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px}.lprod .pill{justify-self:end}.lprod>span.muted,.lprod>button{grid-column:1/-1}.lprod>button{justify-self:start}
+.navtrial.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}

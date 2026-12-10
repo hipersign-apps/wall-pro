@@ -62,7 +62,8 @@ const PRODUCTS = [
   { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen (coming soon)', nav: ['signage'] }];
 const SHARED = ['users', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
-const prodOn = id => ['licensed', 'trial'].includes(prodState(id));
+// An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
+const prodOn = id => ['licensed', 'trial', 'expired', 'trial-ended', 'unlicensed'].includes(prodState(id));
 const prodOf = p => p.includes(':') ? p.split(':')[0] : (PRODUCTS.find(x => x.nav.includes(p)) || PRODUCTS.find(x => x.nav.includes(p.split('/')[0])))?.id;
 function curProduct() {
   let p = U.product || (() => { try { return localStorage.getItem('wp.product'); } catch (e) { return null; } })();
@@ -298,7 +299,7 @@ function renderNav() {
   const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page;
   const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
   const shared = SHARED.map(item).join('');
-  $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${prodState(pr) === 'trial' && D.licence?.daysLeft != null ? ` <span class="navtrial">Trial: ${D.licence.daysLeft} days</span>` : ''}</div>` + P.nav.map(item).join('') +
+  $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + P.nav.map(item).join('') +
     (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
     (pr === 'videowall' && D.wall ? `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>` : `<div class="foot">Hipersign ${esc(P.name)}</div>`);
   renderSwitch();
@@ -319,7 +320,7 @@ function prodMenu() {
   const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
   pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}
     ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}</small>
-      ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px"><button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button><button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
+      ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px">${(D.products || []).find(x => x.id === p.id)?.state === 'trial-ended' ? '<em class="pill bad">Trial ended</em>' : `<button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button>`}<button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
   document.body.append(pop);
   const r = $('#prodSw').getBoundingClientRect(); pop.style.left = Math.max(8, r.left) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
   pop.onclick = e => {
@@ -335,6 +336,7 @@ function setProduct(id) {
 }
 // Until licence key v2 (online 90-day trials per product), a product not on this server's licence is asked for from Hipersign.
 function productOffer(id, trial) {
+  if (trial && can(3)) { if (!LIC) loadLicence(); return startTrial(id); }
   const P = PRODUCTS.find(x => x.id === id), m = D.licence || {};
   modal(`${trial ? 'Try' : 'Buy'} Hipersign ${P.name}`, `<p style="margin:0">${esc(P.long)}.</p>
     <p style="margin:0">${trial ? 'A free 90-day trial of' : 'A licence for'} <b>Hipersign ${esc(P.name)}</b> is added to this server's licence key by Hipersign. Send them this server's Machine ID; the new key is entered under <b>System → Licence</b> (or comes by itself with online activation).</p>
@@ -2690,6 +2692,21 @@ async function loadBrand() {
   if ($('#brRm')) $('#brRm').onclick = async () => { await api('DELETE', '/api/brand'); toast('Branding removed: reloading'); setTimeout(() => location.reload(), 900); };
 }
 async function loadLicence() { try { LIC = await api('GET', '/api/licence'); } catch (e) { return; } if ($('#licCard')) $('#licCard').innerHTML = licCard(); }
+// 10 Dec 2026: licence key v2: each Hipersign product with its tier, quantity, last day and trial.
+const PQ = { videowall: 'displays', rooms: 'rooms', booking: 'door panels', signage: 'players' };
+const PSTATE = { unlicensed: ['Not licensed', 'bad'], licensed: ['Licensed', 'ok'], trial: ['Trial', 'warn'], expired: ['Ended', 'bad'], 'trial-ended': ['Trial ended', 'bad'], off: ['Not on this licence', 'off'], soon: ['Coming soon', 'off'] };
+function licProducts(ps) {
+  return `<div class="f"><span class="muted" style="font-size:12.5px">Hipersign products on this PC</span><div class="lprods">${ps.map(p => { const P = PRODUCTS.find(x => x.id === p.id), st = PSTATE[p.state] || [p.state, ''];
+    return `<div class="lprod"><b>${esc(P?.name || p.id)}</b><span class="pill ${st[1]}">${st[0]}</span><span class="muted small">${[p.tier && p.state !== 'off' ? { standard: 'Standard', pro: 'Pro', workplace: 'Workplace' }[p.tier] : '', p.state === 'licensed' || p.state === 'trial' ? (p.qty ? p.qty + ' ' + PQ[p.id] : 'any number of ' + PQ[p.id]) : '', p.until ? (p.state === 'licensed' ? 'until ' : 'ends ') + new Date(p.until).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : p.state === 'licensed' ? 'permanent' : '', p.daysLeft != null && p.daysLeft > 0 && p.state === 'trial' ? p.daysLeft + ' days left' : '', p.ai && p.state === 'licensed' ? 'AI until ' + new Date(p.ai).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '', p.note && !['trial'].includes(p.state) ? p.note : ''].filter(Boolean).map(esc).join(' · ')}</span>
+      ${p.canTry && (p.state === 'off' || p.state === 'unlicensed') && can(3) ? `<button type="button" class="btn sm pri" data-trial90="${esc(p.id)}">Try free for 90 days</button>` : ''}</div>`; }).join('')}</div></div>`;
+}
+async function startTrial(id) {
+  const P = PRODUCTS.find(x => x.id === id);
+  modal(`Try Hipersign ${P.name} free for 90 days`, `<p style="margin:0">${esc(P.long)}.</p><p style="margin:0">The trial starts now on this PC and runs for 90 days, once per PC. It is recorded on Hipersign's licence server, so this PC needs the internet for a moment. At the end ${esc(P.name)} shows a small "Unlicensed" mark until a licence is added; nothing is deleted.</p>
+    <p class="muted small" style="margin:0">No internet here? Ask Hipersign for a trial key for Machine ID <code class="k">${esc(LIC?.machine || '')}</code> and add it with Add licence key.</p>`,
+    async () => { const r = await api('POST', '/api/licence/trial', { product: id }); toast(`${P.name} trial started: ${r.daysLeft} days`); LIC = null; await loadLicence(); await reload('all'); setProduct(id); }, 'Start the trial');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-trial90]'); if (b) startTrial(b.dataset.trial90); });
 function licCard() {
   const l = LIC || D.licence || {}, p = LIC_PILL[l.state] || ['…', ''];
   return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
@@ -2697,6 +2714,7 @@ function licCard() {
   ${LIC?.online ? `<p class="muted" style="margin:0;font-size:12.5px">Activated online${LIC.code ? ` with code <code class="k">${esc(LIC.code)}</code>` : ''}. Checks in with Hipersign once a day${LIC.checked ? ` (last ${fAgo(LIC.checked)})` : ''}: renewals and upgrades arrive by themselves. <a href="#" data-act="licchk">Check now</a></p>` : ''}
   ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
+  ${LIC?.products ? licProducts(LIC.products) : ''}
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
     <button type="button" class="btn" data-act="liclocal">No internet?</button>

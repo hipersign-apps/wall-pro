@@ -1,11 +1,24 @@
 # Hipersign licence server
 
-Online activation for Wall Pro (1.4 and later). Hipersign staff create orders in the admin page; each order has an
-activation code that customers type into their controller (System → Licence → Activate online).
+Online activation for the Hipersign products: Video Wall, Meeting Rooms, Room Booking and (later) Digital Signage. Hipersign
+staff create orders in the admin page; each order has an activation code that customers type into their controller
+(System → Licence → Activate online). Customers can also start a 90-day trial of a product from the controller.
 
 ## What it does
-- **Orders:** customer, edition (Controller / Room), tier (Standard / Pro), number of displays, end date, how many PCs may
-  use the code, optional white-label brand, a private note.
+- **Orders (licence key v2, 10 Dec 2026):** customer, how many PCs may use the code, optional white-label brand, a private
+  note, and one line per product bought:
+
+  | Product | Tiers | Quantity | Extras |
+  |---|---|---|---|
+  | Video Wall | Standard, Pro | displays (0 = any) | end date, AI add-on until |
+  | Meeting Rooms | Standard, Pro | rooms | end date, AI add-on until |
+  | Room Booking | Standard, Pro, Workplace | door panels | end date |
+  | Digital Signage | Standard, Pro | players | end date |
+
+  Orders made before v2 (edition, tier, displays) keep working and show as product lines.
+- **Trials:** "Try free for 90 days" on a controller asks `/v1/trial` for a trial key of one product, once per PC and
+  product (asking again during the trial gives the same key back, so a reinstall does not restart it). The Trials tab
+  lists them, and makes trial keys for sites without internet (also longer ones Hipersign agrees to).
 - **Activation:** a controller sends the code and its Machine ID and gets a licence key signed for that PC.
 - **Daily check-in:** each controller checks in once a day. Change an order (renew, upgrade to Pro, more displays) and the
   new key reaches the PCs by itself. Withdraw an order and the PCs lose the licence (the wall shows "Unlicensed copy").
@@ -43,3 +56,4 @@ Admin page: https://licence.hipersignerp.cloud/admin. Offline page for customers
 - `POST /v1/activate {code, machine, name, version}` → `{key}` or `{error}`
 - `POST /v1/refresh {keyId, machine, name, version}` → `{status: ok | updated (+key) | revoked | released | unknown}`
 - `POST /v1/release {keyId, machine}`
+- `POST /v1/trial {machine, product, name, version}` → `{key, until}` (`again: true` when the trial was already running) or `{error}`
