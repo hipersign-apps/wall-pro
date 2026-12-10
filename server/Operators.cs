@@ -159,6 +159,26 @@ public class Operators
 
     // ---------- 1.5 operator node: an operator PC sends its screen (or part of it) to the wall ----------
     public const int SenderPortBase = 9100, SenderPorts = 64;
+    /// <summary>10 Dec 2026: the last operator port answers a small UDP echo, so the Operator app's "Test connection" can
+    /// tell a blocked firewall or network (no echo) from a wall engine that does not listen (echo, but no picture).</summary>
+    public const int EchoPort = SenderPortBase + SenderPorts - 1;
+    public static void StartEcho()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var u = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Any, EchoPort));
+                while (true)
+                {
+                    var r = await u.ReceiveAsync();
+                    if (r.Buffer.Length is > 0 and <= 64 && System.Text.Encoding.ASCII.GetString(r.Buffer).StartsWith("HSWP-ECHO"))
+                        await u.SendAsync(System.Text.Encoding.ASCII.GetBytes("HSWP-ECHO-OK"), r.RemoteEndPoint);
+                }
+            }
+            catch (Exception e) { Console.WriteLine("Operator echo port " + EchoPort + ": " + e.Message); }
+        });
+    }
     /// <summary>"Operator PC" sources some PC is sending now: the engine keeps these listening even off the wall,
     /// so the app connects at once and the Sources page shows the picture.</summary>
     public static readonly ConcurrentDictionary<string, byte> LiveSenders = new();
@@ -182,7 +202,7 @@ public class Operators
         if (src == null)
         {
             var used = _store.Sources.Where(x => x.Type == SourceTypes.Sender).Select(x => int.TryParse(x.Addr, out var p) ? p : 0).ToHashSet();
-            var port = Enumerable.Range(SenderPortBase, SenderPorts).FirstOrDefault(p => !used.Contains(p));
+            var port = Enumerable.Range(SenderPortBase, SenderPorts - 1).FirstOrDefault(p => !used.Contains(p));   // the last port is the echo test
             if (port == 0) { await Send(pc, new { t = "denied", text = $"This controller already has {SenderPorts} operator screens. Delete some on the Sources page." }); return; }
             src = new Source
             {

@@ -2640,6 +2640,7 @@ app.MapGet("/app/display-node-setup.exe", () =>
 });
 
 // ---------- 1.4 control room: operator PCs (Hipersign Operator app) ----------
+Operators.StartEcho();
 app.Map("/ws/operator", async (HttpContext c, Operators ops) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }

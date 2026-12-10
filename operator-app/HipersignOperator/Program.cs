@@ -235,6 +235,11 @@ public sealed class Bridge : IDisposable
             sb.AppendLine(ok ? $"✓ Wall Pro {ControllerVersion} on the controller." : $"✗ Wall Pro {ControllerVersion} on the controller: update it to 0.9.117 or later for Send to wall.");
         }
         sb.AppendLine(EngineOn ? "✓ The wall engine is running." : "✗ The wall engine is not running on the controller: start it from the console (System → Engine).");
+        // 10 Dec 2026: the picture goes over UDP 9100–9163; the controller echoes on 9163 when UDP gets through.
+        var host = new Uri(b).Host;
+        if (await ScreenCapture.Echo(host)) sb.AppendLine("✓ UDP to the controller gets through (ports 9100–9163).");
+        else if (Version.TryParse(ControllerVersion, out var cv) && cv >= new Version(0, 9, 145)) sb.AppendLine($"✗ UDP to {host} is blocked: the picture cannot get through. Allow UDP 9100–9163 in the controller's firewall or antivirus, and check that this PC and the controller are on the same network (no guest Wi-Fi or VLAN in between).");
+        else sb.AppendLine("… The UDP check needs Wall Pro 0.9.145 or later on the controller.");
         sb.AppendLine(ScreenCapture.Ready ? "✓ The screen sender is on this PC." : "… The screen sender has not been downloaded yet; it comes the first time you send.");
         lock (_sending)
             foreach (var x in _sending.Values)
@@ -384,6 +389,7 @@ public sealed class Bridge : IDisposable
                 var list = (m!["walls"]?.AsArray() ?? new JsonArray()).Select(w => ((string?)w!["id"] ?? "main", (string?)w["name"] ?? "Wall")).ToList();
                 Walls?.Invoke(list);
                 ControllerVersion = (string?)m["version"] ?? ""; EngineOn = (bool?)m["engine"] ?? true;
+                ScreenCapture.HasEcho = Version.TryParse(ControllerVersion, out var cv0) && cv0 >= new Version(0, 9, 145);
                 ScreenCapture.Log($"Connected to {Base(_set.Address)}: Wall Pro {ControllerVersion}, wall engine {(EngineOn ? "running" : "not running")}");
                 break;
             case "leave":

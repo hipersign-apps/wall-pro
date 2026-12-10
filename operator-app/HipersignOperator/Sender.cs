@@ -83,7 +83,13 @@ public sealed class Sending : IDisposable
                 // Ended within a few seconds without ever sending: probably this encoder is missing; try the next one.
                 if (_goodEncoder == null && DateTime.UtcNow - _started < TimeSpan.FromSeconds(8) && _encoderTry < Encoders.Length - 1 && !lastErr.Contains("srt", StringComparison.OrdinalIgnoreCase))
                 { _encoderTry++; continue; }
-                State = Why(all, lastErr) + " Trying again…";
+                // 10 Dec 2026: no answer on the SRT port: the controller's echo port tells a blocked network from a wall engine
+                // that is not receiving.
+                bool? echo = null;
+                var low = string.Join("\n", all).ToLowerInvariant() + lastErr.ToLowerInvariant();
+                if (!low.Contains("badsecret") && (low.Contains("i/o error") || low.Contains("input/output error") || low.Contains("timed out") || low.Contains("connection setup failure")))
+                    echo = ScreenCapture.HasEcho ? await ScreenCapture.Echo(Host) : null;
+                State = Why(all, lastErr, echo) + " Trying again…";
                 Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(wait)); wait = Math.Min(15, wait * 2);
             }
@@ -94,20 +100,26 @@ public sealed class Sending : IDisposable
 
     void Note(string line)
     {
+        line = System.Text.RegularExpressions.Regex.Replace(line, "passphrase=[^&\\s]*", "passphrase=***");   // never in logs or diagnostics
         lock (Recent) { Recent.Enqueue(DateTime.Now.ToString("HH:mm:ss ") + line); while (Recent.Count > 40) Recent.Dequeue(); }
         ScreenCapture.Log($"[{Label}] {line}");
     }
 
     /// <summary>10 Dec 2026 (note 18): what went wrong in plain words, from everything FFmpeg wrote (its last line,
     /// "Error opening output files: I/O error", says nothing about why).</summary>
-    string Why(List<string> lines, string last)
+    string Why(List<string> lines, string last, bool? echo = null)
     {
-        var t = string.Join("\n", lines).ToLowerInvariant();
+        var t = (string.Join("\n", lines) + "\n" + last).ToLowerInvariant();
         if (EngineOff) return "The wall engine is not running on the controller, so nothing receives the picture. Start it from the console (System → Engine).";
         if (t.Contains("badsecret") || t.Contains("password") || t.Contains("passphrase") || t.Contains("rejected"))
             return "The controller refused the picture (the passphrase did not match). Stop sending and send again.";
-        if (t.Contains("timed out") || t.Contains("timeout") || t.Contains("connection setup failure") || t.Contains("i/o error") || t.Contains("connection refused"))
-            return $"The controller does not answer on UDP port {Port}. Check that the controller's Windows firewall allows UDP 9100–9163 (Wall Pro adds this rule; some antivirus firewalls block it) and that this PC and {Host} are on the same network.";
+        if (t.Contains("timed out") || t.Contains("timeout") || t.Contains("connection setup failure") || t.Contains("i/o error") || t.Contains("input/output error") || t.Contains("connection refused"))
+            return echo switch
+            {
+                false => $"The picture cannot reach {Host}: UDP is blocked between this PC and the controller. Allow UDP 9100–9163 in the controller's firewall or antivirus (Wall Pro adds the Windows rule), and check that both are on the same network (no guest Wi-Fi or VLAN in between).",
+                true => $"The controller answers, but its wall engine is not receiving on port {Port}. Restart the wall engine on the controller (System → Engine), or update the controller to the same version as this app.",
+                _ => $"The controller does not answer on UDP port {Port}. Check that the controller's firewall allows UDP 9100–9163 and that this PC and {Host} are on the same network.",
+            };
         if (t.Contains("no such file") || t.Contains("not found") && t.Contains("ffmpeg")) return "The screen sender is missing. Restart the Operator app to get it again.";
         if (t.Contains("ddagrab") || t.Contains("desktop duplication") || t.Contains("gdigrab")) return "Windows did not let the app capture the screen (" + Short(last) + ").";
         return "Stopped (" + Short(last) + ").";
@@ -167,6 +179,27 @@ public static class ScreenCapture
     static readonly SemaphoreSlim _getting = new(1, 1);
     /// <summary>True once the screen sender is on this PC and checked (sending waits until then).</summary>
     public static bool Ready => File.Exists(FfmpegPath);
+
+    /// <summary>10 Dec 2026: the controller answers "HSWP-ECHO" on its last operator port (9163) when UDP gets through.
+    /// null: the controller is older than this test.</summary>
+    public const int EchoPort = 9163;
+    /// <summary>Set from the controller's version (0.9.145 and later answer the echo).</summary>
+    public static bool HasEcho;
+    public static async Task<bool> Echo(string host)
+    {
+        try
+        {
+            using var u = new System.Net.Sockets.UdpClient();
+            u.Connect(host, EchoPort);
+            for (var i = 0; i < 3; i++)
+            {
+                await u.SendAsync(System.Text.Encoding.ASCII.GetBytes("HSWP-ECHO"));
+                var r = u.ReceiveAsync(); if (await Task.WhenAny(r, Task.Delay(1000)) == r && System.Text.Encoding.ASCII.GetString(r.Result.Buffer).StartsWith("HSWP-ECHO-OK")) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
 
     public static string LogPath => Path.Combine(Dir, "operator.log");
     public static void Log(string line)
