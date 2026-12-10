@@ -6,7 +6,7 @@ const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c', share: '#7c3aed', welcome: '#0e7490', airplay: '#334155', miracast: '#15803d', sender: '#b91c1c' };
 const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF', share: 'SHARE', welcome: 'ROOM', airplay: 'AIR', miracast: 'CAST', sender: 'OPS' };
-const GROUP = { hdmi: 'Inputs', stream: 'Cameras', web: 'Web', media: 'Media', image: 'Media', vnc: 'PCs', rdp: 'PCs', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Cameras', desktop: 'Inputs', document: 'Media', share: 'Room', welcome: 'Room', airplay: 'Room', miracast: 'Room', sender: 'PCs' };
+const GROUP = { hdmi: 'Inputs', stream: 'Cameras', web: 'Web', media: 'Media', image: 'Media', vnc: 'PCs', rdp: 'PCs', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Cameras', desktop: 'Inputs', document: 'Media', share: 'Sharing', welcome: 'Sharing', airplay: 'Sharing', miracast: 'Sharing', sender: 'PCs' };
 const GENERATED = ['pattern', 'clock', 'ticker'];
 const docPager = s => `<div class="row pager"><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-p="1" title="First page" aria-label="First page">«</button><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="-1" title="Previous page" aria-label="Previous page">‹</button><b>Page ${s.page || 1}${s.pages ? ' of ' + s.pages : ''}</b><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="1" title="Next page" aria-label="Next page">›</button></div>`;
 const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^wgc:/.test(a || '') ? 'Window (video capture): ' + a.slice(4) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
@@ -689,8 +689,8 @@ function renderPv() {
 function renderChips() {
   const fl = folderList(D.sources);
   // 10 Dec 2026: operator PCs, VNC and RDP together under PCs; the meeting room's own inputs only where a meeting room runs.
-  if (!['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', 'Room', 'Test'].includes(U.filter) || (U.filter === 'Room' && !roomsHere())) U.filter = 'All';
-  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', ...(roomsHere() ? ['Room'] : []), 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
+  if (!['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', 'Sharing', 'Test'].includes(U.filter) || (U.filter === 'Sharing' && !roomsHere())) U.filter = 'All';
+  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', ...(roomsHere() ? ['Sharing'] : []), 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
     (fl.length ? folderSel('srcFold', D.sources, U.srcFold || '').replace('<option value="*"', '<option hidden value="*"') : '');
   const fs = $('#srcFold'); if (fs) fs.onchange = () => { U.srcFold = fs.value; saveUi(); renderSrcList(); };
 }
@@ -1518,7 +1518,7 @@ const SRC_TYPES = [
   ['Network', [['stream', 'IP stream or camera (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'Another PC\'s screen (VNC)'], ['rdp', 'Remote desktop (RDP)'], ['operator', 'Operator PC (Hipersign Operator app)']]],
   ['This controller', [['capture', 'HDMI / SDI capture input'], ['desktop', 'An application window or monitor of this PC'], ['file', 'Video, image or PDF file']]],
   ['Made by Wall Pro', [['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)']]],
-  ['Meeting room', [['roomshare', 'Wireless sharing (browser, AirPlay, Miracast) and laptop cable']]]];
+  ['Sharing', [['roomshare', 'Wireless sharing (browser, AirPlay, Miracast) and laptop cable']]]];
 const SRC_GUIDED = ['operator', 'capture', 'file', 'roomshare'];
 const srcTypeOptions = () => SRC_TYPES.map(([g, xs]) => `<optgroup label="${g}">${xs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('');
 function srcGuide(t) {
@@ -2995,7 +2995,8 @@ function dsDraw() {
   const kinds = Object.entries(SG_KIND).filter(([k]) => k !== 'info');
   b.innerHTML = `<p class="muted" style="margin:0">Pictures, videos, web pages and text that door panels show. For each panel choose (Edit) <b>Booking only</b>, <b>Signage when idle</b> (after a few minutes with nobody at the door while the room is free; a touch brings the booking back) or <b>Split screen</b> (signage and booking side by side). The room's status colour and LED bar stay on either way.</p>
     <div class="scroll"><table class="sgt"><thead><tr><th>#</th><th>Slide</th><th>Shows</th><th>Time</th><th></th></tr></thead><tbody id="dsRows"></tbody></table></div>
-    <div class="row">${kinds.map(([k, l]) => `<button type="button" class="btn sm" data-dsadd="${k}">+ ${l}</button>`).join('')}<span class="sp"></span><button class="btn pri" id="dsSave">Save</button></div>`;
+    <div class="row"><label class="btn sm pri" for="dsUp">Upload pictures or videos…</label><input type="file" id="dsUp" accept="video/*,image/*" multiple hidden>${kinds.map(([k, l]) => `<button type="button" class="btn sm" data-dsadd="${k}">+ ${l}</button>`).join('')}<span class="sp"></span><button class="btn pri" id="dsSave">Save</button></div>
+    <p class="muted small" style="margin:0">Uploaded files go to the Media library and are added as slides here. Press Save to send the playlist to the panels.</p>`;
   const draw = () => {
     const keep = SGL; SGL = DSL;
     $('#dsRows').innerHTML = DSL.map((it, i) => sgRow(it, i, true)).join('') || '<tr><td colspan="5" class="muted">No slides yet: add pictures, videos, web pages or text below (upload pictures and videos on the Sources page).</td></tr>';
@@ -3006,6 +3007,16 @@ function dsDraw() {
   };
   draw();
   $$('[data-dsadd]').forEach(bt => bt.onclick = () => { DSL.push({ id: '', kind: bt.dataset.dsadd, secs: bt.dataset.dsadd === 'web' ? 30 : 10 }); draw(); });
+  // 10 Dec 2026: upload straight from here (the files also land in the Media library) and add each as a slide.
+  $('#dsUp').onchange = async () => {
+    const up = $('#dsUp'); let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+    for (const f of [...up.files]) {
+      const fd = new FormData(); fd.append('file', f); fd.append('name', f.name.replace(/\.[^.]+$/, ''));
+      try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); D.sources.push(s0); DSL.push({ id: '', kind: 'source', src: s0.id, secs: s0.type === 'media' ? 0 : 10 }); draw(); toast(s0.name + ' added: press Save'); }
+      catch (e) { fail(e); }
+    }
+    up.value = '';
+  };
   $('#dsSave').onclick = async () => { try { DSL = (await api('PUT', '/api/booking/signage', { items: DSL })).items; toast('Door panel signage saved'); dsDraw(); } catch (e) { fail(e); } };
 }
 function rbRoomForm(s) {

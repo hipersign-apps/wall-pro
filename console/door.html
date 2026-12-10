@@ -91,6 +91,7 @@ html.rot #glow,html.rot .veil,html.rot #pair,html.rot #toast{position:absolute}
 #signIn,#signIn>*{position:absolute;inset:0;width:100%;height:100%}
 #signIn img,#signIn video{object-fit:contain;background:#000}
 #signIn iframe{border:0;background:#fff}
+#signIn .webfit{overflow:hidden;background:#fff}#signIn .webfit iframe{position:absolute;left:0;top:0;transform-origin:0 0}
 #signIn .txt{display:grid;place-content:center;gap:calc(18*var(--u));padding:calc(60*var(--u));text-align:center;background:radial-gradient(ellipse at 50% 0%,#1d2a4a,#0b0e13 70%)}
 #signIn .txt h2{margin:0;font-size:calc(64*var(--u));line-height:1.1}#signIn .txt p{margin:0;font-size:calc(30*var(--u));color:var(--mute)}
 #signIn>*{animation:sfade .6s ease}@keyframes sfade{from{opacity:0}to{opacity:1}}
@@ -299,10 +300,19 @@ function sgShow() {
     return;
   }
   if (it.kind === 'source') box.innerHTML = `<img src="${esc(base + it.media)}" alt="">`;
-  else if (it.kind === 'web') box.innerHTML = `<iframe src="${esc(it.url)}" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
+  else if (it.kind === 'web') { box.innerHTML = `<div class="webfit"><iframe src="${esc(it.url)}" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" scrolling="no"></iframe></div>`; fitWeb(); }
   else box.innerHTML = `<div class="txt">${it.title ? `<h2>${esc(it.title)}</h2>` : ''}${it.text ? `<p>${esc(it.text)}</p>` : ''}</div>`;
   if (items.length > 1) next((it.secs || 10) * 1000);
 }
+// 10 Dec 2026: a web page is laid out at a normal screen width (1024 px, or 720 px in a tall area) and scaled to the
+// signage area, so a split screen or a small panel shows the whole page instead of a cut-off or squeezed one.
+function fitWeb() {
+  const f = document.querySelector('#signIn .webfit iframe'), a = $('#sign'); if (!f || !a) return;
+  const W = a.offsetWidth, H = a.offsetHeight; if (!W || !H) return;
+  const V = W >= H ? 1024 : 720, k = Math.min(1, W / V);
+  f.style.width = (W / k) + 'px'; f.style.height = (H / k) + 'px'; f.style.transform = `scale(${k})`;
+}
+addEventListener('resize', () => setTimeout(fitWeb, 50));
 function sgUpdate() {
   const items = sgItems(), g = S && S.signage, mode = items.length ? g.mode : 'booking';
   const sig = mode + JSON.stringify(items.map(i => [i.id, i.kind, i.media, i.url, i.secs, i.title, i.text]));
@@ -310,7 +320,7 @@ function sgUpdate() {
   const free = S && (S.state === 'free' || S.state === 'off'), quiet = Date.now() - lastTouch > (g?.idleMin || 2) * 60000;
   const idle = mode === 'idle' && free && quiet && $('#veil').hidden && !$('#app').hidden;
   const show = mode === 'split' || idle;
-  if (idle !== idleOn) { idleOn = idle; document.documentElement.classList.toggle('idle', idle); fit(); }
+  if (idle !== idleOn) { idleOn = idle; document.documentElement.classList.toggle('idle', idle); fit(); setTimeout(fitWeb, 50); }
   $('#sign').hidden = !show; $('#strip').hidden = !idle;
   if (idle) { $('#stripRoom').textContent = $('#room').textContent; $('#stripWord').textContent = $('#word').textContent; $('#stripLine').textContent = $('#line').textContent; $('#stripTap').textContent = tr('tapBook'); }
   if (!show) { if (sgSig) { sgSig = ''; clearTimeout(sgT); $('#signIn').innerHTML = ''; } return; }
@@ -348,7 +358,7 @@ function fit() {
   h.style.setProperty('--u', u.toFixed(4) + 'px'); h.style.setProperty('--W', W + 'px'); h.style.setProperty('--H', H + 'px');
   h.style.setProperty('--BW', BW + 'px'); h.style.setProperty('--BH', BH + 'px'); h.style.setProperty('--AX', AX + 'px'); h.style.setProperty('--AY', AY + 'px');
   const el = $('#sign'); if (el) { const px = v => split ? v + 'px' : ''; el.style.left = px(sx); el.style.top = px(sy); el.style.width = px(sw); el.style.height = px(shh); }
-  h.classList.toggle('split', split);
+  h.classList.toggle('split', split); if (typeof fitWeb === 'function') setTimeout(fitWeb, 50);
   h.classList.toggle('port', port); h.classList.toggle('compact', Math.min(W, H) < 560);
   h.classList.toggle('rot', rot !== 0); for (const r of [90, 180, 270]) h.classList.toggle('r' + r, rot === r);
 }
