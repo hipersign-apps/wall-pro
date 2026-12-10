@@ -8,70 +8,90 @@
 <title>RoomBook Panel</title>
 <style>
 [hidden]{display:none !important}
-:root{color-scheme:dark;--bg:#0b0e13;--p1:#131821;--p2:#1b2230;--line:#273041;--ink:#f3f5f9;--mute:#9aa4b6;
-  --free:#16a34a;--busy:#dc2626;--soon:#f59e0b;--off:#64748b;--st:var(--free);--acc:#4775ff;--r:22px}
+:root{--u:1px;color-scheme:dark;--bg:#0b0e13;--p1:#131821;--p2:#1b2230;--line:#273041;--ink:#f3f5f9;--mute:#9aa4b6;
+  --free:#16a34a;--busy:#dc2626;--soon:#f59e0b;--off:#64748b;--st:var(--free);--acc:#4775ff;--r:calc(22*var(--u))}
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.35 Inter,"Segoe UI",Roboto,system-ui,sans-serif;overflow:hidden;
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:calc(18*var(--u))/1.35 Inter,"Segoe UI",Roboto,system-ui,sans-serif;overflow:hidden;
   -webkit-tap-highlight-color:transparent;touch-action:manipulation}
 [dir=rtl] body{font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",Roboto,system-ui,sans-serif}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
-.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic{width:calc(24*var(--u));height:calc(24*var(--u));fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* the status colour also glows round the edge, so it reads from down the corridor even without an LED bar */
-#glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 10px var(--st),inset 0 0 60px 10px color-mix(in srgb,var(--st) 45%,transparent);z-index:5;transition:box-shadow .4s}
-#app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);height:100vh;height:100dvh;padding:10px}
-@media (orientation:portrait){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}}
-#status{background:var(--st);border-radius:var(--r) 0 0 var(--r);padding:34px 38px 30px;display:flex;flex-direction:column;gap:14px;min-height:0;transition:background .4s;position:relative}
+#glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 calc(10*var(--u)) var(--st),inset 0 0 calc(60*var(--u)) calc(10*var(--u)) color-mix(in srgb,var(--st) 45%,transparent);z-index:5;transition:box-shadow .4s}
+#app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);height:var(--H,100vh);width:var(--W,100vw);padding:calc(10*var(--u))}
+.port #app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+#status{background:var(--st);border-radius:var(--r) 0 0 var(--r);padding:calc(34*var(--u)) calc(38*var(--u)) calc(30*var(--u));display:flex;flex-direction:column;gap:calc(14*var(--u));min-height:0;transition:background .4s;position:relative}
 [dir=rtl] #status{border-radius:0 var(--r) var(--r) 0}
-@media (orientation:portrait){#status,[dir=rtl] #status{border-radius:var(--r) var(--r) 0 0}}
-.top{display:flex;align-items:center;gap:14px;color:#fff}
-#room{margin:0;font-size:34px;font-weight:700;letter-spacing:-.01em;line-height:1.15;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#clock{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums}
-.meta{display:flex;flex-wrap:wrap;gap:8px 16px;color:rgba(255,255,255,.88);font-size:16px;font-weight:550}
-.meta span{display:inline-flex;align-items:center;gap:6px}
-.meta .ic{width:19px;height:19px}
-#word{font-size:64px;font-weight:800;line-height:1;letter-spacing:-.02em;color:#fff;margin-top:auto}
-#line{font-size:24px;font-weight:600;color:#fff;min-height:1.3em}
-#sub{font-size:19px;color:rgba(255,255,255,.9);min-height:1.3em}
-.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:64px;padding:0 26px;border-radius:18px;font-size:21px;font-weight:700;
-  background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.port #status,.port [dir=rtl] #status{border-radius:var(--r) var(--r) 0 0}
+.top{display:flex;align-items:center;gap:calc(14*var(--u));color:#fff}
+#room{margin:0;font-size:calc(34*var(--u));font-weight:700;letter-spacing:-.01em;line-height:1.15;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clock{font-size:calc(30*var(--u));font-weight:650;font-variant-numeric:tabular-nums}
+.meta{display:flex;flex-wrap:wrap;gap:calc(8*var(--u)) calc(16*var(--u));color:rgba(255,255,255,.88);font-size:calc(16*var(--u));font-weight:550}
+.meta span{display:inline-flex;align-items:center;gap:calc(6*var(--u))}
+.meta .ic{width:calc(19*var(--u));height:calc(19*var(--u))}
+#word{font-size:calc(64*var(--u));font-weight:800;line-height:1;letter-spacing:-.02em;color:#fff;margin-top:auto}
+#line{font-size:calc(24*var(--u));font-weight:600;color:#fff;min-height:1.3em}
+#sub{font-size:calc(19*var(--u));color:rgba(255,255,255,.9);min-height:1.3em}
+.acts{display:flex;flex-wrap:wrap;gap:calc(12*var(--u));margin-top:calc(8*var(--u))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:calc(10*var(--u));min-height:calc(64*var(--u));padding:0 calc(26*var(--u));border-radius:calc(18*var(--u));font-size:calc(21*var(--u));font-weight:700;
+  background:#fff;color:#111;box-shadow:0 calc(2*var(--u)) calc(10*var(--u)) rgba(0,0,0,.18)}
 .btn.ghost{background:rgba(0,0,0,.22);color:#fff;box-shadow:none}
 .btn:active{transform:scale(.97)}
 .btn[disabled]{opacity:.5}
-#side{background:var(--p1);border-radius:0 var(--r) var(--r) 0;padding:28px 26px 20px;display:flex;flex-direction:column;min-height:0}
+#side{background:var(--p1);border-radius:0 var(--r) var(--r) 0;padding:calc(28*var(--u)) calc(26*var(--u)) calc(20*var(--u));display:flex;flex-direction:column;min-height:0}
 [dir=rtl] #side{border-radius:var(--r) 0 0 var(--r)}
-@media (orientation:portrait){#side,[dir=rtl] #side{border-radius:0 0 var(--r) var(--r)}}
-#side h2{margin:0 0 14px;font-size:17px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
-#agenda{list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:10px;align-content:start;flex:1}
-#agenda li{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;padding:14px 16px;border-radius:16px;background:var(--p2);border-inline-start:5px solid var(--line)}
+.port #side,.port [dir=rtl] #side{border-radius:0 0 var(--r) var(--r)}
+#side h2{margin:0 0 calc(14*var(--u));font-size:calc(17*var(--u));font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+#agenda{list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:calc(10*var(--u));align-content:start;flex:1}
+#agenda li{display:grid;grid-template-columns:auto 1fr;gap:calc(4*var(--u)) calc(16*var(--u));padding:calc(14*var(--u)) calc(16*var(--u));border-radius:calc(16*var(--u));background:var(--p2);border-inline-start:calc(5*var(--u)) solid var(--line)}
 #agenda li.now{border-inline-start-color:var(--st);background:color-mix(in srgb,var(--st) 16%,var(--p2))}
 #agenda li.past{opacity:.45}
 #agenda .t{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 #agenda .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#agenda .o{grid-column:2;color:var(--mute);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#agenda .empty{display:block;background:none;border:0;color:var(--mute);padding:8px 2px}
-.foot{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--mute);font-size:14px}
-.foot img{height:26px;max-width:140px;object-fit:contain}
-#net{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;background:#3b2a10;color:#fbbf24;font-weight:650}
+#agenda .o{grid-column:2;color:var(--mute);font-size:calc(15*var(--u));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda .empty{display:block;background:none;border:0;color:var(--mute);padding:calc(8*var(--u)) calc(2*var(--u))}
+.foot{display:flex;align-items:center;gap:calc(10*var(--u));margin-top:calc(14*var(--u));color:var(--mute);font-size:calc(14*var(--u))}
+.foot img{height:calc(26*var(--u));max-width:calc(140*var(--u));object-fit:contain}
+#net{display:inline-flex;align-items:center;gap:calc(6*var(--u));padding:calc(5*var(--u)) calc(11*var(--u));border-radius:calc(99*var(--u));background:#3b2a10;color:#fbbf24;font-weight:650}
 #mark{color:#fca5a5;font-weight:650}
 /* sheets */
-.veil{position:fixed;inset:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:20px}
-.sheet{background:var(--p1);border:1px solid var(--line);border-radius:24px;padding:28px;width:min(560px,100%);display:grid;gap:18px}
-.sheet h3{margin:0;font-size:26px}
+.veil{position:fixed;inset:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:calc(20*var(--u))}
+.sheet{background:var(--p1);border:1px solid var(--line);border-radius:calc(24*var(--u));padding:calc(28*var(--u));width:min(calc(560*var(--u)),100%);display:grid;gap:calc(18*var(--u))}
+.sheet h3{margin:0;font-size:calc(26*var(--u))}
 .sheet p{margin:0;color:var(--mute)}
-.lens{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
-.lens button{min-height:80px;border-radius:18px;background:var(--p2);border:2px solid var(--line);font-size:24px;font-weight:750}
+.lens{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(110*var(--u)),1fr));gap:calc(12*var(--u))}
+.lens button{min-height:calc(80*var(--u));border-radius:calc(18*var(--u));background:var(--p2);border:calc(2*var(--u)) solid var(--line);font-size:calc(24*var(--u));font-weight:750}
 .lens button.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 22%,var(--p2))}
-.row{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.row{display:flex;gap:calc(12*var(--u));justify-content:flex-end;flex-wrap:wrap}
 .sheet .btn{background:var(--acc);color:#fff}
 .sheet .btn.ghost{background:var(--p2);color:var(--ink)}
-input{font:inherit;width:100%;min-height:58px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
-#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:14px 22px;border-radius:14px;font-weight:600;z-index:20;max-width:90vw}
+input{font:inherit;width:100%;min-height:calc(58*var(--u));padding:0 calc(16*var(--u));border-radius:calc(14*var(--u));border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+#toast{position:fixed;left:50%;bottom:calc(28*var(--u));transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:calc(14*var(--u)) calc(22*var(--u));border-radius:calc(14*var(--u));font-weight:600;z-index:20;max-width:90vw}
 /* pairing */
-#pair{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:30;padding:24px}
+#pair{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:30;padding:calc(24*var(--u))}
 #pair .code{font-size:clamp(64px,14vw,120px);font-weight:800;letter-spacing:.12em;font-variant-numeric:tabular-nums;margin:14px 0}
-#pair p{color:var(--mute);max-width:560px;margin:6px auto}
-#pair .brandline{font-weight:700;font-size:22px;color:var(--ink)}
+#pair p{color:var(--mute);max-width:calc(560*var(--u));margin:calc(6*var(--u)) auto}
+#pair .brandline{font-weight:700;font-size:calc(22*var(--u));color:var(--ink)}
+/* 10 Dec 2026 (notes 13, 16): everything is sized in --u, worked out from the screen (a 1280×800 landscape or 800×1280
+   portrait panel is 1 px), so a 7" phone-sized panel and a 32" lobby screen both fill the screen the same way. When the
+   panel is set to a mounting the screen is not turned to, the page is turned instead (the app turns the screen itself). */
+html.rot{overflow:hidden}
+html.rot body{position:fixed;top:0;left:0;width:var(--W);height:var(--H);transform-origin:0 0}
+html.r90 body{transform:translateX(100vw) rotate(90deg)}
+html.r180 body{transform:translate(100vw,100vh) rotate(180deg)}
+html.r270 body{transform:translateY(100vh) rotate(270deg)}
+html.rot #glow,html.rot .veil,html.rot #pair,html.rot #toast{position:absolute}
+/* small panels: one column of actions, the agenda trimmed to what fits */
+.compact .acts{gap:calc(8*var(--u))}
+.compact #meta{display:none}
+/* portrait: its own proportions (the status is the larger half, read from down the corridor) */
+.port #app{grid-template-rows:minmax(0,1.2fr) minmax(0,1fr)}
+.port #status{padding:calc(40*var(--u)) calc(44*var(--u)) calc(36*var(--u));gap:calc(18*var(--u))}
+.port .meta{font-size:calc(19*var(--u))}.port #room{font-size:calc(40*var(--u))}.port #clock{font-size:calc(36*var(--u))}
+.port #word{font-size:calc(96*var(--u))}.port #line{font-size:calc(30*var(--u))}.port #sub{font-size:calc(23*var(--u))}
+.port .btn{min-height:calc(84*var(--u));font-size:calc(26*var(--u));padding:0 calc(34*var(--u))}
+.port #side{padding:calc(30*var(--u)) calc(36*var(--u)) calc(24*var(--u))}
+.lens.orients{grid-template-columns:repeat(auto-fit,minmax(calc(150*var(--u)),1fr))}.lens.orients button{min-height:calc(58*var(--u));font-size:calc(17*var(--u));font-weight:650}
 </style></head>
 <body>
 <div id="glow"></div>
@@ -106,7 +126,7 @@ input{font:inherit;width:100%;min-height:58px;padding:0 16px;border-radius:14px;
 <div id="toast" hidden></div>
 <script>
 'use strict';
-const $ = s => document.querySelector(s);
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const NATIVE = window.RoomBook || null;          // set by the Android app
 const T = {
   en: { free: 'Available', busy: 'In use', soon: 'Starting soon', checkin: 'Check in now', off: 'Not bookable',
@@ -118,7 +138,7 @@ const T = {
     pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
     pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
     noServer: 'The server cannot be reached. Check the address and the network.', removed: 'This panel was removed from its room.',
-    pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', wrongPin: 'Wrong PIN.',
+    pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', orient: 'Mounted', oSrv: 'As set in Wall Pro', oAuto: 'Automatic', oLand: 'Landscape', oPort: 'Portrait', oLand180: 'Landscape, upside down', oPort180: 'Portrait, upside down', wrongPin: 'Wrong PIN.',
     eq: { screen: 'Screen', video: 'Video call', whiteboard: 'Whiteboard', phone: 'Phone', projector: 'Projector', accessible: 'Accessible', ac: 'Air conditioning' } },
   ar: { free: 'متاحة', busy: 'مشغولة', soon: 'تبدأ قريبًا', checkin: 'سجّل الحضور الآن', off: 'غير قابلة للحجز',
     freeAllDay: 'متاحة لبقية اليوم', freeUntil: 'متاحة حتى {t}', until: 'حتى {t}', next: 'التالي: {n} الساعة {t}', nextAt: 'الاجتماع التالي الساعة {t}',
@@ -129,7 +149,7 @@ const T = {
     pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
     noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
-    pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', wrongPin: 'رقم سري خاطئ.',
+    pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', orient: 'طريقة التركيب', oSrv: 'كما في Wall Pro', oAuto: 'تلقائي', oLand: 'أفقي', oPort: 'عمودي', oLand180: 'أفقي مقلوب', oPort180: 'عمودي مقلوب', wrongPin: 'رقم سري خاطئ.',
     eq: { screen: 'شاشة', video: 'مكالمة فيديو', whiteboard: 'سبورة', phone: 'هاتف', projector: 'جهاز عرض', accessible: 'مناسبة لذوي الإعاقة', ac: 'تكييف' } }
 };
 let L = T.en;
@@ -250,6 +270,29 @@ function tick() { $('#clock').textContent = S ? hhmm(new Date(nowMs() + tzMin * 
 setInterval(tick, 1000);
 
 let pollT = null;
+// ---------- 10 Dec 2026 (notes 13, 16): fit any screen, in either mounting ----------
+const ORIENTS = [['', 'oSrv'], ['auto', 'oAuto'], ['landscape', 'oLand'], ['portrait', 'oPort'], ['landscape-180', 'oLand180'], ['portrait-180', 'oPort180']];
+let orientNow = null;
+function wantOrient() { return store.get('orient') || (S && S.panel && S.panel.orient) || 'auto'; }
+function fit() {
+  const o = wantOrient(), h = document.documentElement;
+  let rot = 0;
+  if (NATIVE && NATIVE.setOrientation) { if (o !== orientNow) { orientNow = o; try { NATIVE.setOrientation(o); } catch { } } }
+  else {
+    const devLand = innerWidth >= innerHeight;
+    if (o === 'landscape') rot = devLand ? 0 : 90;
+    else if (o === 'portrait') rot = devLand ? 90 : 0;
+    else if (o === 'landscape-180') rot = devLand ? 180 : 270;
+    else if (o === 'portrait-180') rot = devLand ? 270 : 180;
+  }
+  const W = rot % 180 ? innerHeight : innerWidth, H = rot % 180 ? innerWidth : innerHeight, port = H > W;
+  const u = Math.max(0.5, Math.min(3, port ? Math.min(W / 800, H / 1280) : Math.min(W / 1280, H / 800)));
+  h.style.setProperty('--u', u.toFixed(4) + 'px'); h.style.setProperty('--W', W + 'px'); h.style.setProperty('--H', H + 'px');
+  h.classList.toggle('port', port); h.classList.toggle('compact', Math.min(W, H) < 560);
+  h.classList.toggle('rot', rot !== 0); for (const r of [90, 180, 270]) h.classList.toggle('r' + r, rot === r);
+}
+addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 200)); fit();
+
 async function refresh() {
   clearTimeout(pollT);
   const r = await api('GET', '/api/door');
@@ -261,7 +304,7 @@ async function refresh() {
     store.set('state', JSON.stringify(S));
     if (NATIVE && S.app && S.app.versionCode && NATIVE.version && S.app.versionCode > NATIVE.version()) try { NATIVE.update(server + '/app/roombook-panel.apk', S.app.versionCode); } catch { }
   } else { online = false; if (!S) { S = cached(); if (S) { tzMin = S.tzMinutes || 0; } } }
-  if (S) { render(); tick(); }
+  if (S) { fit(); render(); tick(); }
   pollT = setTimeout(refresh, online ? 10000 : 5000);
 }
 
@@ -293,7 +336,8 @@ $('#acts').addEventListener('click', e => {
       <div class="row"><button class="btn ghost" data-x="cancel">${tr('cancel')}</button><button class="btn" data-x="go">${tr('confirm')}</button></div>`);
     $('#sheet').onclick = ev => {
       const m = ev.target.closest('[data-m]'); if (m) { pick = +m.dataset.m; $('#sheet').querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', +x.dataset.m === pick)); return; }
-      const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
+      const ob = ev.target.closest('[data-o]'); if (ob) { store.set('orient', ob.dataset.o); $$('[data-o]').forEach(b => b.classList.toggle('on', b === ob)); fit(); render(); return; }
+    const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
       closeSheet(); if (x === 'go') act('/api/door/book', { minutes: pick }, s => tr('booked', { t: s.booking && s.booking.now ? at(s.booking.now.end) : '' }));
     };
   }
@@ -318,7 +362,9 @@ $('#clock').addEventListener('click', () => {
 function settingsSheet() {
   sheet(`<h3>${tr('pin')}</h3><div class="row" style="justify-content:flex-start">
     <button class="btn ghost" data-x="reload">${tr('reload')}</button>${NATIVE ? `<button class="btn ghost" data-x="led">${tr('ledTest')}</button><button class="btn ghost" data-x="server">${tr('server')}</button>` : ''}
-    <button class="btn ghost" data-x="unpair">${tr('unpair')}</button></div><div class="row"><button class="btn" data-x="close">${tr('close')}</button></div>`);
+    <button class="btn ghost" data-x="unpair">${tr('unpair')}</button></div>
+    <p style="margin:0">${tr('orient')}</p><div class="lens orients">${ORIENTS.map(([k, l]) => `<button data-o="${k}" class="${(store.get('orient') || '') === k ? 'on' : ''}">${tr(l)}</button>`).join('')}</div>
+    <div class="row"><button class="btn" data-x="close">${tr('close')}</button></div>`);
   $('#sheet').onclick = async ev => {
     const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return;
     if (x === 'close') return closeSheet();
@@ -363,11 +409,11 @@ function hello() {
     return api('POST', '/api/door/hello', { app: 'Browser', device: br, os, led: 'screen' });
   }
   let info = {}; try { info = JSON.parse(NATIVE.info()); } catch { }
-  api('POST', '/api/door/hello', info).then(r => { if (r.ok && r.j && NATIVE.setLedDriver) try { NATIVE.setLedDriver(r.j.ledDriver || 'auto'); ledWas = ''; render(); } catch { } });
+  api('POST', '/api/door/hello', info).then(r => { if (r.ok && r.j && r.j.orient && S) { S.panel = Object.assign(S.panel || {}, { orient: r.j.orient }); fit(); } if (r.ok && r.j && NATIVE.setLedDriver) try { NATIVE.setLedDriver(r.j.ledDriver || 'auto'); ledWas = ''; render(); } catch { } });
 }
 
 // Start: the last known screen straight away (from the cache), then the server.
-S = cached(); if (S) { tzMin = S.tzMinutes || 0; online = false; render(); }
+S = cached(); fit(); if (S) { tzMin = S.tzMinutes || 0; online = false; render(); }
 if (!key || (NATIVE && !server)) startPair(); else { hello(); refresh(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
 </script>

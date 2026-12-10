@@ -87,7 +87,7 @@ struct WinDef {
     bool audio = false;
     std::string fit = "stretch";    // stretch | fit (keep shape, bars) | fill (keep shape, crop)
     float opacity = 1.0f;
-    int rotate = 0;                 // 0, 90, 180, 270 degrees clockwise
+    int rotate = 0;                 // 0 to 359 degrees clockwise (any angle since 10 Dec 2026)
     bool flipH = false, flipV = false;  // 1.1: mirror left-right / upside down
     // 1.2 picture controls: -100..100 (0 = unchanged), hue in degrees, gamma 0.2..3 (1 = unchanged), sharpness 0..100,
     // and a colour key (pixels near keyColor become see-through, tolerance 0..100).

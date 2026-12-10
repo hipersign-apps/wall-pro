@@ -46,18 +46,29 @@ ol{margin:6px 0 0;padding-left:22px}li{margin:4px 0}
 <p class="muted" style="margin:12px 0 0;font-size:13px">Certificate fingerprint (SHA-256): <code id="fp">…</code><br>Valid for: <span id="names">…</span></p>
 </div>
 
-<div class="card"><h2>Phones and tablets</h2>
-<p style="margin:0">Phones keep showing the warning the first time they open the share page; choose <b>Advanced → Continue</b> (or <b>Show details → visit this website</b>) once. The Hipersign Share app for Android and the Room Connect app for laptops trust the controller by themselves.</p></div>
+<div class="card"><h2>Touch panels and tablets</h2>
+<p style="margin:0 0 8px">A meeting-room touch panel opened on <code>http://…:8080/panel</code> shows "Not secure". To encrypt it, trust the controller's certificate on the tablet once, then open the panel on the secure address (<span id="addr4"></span><code>panel</code>) and pair it again.</p>
+<div class="tabs" id="tabs2"><button data-t2="and" class="on">Android tablet</button><button data-t2="ios">iPad</button><button data-t2="ph">Phones (sharing)</button></div>
+<div data-p2="and"><ol>
+  <li>On the tablet, open this page and <a class="btn" href="/trust/wallpro.crt">Download the certificate</a>.</li>
+  <li>Open <b>Settings → Security (or Security &amp; privacy) → More settings → Encryption &amp; credentials → Install a certificate → CA certificate</b>, choose <b>Install anyway</b> and pick the downloaded file.</li>
+  <li>Open the secure panel address in Chrome or your kiosk browser and pair the panel again (Meeting room → Touch panels → Pair a panel).</li>
+</ol><p class="muted" style="margin:8px 0 0;font-size:13px">For door panels, the Hipersign RoomBook Panel app needs none of this: it trusts the controller by itself.</p></div>
+<div data-p2="ios" hidden><p style="margin:0">iPads accept only certificates from a certificate authority, which this controller's own certificate is not. On an iPad, use the plain address, or give the controller a certificate from your company's certificate authority (ask Hipersign support).</p></div>
+<div data-p2="ph" hidden><p style="margin:0">Phones that only share their screen keep the warning the first time they open the share page; choose <b>Advanced → Continue</b> (or <b>Show details → visit this website</b>) once. The Hipersign Share app for Android and the Room Connect app for laptops trust the controller by themselves.</p></div>
+</div>
 </main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+document.querySelectorAll('#tabs2 button').forEach(b => b.onclick = () => { document.querySelectorAll('#tabs2 button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('[data-p2]').forEach(p => p.hidden = p.dataset.p2 !== b.dataset.t2); });
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('[data-p]').forEach(p => p.hidden = p.dataset.p !== b.dataset.t); });
 fetch('/trust/info').then(r => r.json()).then(j => {
   const i = j.info || {};
   if (j.name) $('who').textContent = 'Hipersign Wall Pro · ' + j.name;
   const link = j.https ? `<a href="${esc(j.https)}"><code>${esc(j.https)}</code></a>` : '<span class="warn">HTTPS is not running on this controller.</span>';
   ['addr1', 'addr2', 'addr3'].forEach(id => $(id).innerHTML = link);
+  $('addr4').innerHTML = j.https ? `<code>${esc(j.https)}</code>` : '';
   ['subj1', 'subj2'].forEach(id => $(id).textContent = i.subject || 'Hipersign Wall Pro');
   $('fp').textContent = (i.sha256 || '').replace(/(..)(?!$)/g, '$1:');
   $('names').textContent = (i.names || []).join(', ');

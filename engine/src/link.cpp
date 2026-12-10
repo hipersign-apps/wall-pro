@@ -163,7 +163,7 @@ Scene parseScene(const json& j) {
             d.vol = std::max(0, std::min(150, int(num(w, "vol", 100)))); d.audioPrio = std::max(0, std::min(9, int(num(w, "audioPrio", 0))));
             if (auto f = str(w, "fit"); f == "fit" || f == "fill") d.fit = f;
             d.opacity = float(std::max(0.05, std::min(1.0, num(w, "opacity", 100) / 100.0)));
-            { int r = int(num(w, "rotate", 0)); d.rotate = (r == 90 || r == 180 || r == 270) ? r : 0; }
+            { int r = int(num(w, "rotate", 0)) % 360; d.rotate = r < 0 ? r + 360 : r; }   // any whole angle (10 Dec 2026)
             d.flipH = w.value("flipH", false); d.flipV = w.value("flipV", false);
             auto cl = [](double v, double lo, double hi) { return float(std::max(lo, std::min(hi, v))); };
             d.bright = cl(num(w, "bright", 0), -100, 100); d.contrast = cl(num(w, "contrast", 0), -100, 100);

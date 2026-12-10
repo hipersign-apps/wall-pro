@@ -549,8 +549,16 @@ void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
             // Draw into a rectangle of the turned shape, then mirror and rotate it about the window's centre.
             D2D1_MATRIX_3X2_F t0; dc->GetTransform(&t0);
             const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = (r.right - r.left) / 2, hh = (r.bottom - r.top) / 2;
-            const bool swap = w.rotate == 90 || w.rotate == 270;
-            D2D1_RECT_F rr = swap ? D2D1::RectF(cx - hh, cy - hw, cx + hh, cy + hw) : r;
+            // 10 Dec 2026 (note 1): any angle. The picture keeps the window's shape (turned on its side when the angle
+            // is nearer 90 or 270) and is made just small enough that, turned, it still fits inside the window; at 0,
+            // 90, 180 and 270 degrees this is exactly the window (or its turned shape) as before.
+            const float rad = float(w.rotate) * 3.14159265f / 180.f, ac = std::fabs(std::cos(rad)), as = std::fabs(std::sin(rad));
+            const bool swap = as > ac;
+            float pw = swap ? 2 * hh : 2 * hw, ph = swap ? 2 * hw : 2 * hh;
+            const float bw = pw * ac + ph * as, bh = pw * as + ph * ac;
+            const float k = std::min(1.f, std::min(bw > 0 ? 2 * hw / bw : 1.f, bh > 0 ? 2 * hh / bh : 1.f));
+            pw *= k; ph *= k;
+            D2D1_RECT_F rr = D2D1::RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2);
             const D2D1_MATRIX_3X2_F flip = D2D1::Matrix3x2F::Scale(w.flipH ? -1.f : 1.f, w.flipV ? -1.f : 1.f, D2D1::Point2F(cx, cy));
             dc->SetTransform(flip * D2D1::Matrix3x2F::Rotation(float(w.rotate), D2D1::Point2F(cx, cy)) * t0);
             drawWindow(dc, sc, w, rr);

@@ -58,6 +58,8 @@ public class MainForm : Form
     readonly Button _go = new() { Text = "Connect", AutoSize = true };
     // 1.5 operator node
     readonly Button _send = new() { Text = "Send to wall…", AutoSize = true };
+    readonly Button _test = new() { Text = "Test connection", AutoSize = true };
+    readonly Button _diag = new() { Text = "Copy diagnostics", AutoSize = true };
     readonly CheckBox _ctl = new() { Text = "Let others control this PC from the wall", AutoSize = true };
     readonly CheckBox _fps60 = new() { Text = "Smooth video (60 pictures a second; more network)", AutoSize = true };
     readonly Label _sends = new() { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.FromArgb(180, 30, 40), Text = "" };
@@ -83,7 +85,9 @@ public class MainForm : Form
         t.Controls.Add(new Label()); t.Controls.Add(help);
         t.Controls.Add(new Label { Text = "Send to wall", AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 16, 10, 0) });
         var sendRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 12, 0, 0) };
-        sendRow.Controls.Add(_send); sendRow.Controls.Add(_sends); sendRow.Controls.Add(_fps60); sendRow.Controls.Add(_ctl);
+        var tools = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0) };
+        tools.Controls.Add(_send); tools.Controls.Add(_test); tools.Controls.Add(_diag);
+        sendRow.Controls.Add(tools); sendRow.Controls.Add(_sends); sendRow.Controls.Add(_fps60); sendRow.Controls.Add(_ctl);
         sendRow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray,
             Text = "Shows this PC's screen, one monitor, a part of the screen or one window on the wall as a source. A red frame shows what is sent; it is not in the picture itself." });
         t.Controls.Add(sendRow);
@@ -105,6 +109,8 @@ public class MainForm : Form
         _ctl.CheckedChanged += (_, _) => { _set.AllowControl = _ctl.Checked; _set.Save(); _bridge.Reconfigure(_set); };
         _fps60.CheckedChanged += (_, _) => { _set.SendFps = _fps60.Checked ? 60 : 30; _set.Save(); };
         _send.Click += (_, _) => SendMenu().Show(_send, new Point(0, _send.Height));
+        _test.Click += async (_, _) => { _test.Enabled = false; try { MessageBox.Show(this, await _bridge.Test(), "Hipersign Operator: connection test"); } finally { _test.Enabled = true; } };
+        _diag.Click += (_, _) => { try { Clipboard.SetText(_bridge.Diagnostics()); _state.Text = "Diagnostics copied: paste them into an email or chat to Hipersign support."; } catch (Exception e) { _state.Text = "Could not copy: " + e.Message; } };
         _bridge.SendsChanged += () => BeginInvoke(() => _sends.Text = _bridge.SendsText());
         _wall.SelectedIndexChanged += (_, _) => { if (_wall.SelectedIndex >= 0 && _wall.SelectedIndex < _wallIds.Count && _set.Wall != _wallIds[_wall.SelectedIndex]) { _set.Wall = _wallIds[_wall.SelectedIndex]; _set.Save(); _bridge.Reconfigure(_set); } };
         _edge.SelectedIndexChanged += (_, _) => { _set.Edge = Edges[_edge.SelectedIndex].key; _set.Save(); _bridge.Reconfigure(_set); };
@@ -209,6 +215,49 @@ public sealed class Bridge : IDisposable
     readonly Dictionary<string, Sending> _sending = new();
     public event Action? SendsChanged;
     public bool Connected => _ws?.State == WebSocketState.Open;
+    public string ControllerVersion = ""; public bool EngineOn = true;
+
+    /// <summary>10 Dec 2026 (note 18): a step-by-step check of the way to the wall, in plain words.</summary>
+    public async Task<string> Test()
+    {
+        var sb = new StringBuilder(); var b = Base(_set.Address);
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+            var t0 = DateTime.UtcNow; using var r = await http.GetAsync(b + "/");
+            sb.AppendLine($"✓ The controller {b} answers ({(int)(DateTime.UtcNow - t0).TotalMilliseconds} ms).");
+        }
+        catch (Exception e) { sb.AppendLine($"✗ The controller {b} does not answer: {e.Message}. Check the address, the network and that Wall Pro is running there."); return sb.ToString(); }
+        sb.AppendLine(Connected ? $"✓ Signed in as {_set.User}." : "✗ Not signed in to the controller (see the message above the Send to wall button).");
+        if (ControllerVersion.Length > 0)
+        {
+            var ok = Version.TryParse(ControllerVersion, out var v) && v >= new Version(0, 9, 117);
+            sb.AppendLine(ok ? $"✓ Wall Pro {ControllerVersion} on the controller." : $"✗ Wall Pro {ControllerVersion} on the controller: update it to 0.9.117 or later for Send to wall.");
+        }
+        sb.AppendLine(EngineOn ? "✓ The wall engine is running." : "✗ The wall engine is not running on the controller: start it from the console (System → Engine).");
+        sb.AppendLine(ScreenCapture.Ready ? "✓ The screen sender is on this PC." : "… The screen sender has not been downloaded yet; it comes the first time you send.");
+        lock (_sending)
+            foreach (var x in _sending.Values)
+                sb.AppendLine(x.State == "Sending" ? $"✓ {x.Label}: on the wall (UDP port {x.Port})." : $"✗ {x.Label}: {x.State}");
+        if (_sending.Count == 0) sb.AppendLine("Send something to the wall to test the picture itself (UDP 9100–9163 to the controller).");
+        return sb.ToString();
+    }
+
+    public string Diagnostics()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Hipersign Operator {Application.ProductVersion} on {Environment.MachineName} ({Environment.OSVersion})");
+        sb.AppendLine($"Controller {Base(_set.Address)}, Wall Pro {(ControllerVersion.Length > 0 ? ControllerVersion : "unknown")}, signed in: {Connected}, wall engine running: {EngineOn}");
+        sb.AppendLine($"Screen sender: {(ScreenCapture.Ready ? ScreenCapture.FfmpegPath : "not downloaded")}");
+        sb.AppendLine($"Log: {ScreenCapture.LogPath}");
+        lock (_sending)
+            foreach (var x in _sending.Values)
+            {
+                sb.AppendLine($"--- {x.Label}: {x.State} (UDP {x.Port}, {x.Encoder}, {x.Rect.Width}x{x.Rect.Height})");
+                lock (x.Recent) foreach (var l in x.Recent) sb.AppendLine("  " + l);
+            }
+        return sb.ToString();
+    }
 
     public Bridge(Form ui)
     {
@@ -236,8 +285,10 @@ public sealed class Bridge : IDisposable
     public async void StartSend(string key, string label, Rectangle rect, IntPtr window, Settings s)
     {
         var b = Base(_set.Address);
-        State?.Invoke("Preparing to send to the wall…");
-        if (await ScreenCapture.EnsureFfmpeg(b, m => State?.Invoke(m)) is string err) { State?.Invoke(err); return; }
+        State?.Invoke(ScreenCapture.Ready ? "Preparing to send to the wall…" : "Getting the screen sender ready before sending…");
+        ScreenCapture.Log($"Send {label} requested");
+        if (await ScreenCapture.EnsureFfmpeg(b, m => State?.Invoke(m)) is string err) { State?.Invoke(err); ScreenCapture.Log(err); return; }
+        State?.Invoke($"Connected to {b} as {_set.User}.");
         lock (_sending)
         {
             if (_sending.Remove(key, out var old)) old.Dispose();
@@ -258,6 +309,8 @@ public sealed class Bridge : IDisposable
         if (x == null) return;
         var restart = x.Port != 0;
         x.Port = (int?)m["port"] ?? 0; x.Pass = (string?)m["pass"] ?? ""; x.Latency = (int?)m["latency"] ?? 120;
+        x.EngineOff = (bool?)m["engine"] == false; EngineOn = !x.EngineOff;
+        ScreenCapture.Log($"Send {x.Label}: controller port UDP {x.Port}{(x.EngineOff ? ", wall engine NOT running" : "")}");
         if (restart) return;   // a reconnect to the controller: FFmpeg keeps sending to the same port
         x.Changed += () =>
         {
@@ -330,6 +383,8 @@ public sealed class Bridge : IDisposable
             case "welcome":
                 var list = (m!["walls"]?.AsArray() ?? new JsonArray()).Select(w => ((string?)w!["id"] ?? "main", (string?)w["name"] ?? "Wall")).ToList();
                 Walls?.Invoke(list);
+                ControllerVersion = (string?)m["version"] ?? ""; EngineOn = (bool?)m["engine"] ?? true;
+                ScreenCapture.Log($"Connected to {Base(_set.Address)}: Wall Pro {ControllerVersion}, wall engine {(EngineOn ? "running" : "not running")}");
                 break;
             case "leave":
                 var at = (double?)m!["at"] ?? 0.5; var why = (string?)m["why"];

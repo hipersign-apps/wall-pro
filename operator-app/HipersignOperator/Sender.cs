@@ -19,6 +19,10 @@ public sealed class Sending : IDisposable
     public IntPtr Window;               // when following a window
     public string Host = ""; public int Port; public string Pass = ""; public int Latency = 120;
     public string Encoder = ""; public string State = "Starting…";
+    /// <summary>10 Dec 2026 (note 18): the controller said its wall engine is not running (nothing listens then).</summary>
+    public bool EngineOff;
+    /// <summary>The last lines FFmpeg wrote, for "Copy diagnostics".</summary>
+    public readonly Queue<string> Recent = new();
     public event Action? Changed;
     Process? _ff; bool _stop; int _encoderTry; readonly Frame _frame = new();
     System.Windows.Forms.Timer? _follow; DateTime _started;
@@ -60,7 +64,7 @@ public sealed class Sending : IDisposable
                 var enc = _goodEncoder ?? Encoders[Math.Min(_encoderTry, Encoders.Length - 1)];
                 var args = Args(enc);
                 var psi = new ProcessStartInfo(ScreenCapture.FfmpegPath, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardInput = true };
-                _started = DateTime.UtcNow; var lastErr = "";
+                _started = DateTime.UtcNow; var lastErr = ""; var all = new List<string>();
                 try
                 {
                     _ff = Process.Start(psi)!;
@@ -70,7 +74,7 @@ public sealed class Sending : IDisposable
                     while ((line = await _ff.StandardError.ReadLineAsync()) != null)
                     {
                         if (line.StartsWith("frame=")) { if (State != "Sending") { State = "Sending"; _goodEncoder = enc; wait = 1; Changed?.Invoke(); } }
-                        else if (line.Length > 0) lastErr = line;
+                        else if (line.Length > 0) { lastErr = line; all.Add(line); Note(line); }
                     }
                     _ff.WaitForExit();
                 }
@@ -79,8 +83,7 @@ public sealed class Sending : IDisposable
                 // Ended within a few seconds without ever sending: probably this encoder is missing; try the next one.
                 if (_goodEncoder == null && DateTime.UtcNow - _started < TimeSpan.FromSeconds(8) && _encoderTry < Encoders.Length - 1 && !lastErr.Contains("srt", StringComparison.OrdinalIgnoreCase))
                 { _encoderTry++; continue; }
-                State = lastErr.Contains("Connection") || lastErr.Contains("srt", StringComparison.OrdinalIgnoreCase)
-                    ? "Cannot reach the controller's port " + Port + " (firewall?). Trying again…" : "Stopped (" + Short(lastErr) + "). Trying again…";
+                State = Why(all, lastErr) + " Trying again…";
                 Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(wait)); wait = Math.Min(15, wait * 2);
             }
@@ -88,6 +91,27 @@ public sealed class Sending : IDisposable
     }
 
     static string Short(string s) => s.Length > 90 ? s[..90] + "…" : s;
+
+    void Note(string line)
+    {
+        lock (Recent) { Recent.Enqueue(DateTime.Now.ToString("HH:mm:ss ") + line); while (Recent.Count > 40) Recent.Dequeue(); }
+        ScreenCapture.Log($"[{Label}] {line}");
+    }
+
+    /// <summary>10 Dec 2026 (note 18): what went wrong in plain words, from everything FFmpeg wrote (its last line,
+    /// "Error opening output files: I/O error", says nothing about why).</summary>
+    string Why(List<string> lines, string last)
+    {
+        var t = string.Join("\n", lines).ToLowerInvariant();
+        if (EngineOff) return "The wall engine is not running on the controller, so nothing receives the picture. Start it from the console (System → Engine).";
+        if (t.Contains("badsecret") || t.Contains("password") || t.Contains("passphrase") || t.Contains("rejected"))
+            return "The controller refused the picture (the passphrase did not match). Stop sending and send again.";
+        if (t.Contains("timed out") || t.Contains("timeout") || t.Contains("connection setup failure") || t.Contains("i/o error") || t.Contains("connection refused"))
+            return $"The controller does not answer on UDP port {Port}. Check that the controller's Windows firewall allows UDP 9100–9163 (Wall Pro adds this rule; some antivirus firewalls block it) and that this PC and {Host} are on the same network.";
+        if (t.Contains("no such file") || t.Contains("not found") && t.Contains("ffmpeg")) return "The screen sender is missing. Restart the Operator app to get it again.";
+        if (t.Contains("ddagrab") || t.Contains("desktop duplication") || t.Contains("gdigrab")) return "Windows did not let the app capture the screen (" + Short(last) + ").";
+        return "Stopped (" + Short(last) + ").";
+    }
     static string Pretty(string enc) => enc switch { "h264_nvenc" => "NVIDIA encoder", "h264_qsv" => "Intel encoder", "h264_amf" => "AMD encoder", "libopenh264" => "software encoder", _ => "Windows encoder" };
 
     string Args(string enc)
@@ -122,7 +146,7 @@ public sealed class Sending : IDisposable
         };
         var url = $"srt://{Host}:{Port}?mode=caller&latency={Latency * 1000}&pkt_size=1316&passphrase={Pass}&pbkeylen=16&connect_timeout=4000";
         // No mux delay (MPEG-TS adds 0.7 s by default) and no input buffering: what is on the screen goes out at once.
-        return $"-hide_banner -nostats -loglevel error -stats_period 2 -stats -fflags nobuffer -flags low_delay {input} {codec} -an -f mpegts -muxdelay 0 -muxpreload 0 -flush_packets 1 \"{url}\"";
+        return $"-hide_banner -nostats -loglevel warning -stats_period 2 -stats -fflags nobuffer -flags low_delay {input} {codec} -an -f mpegts -muxdelay 0 -muxpreload 0 -flush_packets 1 \"{url}\"";
     }
 
     public void Dispose()
@@ -140,7 +164,32 @@ public static class ScreenCapture
     public static string FfmpegPath => Path.Combine(Dir, "ffmpeg.exe");
 
     /// <summary>Gets FFmpeg from the controller the first time (and when the controller has a different one).</summary>
+    static readonly SemaphoreSlim _getting = new(1, 1);
+    /// <summary>True once the screen sender is on this PC and checked (sending waits until then).</summary>
+    public static bool Ready => File.Exists(FfmpegPath);
+
+    public static string LogPath => Path.Combine(Dir, "operator.log");
+    public static void Log(string line)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var f = new FileInfo(LogPath);
+            if (f.Exists && f.Length > 2_000_000) File.Move(LogPath, LogPath + ".old", true);
+            File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine);
+        }
+        catch { }
+    }
+
+    /// <summary>10 Dec 2026 (note 18): one download at a time (two sends started together used to fetch it twice into
+    /// the same file), with its progress shown, and sending starts only once it has finished and been checked.</summary>
     public static async Task<string?> EnsureFfmpeg(string baseUrl, Action<string> say)
+    {
+        await _getting.WaitAsync();
+        try { return await Get(baseUrl, say); } finally { _getting.Release(); }
+    }
+
+    static async Task<string?> Get(string baseUrl, Action<string> say)
     {
         try
         {
@@ -156,10 +205,20 @@ public static class ScreenCapture
             using (var r = await http.GetAsync(baseUrl + "/app/operator-ffmpeg.exe", HttpCompletionOption.ResponseHeadersRead))
             {
                 r.EnsureSuccessStatusCode();
-                await using var f = File.Create(tmp); await r.Content.CopyToAsync(f);
+                var total = r.Content.Headers.ContentLength ?? 0L;
+                await using var f = File.Create(tmp); await using var src = await r.Content.ReadAsStreamAsync();
+                var buf = new byte[256 * 1024]; long got = 0; int n, lastPct = -1;
+                while ((n = await src.ReadAsync(buf)) > 0)
+                {
+                    await f.WriteAsync(buf.AsMemory(0, n)); got += n;
+                    var pct = total > 0 ? (int)(got * 100 / total) : -1;
+                    if (pct != lastPct && (pct % 5 == 0 || pct < 0)) { lastPct = pct; say(total > 0 ? $"Getting the screen sender from the controller: {pct} % of {total / 1_000_000} MB (once)…" : $"Getting the screen sender from the controller: {got / 1_000_000} MB…"); }
+                }
             }
             if (want.Length > 0 && Hash(tmp) != want) { File.Delete(tmp); return "The screen sender from the controller was damaged on the way. Try again."; }
             File.Move(tmp, FfmpegPath, true);
+            Log("Screen sender downloaded from " + baseUrl);
+            say("Screen sender ready.");
             return null;
         }
         catch (Exception e) { return File.Exists(FfmpegPath) ? null : "Could not get the screen sender from the controller: " + e.Message; }

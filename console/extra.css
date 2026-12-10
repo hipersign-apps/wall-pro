@@ -98,3 +98,18 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .camst{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mute,#5d6879);padding:4px 10px;border:1px solid var(--line);border-radius:99px}
 .camst.on{color:#b42318;border-color:#f3b8b2;background:#fdecea}
 .camst .i{width:16px;height:16px}
+
+/* 10 Dec 2026 (notes 8, 9): the meeting state and the camera are shown as clear states, not look-alike pills */
+.meetbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.meetbar.live{border-color:light-dark(#8fd3a8,#2f6b47);background:light-dark(#ecf9f0,#12301f)}
+.meetst{display:flex;align-items:center;gap:10px}
+.meetst i{width:12px;height:12px;border-radius:50%;background:var(--muted,#8a94a6);flex:none}
+.meetbar.live .meetst i{background:#1a9d55;box-shadow:0 0 0 4px #1a9d5533;animation:livepulse 2s ease-in-out infinite}
+.meetst b{display:block;font-size:14px}.meetst span{font-size:12.5px;color:var(--muted,#5d6879)}
+@keyframes livepulse{50%{box-shadow:0 0 0 7px #1a9d5511}}
+.btn.tog{display:inline-flex;align-items:center;gap:6px}
+.btn.tog .i{width:16px;height:16px}
+.btn.tog.on{background:light-dark(#fdecea,#3a1715);border-color:light-dark(#f3b8b2,#7a2f29);color:light-dark(#b42318,#ffb4ab)}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.guide{display:grid;gap:10px}.guide ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.rotrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rotrow input[type=range]{flex:1;min-width:120px}.rotrow input[type=number]{width:72px}.rotq{display:flex;gap:4px}

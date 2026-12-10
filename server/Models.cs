@@ -241,6 +241,9 @@ public class Panel
     public string? Led { get; set; }
     /// <summary>1.9: how the panel's LED bar is driven: "auto", "none", "sysfs:&lt;path pattern&gt;" or "intent:&lt;action&gt;".</summary>
     public string LedDriver { get; set; } = "auto";
+    /// <summary>10 Dec 2026 (note 16): how the door panel is mounted: auto (follows the device), landscape, portrait,
+    /// landscape-180 or portrait-180 (upside down, for a cable that leaves at the top).</summary>
+    public string Orient { get; set; } = "auto";
 }
 
 /// <summary>1.9 RoomBook: a bookable room without its own Wall Pro PC (or on another controller), shown on door panels.</summary>

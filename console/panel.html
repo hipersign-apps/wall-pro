@@ -50,6 +50,8 @@ main{overflow:auto;padding:24px 28px 28px;-webkit-overflow-scrolling:touch}
 .big.pri{background:var(--acc);border-color:var(--acc);color:#fff}.big.pri:active{background:var(--acc2)}
 .big.bad{background:var(--bad);border-color:var(--bad);color:#fff}
 .big.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.big.state{cursor:default}.big.state.live{background:#1a9d5522;border-color:#1a9d55;color:inherit;font-weight:600}
+.big.dim{opacity:.55}
 .big.okflash{background:var(--ok)!important;border-color:var(--ok)!important;color:#fff}
 .big.badflash{background:var(--bad)!important;border-color:var(--bad)!important;color:#fff}
 .big:disabled{opacity:.45}
@@ -189,6 +191,7 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
       <li>Go to <b>Meeting room → Touch panels → Pair a panel</b></li>
       <li>Type the six digits above and give the panel a name</li></ol>
   <p class="muted small" id="pairNote">The code changes every 15 minutes. Nothing needs to be typed on this tablet.</p>
+  <p class="muted small" id="pairSec" hidden></p>
 </div></div>
 
 <div id="app" hidden>
@@ -265,6 +268,9 @@ function forget() { key = null; try { localStorage.removeItem(KEY); } catch (e) 
 let pairId = null, pairT = 0, pairStarted = 0;
 async function startPairing() {
   $('pair').hidden = false; $('pairHost').textContent = location.protocol + '//' + location.host;
+  // 10 Dec 2026 (note 10): on the plain address the browser says "Not secure". Offer the encrypted address, after the
+  // tablet trusts the controller's certificate once (the steps are on /trust).
+  if (location.protocol === 'http:') fetch('/trust/info').then(r => r.json()).then(j => { if (!j.https) return; const u = j.https.replace(/\/$/, '') + '/panel', e = $('pairSec'); e.innerHTML = `This connection is not encrypted. For an encrypted one, first install the controller's certificate on this tablet (steps at <b>${esc(location.host)}/trust</b>), then open <a href="${esc(u)}" style="color:inherit"><b>${esc(u)}</b></a>.`; e.hidden = false; }).catch(() => { });
   clearInterval(pairT);
   try {
     const r = await fetch('/panel/pair', { method: 'POST' });
@@ -405,12 +411,12 @@ function pHome(m) {
         : w.length ? '' : '<div class="empty">Nobody is sharing yet.<br>Visitors type the room code to share their screen.</div>'}
     </section></div>
     <div class="quick">
-      ${R.meetingSince ? '' : `<button class="big pri" id="qStart">${ic('play')}Start meeting</button>`}
-      ${R.cameraInfo || R.cameraOn ? `<button class="big${R.cameraOn ? ' on' : ''}" id="qCam">${ic('camera')}${R.cameraOn ? 'Camera off' : 'Camera on'}</button>` : ''}
+      ${R.meetingSince ? `<div class="big state live" role="status">${ic('play')}<span>Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span></div>` : `<button class="big pri" id="qStart">${ic('play')}Start meeting</button>`}
+      ${R.camera || R.cameraInfo || R.cameraOn || (R.byom && R.byom.laptop) ? `<button class="big${R.cameraOn ? ' on' : ''}" id="qCam" aria-pressed="${!!R.cameraOn}">${ic('camera')}${R.cameraOn ? 'Camera is on' : 'Camera is off'}</button>` : ''}
       ${R.captions ? `<button class="big${R.captions.on ? ' on' : ''}" id="qCc">${ic('cc')}${R.captions.on ? 'Captions off' : 'Captions'}</button>` : ''}
       ${R.screenCount ? `<button class="big" data-scr="1">${ic('power')}Screens on</button><button class="big" data-scr="0">${ic('power')}Screens off</button>` : ''}
       <button class="big${R.mute ? ' on' : ''}" id="qMute">${ic(R.mute ? 'mute' : 'sound')}${R.mute ? 'Sound off' : 'Mute'}</button>
-      <button class="big bad" id="qEnd">${ic('end')}<span>End meeting</span></button>
+      <button class="big${R.meetingSince ? ' bad' : ' dim'}" id="qEnd">${ic('end')}<span>End meeting</span></button>
     </div>
     ${quick.length ? `<section class="card"><h2>Quick controls</h2><div class="grid">${quick.map(b => `<button class="big" data-b="${esc(b.id)}">${ic(b.group)}${esc(b.label)}</button>`).join('')}</div></section>` : ''}</div>`;
   wireButtons(m); wireBooking(m);

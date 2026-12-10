@@ -186,6 +186,9 @@ async function reload(what) {
   if (drag) return;
   if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources') { renderSrcList(); renderPv(); renderProps(); } } }
   else if (U.page === 'room' && U.sgDirty) return;
+  // 10 Dec 2026 (note 11): the Meeting room page is rebuilt only when the whole state changes; room reports (sharing,
+  // calendar, people count, AI) redraw just the live card, and only when it shows something new.
+  else if (U.page === 'room' && what !== 'all' && what !== 'sources') { refreshRoomLive(); return; }
   // 1.1: do not rebuild a page under someone choosing in a list or typing (the list would close); it catches up later.
   else if (document.activeElement?.closest('#view') && document.activeElement.matches('select,textarea,input:not([type=checkbox]):not([type=radio])')) { U.redrawLater = true; return; }   // 1.0: don't lose an idle-screen playlist being edited
   // 4 Dec 2026: the System page is not rebuilt for every change message (it flickered every few seconds); its cards
@@ -305,6 +308,19 @@ const folderList = list => [...new Set(list.flatMap(x => (x.folder || '').split(
 const inFolder = (x, f) => !f || (f === '*' ? isFav(x.id) : f === '-' ? !x.folder : (x.folder || '') === f || (x.folder || '').startsWith(f + '/'));
 const folderSel = (id, list, cur) => `<select id="${id}" aria-label="Folder" class="fsel"><option value="">All folders</option><option value="*"${cur === '*' ? ' selected' : ''}>★ Favourites</option>${folderList(list).map(f => `<option value="${esc(f)}"${cur === f ? ' selected' : ''}>${esc(f.split('/').map((_, i, a) => i < a.length - 1 ? '\u00a0\u00a0' : '').join('') + f.split('/').pop())}</option>`).join('')}<option value="-"${cur === '-' ? ' selected' : ''}>Not in a folder</option></select>`;
 document.addEventListener('click', e => { $$('details.more[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.menu button')) d.open = false; }); });
+// 10 Dec 2026 (note 6): a ⋯ menu opens above everything and inside the window, never under the side menu or cut off
+// by the page's scrolling area: it is placed in window coordinates next to its button, flipped up or left if needed.
+function placeMenu(d) {
+  const m = d.querySelector('.menu'), b = d.querySelector('summary'); if (!m || !b) return;
+  m.style.position = 'fixed'; m.style.right = 'auto'; m.style.left = '0px'; m.style.top = '0px'; m.style.zIndex = 1000;
+  const r = b.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight, W = innerWidth, H = innerHeight;
+  let x = r.right - mw; if (x < 8) x = Math.min(r.left, W - mw - 8);
+  let y = r.bottom + 4; if (y + mh > H - 8) y = Math.max(8, r.top - mh - 4);
+  m.style.left = Math.max(8, x) + 'px'; m.style.top = y + 'px';
+}
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.more') && d.open) { $$('details.more[open]').forEach(o => { if (o !== d) o.open = false; }); placeMenu(d); } }, true);
+addEventListener('scroll', () => $$('details.more[open]').forEach(d => d.open = false), true);
+addEventListener('resize', () => $$('details.more[open]').forEach(d => d.open = false));
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); e.stopPropagation();
   const id = b.dataset.fav, on = !isFav(id);
@@ -675,7 +691,7 @@ function renderProps(force) {
 ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${webCtl(src(w.src))}<p class="muted small" style="margin:0">${esc(src(w.src).fmt || '')}</p></div>` : ''}
   <div class="grp"><h4>Layer</h4><div class="row"><button class="btn sm" data-act="z" data-id="front">To front</button><button class="btn sm" data-act="z" data-id="up">Forward</button><button class="btn sm" data-act="z" data-id="down">Backward</button><button class="btn sm" data-act="z" data-id="back">To back</button></div></div>
   <div class="grp"><h4>Appearance</h4><label class="f"><span>Picture shape</span><select id="pFit">${[['stretch', 'Stretch to the window'], ['fit', 'Fit, keep shape (bars)'], ['fill', 'Fill, keep shape (crop)']].map(([k, lb]) => `<option value="${k}"${(w.fit || 'stretch') === k ? ' selected' : ''}>${lb}</option>`).join('')}</select></label>
-  <label class="f"><span>Rotation</span><select id="pRot">${[0, 90, 180, 270].map(d => `<option value="${d}"${(w.rotate || 0) === d ? ' selected' : ''}>${d ? d + '° clockwise' : 'None'}</option>`).join('')}</select></label>
+  <div class="f"><span>Rotation, degrees clockwise</span><div class="rotrow"><input type="range" id="pRotR" min="0" max="359" step="1" value="${w.rotate || 0}" aria-label="Rotation"><input type="number" id="pRot" min="0" max="359" step="1" value="${w.rotate || 0}" aria-label="Rotation in degrees"><span class="rotq">${[0, 90, 180, 270].map(d => `<button type="button" class="btn sm${(w.rotate || 0) === d ? ' pri' : ''}" data-rot="${d}">${d}°</button>`).join('')}</span></div></div>
   <div class="row"><label class="ck"><input type="checkbox" id="pFh"${w.flipH ? ' checked' : ''}>Mirror left-right</label><label class="ck"><input type="checkbox" id="pFv"${w.flipV ? ' checked' : ''}>Upside down</label></div>
   <label class="f"><span>Opacity <b id="pOv">${w.opacity ?? 100}%</b></span><input type="range" id="pOp" min="5" max="100" step="5" value="${w.opacity ?? 100}"></label></div>
   ${['pattern', 'clock', 'ticker'].includes(src(w.src)?.type) ? '' : picGroup(w)}
@@ -701,7 +717,12 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pLt').onchange = e => upd(() => { w.label = e.target.value.trim().slice(0, 80); if (w.label) w.cap = true; }, `Label of ${winName(w)}: ${e.target.value.trim() || 'source name'}`);
   $('#pLp').onchange = e => upd(() => { w.labelPos = e.target.value; w.cap = true; }, `Label position of ${winName(w)}`);
   $('#pFit').onchange = e => upd(() => w.fit = e.target.value, `Picture shape of ${winName(w)}: ${e.target.value}`);
-  $('#pRot').onchange = e => upd(() => w.rotate = +e.target.value, `Rotated ${winName(w)} ${e.target.value}°`);
+  // 10 Dec 2026 (note 1): any angle: a slider and a number for the exact value, and buttons for the usual quarter turns.
+  const setRot = v => { v = ((Math.round(+v || 0) % 360) + 360) % 360; $('#pRot').value = v; $('#pRotR').value = v; upd(() => w.rotate = v, `Rotated ${winName(w)} ${v}°`); };
+  $('#pRot').onchange = e => setRot(e.target.value);
+  $('#pRotR').oninput = e => { $('#pRot').value = e.target.value; };
+  $('#pRotR').onchange = e => setRot(e.target.value);
+  $$('[data-rot]').forEach(b => b.onclick = () => setRot(b.dataset.rot));
   $('#pFh').onchange = e => upd(() => w.flipH = e.target.checked, `${e.target.checked ? 'Mirrored' : 'Unmirrored'} ${winName(w)}`);
   $('#pFv').onchange = e => upd(() => w.flipV = e.target.checked, `${winName(w)} ${e.target.checked ? 'upside down' : 'the right way up'}`);
   $('#pLk').onchange = e => { fresh(); pushHist(); w.locked = e.target.checked; renderStage(); renderProps(); commit(`${w.locked ? 'Locked' : 'Unlocked'} ${winName(w)}`); };
@@ -1168,11 +1189,11 @@ const ACT = {
   roomstop: id => api('POST', '/api/room/stop', { slot: +id }).then(() => render()).catch(fail),
   roomlay: id => api('PUT', '/api/room', { layout: id }).then(() => render()).catch(fail),
   roomon: () => api('POST', '/api/recall', { id: 'L-room' }).then(() => render()).catch(fail),
-  roomstart: async () => { try { await api('POST', '/api/room/start'); toast('Meeting started'); render(); } catch (e) { fail(e); } },
+  roomstart: async () => { try { await api('POST', '/api/room/start'); toast('Meeting started'); refreshRoomLive(); } catch (e) { fail(e); } },
   roomcc: async on => { try { await api('POST', '/api/ai/captions', { on: on === '1' }); toast(on === '1' ? 'Captions on' : 'Captions off'); render(); } catch (e) { fail(e); } },
   aiprev: async () => { try { await api('POST', '/api/ai/captions/preview'); toast('Sample captions on the wall for 8 seconds'); } catch (e) { fail(e); } },
-  roomcam: async on => { try { await api('POST', '/api/room/camera', { on: on === '1' }); toast(on === '1' ? 'Room camera on' : 'Room camera off'); render(); } catch (e) { fail(e); } },
-  roomend: async (id, el) => { if (el.dataset.armed) { await api('POST', '/api/room/end').catch(fail); render(); return; } el.dataset.armed = '1'; el.textContent = 'Click again to end the meeting'; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = 'End meeting'; } }, 4000); },
+  roomcam: async on => { try { await api('POST', '/api/room/camera', { on: on === '1' }); toast(on === '1' ? 'Room camera on' : 'Room camera off'); refreshRoomLive(); } catch (e) { fail(e); } },
+  roomend: async (id, el) => { if (el.dataset.armed) { await api('POST', '/api/room/end').catch(fail); refreshRoomLive(); return; } el.dataset.armed = '1'; el.textContent = 'Click again to end the meeting'; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = 'End meeting'; } }, 4000); },
   tourgo: async () => { const s = D.settings; try { await api('PUT', '/api/tour', { layouts: U.tourSel || s.tourLayouts || [], sec: +($('#tS')?.value || s.tourSec || 30), on: !s.tourOn }); toast(s.tourOn ? 'Layout tour stopped' : 'Layout tour started'); } catch (e) { fail(e); } },
   clear: () => { if (!cur().wins.length) return; pushHist(); cur().wins = []; U.sel = null; renderStage(); renderProps(); commit('Cleared all windows'); toast('Wall cleared. Undo brings it back.'); },
   selwin: id => select(id), desel: () => select(null),
@@ -1364,7 +1385,25 @@ const RES = [['1280x720', '1280×720'], ['1920x1080', '1920×1080'], ['2560x1440
 const resSel = s => `<label class="f"><span>Resolution</span><select id="fRes">${RES.map(([k, l]) => `<option value="${k}"${k === (s.width || 1920) + 'x' + (s.height || 1080) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
 // 1.7: PTZ cameras that speak VISCA over IP (cameras and capture inputs).
 const viscaField = s => `<label class="f"><span>PTZ over VISCA (optional): the camera's address, e.g. 192.168.1.60:52381 (Sony) or tcp:192.168.1.60:5678</span><input type="text" id="fVi" value="${esc(s.visca || '')}" placeholder="192.168.1.60:52381"></label>`;
-function srcFields(t, s = {}) { const f = srcFields0(t, s); return t === 'stream' || t === 'hdmi' ? f + viscaField(s) : f; }
+// 10 Dec 2026 (note 5): every kind of input is offered in Add source. Some are not typed in here (an operator PC, a
+// capture card, a file, meeting-room sharing): choosing them explains how they arrive, with the button that does it.
+const SRC_TYPES = [
+  ['Network', [['stream', 'IP stream or camera (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'Another PC\'s screen (VNC)'], ['rdp', 'Remote desktop (RDP)'], ['operator', 'Operator PC (Hipersign Operator app)']]],
+  ['This controller', [['capture', 'HDMI / SDI capture input'], ['desktop', 'An application window or monitor of this PC'], ['file', 'Video, image or PDF file']]],
+  ['Made by Wall Pro', [['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)']]],
+  ['Meeting room', [['roomshare', 'Wireless sharing (browser, AirPlay, Miracast) and laptop cable']]]];
+const SRC_GUIDED = ['operator', 'capture', 'file', 'roomshare'];
+const srcTypeOptions = () => SRC_TYPES.map(([g, xs]) => `<optgroup label="${g}">${xs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('');
+function srcGuide(t) {
+  const lan = ((D.server.lan || [])[0] || location.origin + '/').replace(/\/$/, ''), list = (ty, none) => { const xs = D.sources.filter(x => ty.includes(x.type)); return xs.length ? `<p class="muted small" style="margin:0">Already here: ${xs.map(x => `<b>${esc(x.name)}</b>`).join(', ')}</p>` : `<p class="muted small" style="margin:0">${none}</p>`; };
+  if (t === 'operator') return `<div class="guide"><p style="margin:0">An operator's PC sends its screen, or part of it, to the wall with the <b>Hipersign Operator</b> app. Its source appears here by itself, named after the PC, the first time it sends.</p>
+    <ol><li>On the operator's PC, download and run the app: <a class="btn sm" href="/app/operator.exe" download>Download Hipersign Operator</a></li><li>Type this controller's address: <code class="k">${esc(lan)}</code>, then sign in with a Wall Pro user.</li><li>Choose <b>Send to wall</b> (a whole monitor or part of the screen). The source shows as <b>Live from &lt;PC name&gt;</b>.</li></ol>
+    <p class="muted small" style="margin:0">The PC needs to reach this controller on TCP ${esc(location.port || '8080')} and UDP 9100–9163 (Wall Pro opens them in the Windows firewall).</p>${list(['sender'], 'No operator PC has sent a picture yet.')}</div>`;
+  if (t === 'capture') return `<div class="guide"><p style="margin:0">Capture cards (Blackmagic DeckLink, Magewell, AVerMedia, Yuan and other DirectShow cards) are found by themselves when the controller starts: every input shows up as a source. Rename them and choose their sound with ⋯ → Edit.</p>${list(['hdmi'], 'No capture input was found. Install the card\'s Windows driver, then restart the wall engine (System → Engine) or the PC.')}</div>`;
+  if (t === 'file') return `<div class="guide"><p style="margin:0">Upload a video (MP4, MOV, MKV…), an image (JPG, PNG…) or a PDF. Each file becomes a source; a PDF pages through on the wall.</p><div class="row"><button type="button" class="btn pri" id="fUp">Choose a file…</button></div></div>`;
+  return `<div class="guide"><p style="margin:0">Laptops, phones and tablets share with no source to add: the sharing screens (browser, AirPlay, Miracast and the laptop cable) are built in. Switch them on and set them up on the Meeting room page.</p><div class="row"><a class="btn pri" href="#room">Open Meeting room</a></div></div>`;
+}
+function srcFields(t, s = {}) { if (SRC_GUIDED.includes(t)) return srcGuide(t); const f = srcFields0(t, s); return t === 'stream' || t === 'hdmi' ? f + viscaField(s) : f; }
 function srcFields0(t, s = {}) {
   const v = k => esc(s[k] ?? '');
   if (t === 'hdmi') {
@@ -1399,8 +1438,9 @@ function srcFields0(t, s = {}) {
 const colours = s => `<label class="f"><span>Text colour</span><input type="color" id="fCo" value="${esc(s.color || '#ffffff')}"></label><label class="f"><span>Background</span><input type="color" id="fBg" value="${esc(s.bg || '#101522')}"></label>`;
 function srcModal(s) {
   const edit = !!s, t0 = s ? s.type : 'stream';
-  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${[['stream', 'IP stream (RTSP, HLS, UDP, SRT)'], ['web', 'Web page'], ['vnc', 'VNC'], ['rdp', 'RDP'], ['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)'], ['desktop', 'This PC: an application window or monitor']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
+  modal(edit ? 'Edit ' + s.name : 'Add source', `<label class="f"><span>Name</span><input type="text" id="fN" value="${esc(s ? s.name : '')}" placeholder="Loading bay camera"></label>${edit ? '' : `<label class="f"><span>Type</span><select id="fT">${srcTypeOptions()}</select></label>`}<div id="fX" style="display:grid;gap:12px">${srcFields(t0, s || {})}</div>`, async () => {
     const t = edit ? s.type : $('#fT').value;
+    if (SRC_GUIDED.includes(t)) return;
     const body = { name: $('#fN').value, type: t, addr: t === 'clock' ? $('#fCs').value : t === 'desktop' ? ($('#fDm').value === 'monitor' ? 'monitor:' + $('#fDn').value : ($('#fDg').checked ? 'wgc:' : 'window:') + $('#fDw').value.trim()) : $('#fA')?.value ?? s?.addr ?? '',
       feed: $('#fFd') ? $('#fFd').value.trim() : undefined, feedMin: +($('#fFm')?.value || 10),
       color: $('#fCo')?.value, bg: $('#fBg')?.value, speed: +($('#fSp')?.value || 160), interval: +($('#fIv')?.value || 10), items: $$('[data-cy]:checked').map(c => c.dataset.cy), backup: $('#fB')?.value, transport: $('#fTr')?.value || 'TCP', reconnectSec: +($('#fTo')?.value || 5), lowLatency: $('#fLl') ? $('#fLl').checked : true, loop: $('#fLp') ? $('#fLp').value === '1' : (s ? s.loop !== false : true), reload: +($('#fRe')?.value || 0), zoom: +($('#fZm')?.value || 100), user: $('#fU')?.value, secret: $('#fP')?.value || null, visca: $('#fVi') ? $('#fVi').value : (s ? s.visca : null),
@@ -1412,7 +1452,7 @@ function srcModal(s) {
     const ft2 = $('#fFt'); if (ft2) ft2.onclick = async () => { $('#fFs').textContent = 'Reading…'; try { const r = await api('POST', '/api/feed/test', { url: $('#fFd').value.trim() }); $('#fFs').textContent = `${r.count} headlines: ${r.text}`; } catch (e) { $('#fFs').textContent = e.message; } };
     const fd = $('#fFd'); if (fd) fd.oninput = () => { $('#fA').disabled = !!fd.value.trim(); };
     const m = $('#fDm'); if (m) m.onchange = () => { $('#fDwL').hidden = m.value !== 'window'; $('#fDgL').hidden = m.value !== 'window'; $('#fDnL').hidden = m.value !== 'monitor'; }; };
-  const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); wire(); };
+  const ft = $('#fT'); if (ft) ft.onchange = () => { $('#fX').innerHTML = srcFields(ft.value, {}); wire(); const g = SRC_GUIDED.includes(ft.value); $('#mok').hidden = g; $('#fN').closest('label').hidden = g; $('#mcancel').textContent = g ? 'Close' : 'Cancel'; const up = $('#fUp'); if (up) up.onclick = () => { $('#modalRoot').innerHTML = ''; $('#upl')?.click(); }; $$('#fX a[href="#room"]').forEach(a => a.onclick = () => { $('#modalRoot').innerHTML = ''; }); };
   wire();
 }
 
@@ -1628,8 +1668,8 @@ function renderDisplays(v) {
       <label class="f"><span>Cabinet width (px)</span><input type="number" id="lCW" min="0" max="2048" value="${d.cabW || 0}" placeholder="e.g. 128"></label><label class="f"><span>Cabinet height (px)</span><input type="number" id="lCH" min="0" max="2048" value="${d.cabH || 0}" placeholder="e.g. 128"></label></div>
     <p class="muted small" style="margin:0" id="ledSum"></p>
   </div>
-  <div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f" id="dRL"${d.led ? ' hidden' : ''}><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440']].map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-  <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
+  <div class="g2"><label class="f"><span>Wall name</span><input type="text" id="dN" value="${esc(d.name)}"></label><label class="f" id="dRL"${d.led ? ' hidden' : ''}><span>Display resolution</span><select id="dR">${[['1920x1080', '1920×1080 (FHD)'], ['3840x2160', '3840×2160 (4K)'], ['1280x720', '1280×720'], ['2560x1440', '2560×1440'], ['1080x1920', '1080×1920 (portrait FHD)'], ['2160x3840', '2160×3840 (portrait 4K)']].concat([['1920x1080', '3840x2160', '1280x720', '2560x1440', '1080x1920', '2160x3840'].includes(d.dw + 'x' + d.dh) || d.led ? [] : [[d.dw + 'x' + d.dh, d.dw + '×' + d.dh + ' (now)']]]).map(([k, l]) => `<option value="${k}"${k === d.dw + 'x' + d.dh ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="f"><span>Columns</span><select id="dC">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === cols ? ' selected' : ''}>${i}</option>`).join('')}</select></label><label class="f"><span>Rows</span><select id="dW">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option${i === rows ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
   <label class="f"><span>Background colour</span><input type="color" id="dG" value="${esc(d.bg)}"></label><label class="f"><span>Fade between layouts, milliseconds (0 = cut)</span><input type="number" id="dT" min="0" max="3000" step="100" value="${D.settings.transitionMs ?? 400}"${can(3) ? '' : ' disabled'}></label><label class="f" id="dBL"${d.led ? ' hidden' : ''}><span>Bezel compensation, pixels (0 = off)</span><input type="number" id="dB" min="0" max="400" value="${d.bezel || 0}"></label><label class="f"><span>Window label size, pixels (0 = automatic)</span><input type="number" id="dLs" min="0" max="200" value="${D.settings.labelSize || 0}"${can(3) ? '' : ' disabled'}></label><label class="f"><span>Label text, background, background opacity %</span><span class="row" style="gap:6px"><input type="color" id="dLc" value="${esc(D.settings.labelColor || '#ffffff')}"${can(3) ? '' : ' disabled'} aria-label="Label text colour"><input type="color" id="dLb" value="${esc(D.settings.labelBg || '#000000')}"${can(3) ? '' : ' disabled'} aria-label="Label background colour"><input type="number" id="dLo" min="0" max="100" style="width:80px" value="${D.settings.labelBgOpacity ?? 66}"${can(3) ? '' : ' disabled'} aria-label="Label background opacity"></span></label><label class="f"><span>Output mode</span><select id="dM">${[['auto', 'Automatic'], ['span', 'Full wall across all monitors'], ['window', 'Preview window (testing)']].map(([k, l]) => `<option value="${k}"${D.settings.engineMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   ${!d.network && (walls.length > 1 || (d.monitors || []).length) ? `<div class="f"><span>Outputs this wall uses${d.id === 'main' ? ' (none ticked = every output not used by another wall)' : ''}</span><div class="monpick">${outs.length ? outs.map(m => { const o = owner(m.name); return `<label class="ck"><input type="checkbox" data-mon="${esc(m.name)}"${(d.monitors || []).some(x => x.toLowerCase() === m.name.toLowerCase()) ? ' checked' : ''}${o ? ' disabled' : ''}>${esc(m.name.replace(/^\\\\\.\\/, ''))} <span class="muted">${m.w}×${m.h} at ${m.x}, ${m.y}${o ? ' · ' + esc(o.name) : ''}</span></label>`; }).join('') : '<span class="muted">The engine is not connected, so outputs are unknown.</span>'}</div></div>` : ''}
   ${d.id !== 'main' ? `<label class="ck"><input type="checkbox" id="dNet"${d.network ? ' checked' : ''}>Network wall: shown only on display nodes, not on this controller's outputs</label>` : ''}
@@ -1785,6 +1825,36 @@ function screenModal(x) {
 }
 
 // ---------- meeting room ----------
+// 10 Dec 2026 (note 11): the live part of the Meeting room page is its own card, redrawn in place only when what it
+// shows changed, so the page no longer blinks when the room reports (calendar, people count, sharing, AI).
+function roomLive(R) {
+  const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
+  return `<h3>Sharing now</h3>
+    <div class="row" style="align-items:baseline"><span class="muted">Code</span><b class="roomcode">${esc(R.code)}</b><button class="btn sm" data-act="roomcode">New code</button></div>
+    ${(R.waiting || []).length ? `<div class="note warn">${R.waiting.map(w => `<div class="row"><b>${esc(w.name)}</b><span class="muted">${esc(w.from || '')} wants to share</span><span class="sp"></span><button class="btn sm pri" data-act="roomok" data-id="${esc(w.id)}" data-ok="1">Let in</button><button class="btn sm" data-act="roomok" data-id="${esc(w.id)}" data-ok="0">Decline</button></div>`).join('')}</div>` : ''}
+    ${R.wired ? '<div class="note">Laptop cable connected: its picture is on the wall.</div>' : ''}
+    <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot === 0 ? 'AirPlay' : p.slot === 9 ? 'Miracast' : p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
+    <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
+    <div class="meetbar${R.meetingSince ? ' live' : ''}">
+      <div class="meetst">${R.meetingSince ? `<i></i><div><b>Meeting in progress</b><span>since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span></div>` : '<i></i><div><b>No meeting</b><span>The room is ready</span></div>'}</div>
+      ${R.people != null ? `<span class="pill" title="People the room camera counts">${R.people} ${R.people === 1 ? 'person' : 'people'} in the room</span>` : ''}
+      <span class="sp"></span>
+      ${R.camera || R.byom?.laptop || R.cameraOn ? `<button class="btn sm tog${R.cameraOn ? ' on' : ''}" data-act="roomcam" data-id="${R.cameraOn ? 0 : 1}" aria-pressed="${R.cameraOn}" title="${R.cameraOn ? 'Switch the room camera off' : 'Switch the room camera on'}">${ic('camera')} Camera ${R.cameraOn ? 'on' : 'off'}</button>`
+        : `<button class="btn sm tog" disabled title="Choose the room camera first: Room settings → Camera for &quot;Presenter with camera&quot; (or a laptop on Room Connect)">${ic('camera')} No camera chosen</button>`}
+      ${R.captions ? `<button class="btn sm tog${R.captions.on ? ' on' : ''}" data-act="roomcc" data-id="${R.captions.on ? 0 : 1}" aria-pressed="${!!R.captions.on}" title="Live captions on the wall (meeting-room AI)">Captions ${R.captions.on ? 'on' : 'off'}</button>` : ''}
+      ${R.meetingSince ? '<button class="btn dan" data-act="roomend">End meeting</button>' : '<button class="btn pri" data-act="roomstart">Start meeting</button><button class="btn" disabled title="No meeting is running">End meeting</button>'}
+    </div>
+    <p class="muted" style="margin:0;font-size:12.5px">End meeting stops every share, switches the room camera off (off the wall, and no longer sent to a laptop using Room Connect) and makes a new sharing code.</p>
+    <p class="muted" style="margin:0;font-size:13px">Visitors open ${R.urls.length ? R.urls.map(u => `<code class="k">${esc(u)}</code>`).join(' or ') : '<b>the HTTPS address</b> (HTTPS is off)'} on a laptop on the same network and type the code. The first time, the browser warns that the certificate is self-signed: choose Advanced, then Continue.${R.airplay ? ` iPhones, iPads and Macs can also use <b>Screen Mirroring</b> and pick <b>${esc(R.name)}</b>${R.airplayCode ? '; the first time in each meeting they type the code' : ''}.` : ''}${R.miracast ? ` Android phones (Smart View, Cast or Screen mirroring) and Windows laptops (Windows key + K) pick <b>${esc(R.miracastName)}</b>.` : ''}</p>
+  `;
+}
+async function refreshRoomLive() {
+  let R; try { R = await api('GET', '/api/room'); } catch (e) { return; }
+  if (U.page !== 'room') return;
+  U.roomR = R;
+  setCard($('#roomLive'), roomLive(R));
+  setCard($('#calSt'), calStatus(R.booking));
+}
 async function renderRoom(v) {
   let R; try { R = await api('GET', '/api/room'); } catch (e) { v.innerHTML = `<div class="off-note">${esc(e.message)}</div>`; return; }
   if (U.page !== 'room') return;
@@ -1792,20 +1862,7 @@ async function renderRoom(v) {
   const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
   v.innerHTML = `<div class="pghead"><div><h1>Meeting room</h1><p>Wireless sharing from laptops, phones and tablets (browser or AirPlay), a welcome screen and one-tap room layouts</p></div><div class="row"><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
   <div class="two">
-  <div class="panel card"><h3>Sharing now</h3>
-    <div class="row" style="align-items:baseline"><span class="muted">Code</span><b class="roomcode">${esc(R.code)}</b><button class="btn sm" data-act="roomcode">New code</button></div>
-    ${(R.waiting || []).length ? `<div class="note warn">${R.waiting.map(w => `<div class="row"><b>${esc(w.name)}</b><span class="muted">${esc(w.from || '')} wants to share</span><span class="sp"></span><button class="btn sm pri" data-act="roomok" data-id="${esc(w.id)}" data-ok="1">Let in</button><button class="btn sm" data-act="roomok" data-id="${esc(w.id)}" data-ok="0">Decline</button></div>`).join('')}</div>` : ''}
-    ${R.wired ? '<div class="note">Laptop cable connected: its picture is on the wall.</div>' : ''}
-    <div class="scroll"><table><thead><tr><th>Screen</th><th>Presenter</th><th>From</th><th></th></tr></thead><tbody>${(R.presenters || []).map(p => `<tr><td>${p.slot === 0 ? 'AirPlay' : p.slot === 9 ? 'Miracast' : p.slot}</td><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.from || '')}</td><td class="acts"><button class="btn sm" data-act="roomstop" data-id="${p.slot}">Stop</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nobody is sharing.</td></tr>'}</tbody></table></div>
-    <div class="row">${Object.entries(LBL).map(([k, l]) => `<button class="btn sm${R.layout === k ? ' pri' : ''}" data-act="roomlay" data-id="${k}">${l}</button>`).join('')}</div>
-    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">${R.meetingSince ? `<span class="pill ok">Meeting since ${esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : '<button class="btn pri" data-act="roomstart">Start meeting</button>'}${R.people != null ? `<span class="pill" title="People the room camera counts">${R.people} ${R.people === 1 ? 'person' : 'people'} in the room</span>` : ''}
-      <span class="camst${R.cameraOn ? ' on' : ''}" title="The room camera">${ic('camera')} Camera ${R.cameraOn ? 'on' : 'off'}</span>
-      ${R.cameraOn ? '<button class="btn sm" data-act="roomcam" data-id="0">Switch the camera off</button>' : (R.camera || R.byom?.laptop) ? '<button class="btn sm" data-act="roomcam" data-id="1">Switch the camera on</button>' : ''}
-      ${R.captions ? `<button class="btn sm${R.captions.on ? ' pri' : ''}" data-act="roomcc" data-id="${R.captions.on ? 0 : 1}" title="Live captions on the wall (meeting-room AI)">Captions ${R.captions.on ? 'on' : 'off'}</button>` : ''}
-      <span class="sp"></span><button class="btn dan" data-act="roomend">End meeting</button></div>
-    <p class="muted" style="margin:0;font-size:12.5px">End meeting stops every share, switches the room camera off (off the wall, and no longer sent to a laptop using Room Connect) and makes a new sharing code.</p>
-    <p class="muted" style="margin:0;font-size:13px">Visitors open ${R.urls.length ? R.urls.map(u => `<code class="k">${esc(u)}</code>`).join(' or ') : '<b>the HTTPS address</b> (HTTPS is off)'} on a laptop on the same network and type the code. The first time, the browser warns that the certificate is self-signed: choose Advanced, then Continue.${R.airplay ? ` iPhones, iPads and Macs can also use <b>Screen Mirroring</b> and pick <b>${esc(R.name)}</b>${R.airplayCode ? '; the first time in each meeting they type the code' : ''}.` : ''}${R.miracast ? ` Android phones (Smart View, Cast or Screen mirroring) and Windows laptops (Windows key + K) pick <b>${esc(R.miracastName)}</b>.` : ''}</p>
-  </div>
+  <div class="panel card" id="roomLive">${roomLive(R)}</div>
   <form class="panel card" id="roomf"><h3>Room settings</h3>
     <label class="f"><span>Room name</span><input type="text" id="rN" value="${esc(R.name)}" maxlength="60"${ed ? '' : ' disabled'}></label>
     <label class="f"><span>Message on the welcome screen</span><input type="text" id="rM" value="${esc(R.message)}" maxlength="160"${ed ? '' : ' disabled'}></label>
@@ -1827,7 +1884,7 @@ async function renderRoom(v) {
   </form></div>
   ${ed ? `<div class="two">
   <div class="panel card"><h3>Touch panels</h3>
-    <p class="muted" style="margin:0">A tablet or touch screen in the room runs sharing, layouts, the camera, sound, screens, lights and blinds. On the tablet's browser open ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">${esc(u.replace(/\/$/, ''))}/panel</code>`).join('') || '<code class="k">http://&lt;this PC&gt;:8080/panel</code>'}, then pair it here with the code it shows.</p>
+    <p class="muted" style="margin:0">A tablet or touch screen in the room runs sharing, layouts, the camera, sound, screens, lights and blinds. On the tablet's browser open ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">${esc(u.replace(/\/$/, ''))}/panel</code>`).join('') || '<code class="k">http://&lt;this PC&gt;:8080/panel</code>'}, then pair it here with the code it shows.${R.urls.length ? ` For an encrypted connection (no "Not secure" warning), first trust the controller's certificate on the tablet (<a href="/trust" target="_blank" rel="noopener">steps</a>), then open <code class="k">${esc(R.urls[0].replace(/\/share$/, '/panel'))}</code> instead.` : ''}</p>
     <div id="panelsT" class="scroll"><span class="muted">Loading…</span></div>
     <div class="row"><button class="btn pri" data-act="panelpair">Pair a panel</button></div>
     <form class="row" id="pinf" style="align-items:flex-end"><label class="f" style="flex:1;margin:0"><span>PIN for the panels' settings (4 to 8 digits${R.panelPin ? '; a PIN is set' : '; none set, so the settings button is hidden'})</span><input type="password" inputmode="numeric" id="pinV" maxlength="8" autocomplete="new-password" placeholder="${R.panelPin ? '••••' : 'e.g. 4321'}"></label><button class="btn">Set PIN</button>${R.panelPin ? '<button type="button" class="btn" id="pinRm">Remove</button>' : ''}</form>
@@ -1841,7 +1898,8 @@ async function renderRoom(v) {
   ${can(3) ? '<div class="panel card" id="aiCard"><h3>Meeting-room AI</h3><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
   <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
   <div class="panel card" id="sgCard"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
-  U.roomButtons = R.buttons || [];
+  U.roomButtons = R.buttons || []; U.roomR = R;
+  $('#roomLive')._html = roomLive(R);
   renderCal(R.booking); wireByom(R.byom, ed); renderSg(R.signage, ed);
   if (can(3)) loadAi(true);
   if (ed) {
@@ -2797,11 +2855,12 @@ async function rbClick(e) {
     const drv = full.ledDriver || 'auto';
     modal('Door panel ' + p.name, `<div class="g2"><label class="f"><span>Name</span><input type="text" id="qN" maxlength="60" value="${esc(p.name)}"></label>
       <label class="f"><span>Room</span><select id="qR">${RB.spaces.map(s => `<option value="${esc(s.id)}"${s.id === p.space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label></div>
+      <label class="f"><span>Mounted</span><select id="qO">${[['auto', 'Automatic (as the device is turned)'], ['landscape', 'Landscape'], ['portrait', 'Portrait'], ['landscape-180', 'Landscape, upside down'], ['portrait-180', 'Portrait, upside down']].map(([k, l]) => `<option value="${k}"${(full.orient || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>LED bar</span><select id="qL"><option value="auto"${drv === 'auto' ? ' selected' : ''}>Automatic (known panel models)</option><option value="none"${drv === 'none' ? ' selected' : ''}>None: colour on the screen only</option><option value="custom"${/^(sysfs|intent):/.test(drv) ? ' selected' : ''}>Custom (from the panel maker's developer kit)</option></select></label>
       <label class="f" id="qCw"${/^(sysfs|intent):/.test(drv) ? '' : ' hidden'}><span>Custom LED control: <code>sysfs:/path/with/{r}{g}{b}</code> or <code>intent:com.maker.LED_ACTION</code></span><input type="text" id="qC" value="${esc(/^(sysfs|intent):/.test(drv) ? drv : '')}"></label>
       <p class="muted small" style="margin:0">${esc([p.device, p.os, p.app && 'app ' + p.app, p.led && 'LED: ' + p.led].filter(Boolean).join(' · '))}</p>`, async () => {
       const l = $('#qL').value === 'custom' ? $('#qC').value.trim() : $('#qL').value;
-      await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l });
+      await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l, orient: $('#qO').value });
       toast('Door panel saved'); rbLoad();
     });
     $('#qL').onchange = () => $('#qCw').hidden = $('#qL').value !== 'custom';

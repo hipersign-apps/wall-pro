@@ -8,6 +8,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.graphics.Color
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
             prefs.edit().putString("v:server", u).apply()
         }
         led = Led(this, prefs.getString("ledDriver", "auto") ?: "auto")
+        requestedOrientation = orientationOf(prefs.getString("orient", "auto"))
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
@@ -106,6 +108,14 @@ class MainActivity : Activity() {
                 startLockTask()
             }
         } catch (_: Exception) { }
+    }
+
+    private fun orientationOf(o: String?): Int = when (o) {
+        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        "landscape-180" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        "portrait-180" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     private fun appVersion(): Int = try { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() } catch (_: Exception) { 0 }
@@ -176,6 +186,11 @@ class MainActivity : Activity() {
             if (spec == prefs.getString("ledDriver", "auto")) return
             prefs.edit().putString("ledDriver", spec).apply()
             main.post { led.off(); led = Led(this@MainActivity, spec) }
+        }
+        // 10 Dec 2026 (note 16): the screen is turned to how the panel is mounted (set in Wall Pro or the panel settings).
+        @JavascriptInterface fun setOrientation(o: String) {
+            prefs.edit().putString("orient", o).apply()
+            main.post { requestedOrientation = orientationOf(o) }
         }
         @JavascriptInterface fun update(url: String, code: Int) = this@MainActivity.update(url, code)
         @JavascriptInterface fun request(id: Int, method: String, url: String, headers: String, body: String) {

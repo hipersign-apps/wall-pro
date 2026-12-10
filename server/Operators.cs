@@ -49,7 +49,7 @@ public class Operators
         _store.Touch("operators");
         try
         {
-            await Send(pc, new { t = "welcome", walls = _store.Walls.Where(w => who.CanWall(w.Id)).Select(w => new { w.Id, w.Name }) });
+            await Send(pc, new { t = "welcome", walls = _store.Walls.Where(w => who.CanWall(w.Id)).Select(w => new { w.Id, w.Name }), version = typeof(Store).Assembly.GetName().Version?.ToString(3), engine = _link.Connected });
             await foreach (var msg in Room.Messages(ws, c.RequestAborted))
             {
                 JsonNode? m; try { m = JsonNode.Parse(msg); } catch { continue; }
@@ -186,7 +186,8 @@ public class Operators
         }
         pc.Sends[key] = src.Id; SyncLive();
         _store.Log(pc.Who!, "Control", $"{pc.Machine} started sending {(label.Length > 0 ? label : key)} to the wall (source \"{src.Name}\")");
-        await Send(pc, new { t = "send", key, id = src.Id, name = src.Name, port = int.Parse(src.Addr), pass = Secrets.Unprotect(src.Secret), latency = 120 });
+        // 10 Dec 2026 (note 18): the app says plainly when the wall engine is not running (nothing listens on the port then).
+        await Send(pc, new { t = "send", key, id = src.Id, name = src.Name, port = int.Parse(src.Addr), pass = Secrets.Unprotect(src.Secret), latency = 120, engine = _link.Connected });
     }
 
     void SetFmt(string srcId, string fmt)

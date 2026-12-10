@@ -417,7 +417,7 @@ static void Norm(Win w, Wall wall)
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) w.Bcol = "#e5484d";
     if (w.Fit is not ("stretch" or "fit" or "fill")) w.Fit = "stretch";
     w.Opacity = Math.Clamp(w.Opacity == 0 ? 100 : w.Opacity, 5, 100);
-    w.Rotate = ((w.Rotate % 360) + 360) % 360 is var r && r is 90 or 180 or 270 ? r : 0;
+    w.Rotate = ((w.Rotate % 360) + 360) % 360;   // 10 Dec 2026 (note 1): any whole angle, not only 90/180/270
     w.Bright = Math.Clamp(w.Bright, -100, 100); w.Contrast = Math.Clamp(w.Contrast, -100, 100); w.Sat = Math.Clamp(w.Sat, -100, 100);
     w.Hue = Math.Clamp(w.Hue, -180, 180); w.Temp = Math.Clamp(w.Temp, -100, 100); w.Sharp = Math.Clamp(w.Sharp, 0, 100);
     w.Gamma = w.Gamma <= 0 ? 1 : Math.Round(Math.Clamp(w.Gamma, 0.2, 3), 2); w.KeyTol = Math.Clamp(w.KeyTol, 0, 100);
@@ -1469,6 +1469,10 @@ app.MapGet("/trust/info", (HttpContext c) =>
 app.MapGet("/trust/wallpro.cer", () => Certs.Current is { } cc
     ? Results.File(cc.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert), "application/pkix-cert", $"wallpro-{Environment.MachineName}.cer")
     : Results.NotFound());
+// 10 Dec 2026 (note 10): the same certificate with the type Android and iPadOS install as a CA certificate.
+app.MapGet("/trust/wallpro.crt", () => Certs.Current is { } cc
+    ? Results.File(cc.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert), "application/x-x509-ca-cert", $"wallpro-{Environment.MachineName}.crt")
+    : Results.NotFound());
 app.MapGet("/trust/trust-wallpro.cmd", () => Certs.Current is { } cc
     ? Results.File(System.Text.Encoding.ASCII.GetBytes(Certs.TrustScript(cc)), "application/octet-stream", $"trust-wallpro-{Environment.MachineName}.cmd")
     : Results.NotFound());
@@ -2045,7 +2049,7 @@ app.MapPost("/panel/pair", (HttpContext c, Panels panels) =>
 });
 app.MapGet("/panel/pair/{id}", (HttpContext c, string id, Panels panels) => { c.Response.Headers.CacheControl = "no-store"; return panels.Poll(id) is object o ? Results.Ok(o) : Results.NotFound(); });
 app.MapGet("/api/panels", (HttpContext c) => Who(c) is { Level: >= 2 }
-    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, p.Space, p.App, p.Device, p.Os, p.Led, p.LedDriver, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
+    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, p.Space, p.App, p.Device, p.Os, p.Led, p.LedDriver, p.Orient, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
     : Deny(Who(c)));
 app.MapPost("/api/panels", (HttpContext c, JsonElement b, Panels panels) =>
 {
@@ -2070,6 +2074,7 @@ app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
         if (!string.IsNullOrEmpty(sid) && store.Spaces.All(x => x.Id != sid)) return Bad("That room no longer exists.");
         p.Space = string.IsNullOrEmpty(sid) ? null : sid; if (p.Space != null) p.Mode = "door";
     }
+    if (Str(b, "orient") is string po) p.Orient = po is "auto" or "landscape" or "portrait" or "landscape-180" or "portrait-180" ? po : "auto";
     if (Str(b, "ledDriver") is string ld) p.LedDriver = ld == "auto" || ld == "none" || ld.StartsWith("sysfs:") || ld.StartsWith("intent:") ? Clean(ld, 200) : "auto";
     store.SavePanel(p); return Results.Ok();
 });
@@ -2273,7 +2278,7 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
     var b = brand.Active;
     return new
     {
-        panel = new { p.Id, p.Name, ledDriver = p.LedDriver },
+        panel = new { p.Id, p.Name, ledDriver = p.LedDriver, orient = p.Orient },
         room = sp == null ? new { name = store.Settings.RoomName is { Length: > 0 } rn ? rn : "Meeting room", site = "", floor = "", capacity = 0, equipment = new List<string>() }
                           : new { name = sp.Name, site = sp.Site, floor = sp.Floor, capacity = sp.Capacity, equipment = sp.Equipment },
         state = Spaces.State(bk), booking = bk.View(false),
@@ -2297,7 +2302,7 @@ app.MapPost("/api/door/hello", (HttpContext c, JsonElement b, Spaces spaces) =>
     var (p, _) = DoorOf(c, spaces); if (p == null) return Results.Unauthorized();
     p.App = Clean(Str(b, "app"), 40); p.Device = Clean(Str(b, "device"), 80); p.Os = Clean(Str(b, "os"), 40); p.Led = Clean(Str(b, "led"), 60);
     p.LastSeen = DateTime.UtcNow; p.Ip = c.Connection.RemoteIpAddress?.MapToIPv4().ToString(); store.SavePanel(p);
-    return Results.Ok(new { ledDriver = p.LedDriver });
+    return Results.Ok(new { ledDriver = p.LedDriver, orient = p.Orient });
 });
 async Task<IResult> Door(HttpContext c, Spaces spaces, Licence lic, Brand brand, Func<Booking, Actor, Task> f)
 {
@@ -2962,7 +2967,7 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
         w.CabW = Math.Clamp(w.CabW, 0, 2048); w.CabH = Math.Clamp(w.CabH, 0, 2048);
         w.Bezel = 0;
     }
-    else if (!(w.Dw is 1920 or 3840 or 1280 or 2560 or 1080 or 2160) || !(w.Dh is 1080 or 2160 or 720 or 1440 or 1920 or 3840)) return Bad("Unsupported display resolution.");
+    else if (w.Dw is < 320 or > 7680 || w.Dh is < 180 or > 7680) return Bad("Unsupported display resolution: use 320 to 7680 pixels each way.");
     w.Name = Clean(w.Name, 60);
     w.Bezel = Math.Clamp(w.Bezel, 0, 400);
     if (!System.Text.RegularExpressions.Regex.IsMatch(w.Bg ?? "", "^#[0-9a-fA-F]{6}$")) w.Bg = "#000000";
