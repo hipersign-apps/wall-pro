@@ -6,7 +6,7 @@ const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c', share: '#7c3aed', welcome: '#0e7490', airplay: '#334155', miracast: '#15803d', sender: '#b91c1c' };
 const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF', share: 'SHARE', welcome: 'ROOM', airplay: 'AIR', miracast: 'CAST', sender: 'OPS' };
-const GROUP = { hdmi: 'Inputs', stream: 'Streams', web: 'Web', media: 'Media', image: 'Media', vnc: 'Remote', rdp: 'Remote', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Streams', desktop: 'Inputs', document: 'Media', share: 'Room', welcome: 'Room', airplay: 'Room', miracast: 'Room', sender: 'Inputs' };
+const GROUP = { hdmi: 'Inputs', stream: 'Cameras', web: 'Web', media: 'Media', image: 'Media', vnc: 'PCs', rdp: 'PCs', pattern: 'Test', clock: 'Overlays', ticker: 'Overlays', cycle: 'Cameras', desktop: 'Inputs', document: 'Media', share: 'Room', welcome: 'Room', airplay: 'Room', miracast: 'Room', sender: 'PCs' };
 const GENERATED = ['pattern', 'clock', 'ticker'];
 const docPager = s => `<div class="row pager"><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-p="1" title="First page" aria-label="First page">«</button><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="-1" title="Previous page" aria-label="Previous page">‹</button><b>Page ${s.page || 1}${s.pages ? ' of ' + s.pages : ''}</b><button class="btn sm" data-act="docpg" data-id="${esc(s.id)}" data-d="1" title="Next page" aria-label="Next page">›</button></div>`;
 const deskLabel = a => /^window:/.test(a || '') ? 'Window: ' + a.slice(7) : /^wgc:/.test(a || '') ? 'Window (video capture): ' + a.slice(4) : /^monitor:/.test(a || '') ? 'Monitor ' + a.slice(8) : a;
@@ -31,6 +31,8 @@ const ICON = {
   sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>',
   camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5 22 7v10l-6-3.5"/>',
   booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/>',
+  media: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   apps: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="9.5" y="3.5" width="5" height="5" rx="1"/><rect x="15.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="15.5" y="9.5" width="5" height="5" rx="1"/><rect x="3.5" y="15.5" width="5" height="5" rx="1"/><rect x="9.5" y="15.5" width="5" height="5" rx="1"/><rect x="15.5" y="15.5" width="5" height="5" rx="1"/>',
   home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -44,20 +46,24 @@ const ICON = {
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Meeting AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
-  ['booking', 'Rooms & door panels', 2], ['signage', 'Digital Signage', 0, 'signage'],
+  ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
+  ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
+  ['signage', 'Digital Signage', 0, 'signage'],
   ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
 // not run are offered under "More Hipersign products".
 const PRODUCTS = [
   { id: 'videowall', name: 'Video Wall', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'recordings', 'sites'] },
-  { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'room/settings', 'room/devices', 'room/calendar', 'room/ai', 'room/byom', 'room/idle'] },
-  { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking'] },
+  // 10 Dec 2026: Meeting Rooms sold on its own has everything it needs for the room's screens (the controller's main
+  // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Video Wall.
+  { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
+  { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
   { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen (coming soon)', nav: ['signage'] }];
 const SHARED = ['users', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 const prodOn = id => ['licensed', 'trial'].includes(prodState(id));
-const prodOf = page => PRODUCTS.find(p => p.nav.includes(page) || p.nav.includes(page.split('/')[0]))?.id;
+const prodOf = p => p.includes(':') ? p.split(':')[0] : (PRODUCTS.find(x => x.nav.includes(p)) || PRODUCTS.find(x => x.nav.includes(p.split('/')[0])))?.id;
 function curProduct() {
   let p = U.product || (() => { try { return localStorage.getItem('wp.product'); } catch (e) { return null; } })();
   if (!p || !prodOn(p)) p = PRODUCTS.find(x => prodOn(x.id))?.id || 'videowall';
@@ -90,8 +96,12 @@ const can = lvl => D && D.me.level >= lvl;
 const srcBody = (x, change = {}) => { const { onvif, typeLabel, hasSecret, state, fmt, feedStatus, locked, ...rest } = x; return { ...rest, secret: null, ...change }; };
 const src = id => (D.allSources || D.sources).find(s => s.id === id);
 // Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
+const ROOM_TYPES = ['share', 'welcome', 'airplay', 'miracast'];
+const roomsHere = () => prodOn('rooms');
 const prep = d => {
-  if (d && d.sources) { d.allSources = d.allSources || d.sources; d.sources = d.allSources.filter(s => !s.locked); }
+  // 10 Dec 2026: the meeting room's own inputs (wireless shares, AirPlay, Miracast, welcome screen) appear only when
+  // the Meeting Rooms product runs on this controller.
+  if (d && d.sources) { d.allSources = d.allSources || d.sources; const rm = ((d.products || []).find(p => p.id === 'rooms') || { state: 'licensed' }).state; d.sources = d.allSources.filter(s => !s.locked && (['licensed', 'trial'].includes(rm) || !ROOM_TYPES.includes(s.type))); }
   // 0.8 several walls: the console works on one wall at a time (the switcher in the top bar).
   if (d && d.layouts) {
     d.allLayouts = d.allLayouts || d.layouts;
@@ -333,19 +343,47 @@ function productOffer(id, trial) {
 function go(p) {
   // 0.8: the installer's last page opens #hwcheck to run the hardware check straight away.
   if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
+  // A shared page (#wall, #sources…) opened while in a product that has it under its own name stays in that product.
+  if (!p.includes(':')) { const cp = PRODUCTS.find(x => x.id === (U.product || curProduct())); const alias = cp?.nav.find(n => n.endsWith(':' + p)); if (alias && (cp.id !== 'videowall') && (!prodOn(prodOf(p) || '') || U.product === cp.id)) p = alias; }
   const item = NAV.find(n => n[0] === p), prod = prodOf(p);
   if (!item || !navOk(item) || (prod && !prodOn(prod) && !(bookingRole() && prod === 'booking'))) {
     const P = PRODUCTS.find(x => x.id === curProduct());
     p = P.nav.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || 'system';
   }
   const pr = prodOf(p); if (pr) { U.product = pr; try { localStorage.setItem('wp.product', pr); } catch (e) { } }
-  const page = p.split('/')[0];
-  U.nav = p; U.roomSec = page === 'room' ? (p.split('/')[1] || 'overview') : null;
+  const base = p.includes(':') ? p.split(':')[1] : p, page = base.split('/')[0];
+  U.nav = p; U.roomSec = page === 'room' ? (base.split('/')[1] || 'overview') : null; U.bkSec = page === 'booking' ? (base.split('/')[1] || 'rooms') : null;
   U.page = page; U.sel = null; U.sgDirty = false; $('#app').dataset.page = page;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
 }
 // 10 Dec 2026 (note 19): Digital Signage, the fourth product, is still to come; what is here today is pointed to.
+// 10 Dec 2026: the Media library: pictures, videos and PDFs uploaded once and used everywhere (the video wall and
+// meeting room as sources, the idle screen and the door panels' signage, and Digital Signage later).
+function renderMedia(v) {
+  const ed = can(2), items = D.sources.filter(x => ['image', 'media', 'document'].includes(x.type));
+  const kind = x => x.type === 'image' ? 'Picture' : x.type === 'media' ? 'Video' : 'PDF';
+  v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${items.length} file${items.length === 1 ? '' : 's'} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
+    ${ed ? '<div class="row"><label class="btn pri" for="mUp">Upload pictures, videos or PDFs</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf" multiple hidden></div>' : ''}</div>
+    <div class="mgrid">${items.map(x => `<article class="mcard panel"><div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
+      <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${kind(x)}${x.fmt ? ' · ' + esc(x.fmt) : ''}</span></div>
+      ${ed ? `<div class="row"><button class="btn sm" data-act="editsrc" data-id="${esc(x.id)}">Rename</button><button class="btn sm dan" data-act="delsrc" data-id="${esc(x.id)}">Delete</button></div>` : ''}</article>`).join('') || '<p class="muted">Nothing uploaded yet.</p>'}</div>`;
+  const up = $('#mUp'); if (up) up.onchange = async () => {
+    let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+    for (const f of [...up.files]) { const fd = new FormData(); fd.append('file', f); fd.append('name', f.name); try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); toast(s0.name + ' added'); } catch (e) { fail(e); } }
+    up.value = '';
+  };
+}
+// 10 Dec 2026: the room's screens (the controller's main wall) on the Meeting room overview: the live picture when the
+// wall engine runs, otherwise a drawing of the windows and what is in them.
+function roomScreens() {
+  const w = (D.walls || []).find(x => x.id === 'main') || D.wall, l = (D.allLayouts || D.layouts).find(x => x.id === (w.onWall || D.onWall)); if (!w) return '';
+  const W = w.cols * w.dw, H = w.rows * w.dh;
+  const live = D.engine?.connected ? `<img class="rsnap" id="rsnap" src="/api/engine/snapshot?w=960&wall=main&t=${Date.now()}" alt="What the room screens show now">` : '';
+  const boxes = (l?.wins || []).map((x, i) => `<span class="rtwbox" style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || i};--tc:${TCOL[src(x.src)?.type] || '#475569'}"><span class="sn">${esc(src(x.src)?.name || 'Empty')}</span></span>`).join('');
+  return `<h3>Room screens <span class="muted small">${esc(l?.name || '')} · ${w.cols}×${w.rows} displays</span></h3><div class="rtmap rscreens" style="aspect-ratio:${W}/${H}">${live || boxes}</div>
+    <div class="row"><a class="btn sm pri" href="#rooms:wall">Screen control</a><a class="btn sm" href="#rooms:layouts">Layouts</a><a class="btn sm" href="#rooms:displays">Displays</a></div>`;
+}
 function renderSignageSoon(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
   <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Digital Signage will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
@@ -355,7 +393,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -648,7 +686,9 @@ function renderPv() {
 }
 function renderChips() {
   const fl = folderList(D.sources);
-  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Streams', 'Web', 'Media', 'Remote', 'Overlays', 'Room', 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
+  // 10 Dec 2026: operator PCs, VNC and RDP together under PCs; the meeting room's own inputs only where a meeting room runs.
+  if (!['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', 'Room', 'Test'].includes(U.filter) || (U.filter === 'Room' && !roomsHere())) U.filter = 'All';
+  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', ...(roomsHere() ? ['Room'] : []), 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
     (fl.length ? folderSel('srcFold', D.sources, U.srcFold || '').replace('<option value="*"', '<option hidden value="*"') : '');
   const fs = $('#srcFold'); if (fs) fs.onchange = () => { U.srcFold = fs.value; saveUi(); renderSrcList(); };
 }
@@ -1950,7 +1990,8 @@ async function renderRoom(v) {
   v.innerHTML = `<div class="pghead"><div><h1>${esc(SEC[0])}</h1><p>${esc(SEC[1])}</p></div><div class="row"${sec === 'overview' ? '' : ' hidden'}><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
   <div class="two" data-sec="overview">
   <div class="panel card" id="roomLive">${roomLive(R)}</div>
-  <div class="panel card"><h3>Today in this room</h3><div id="roomToday">${calStatus(R.booking)}</div>${R.booking ? '' : '<p class="muted small" style="margin:0">Connect the room\'s calendar under <a href="#room/calendar">Calendar</a> to see its meetings here and on the touch panel.</p>'}</div></div>
+  <div style="display:grid;gap:14px;align-content:start"><div class="panel card" id="roomScr">${roomScreens()}</div>
+  <div class="panel card"><h3>Today in this room</h3><div id="roomToday">${calStatus(R.booking)}</div>${R.booking ? '' : '<p class="muted small" style="margin:0">Connect the room\'s calendar under <a href="#room/calendar">Calendar</a> to see its meetings here and on the touch panel.</p>'}</div></div></div>
   <div data-sec="settings">
   <form class="panel card" id="roomf"><h3>Room settings</h3>
     <label class="f"><span>Room name</span><input type="text" id="rN" value="${esc(R.name)}" maxlength="60"${ed ? '' : ' disabled'}></label>
@@ -1988,6 +2029,7 @@ async function renderRoom(v) {
   <div class="panel card" id="byomCard" data-sec="byom"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
   <div class="panel card" id="sgCard" data-sec="idle"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || []; U.roomR = R;
+  clearInterval(U.rsnapT); U.rsnapT = setInterval(() => { const im = $('#rsnap'); if (!im || U.page !== 'room') return clearInterval(U.rsnapT); if (!document.hidden) im.src = `/api/engine/snapshot?w=960&wall=main&t=${Date.now()}`; }, 4000);
   $('#roomLive')._html = roomLive(R);
   // 10 Dec 2026 (note 12): one part of the meeting room at a time, chosen in the menu; only that part loads.
   $$('#view [data-sec]').forEach(e => e.hidden = e.dataset.sec !== sec);
@@ -2863,18 +2905,43 @@ const rbTime = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', mi
 function rbSoon() { clearTimeout(rbT); rbT = setTimeout(() => { if (U.page === 'booking' && !$('#modalRoot .mask')) rbLoad(); }, 600); }
 async function rbLoad() { try { RB = await api('GET', '/api/spaces'); } catch (e) { $('#rbBody') && ($('#rbBody').innerHTML = `<p class="muted">${esc(e.message)}</p>`); return; } if (U.page === 'booking') rbDraw(); }
 function renderBooking(v) {
-  v.innerHTML = `<div class="pghead"><div><h1>Room booking</h1><p id="rbSub">Hipersign RoomBook: door panels for every meeting room, including rooms without a Wall Pro PC.</p></div>
-    <div class="row"><button class="btn" data-rb="pair">Pair a door panel</button>${can(3) ? '<button class="btn" data-rb="accounts">Calendar accounts</button>' : ''}<button class="btn pri" data-rb="add">Add a room</button></div></div>
+  // 10 Dec 2026: Room Booking's own pages: rooms and door panels, calendars, signage on panels, reports.
+  const sec = U.bkSec || 'rooms', T = { rooms: ['Room booking', ''], calendars: ['Calendars', 'Where each room\'s meetings come from: Microsoft 365, Google, a published calendar or Wall Pro\'s own'], signage: ['Signage on door panels', 'Pictures, videos, web pages and text the door panels show when idle or beside the booking view'], reports: ['Reports', 'How the rooms were booked and used'] }[sec] || ['Room booking', ''];
+  v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p id="rbSub">${esc(T[1] || 'Hipersign RoomBook: door panels for every meeting room, including rooms without a Wall Pro PC.')}</p></div>
+    <div class="row">${sec === 'rooms' ? `<button class="btn" data-rb="pair">Pair a door panel</button><button class="btn pri" data-rb="add">Add a room</button>` : sec === 'calendars' && can(3) ? '<button class="btn pri" data-rb="accounts">Calendar accounts</button>' : ''}</div></div>
     <div id="rbBody"><p class="muted">Loading…</p></div>`;
   v.onclick = rbClick;
-  clearInterval(rbTick); rbTick = setInterval(() => { if (U.page !== 'booking') return clearInterval(rbTick); rbSoon(); }, 30000);
+  clearInterval(rbTick); rbTick = setInterval(() => { if (U.page !== 'booking') return clearInterval(rbTick); if (U.bkSec === 'rooms' || U.bkSec === 'calendars') rbSoon(); }, 30000);
+  if (sec === 'signage') { $('#rbBody').innerHTML = '<div class="panel card" id="dsCard"><div id="dsBody"><span class="muted">Loading…</span></div></div>'; dsLoad(); return; }
+  if (sec === 'reports') { rpLoad(); return; }
   if (RB) rbDraw(); rbLoad();
 }
+async function rpLoad(days) {
+  U.rpDays = days || U.rpDays || 30;
+  let R; try { R = await api('GET', '/api/booking/report?days=' + U.rpDays); } catch (e) { $('#rbBody').textContent = e.message; return; }
+  const b = $('#rbBody'); if (!b) return;
+  const tot = k => R.rooms.reduce((a, r) => a + r[k], 0), max = Math.max(1, ...R.perDay.map(d => d.booked));
+  const tile = (n, l, h) => `<div class="kpi panel"><b>${n}</b><span>${l}</span>${h ? `<small class="muted">${h}</small>` : ''}</div>`;
+  const noShow = tot('booked') + tot('checkedIn') ? Math.round(tot('released') * 100 / Math.max(1, tot('released') + tot('checkedIn'))) : 0;
+  b.innerHTML = `<div class="row" style="margin-bottom:12px"><div class="seg2">${[7, 30, 90].map(d => `<button class="${U.rpDays === d ? 'on' : ''}" data-rpd="${d}">${d} days</button>`).join('')}</div></div>
+    <div class="kpis">${tile(tot('booked'), 'Booked at the door')}${tile(tot('checkedIn'), 'Check-ins')}${tile(tot('released'), 'Given back (no-shows)', noShow ? noShow + ' % of meetings needing check-in' : '')}${tile(tot('extended'), 'Extended')}${tile(tot('endedEarly'), 'Ended early')}</div>
+    <div class="panel card" style="margin-top:14px"><h3>Booked at the door, per day</h3>${R.perDay.length ? `<div class="bars">${R.perDay.map(d => `<div class="bar" title="${esc(d.day)}: ${d.booked}"><i style="height:${d.booked / max * 100}%"></i><span>${esc(d.day.slice(5))}</span></div>`).join('')}</div>` : '<p class="muted" style="margin:0">No bookings at the door in this period.</p>'}</div>
+    <div class="panel scroll" style="margin-top:14px"><table><thead><tr><th>Room</th><th>Booked at the door</th><th>Check-ins</th><th>Given back</th><th>Extended</th><th>Ended early</th></tr></thead><tbody>${R.rooms.map(r => `<tr><td><b>${esc(r.room)}</b></td><td>${r.booked}</td><td>${r.checkedIn}</td><td>${r.released}</td><td>${r.extended}</td><td>${r.endedEarly}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No rooms yet.</td></tr>'}</tbody></table></div>
+    <p class="muted small">From the event log. Meetings booked in Outlook or Google are counted when they are checked in, extended, ended early or given back at the door.</p>`;
+  $$('[data-rpd]').forEach(x => x.onclick = () => rpLoad(+x.dataset.rpd));
+}
 function rbDraw() {
-  const b = $('#rbBody'); if (!b || !RB) return;
+  const b = $('#rbBody'); if (!b || !RB || !['rooms', 'calendars'].includes(U.bkSec || 'rooms')) return;
   const L = RB.licence || {}, sp = RB.spaces || [];
   $('#rbSub').innerHTML = `${sp.length} room${sp.length === 1 ? '' : 's'} · ${esc(L.message || '')}${L.allowed > 0 ? ` (${L.used} in use)` : ''}`;
   const panels = sp.flatMap(s => s.panels.map(p => ({ ...p, room: s.name, space: s.id })));
+  if (U.bkSec === 'calendars') {
+    $('#rbSub').textContent = 'Where each room\'s meetings come from. Microsoft 365 and Google use the accounts under Calendar accounts; change a room\'s calendar with Edit.';
+    b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Calendar</th><th>Mailbox or calendar</th><th>Status</th><th></th></tr></thead><tbody>${sp.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(RB_SRC[s.source] || s.source)}</td><td class="muted">${esc(s.source === 'ms365' ? s.mailbox || '' : s.source === 'google' ? s.googleId || '' : s.source === 'ics' ? 'Published calendar' : 'Bookings kept by Wall Pro')}</td>
+      <td>${s.error ? `<span class="pill bad">${esc(s.error)}</span>` : '<span class="pill">OK</span>'}</td><td class="acts"><button class="btn sm" data-rb="test" data-id="${esc(s.id)}">Check calendar</button> <button class="btn sm" data-rb="edit" data-id="${esc(s.id)}">Edit</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No rooms yet: add them under Rooms & door panels.</td></tr>'}</tbody></table></div>
+      <p class="muted small">This controller's own meeting room has its calendar under Meeting Rooms → Calendar.</p>`;
+    return;
+  }
   b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Where</th><th>Seats</th><th>Calendar</th><th>Now</th><th>Door panels</th><th></th></tr></thead><tbody>${sp.map(s => {
       const st = RB_ST[s.state] || RB_ST.off;
       const now = s.now ? `${esc(s.now.title)} · until ${rbTime(s.now.end)}` : s.next ? `Next ${rbTime(s.next.start)}: ${esc(s.next.title)}` : 'Free all day';
@@ -2896,7 +2963,6 @@ function rbDraw() {
     <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
     <li>For a locked kiosk, choose RoomBook Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
     <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set on the Meeting room page.</li></ol></div></div>`;
-  if (can(2)) { b.insertAdjacentHTML('beforeend', `<div class="sec"><h2>Signage on door panels</h2><div class="panel card" id="dsCard"><div id="dsBody"><span class="muted">Loading…</span></div></div></div>`); dsLoad(); }
 }
 // 10 Dec 2026 (notes 14, 15): the playlist door panels play when idle or beside the booking view (each panel's display
 // mode is set with Edit in the list above).

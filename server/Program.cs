@@ -2286,6 +2286,18 @@ object? DoorSign(Panel p) => p.Display == "booking" || store.Settings.DoorSignIt
         return new { i.Id, i.Kind, i.Secs, i.Title, i.Text, i.Url, media = src == null ? null : $"/door/media/{src.Id}?k={DoorTok()}", video = src?.Type == SourceTypes.Media };
     }).Where(x => x != null && x.Kind != "info"),
 };
+// 10 Dec 2026: the Media library page shows each picture and video itself (signed-in users).
+app.MapGet("/api/media/{id}/file", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a == null) return Deny(null);
+    var src = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media);
+    if (src == null || !a.CanSource(id)) return Results.NotFound();
+    var path = Path.Combine(store.MediaDir, Path.GetFileName(src.Addr)); if (!File.Exists(path)) return Results.NotFound();
+    var ext = Path.GetExtension(path).ToLowerInvariant();
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    c.Response.Headers.CacheControl = "private, max-age=3600";
+    return Results.File(path, type, enableRangeProcessing: true);
+});
 app.MapGet("/door/media/{id}", (HttpContext c, string id, string? k) =>
 {
     if (k == null || store.Settings.DoorToken.Length == 0 || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(k), Encoding.UTF8.GetBytes(store.Settings.DoorToken))) return Results.NotFound();
@@ -2296,6 +2308,30 @@ app.MapGet("/door/media/{id}", (HttpContext c, string id, string? k) =>
     var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
     c.Response.Headers.CacheControl = "public, max-age=86400";
     return Results.File(path, type, enableRangeProcessing: true);
+});
+// 10 Dec 2026: Room Booking reports, from the event log: per room, how often it was booked at the door, checked in,
+// extended, ended early and given back because nobody checked in, over the last N days.
+app.MapGet("/api/booking/report", (HttpContext c, int? days) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var d = Math.Clamp(days ?? 30, 1, 365); var since = DateTime.UtcNow.AddDays(-d);
+    var names = store.Spaces.Select(x => x.Name).ToList(); var own = store.Settings.RoomName;
+    var rows = new Dictionary<string, int[]>();   // booked, checked in, extended, ended early, released
+    var perDay = new SortedDictionary<string, int>();
+    foreach (var l in store.Logs(null, "Booking", 5000).Concat(store.Logs(null, "Room", 5000)))
+    {
+        if (!DateTime.TryParse(l.T, null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) || t < since) continue;
+        var ev = l.Ev; string room;
+        if (l.Cat == "Room") room = own; else { var i = ev.IndexOf(": "); if (i <= 0) continue; room = ev[..i]; ev = ev[(i + 2)..]; }
+        var k = ev.StartsWith("Booked the room now") ? 0 : ev.StartsWith("Checked in") ? 1 : ev.StartsWith("Extended") ? 2 : ev.StartsWith("Ended") && ev.Contains("early") ? 3 : ev.StartsWith("Nobody checked in") ? 4 : -1;
+        if (k < 0) continue;
+        if (!rows.TryGetValue(room, out var r)) rows[room] = r = new int[5];
+        r[k]++;
+        if (k == 0) { var day = t.ToLocalTime().ToString("yyyy-MM-dd"); perDay[day] = perDay.GetValueOrDefault(day) + 1; }
+    }
+    foreach (var n in names) rows.TryAdd(n, new int[5]);
+    return Results.Ok(new { days = d, rooms = rows.OrderBy(x => x.Key).Select(x => new { room = x.Key, booked = x.Value[0], checkedIn = x.Value[1], extended = x.Value[2], endedEarly = x.Value[3], released = x.Value[4] }),
+        perDay = perDay.Select(x => new { day = x.Key, booked = x.Value }) });
 });
 app.MapGet("/api/booking/signage", (HttpContext c) => Who(c) is { Level: >= 2 } ? Results.Ok(new { items = store.Settings.DoorSignItems }) : Deny(Who(c)));
 app.MapPut("/api/booking/signage", (HttpContext c, JsonElement b) =>
