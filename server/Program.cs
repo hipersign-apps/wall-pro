@@ -344,6 +344,7 @@ object StateFor(Actor a)
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
     licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null, lic.Tier, lic.Pro },
+    products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
     security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
         store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
         cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
@@ -384,7 +385,7 @@ object StateFor(Actor a)
             contact = store.Settings.SnmpContact, location = store.Settings.SnmpLocation, enterprise = $"1.3.6.1.4.1.{Snmp.Pen}" } : null
     },
     engine = EngineView(),
-    server = new { version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
+    server = new { hideMore = brand.Active != null, version = typeof(Store).Assembly.GetName().Version?.ToString(3), machine = Environment.MachineName, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, dataDir,
         // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
         lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList(), centralOn = store.Settings.CentralOn,
         // 1.9: "booking" = a RoomBook server only (Linux, on-premise or in Hipersign's cloud): no wall, no meeting room PC.
@@ -1593,6 +1594,18 @@ app.MapPut("/api/room/signage", (HttpContext c, JsonElement b, Signage sg) =>
         s.SignageDays = ds.EnumerateArray().Where(x => x.TryGetInt32(out var d) && d is >= 0 and <= 6).Select(x => x.GetInt32()).Distinct().OrderBy(x => x).ToList();
     if (b.TryGetProperty("items", out var its) && its.ValueKind == JsonValueKind.Array)
     {
+        var list = SignItems(its, out var serr); if (serr != null) return Bad(serr);
+        s.SignageItems = list!;
+    }
+    store.SaveSettings(s); sg.Poke(); sg.Tick();
+    store.Log(a, "Room", $"Idle screen {(s.SignageOn ? "on" : "off")}, {s.SignageItems.Count} slides, {s.SignageFrom}–{s.SignageTo}");
+    store.Touch("room");
+    return Results.Ok(SignageAdmin());
+});
+// 10 Dec 2026: one playlist parser for the meeting room's idle screen and the RoomBook door panels' signage.
+List<SignageItem>? SignItems(JsonElement its, out string? err)
+{
+    err = null;
         var list = new List<SignageItem>();
         foreach (var e in its.EnumerateArray().Take(100))
         {
@@ -1602,28 +1615,23 @@ app.MapPut("/api/room/signage", (HttpContext c, JsonElement b, Signage sg) =>
             {
                 case "source":
                     var src = store.Sources.FirstOrDefault(x => x.Id == Str(e, "src") && x.Type is SourceTypes.Image or SourceTypes.Media);
-                    if (src == null) return Bad("Pick an uploaded image or video for each picture slide.");
-                    if (!Signage.Playable.Contains(Path.GetExtension(src.Addr).ToLowerInvariant())) return Bad($"{src.Name} cannot play on the idle screen: use MP4 (H.264) or WebM videos and PNG, JPG or GIF pictures.");
+                    if (src == null) { err = ("Pick an uploaded image or video for each picture slide."); return null; }
+                    if (!Signage.Playable.Contains(Path.GetExtension(src.Addr).ToLowerInvariant())) { err = ($"{src.Name} cannot play on the idle screen: use MP4 (H.264) or WebM videos and PNG, JPG or GIF pictures."); return null; }
                     it.Src = src.Id; if (src.Type == SourceTypes.Image && it.Secs == 0) it.Secs = 10; break;
                 case "web":
                     var u = Str(e, "url")?.Trim() ?? "";
-                    if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return Bad("Web page slides need an address starting with http:// or https://.");
+                    if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { err = ("Web page slides need an address starting with http:// or https://."); return null; }
                     it.Url = u[..Math.Min(500, u.Length)]; if (it.Secs == 0) it.Secs = 20; break;
                 case "text":
                     it.Title = Clean(Str(e, "title"), 80); it.Text = Clean(Str(e, "text"), 240);
-                    if (it.Title.Length + it.Text.Length == 0) return Bad("A text slide needs a title or a line of text."); if (it.Secs == 0) it.Secs = 10; break;
+                    if (it.Title.Length + it.Text.Length == 0) { err = ("A text slide needs a title or a line of text."); return null; } if (it.Secs == 0) it.Secs = 10; break;
                 case "info": if (it.Secs == 0) it.Secs = 10; break;
-                default: return Bad("Unknown slide type.");
+                default: { err = ("Unknown slide type."); return null; }
             }
             list.Add(it);
         }
-        s.SignageItems = list;
-    }
-    store.SaveSettings(s); sg.Poke(); sg.Tick();
-    store.Log(a, "Room", $"Idle screen {(s.SignageOn ? "on" : "off")}, {s.SignageItems.Count} slides, {s.SignageFrom}–{s.SignageTo}");
-    store.Touch("room");
-    return Results.Ok(SignageAdmin());
-});
+    return list;
+}
 // The console's preview of the idle screen: the welcome page as if the room were idle.
 app.MapGet("/api/room/signage/preview", (HttpContext c, Signage sg) =>
 {
@@ -2049,7 +2057,7 @@ app.MapPost("/panel/pair", (HttpContext c, Panels panels) =>
 });
 app.MapGet("/panel/pair/{id}", (HttpContext c, string id, Panels panels) => { c.Response.Headers.CacheControl = "no-store"; return panels.Poll(id) is object o ? Results.Ok(o) : Results.NotFound(); });
 app.MapGet("/api/panels", (HttpContext c) => Who(c) is { Level: >= 2 }
-    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, p.Space, p.App, p.Device, p.Os, p.Led, p.LedDriver, p.Orient, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
+    ? Results.Ok(store.Panels.Select(p => new { p.Id, p.Name, p.Ip, p.Mode, p.Space, p.App, p.Device, p.Os, p.Led, p.LedDriver, p.Orient, p.Display, p.IdleMin, p.SplitSide, p.SplitPct, created = p.Created.ToString("o"), lastSeen = p.LastSeen?.ToString("o") }))
     : Deny(Who(c)));
 app.MapPost("/api/panels", (HttpContext c, JsonElement b, Panels panels) =>
 {
@@ -2074,6 +2082,10 @@ app.MapPut("/api/panels/{id}", (HttpContext c, string id, JsonElement b) =>
         if (!string.IsNullOrEmpty(sid) && store.Spaces.All(x => x.Id != sid)) return Bad("That room no longer exists.");
         p.Space = string.IsNullOrEmpty(sid) ? null : sid; if (p.Space != null) p.Mode = "door";
     }
+    if (Str(b, "display") is string pd) p.Display = pd is "booking" or "idle" or "split" ? pd : "booking";
+    if (Str(b, "splitSide") is string ps0) p.SplitSide = ps0 == "end" ? "end" : "start";
+    if (b.TryGetProperty("splitPct", out var spp) && spp.TryGetInt32(out var sppi)) p.SplitPct = Math.Clamp(sppi, 30, 80);
+    if (b.TryGetProperty("idleMin", out var pim) && pim.TryGetInt32(out var pimi)) p.IdleMin = Math.Clamp(pimi, 1, 60);
     if (Str(b, "orient") is string po) p.Orient = po is "auto" or "landscape" or "portrait" or "landscape-180" or "portrait-180" ? po : "auto";
     if (Str(b, "ledDriver") is string ld) p.LedDriver = ld == "auto" || ld == "none" || ld.StartsWith("sysfs:") || ld.StartsWith("intent:") ? Clean(ld, 200) : "auto";
     store.SavePanel(p); return Results.Ok();
@@ -2262,6 +2274,40 @@ app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-c
     var p = store.Panels.FirstOrDefault(x => "panel:" + x.Id == a.Id); if (p == null) return (null, null);
     return (p, spaces.Of(p.Space));
 }
+// 10 Dec 2026 (notes 14, 15): what a door panel plays besides the booking view.
+string DoorTok() { if (store.Settings.DoorToken.Length == 0) { store.Settings.DoorToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)); store.SaveSettings(store.Settings); } return store.Settings.DoorToken; }
+object? DoorSign(Panel p) => p.Display == "booking" || store.Settings.DoorSignItems.Count == 0 ? null : new
+{
+    mode = p.Display, idleMin = p.IdleMin, side = p.SplitSide, pct = p.SplitPct,
+    items = store.Settings.DoorSignItems.Select(i =>
+    {
+        var src = i.Kind == "source" ? store.Sources.FirstOrDefault(x => x.Id == i.Src) : null;
+        if (i.Kind == "source" && src == null) return null;
+        return new { i.Id, i.Kind, i.Secs, i.Title, i.Text, i.Url, media = src == null ? null : $"/door/media/{src.Id}?k={DoorTok()}", video = src?.Type == SourceTypes.Media };
+    }).Where(x => x != null && x.Kind != "info"),
+};
+app.MapGet("/door/media/{id}", (HttpContext c, string id, string? k) =>
+{
+    if (k == null || store.Settings.DoorToken.Length == 0 || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(k), Encoding.UTF8.GetBytes(store.Settings.DoorToken))) return Results.NotFound();
+    var src = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media);
+    if (src == null) return Results.NotFound();
+    var path = Path.Combine(store.MediaDir, Path.GetFileName(src.Addr)); if (!File.Exists(path)) return Results.NotFound();
+    var ext = Path.GetExtension(path).ToLowerInvariant();
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    c.Response.Headers.CacheControl = "public, max-age=86400";
+    return Results.File(path, type, enableRangeProcessing: true);
+});
+app.MapGet("/api/booking/signage", (HttpContext c) => Who(c) is { Level: >= 2 } ? Results.Ok(new { items = store.Settings.DoorSignItems }) : Deny(Who(c)));
+app.MapPut("/api/booking/signage", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (!b.TryGetProperty("items", out var its) || its.ValueKind != JsonValueKind.Array) return Bad("No playlist.");
+    var list = SignItems(its, out var err); if (err != null) return Bad(err);
+    store.Settings.DoorSignItems = list!; DoorTok(); store.SaveSettings(store.Settings);
+    store.Log(a, "Booking", $"Door panel signage: {list!.Count} slides");
+    store.Touch("spaces");
+    return Results.Ok(new { items = store.Settings.DoorSignItems });
+});
 object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
 {
     var sp = string.IsNullOrEmpty(p.Space) ? null : store.Spaces.FirstOrDefault(x => x.Id == p.Space);
@@ -2279,6 +2325,7 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
     return new
     {
         panel = new { p.Id, p.Name, ledDriver = p.LedDriver, orient = p.Orient },
+        signage = DoorSign(p),
         room = sp == null ? new { name = store.Settings.RoomName is { Length: > 0 } rn ? rn : "Meeting room", site = "", floor = "", capacity = 0, equipment = new List<string>() }
                           : new { name = sp.Name, site = sp.Site, floor = sp.Floor, capacity = sp.Capacity, equipment = sp.Equipment },
         state = Spaces.State(bk), booking = bk.View(false),

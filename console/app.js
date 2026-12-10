@@ -30,10 +30,39 @@ const ICON = {
   routing: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
   sites: '<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/>',
   camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5 22 7v10l-6-3.5"/>',
-  booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/>'
+  booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/>',
+  apps: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="9.5" y="3.5" width="5" height="5" rx="1"/><rect x="15.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="15.5" y="9.5" width="5" height="5" rx="1"/><rect x="3.5" y="15.5" width="5" height="5" rx="1"/><rect x="9.5" y="15.5" width="5" height="5" rx="1"/><rect x="15.5" y="15.5" width="5" height="5" rx="1"/>',
+  home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  devices: '<rect x="3" y="4" width="12" height="16" rx="2"/><path d="M8 17h2"/><rect x="17" y="8" width="4" height="12" rx="1"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['room', 'Meeting room', 1], ['booking', 'Room booking', 2], ['users', 'Users & access', 3], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['logs', 'Event log', 0], ['sites', 'Sites', 1], ['system', 'System', 2], ['api', 'API & control', 0]];
+const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
+  ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Meeting AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
+  ['booking', 'Rooms & door panels', 2], ['signage', 'Digital Signage', 0, 'signage'],
+  ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+// 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
+// own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
+// not run are offered under "More Hipersign products".
+const PRODUCTS = [
+  { id: 'videowall', name: 'Video Wall', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'recordings', 'sites'] },
+  { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'room/settings', 'room/devices', 'room/calendar', 'room/ai', 'room/byom', 'room/idle'] },
+  { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking'] },
+  { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen (coming soon)', nav: ['signage'] }];
+const SHARED = ['users', 'logs', 'system', 'api'];
+const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
+const prodOn = id => ['licensed', 'trial'].includes(prodState(id));
+const prodOf = page => PRODUCTS.find(p => p.nav.includes(page) || p.nav.includes(page.split('/')[0]))?.id;
+function curProduct() {
+  let p = U.product || (() => { try { return localStorage.getItem('wp.product'); } catch (e) { return null; } })();
+  if (!p || !prodOn(p)) p = PRODUCTS.find(x => prodOn(x.id))?.id || 'videowall';
+  return p;
+}
 // 1.0: the Sites page exists only on a central console.
 const BOOKING_ONLY = ['booking', 'users', 'logs', 'system', 'api'];
 const bookingRole = () => D && D.server && D.server.role === 'booking';
@@ -165,7 +194,7 @@ async function start() {
   if (!U.active || !lay(U.active)) U.active = D.onWall;
   if (U.live) U.active = D.onWall;
   connectWs();
-  go(location.hash.slice(1) || (bookingRole() ? 'booking' : 'wall'));
+  go(location.hash.slice(1) || (bookingRole() ? 'booking' : (PRODUCTS.find(x => x.id === curProduct()).nav[0])));
 }
 async function reload(what) {
   // 4 Dec 2026: never swap the data under a window being moved or resized (the drag kept changing the old copy, so
@@ -214,7 +243,7 @@ function connectWs() {
 
 // ---------- shell ----------
 function renderTop() {
-  $('#ver').textContent = 'v' + D.server.version;
+  $('#ver').textContent = 'v' + D.server.version; renderSwitch();
   const ws = D.walls || [];
   if (ws.length > 1) {
     // The top bar redraws on every engine status (about once a second): rebuild the wall list only when the walls
@@ -225,7 +254,7 @@ function renderTop() {
       $('#wallSel').onchange = e => setWall(e.target.value);
     } else if (document.activeElement !== sel && sel.value !== U.wallId) sel.value = U.wallId;
   } else $('#machine').textContent = D.server.machine;
-  $('#whoName').textContent = `${D.me.name} · ${D.me.role}`;
+  $('#whoName').textContent = D.me.name; $('#whoRole').textContent = D.me.role === D.me.name ? '' : D.me.role; $('#whoAv').textContent = String(D.me.name || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
@@ -256,23 +285,75 @@ function renderTop() {
 const proOff = () => D.licence && D.licence.pro === false;
 const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).</div>` : '';
 function renderNav() {
-  $('#nav').innerHTML = NAV.filter(navOk).map(([id, l]) => `<a href="#${id}" title="${l}" class="${U.page === id ? 'on' : ''}" ${U.page === id ? 'aria-current="page"' : ''}>${ic(id)}<span>${l}</span></a>`).join('') +
-    (bookingRole() ? `<div class="foot">Hipersign RoomBook</div>` : `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>`);
+  const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page;
+  const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
+  const shared = SHARED.map(item).join('');
+  $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${prodState(pr) === 'trial' && D.licence?.daysLeft != null ? ` <span class="navtrial">Trial: ${D.licence.daysLeft} days</span>` : ''}</div>` + P.nav.map(item).join('') +
+    (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
+    (pr === 'videowall' && D.wall ? `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>` : `<div class="foot">Hipersign ${esc(P.name)}</div>`);
+  renderSwitch();
+}
+// The product switcher in the top bar.
+function renderSwitch() {
+  const el = $('#prodSw'); if (!el) return;
+  const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr);
+  const html = `<button class="prodbtn" data-act="prodmenu" aria-haspopup="true" title="Switch product">${ic('apps')}<span class="pn"><b>Hipersign</b> ${esc(P.name)}</span><span class="caret">▾</span></button>`;
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+function prodMenu() {
+  const old = $('#prodPop'); if (old) { old.remove(); return; }
+  const pr = curProduct(), mine = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking'), more = PRODUCTS.filter(p => !mine.includes(p));
+  const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · trial' : ''}</small></span></button>`;
+  const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
+  pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}
+    ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}</small>
+      ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px"><button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button><button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
+  document.body.append(pop);
+  const r = $('#prodSw').getBoundingClientRect(); pop.style.left = Math.max(8, r.left) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
+  pop.onclick = e => {
+    const t = e.target.closest('[data-prod]'); if (t) { pop.remove(); setProduct(t.dataset.prod); return; }
+    const tr = e.target.closest('[data-trial],[data-buy]'); if (tr) { pop.remove(); productOffer(tr.dataset.trial || tr.dataset.buy, !!tr.dataset.trial); }
+  };
+  setTimeout(() => document.addEventListener('click', function off(e) { if (!pop.contains(e.target) && !e.target.closest('#prodSw')) { pop.remove(); document.removeEventListener('click', off); } }), 0);
+}
+function setProduct(id) {
+  U.product = id; try { localStorage.setItem('wp.product', id); } catch (e) { }
+  const P = PRODUCTS.find(x => x.id === id);
+  go(P.nav.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || SHARED[0]);
+}
+// Until licence key v2 (online 90-day trials per product), a product not on this server's licence is asked for from Hipersign.
+function productOffer(id, trial) {
+  const P = PRODUCTS.find(x => x.id === id), m = D.licence || {};
+  modal(`${trial ? 'Try' : 'Buy'} Hipersign ${P.name}`, `<p style="margin:0">${esc(P.long)}.</p>
+    <p style="margin:0">${trial ? 'A free 90-day trial of' : 'A licence for'} <b>Hipersign ${esc(P.name)}</b> is added to this server's licence key by Hipersign. Send them this server's Machine ID; the new key is entered under <b>System → Licence</b> (or comes by itself with online activation).</p>
+    <p class="muted small" style="margin:0">Machine ID: <code class="k">${esc(m.machine || D.server?.machineId || 'see System → Licence')}</code></p>`, async () => { go('system'); }, 'Open System → Licence');
 }
 function go(p) {
   // 0.8: the installer's last page opens #hwcheck to run the hardware check straight away.
   if (p === 'hwcheck') { go('system'); setTimeout(() => ACT.hwcheck(), 300); return; }
-  const item = NAV.find(n => n[0] === p);
-  if (!item || !navOk(item)) p = bookingRole() ? 'booking' : 'wall';
-  U.page = p; U.sel = null; U.sgDirty = false;
+  const item = NAV.find(n => n[0] === p), prod = prodOf(p);
+  if (!item || !navOk(item) || (prod && !prodOn(prod) && !(bookingRole() && prod === 'booking'))) {
+    const P = PRODUCTS.find(x => x.id === curProduct());
+    p = P.nav.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || 'system';
+  }
+  const pr = prodOf(p); if (pr) { U.product = pr; try { localStorage.setItem('wp.product', pr); } catch (e) { } }
+  const page = p.split('/')[0];
+  U.nav = p; U.roomSec = page === 'room' ? (p.split('/')[1] || 'overview') : null;
+  U.page = page; U.sel = null; U.sgDirty = false; $('#app').dataset.page = page;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
+}
+// 10 Dec 2026 (note 19): Digital Signage, the fourth product, is still to come; what is here today is pointed to.
+function renderSignageSoon(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
+  <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Digital Signage will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
+  <p style="margin:0" class="muted">Already here today: the meeting room's <a href="#room/idle">idle screen</a>, and media, web pages and tickers as sources on the video wall.</p></div>`;
 }
 function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -1126,6 +1207,8 @@ const ACT = {
   recren: id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; modal('Rename recording', `<label class="f"><span>Name</span><input type="text" id="rnN" maxlength="80" value="${esc(r.name)}"></label>`, async () => { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { name: $('#rnN').value }); loadRecordings(); }); },
   recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !confirm(`Delete the recording "${r.name}" and its video files? This cannot be undone.`)) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked, sound: $('#rsS').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  prodmenu: () => prodMenu(),
+  mypw: () => changePassword(false),
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
   wallmsg: () => {
@@ -1854,15 +1937,19 @@ async function refreshRoomLive() {
   U.roomR = R;
   setCard($('#roomLive'), roomLive(R));
   setCard($('#calSt'), calStatus(R.booking));
+  setCard($('#roomToday'), calStatus(R.booking));
 }
 async function renderRoom(v) {
   let R; try { R = await api('GET', '/api/room'); } catch (e) { v.innerHTML = `<div class="off-note">${esc(e.message)}</div>`; return; }
   if (U.page !== 'room') return;
   const ed = can(2), cams = D.sources.filter(s => ['hdmi', 'stream', 'vnc', 'rdp', 'desktop'].includes(s.type));
   const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
-  v.innerHTML = `<div class="pghead"><div><h1>Meeting room</h1><p>Wireless sharing from laptops, phones and tablets (browser or AirPlay), a welcome screen and one-tap room layouts</p></div><div class="row"><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
-  <div class="two">
+  const sec = U.roomSec || 'overview', SEC = { overview: ['Meeting room', 'What is happening in the room now: sharing, the meeting, the camera and today\'s bookings'], settings: ['Room & sharing', 'The room\'s name, welcome screen and how laptops, phones and tablets share (browser, AirPlay, Miracast, cable)'], devices: ['Touch panels & controls', 'Tablets in the room, and buttons for lights, blinds, screens and air conditioning'], calendar: ['Calendar', 'The room\'s calendar: Microsoft 365, Google, a published calendar or Wall Pro\'s own'], ai: ['Meeting AI', 'Private AI on this PC: captions, notes, voice commands, framing and people count'], byom: ['Bring your own meeting', 'A laptop in a Teams, Zoom or Meet call uses the room camera, microphone and screens'], idle: ['Idle screen', 'What the room screen shows while nobody uses the room'] }[sec] || [];
+  v.innerHTML = `<div class="pghead"><div><h1>${esc(SEC[0])}</h1><p>${esc(SEC[1])}</p></div><div class="row"${sec === 'overview' ? '' : ' hidden'}><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
+  <div class="two" data-sec="overview">
   <div class="panel card" id="roomLive">${roomLive(R)}</div>
+  <div class="panel card"><h3>Today in this room</h3><div id="roomToday">${calStatus(R.booking)}</div>${R.booking ? '' : '<p class="muted small" style="margin:0">Connect the room\'s calendar under <a href="#room/calendar">Calendar</a> to see its meetings here and on the touch panel.</p>'}</div></div>
+  <div data-sec="settings">
   <form class="panel card" id="roomf"><h3>Room settings</h3>
     <label class="f"><span>Room name</span><input type="text" id="rN" value="${esc(R.name)}" maxlength="60"${ed ? '' : ' disabled'}></label>
     <label class="f"><span>Message on the welcome screen</span><input type="text" id="rM" value="${esc(R.message)}" maxlength="160"${ed ? '' : ' disabled'}></label>
@@ -1882,7 +1969,7 @@ async function renderRoom(v) {
     ${(D.screens || []).length ? '' : '<span class="muted" style="font-size:12.5px">Screen power needs the screens set up under Displays → Screen power.</span>'}
     ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
   </form></div>
-  ${ed ? `<div class="two">
+  ${ed ? `<div class="two" data-sec="devices">
   <div class="panel card"><h3>Touch panels</h3>
     <p class="muted" style="margin:0">A tablet or touch screen in the room runs sharing, layouts, the camera, sound, screens, lights and blinds. On the tablet's browser open ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">${esc(u.replace(/\/$/, ''))}/panel</code>`).join('') || '<code class="k">http://&lt;this PC&gt;:8080/panel</code>'}, then pair it here with the code it shows.${R.urls.length ? ` For an encrypted connection (no "Not secure" warning), first trust the controller's certificate on the tablet (<a href="/trust" target="_blank" rel="noopener">steps</a>), then open <code class="k">${esc(R.urls[0].replace(/\/share$/, '/panel'))}</code> instead.` : ''}</p>
     <div id="panelsT" class="scroll"><span class="muted">Loading…</span></div>
@@ -1894,16 +1981,19 @@ async function renderRoom(v) {
     <div id="rbT">${roomButtonsTable(R.buttons || [])}</div>
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
-  <div class="panel card" id="calCard"><h3>Room booking</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
-  ${can(3) ? '<div class="panel card" id="aiCard"><h3>Meeting-room AI</h3><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
-  <div class="panel card" id="byomCard"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
-  <div class="panel card" id="sgCard"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
+  <div class="panel card" id="calCard" data-sec="calendar"><h3>Room calendar</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
+  ${can(3) ? '<div class="panel card" id="aiCard" data-sec="ai"><h3>Meeting-room AI</h3><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
+  <div class="panel card" id="byomCard" data-sec="byom"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
+  <div class="panel card" id="sgCard" data-sec="idle"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || []; U.roomR = R;
   $('#roomLive')._html = roomLive(R);
-  renderCal(R.booking); wireByom(R.byom, ed); renderSg(R.signage, ed);
-  if (can(3)) loadAi(true);
+  // 10 Dec 2026 (note 12): one part of the meeting room at a time, chosen in the menu; only that part loads.
+  $$('#view [data-sec]').forEach(e => e.hidden = e.dataset.sec !== sec);
+  if (sec === 'calendar') renderCal(R.booking);
+  wireByom(R.byom, ed); renderSg(R.signage, ed);
+  if (can(3) && sec === 'ai') loadAi(true);
   if (ed) {
-    loadPanels();
+    if (sec === 'devices') loadPanels();
     $('#pinf').onsubmit = async e => { e.preventDefault(); const v = $('#pinV').value.trim(); if (!/^\d{4,8}$/.test(v)) return fail(new Error('Use a PIN of 4 to 8 digits.')); try { await api('PUT', '/api/room', { panelPin: v }); toast('Panel PIN set'); render(); } catch (err) { fail(err); } };
     const rm = $('#pinRm'); if (rm) rm.onclick = async () => { try { await api('PUT', '/api/room', { panelPin: '' }); toast('Panel PIN removed'); render(); } catch (err) { fail(err); } };
   }
@@ -2234,7 +2324,8 @@ function roomButtonsTable(bs) {
 async function loadPanels() {
   const t = $('#panelsT'); if (!t) return;
   try {
-    const ps = await api('GET', '/api/panels');
+    // 10 Dec 2026: door panels of other bookable rooms are managed under Room Booking, not here.
+    const ps = (await api('GET', '/api/panels')).filter(p => !p.space);
     const ago = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 6 ? 'online' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(d).toLocaleDateString(); };
     t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b><br><span class="muted small">${p.mode === 'door' ? 'Door panel' : 'Room control'}</span></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-mode="${esc(p.mode)}">Edit</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="muted" style="margin:0">No panels paired yet.</p>';
@@ -2803,6 +2894,32 @@ function rbDraw() {
     <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
     <li>For a locked kiosk, choose RoomBook Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
     <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set on the Meeting room page.</li></ol></div></div>`;
+  if (can(2)) { b.insertAdjacentHTML('beforeend', `<div class="sec"><h2>Signage on door panels</h2><div class="panel card" id="dsCard"><div id="dsBody"><span class="muted">Loading…</span></div></div></div>`); dsLoad(); }
+}
+// 10 Dec 2026 (notes 14, 15): the playlist door panels play when idle or beside the booking view (each panel's display
+// mode is set with Edit in the list above).
+let DSL = null;
+async function dsLoad() {
+  if (!DSL) { try { DSL = (await api('GET', '/api/booking/signage')).items || []; } catch (e) { $('#dsBody').textContent = e.message; return; } }
+  dsDraw();
+}
+function dsDraw() {
+  const b = $('#dsBody'); if (!b) return;
+  const kinds = Object.entries(SG_KIND).filter(([k]) => k !== 'info');
+  b.innerHTML = `<p class="muted" style="margin:0">Pictures, videos, web pages and text that door panels show. For each panel choose (Edit) <b>Booking only</b>, <b>Signage when idle</b> (after a few minutes with nobody at the door while the room is free; a touch brings the booking back) or <b>Split screen</b> (signage and booking side by side). The room's status colour and LED bar stay on either way.</p>
+    <div class="scroll"><table class="sgt"><thead><tr><th>#</th><th>Slide</th><th>Shows</th><th>Time</th><th></th></tr></thead><tbody id="dsRows"></tbody></table></div>
+    <div class="row">${kinds.map(([k, l]) => `<button type="button" class="btn sm" data-dsadd="${k}">+ ${l}</button>`).join('')}<span class="sp"></span><button class="btn pri" id="dsSave">Save</button></div>`;
+  const draw = () => {
+    const keep = SGL; SGL = DSL;
+    $('#dsRows').innerHTML = DSL.map((it, i) => sgRow(it, i, true)).join('') || '<tr><td colspan="5" class="muted">No slides yet: add pictures, videos, web pages or text below (upload pictures and videos on the Sources page).</td></tr>';
+    SGL = keep;
+    $$('#dsRows [data-f]').forEach(el => el.onchange = el.oninput = () => { const it = DSL[+el.closest('tr').dataset.i]; it[el.dataset.f] = el.dataset.f === 'secs' ? +el.value : el.value; if (el.dataset.f === 'src') draw(); });
+    $$('#dsRows [data-sg]').forEach(bt => bt.onclick = () => { const i = +bt.closest('tr').dataset.i, a = bt.dataset.sg;
+      if (a === 'del') DSL.splice(i, 1); else { const j = a === 'up' ? i - 1 : i + 1; [DSL[i], DSL[j]] = [DSL[j], DSL[i]]; } draw(); });
+  };
+  draw();
+  $$('[data-dsadd]').forEach(bt => bt.onclick = () => { DSL.push({ id: '', kind: bt.dataset.dsadd, secs: bt.dataset.dsadd === 'web' ? 30 : 10 }); draw(); });
+  $('#dsSave').onclick = async () => { try { DSL = (await api('PUT', '/api/booking/signage', { items: DSL })).items; toast('Door panel signage saved'); dsDraw(); } catch (e) { fail(e); } };
 }
 function rbRoomForm(s) {
   s = s || { name: '', site: '', floor: '', capacity: 0, equipment: [], source: 'local', mailbox: '', googleId: '', showTitles: true, allowBook: true, checkInMin: 0 };
@@ -2855,15 +2972,20 @@ async function rbClick(e) {
     const drv = full.ledDriver || 'auto';
     modal('Door panel ' + p.name, `<div class="g2"><label class="f"><span>Name</span><input type="text" id="qN" maxlength="60" value="${esc(p.name)}"></label>
       <label class="f"><span>Room</span><select id="qR">${RB.spaces.map(s => `<option value="${esc(s.id)}"${s.id === p.space ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label></div>
+      <div class="g2"><label class="f"><span>Shows</span><select id="qD">${[['booking', 'Booking only'], ['idle', 'Signage when idle'], ['split', 'Split screen: signage and booking']].map(([k, l]) => `<option value="${k}"${(full.display || 'booking') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f" id="qIw"><span>Signage after this many minutes with nobody at the door</span><input type="number" id="qI" min="1" max="60" value="${full.idleMin || 2}"></label>
+      <label class="f" id="qSw"><span>Signage on the</span><select id="qS"><option value="start"${full.splitSide !== 'end' ? ' selected' : ''}>Left (top when portrait)</option><option value="end"${full.splitSide === 'end' ? ' selected' : ''}>Right (bottom when portrait)</option></select></label>
+      <label class="f" id="qPw"><span>Signage takes</span><select id="qP">${[50, 60, 70].map(n => `<option value="${n}"${(full.splitPct || 60) === n ? ' selected' : ''}>${n} % of the screen</option>`).join('')}</select></label></div>
       <label class="f"><span>Mounted</span><select id="qO">${[['auto', 'Automatic (as the device is turned)'], ['landscape', 'Landscape'], ['portrait', 'Portrait'], ['landscape-180', 'Landscape, upside down'], ['portrait-180', 'Portrait, upside down']].map(([k, l]) => `<option value="${k}"${(full.orient || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>LED bar</span><select id="qL"><option value="auto"${drv === 'auto' ? ' selected' : ''}>Automatic (known panel models)</option><option value="none"${drv === 'none' ? ' selected' : ''}>None: colour on the screen only</option><option value="custom"${/^(sysfs|intent):/.test(drv) ? ' selected' : ''}>Custom (from the panel maker's developer kit)</option></select></label>
       <label class="f" id="qCw"${/^(sysfs|intent):/.test(drv) ? '' : ' hidden'}><span>Custom LED control: <code>sysfs:/path/with/{r}{g}{b}</code> or <code>intent:com.maker.LED_ACTION</code></span><input type="text" id="qC" value="${esc(/^(sysfs|intent):/.test(drv) ? drv : '')}"></label>
       <p class="muted small" style="margin:0">${esc([p.device, p.os, p.app && 'app ' + p.app, p.led && 'LED: ' + p.led].filter(Boolean).join(' · '))}</p>`, async () => {
       const l = $('#qL').value === 'custom' ? $('#qC').value.trim() : $('#qL').value;
-      await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l, orient: $('#qO').value });
+      await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l, orient: $('#qO').value, display: $('#qD').value, idleMin: +$('#qI').value || 2, splitSide: $('#qS').value, splitPct: +$('#qP').value });
       toast('Door panel saved'); rbLoad();
     });
     $('#qL').onchange = () => $('#qCw').hidden = $('#qL').value !== 'custom';
+    const qd = () => { const d = $('#qD').value; $('#qIw').hidden = d !== 'idle'; $('#qSw').hidden = $('#qPw').hidden = d !== 'split'; }; $('#qD').onchange = qd; qd();
   }
   if (k === 'pdel') { if (!confirm('Remove this door panel? It shows its pairing code again.')) return; await api('DELETE', '/api/panels/' + id).catch(fail); toast('Door panel removed'); rbLoad(); }
   if (k === 'accounts') {
@@ -2903,6 +3025,36 @@ function renderSites(v) {
 // Sources down the side, the windows of the layout on each wall across the top (numbered in reading order, as Telnet
 // ROUTE does); a dot shows what is in each window. Click a cell to route, or click a window number and then a source.
 const readingOrder = l => [...(l?.wins || [])].sort((a, b) => Math.round(a.y / 10) - Math.round(b.y / 10) || a.x - b.x || a.z - b.z);
+const rtToggle = () => `<div class="seg2" role="tablist"><button class="${(U.rtView || 'wall') === 'wall' ? 'on' : ''}" data-rtview="wall">Wall view</button><button class="${U.rtView === 'matrix' ? 'on' : ''}" data-rtview="matrix">Matrix</button></div>`;
+function renderRoutingWall(v, cols, list, total) {
+  const sel = U.rtDest, [sw, swin] = (sel || '').split('|');
+  const selC = cols.find(c => c.w.id === sw), selW = selC?.wins.find(o => o.x.id === swin);
+  const wallHTML = c => { const W = c.w.cols * c.w.dw, H = c.w.rows * c.w.dh; let g = '';
+    for (let i = 1; i < c.w.cols; i++) g += `<i class="rg" style="left:${i / c.w.cols * 100}%;top:0;bottom:0;width:1px"></i>`;
+    for (let i = 1; i < c.w.rows; i++) g += `<i class="rg" style="top:${i / c.w.rows * 100}%;left:0;right:0;height:1px"></i>`;
+    return `<section class="rtw panel"><header><b>${esc(c.w.name)}</b>${c.l ? `<span class="muted small">${esc(c.l.name)}</span>` : ''}${c.blocked ? `<span class="pill bad">${esc(c.blocked)} controls it</span>` : ''}</header>
+    <div class="rtmap" style="aspect-ratio:${W}/${H}">${g}${c.wins.map(({ x, n }) => { const key = `${c.w.id}|${x.id}`, sname = src(x.src)?.name || 'Empty', ty = src(x.src)?.type;
+      return `<button type="button" class="rtwbox${sel === key ? ' sel' : ''}${x.locked ? ' lk' : ''}" data-rtdest="${esc(key)}" ${x.locked || c.blocked ? 'disabled' : ''} style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || n};--tc:${TCOL[ty] || '#475569'}"><span class="n">${n}</span><span class="sn">${esc(sname)}</span>${x.locked ? '<span class="lkk">🔒</span>' : ''}</button>`; }).join('')}</div></section>`; };
+  const groups = {}; for (const s0 of list) (groups[s0.folder || s0.typeLabel || 'Other'] ||= []).push(s0);
+  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources</p></div><div class="row">${rtToggle()}</div></div>${proNote('Routing')}
+  ${total ? `<div class="rtgrid"><div class="rtwalls">${cols.map(wallHTML).join('')}</div>
+  <aside class="rtsrcs panel"><div class="rtstep">${selW ? `<span class="stepn">2</span><div><b>Choose the source for window ${selW.n}</b><span class="muted small">on ${esc(selC.w.name)} · now ${esc(src(selW.x.src)?.name || 'empty')}</span></div><button class="btn sm" id="rtX">Cancel</button>` : '<span class="stepn">1</span><div><b>Choose a window on the wall</b><span class="muted small">then the source to show in it</span></div>'}</div>
+    <input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}">
+    <div class="rtlist">${Object.entries(groups).map(([g, xs]) => `<div class="rtg"><h4>${esc(g)}</h4><div class="rttiles">${xs.map(s0 => `<button type="button" class="rtt${selW && selW.x.src === s0.id ? ' cur' : ''}" data-rtsrc="${esc(s0.id)}" ${selW ? '' : 'aria-disabled="true"'}><span class="tile" style="background:${TCOL[s0.type]}"><b>${TSHORT[s0.type]}</b></span><span class="tn">${isFav(s0.id) ? '★ ' : ''}${esc(s0.name)}</span></button>`).join('')}</div></div>`).join('') || '<p class="muted">No sources match.</p>'}</div></aside></div>`
+  : '<p class="muted">Recall a layout with windows on a wall first: its windows become the destinations here.</p>'}`;
+  wireRt(v);
+  const qi = $('#rtQ'); if (qi) qi.oninput = () => { U.rtQ = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderRouting(v); const n = $('#rtQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
+  if ($('#rtX')) $('#rtX').onclick = () => { U.rtDest = null; renderRouting(v); };
+  v.querySelector('.rtgrid')?.addEventListener('click', async e => {
+    const d = e.target.closest('[data-rtdest]'); if (d) { U.rtDest = U.rtDest === d.dataset.rtdest ? null : d.dataset.rtdest; return renderRouting(v); }
+    const r = e.target.closest('[data-rtsrc]'); if (!r) return;
+    if (!U.rtDest) { toast('Choose a window on the wall first'); return; }
+    const [wall, win] = U.rtDest.split('|'), l = (D.allLayouts || D.layouts).find(x => x.id === (D.walls.find(w => w.id === wall) || {}).onWall), w = l?.wins.find(x => x.id === win);
+    if (w && w.src === r.dataset.rtsrc) { U.rtDest = null; return renderRouting(v); }
+    try { await api('POST', '/api/route', { wall, window: win, source: r.dataset.rtsrc }); if (w) w.src = r.dataset.rtsrc; toast(`${src(r.dataset.rtsrc)?.name || 'Source'} → window ${readingOrder(l).indexOf(w) + 1}`); U.rtDest = null; renderRouting(v); } catch (err) { fail(err); }
+  });
+}
+function wireRt(v) { $$('[data-rtview]').forEach(b => b.onclick = () => { U.rtView = b.dataset.rtview; U.rtDest = null; renderRouting(v); }); }
 function renderRouting(v) {
   const walls = (D.walls || []).filter(w => (D.allLayouts || D.layouts).some(l => l.id === w.onWall));
   const q = (U.rtQ || '').toLowerCase();
@@ -2913,7 +3065,9 @@ function renderRouting(v) {
     return { w, l, blocked, wins: readingOrder(l).map((x, i) => ({ x, n: i + 1, disp: Math.min(w.rows - 1, Math.max(0, Math.floor((x.y + x.h / 2) / w.dh))) * w.cols + Math.min(w.cols - 1, Math.max(0, Math.floor((x.x + x.w / 2) / w.dw))) + 1 })) };
   });
   const total = cols.reduce((a, c) => a + c.wins.length, 0);
-  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources. Click a cell to show that source in that window, or click a window number and then a source.</p></div></div>${proNote('The routing matrix')}
+  // 10 Dec 2026 (note 4): the wall view (default): each wall drawn with its windows; choose a window, then a source.
+  if ((U.rtView || 'wall') === 'wall') return renderRoutingWall(v, cols, list, total);
+  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources. Click a cell to show that source in that window, or click a window number and then a source.</p></div><div class="row">${rtToggle()}</div></div>${proNote('The routing matrix')}
     <div class="row" style="margin-bottom:12px;gap:10px"><input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}" style="max-width:320px;flex:1">${U.rtDest ? `<span class="pill warn">Window chosen: click a source</span><button class="btn sm ghost" id="rtX">Cancel</button>` : ''}</div>
     ${cols.some(c => c.blocked) ? `<p class="tbad" style="margin:0 0 10px">${cols.filter(c => c.blocked).map(c => `${esc(c.w.name)}: ${esc(c.blocked)} controls it`).join(' · ')}</p>` : ''}
     ${total ? `<div class="panel scroll rtwrap"><table class="rt"><thead><tr><th class="rtsrc" rowspan="2">Source</th>${cols.map(c => `<th colspan="${c.wins.length}" class="rtwall">${esc(c.w.name)}${c.l ? ` <span class="muted small">· ${esc(c.l.name)}</span>` : ''}</th>`).join('')}</tr>
@@ -2923,6 +3077,7 @@ function renderRouting(v) {
       : '<p class="muted">Recall a layout with windows on a wall first: its windows become the destinations here.</p>'}`;
   const qi = $('#rtQ'); qi.oninput = () => { U.rtQ = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderRouting(v); const n = $('#rtQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
   if ($('#rtX')) $('#rtX').onclick = () => { U.rtDest = null; renderRouting(v); };
+  wireRt(v);
   const go = async (wall, win, source) => {
     const l = (D.allLayouts || D.layouts).find(x => x.id === (D.walls.find(w => w.id === wall) || {}).onWall), w = l?.wins.find(x => x.id === win);
     if (w && w.src === source) return;
@@ -3485,7 +3640,7 @@ function closeKvm() {
 }
 
 // ---------- start ----------
-addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall'; if (D && p !== U.page) go(p); });
+addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall'; if (D && p !== U.nav) go(p); });
 addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
 // QA: ask first whether this browser is signed in, so a fresh visit does not log a 401 error in the browser.
 fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j => j.signedIn ? start() : showLogin()).catch(() => start().catch(() => showLogin()));

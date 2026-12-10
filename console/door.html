@@ -76,7 +76,7 @@ input{font:inherit;width:100%;min-height:calc(58*var(--u));padding:0 calc(16*var
    portrait panel is 1 px), so a 7" phone-sized panel and a 32" lobby screen both fill the screen the same way. When the
    panel is set to a mounting the screen is not turned to, the page is turned instead (the app turns the screen itself). */
 html.rot{overflow:hidden}
-html.rot body{position:fixed;top:0;left:0;width:var(--W);height:var(--H);transform-origin:0 0}
+html.rot body{position:fixed;top:0;left:0;width:var(--BW);height:var(--BH);transform-origin:0 0}
 html.r90 body{transform:translateX(100vw) rotate(90deg)}
 html.r180 body{transform:translate(100vw,100vh) rotate(180deg)}
 html.r270 body{transform:translateY(100vh) rotate(270deg)}
@@ -84,6 +84,20 @@ html.rot #glow,html.rot .veil,html.rot #pair,html.rot #toast{position:absolute}
 /* small panels: one column of actions, the agenda trimmed to what fits */
 .compact .acts{gap:calc(8*var(--u))}
 .compact #meta{display:none}
+/* 10 Dec 2026 (notes 14, 15): signage. Split: the booking view is one pane (--W × --H at --AX, --AY), the playlist the
+   other. Idle: the playlist fills the screen with a status strip, and the status colour stays round the edge. */
+#app{position:absolute;left:var(--AX,0);top:var(--AY,0)}
+#sign{position:absolute;overflow:hidden;background:#000;z-index:3}
+#signIn,#signIn>*{position:absolute;inset:0;width:100%;height:100%}
+#signIn img,#signIn video{object-fit:contain;background:#000}
+#signIn iframe{border:0;background:#fff}
+#signIn .txt{display:grid;place-content:center;gap:calc(18*var(--u));padding:calc(60*var(--u));text-align:center;background:radial-gradient(ellipse at 50% 0%,#1d2a4a,#0b0e13 70%)}
+#signIn .txt h2{margin:0;font-size:calc(64*var(--u));line-height:1.1}#signIn .txt p{margin:0;font-size:calc(30*var(--u));color:var(--mute)}
+#signIn>*{animation:sfade .6s ease}@keyframes sfade{from{opacity:0}to{opacity:1}}
+html.idle #sign{inset:0}
+html.idle #app{visibility:hidden}
+#strip{position:absolute;left:calc(10*var(--u));right:calc(10*var(--u));bottom:calc(10*var(--u));z-index:4;display:flex;align-items:center;gap:calc(18*var(--u));padding:calc(16*var(--u)) calc(26*var(--u));border-radius:calc(18*var(--u));background:var(--st);color:#fff;font-size:calc(22*var(--u));box-shadow:0 6px 30px rgba(0,0,0,.4)}
+#strip b{font-size:calc(26*var(--u))}#strip #stripWord{font-weight:800}#strip .tap{margin-inline-start:auto;opacity:.85;font-size:calc(17*var(--u))}
 /* portrait: its own proportions (the status is the larger half, read from down the corridor) */
 .port #app{grid-template-rows:minmax(0,1.2fr) minmax(0,1fr)}
 .port #status{padding:calc(40*var(--u)) calc(44*var(--u)) calc(36*var(--u));gap:calc(18*var(--u))}
@@ -122,6 +136,8 @@ html.rot #glow,html.rot .veil,html.rot #pair,html.rot #toast{position:absolute}
   </div>
   <p id="pairErr" style="color:#fca5a5"></p>
 </div></div>
+<div id="sign" hidden><div id="signIn"></div></div>
+<div id="strip" hidden><b id="stripRoom"></b><span id="stripWord"></span><span id="stripLine"></span><span class="tap" id="stripTap"></span></div>
 <div class="veil" id="veil" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast" hidden></div>
 <script>
@@ -138,7 +154,7 @@ const T = {
     pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
     pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
     noServer: 'The server cannot be reached. Check the address and the network.', removed: 'This panel was removed from its room.',
-    pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', orient: 'Mounted', oSrv: 'As set in Wall Pro', oAuto: 'Automatic', oLand: 'Landscape', oPort: 'Portrait', oLand180: 'Landscape, upside down', oPort180: 'Portrait, upside down', wrongPin: 'Wrong PIN.',
+    pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', tapBook: 'Touch to book or see the day', orient: 'Mounted', oSrv: 'As set in Wall Pro', oAuto: 'Automatic', oLand: 'Landscape', oPort: 'Portrait', oLand180: 'Landscape, upside down', oPort180: 'Portrait, upside down', wrongPin: 'Wrong PIN.',
     eq: { screen: 'Screen', video: 'Video call', whiteboard: 'Whiteboard', phone: 'Phone', projector: 'Projector', accessible: 'Accessible', ac: 'Air conditioning' } },
   ar: { free: 'متاحة', busy: 'مشغولة', soon: 'تبدأ قريبًا', checkin: 'سجّل الحضور الآن', off: 'غير قابلة للحجز',
     freeAllDay: 'متاحة لبقية اليوم', freeUntil: 'متاحة حتى {t}', until: 'حتى {t}', next: 'التالي: {n} الساعة {t}', nextAt: 'الاجتماع التالي الساعة {t}',
@@ -149,7 +165,7 @@ const T = {
     pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
     noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
-    pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', orient: 'طريقة التركيب', oSrv: 'كما في Wall Pro', oAuto: 'تلقائي', oLand: 'أفقي', oPort: 'عمودي', oLand180: 'أفقي مقلوب', oPort180: 'عمودي مقلوب', wrongPin: 'رقم سري خاطئ.',
+    pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', tapBook: 'المس للحجز أو لعرض اليوم', orient: 'طريقة التركيب', oSrv: 'كما في Wall Pro', oAuto: 'تلقائي', oLand: 'أفقي', oPort: 'عمودي', oLand180: 'أفقي مقلوب', oPort180: 'عمودي مقلوب', wrongPin: 'رقم سري خاطئ.',
     eq: { screen: 'شاشة', video: 'مكالمة فيديو', whiteboard: 'سبورة', phone: 'هاتف', projector: 'جهاز عرض', accessible: 'مناسبة لذوي الإعاقة', ac: 'تكييف' } }
 };
 let L = T.en;
@@ -270,6 +286,39 @@ function tick() { $('#clock').textContent = S ? hhmm(new Date(nowMs() + tzMin * 
 setInterval(tick, 1000);
 
 let pollT = null;
+// ---------- 10 Dec 2026 (notes 14, 15): the signage player ----------
+let sgSig = '', sgI = -1, sgT = 0, lastTouch = Date.now(), idleOn = false;
+function sgItems() { const g = S && online && S.signage; return g && (g.items || []).length ? g.items : []; }
+function sgShow() {
+  clearTimeout(sgT); const items = sgItems(), box = $('#signIn'); if (!items.length) { box.innerHTML = ''; return; }
+  sgI = (sgI + 1) % items.length; const it = items[sgI], base = NATIVE ? server : '';
+  const next = ms => { sgT = setTimeout(sgShow, Math.max(3000, ms)); };
+  if (it.kind === 'source' && it.video) {
+    box.innerHTML = `<video src="${esc(base + it.media)}" autoplay muted playsinline${items.length === 1 ? ' loop' : ''}></video>`;
+    const v = box.firstChild; if (it.secs > 0) next(it.secs * 1000); else if (items.length > 1) { v.onended = () => sgShow(); v.onerror = () => next(3000); }
+    return;
+  }
+  if (it.kind === 'source') box.innerHTML = `<img src="${esc(base + it.media)}" alt="">`;
+  else if (it.kind === 'web') box.innerHTML = `<iframe src="${esc(it.url)}" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
+  else box.innerHTML = `<div class="txt">${it.title ? `<h2>${esc(it.title)}</h2>` : ''}${it.text ? `<p>${esc(it.text)}</p>` : ''}</div>`;
+  if (items.length > 1) next((it.secs || 10) * 1000);
+}
+function sgUpdate() {
+  const items = sgItems(), g = S && S.signage, mode = items.length ? g.mode : 'booking';
+  const sig = mode + JSON.stringify(items.map(i => [i.id, i.kind, i.media, i.url, i.secs, i.title, i.text]));
+  // Idle: after the panel's minutes with nobody touching it, only while the room is free and no sheet is open.
+  const free = S && (S.state === 'free' || S.state === 'off'), quiet = Date.now() - lastTouch > (g?.idleMin || 2) * 60000;
+  const idle = mode === 'idle' && free && quiet && $('#veil').hidden && !$('#app').hidden;
+  const show = mode === 'split' || idle;
+  if (idle !== idleOn) { idleOn = idle; document.documentElement.classList.toggle('idle', idle); fit(); }
+  $('#sign').hidden = !show; $('#strip').hidden = !idle;
+  if (idle) { $('#stripRoom').textContent = $('#room').textContent; $('#stripWord').textContent = $('#word').textContent; $('#stripLine').textContent = $('#line').textContent; $('#stripTap').textContent = tr('tapBook'); }
+  if (!show) { if (sgSig) { sgSig = ''; clearTimeout(sgT); $('#signIn').innerHTML = ''; } return; }
+  if (sig !== sgSig) { sgSig = sig; sgI = -1; sgShow(); }
+}
+addEventListener('pointerdown', () => { lastTouch = Date.now(); if (idleOn) { sgUpdate(); } }, true);
+setInterval(() => { if (S) sgUpdate(); }, 1000);
+
 // ---------- 10 Dec 2026 (notes 13, 16): fit any screen, in either mounting ----------
 const ORIENTS = [['', 'oSrv'], ['auto', 'oAuto'], ['landscape', 'oLand'], ['portrait', 'oPort'], ['landscape-180', 'oLand180'], ['portrait-180', 'oPort180']];
 let orientNow = null;
@@ -285,9 +334,21 @@ function fit() {
     else if (o === 'landscape-180') rot = devLand ? 180 : 270;
     else if (o === 'portrait-180') rot = devLand ? 270 : 180;
   }
-  const W = rot % 180 ? innerHeight : innerWidth, H = rot % 180 ? innerWidth : innerHeight, port = H > W;
+  const BW = rot % 180 ? innerHeight : innerWidth, BH = rot % 180 ? innerWidth : innerHeight;
+  // Split screen: the booking view gets its part of the screen, the playlist the rest.
+  const sg = S && S.signage, split = !!(sg && sg.mode === 'split' && (sg.items || []).length);
+  let W = BW, H = BH, AX = 0, AY = 0, sx = 0, sy = 0, sw = 0, shh = 0;
+  if (split) {
+    const k = (sg.pct || 60) / 100, start = sg.side !== 'end';
+    if (BW >= BH) { sw = Math.round(BW * k); shh = BH; W = BW - sw; sx = start ? 0 : W; AX = start ? sw : 0; }
+    else { shh = Math.round(BH * k); sw = BW; H = BH - shh; sy = start ? 0 : H; AY = start ? shh : 0; }
+  }
+  const port = H > W;
   const u = Math.max(0.5, Math.min(3, port ? Math.min(W / 800, H / 1280) : Math.min(W / 1280, H / 800)));
   h.style.setProperty('--u', u.toFixed(4) + 'px'); h.style.setProperty('--W', W + 'px'); h.style.setProperty('--H', H + 'px');
+  h.style.setProperty('--BW', BW + 'px'); h.style.setProperty('--BH', BH + 'px'); h.style.setProperty('--AX', AX + 'px'); h.style.setProperty('--AY', AY + 'px');
+  const el = $('#sign'); if (el) { const px = v => split ? v + 'px' : ''; el.style.left = px(sx); el.style.top = px(sy); el.style.width = px(sw); el.style.height = px(shh); }
+  h.classList.toggle('split', split);
   h.classList.toggle('port', port); h.classList.toggle('compact', Math.min(W, H) < 560);
   h.classList.toggle('rot', rot !== 0); for (const r of [90, 180, 270]) h.classList.toggle('r' + r, rot === r);
 }

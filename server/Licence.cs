@@ -92,6 +92,26 @@ public class Licence
         return key.Doors > 0 ? (true, key.Doors, $"RoomBook for {key.Doors} door panel{(key.Doors == 1 ? "" : "s")}.") : (false, 0, "This licence has no RoomBook door panels. Ask Hipersign to add them.");
     }
 
+    /// <summary>10 Dec 2026 (note 19): the Hipersign products this server runs, each "licensed", "trial" or "off". The
+    /// console shows a menu for each product that is not off; the others are offered under "More Hipersign products".
+    /// Until licence key v2 lists the products itself, they follow from today's key: the Controller edition is the video
+    /// wall (with the meeting room), the Room edition the meeting room, door panels RoomBook; Signage is still to come.</summary>
+    public record SuiteProduct(string Id, string State, string? Note);
+    public List<SuiteProduct> Products(bool bookingOnly)
+    {
+        var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
+        var list = new List<SuiteProduct>();
+        string S(bool on) => on ? (key == null ? "trial" : "licensed") : "off";
+        var wall = !bookingOnly && (key == null || key.Edition != "room");
+        var rooms = !bookingOnly;
+        var booking = bookingOnly || Doors().Ok || key is { Edition: "room" };
+        list.Add(new("videowall", S(wall), null));
+        list.Add(new("rooms", S(rooms), null));
+        list.Add(new("booking", S(booking), null));
+        list.Add(new("signage", "soon", "Coming in a later version"));
+        return list;
+    }
+
     readonly Store _store;
     static string? _machine;
 

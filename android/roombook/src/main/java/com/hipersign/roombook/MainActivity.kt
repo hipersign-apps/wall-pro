@@ -73,8 +73,22 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
+        // 10 Dec 2026 (notes 14, 15): signage pictures and videos come straight from the RoomBook server (http, or https
+        // with its own certificate), so the bundled page may load them.
+        web.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = loader.shouldInterceptRequest(request.url)
+            // The server's own certificate is accepted for signage media only when it is the one pinned for that server.
+            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                try {
+                    val host = android.net.Uri.parse(error.url).host ?: ""
+                    val c = error.certificate
+                    val der = android.net.http.SslCertificate.saveState(c).getByteArray("x509-certificate")
+                    val fp = if (der != null) Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(der), Base64.NO_WRAP) else ""
+                    val pin = prefs.getString("pin:$host", null)
+                    if (pin != null && pin == fp) handler.proceed() else handler.cancel()
+                } catch (_: Exception) { handler.cancel() }
+            }
             // Only the bundled page: never navigate anywhere else on a door panel.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != "appassets.androidplatform.net"
         }

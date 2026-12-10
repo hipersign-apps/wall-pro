@@ -244,6 +244,13 @@ public class Panel
     /// <summary>10 Dec 2026 (note 16): how the door panel is mounted: auto (follows the device), landscape, portrait,
     /// landscape-180 or portrait-180 (upside down, for a cable that leaves at the top).</summary>
     public string Orient { get; set; } = "auto";
+    /// <summary>10 Dec 2026 (notes 14, 15): booking (as before), idle (the RoomBook playlist after IdleMin minutes with
+    /// nobody touching the panel while the room is free) or split (booking and signage side by side all the time).</summary>
+    public string Display { get; set; } = "booking";
+    public int IdleMin { get; set; } = 2;
+    /// <summary>Split: the signage on the start (left/top) or end (right/bottom), and how much of the screen it takes (%).</summary>
+    public string SplitSide { get; set; } = "start";
+    public int SplitPct { get; set; } = 60;
 }
 
 /// <summary>1.9 RoomBook: a bookable room without its own Wall Pro PC (or on another controller), shown on door panels.</summary>
@@ -552,6 +559,9 @@ public class Settings
     /// <summary>Keep a small "share to this screen" card with the code in a corner.</summary>
     public bool SignageCorner { get; set; } = true;
     public List<SignageItem> SignageItems { get; set; } = new();
+    /// <summary>10 Dec 2026 (notes 14, 15): the playlist the RoomBook door panels play, and the token in their media addresses.</summary>
+    public List<SignageItem> DoorSignItems { get; set; } = new();
+    public string DoorToken { get; set; } = "";
     /// <summary>0.9 room booking: none, local (Wall Pro's own calendar), ms365, google or ics (published link, read-only).</summary>
     public string CalSource { get; set; } = "none";
     public string CalMsTenant { get; set; } = "";

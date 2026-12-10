@@ -162,7 +162,7 @@ schemas = {
 "Error": {"type": "object", "properties": {"error": S("a sentence that can be shown to the user")}},
 "Win": {"type": "object", "required": ["src", "x", "y", "w", "h"], "properties": {
     "id": S("window id; new windows get one"), "src": S("source id"), "x": N("left, wall pixels"), "y": N("top"), "w": N("width"), "h": N("height"), "z": I("stacking order"),
-    "fit": S(enum=["stretch", "fit", "fill"]), "opacity": I(minimum=0, maximum=100), "rotate": I(enum=[0, 90, 180, 270]), "aud": B("play this window's sound"),
+    "fit": S(enum=["stretch", "fit", "fill"]), "opacity": I(minimum=0, maximum=100), "rotate": I(minimum=0, maximum=359), "aud": B("play this window's sound"),
     "cap": B("show the label"), "label": S("label text; empty = the source name"), "labelPos": S(enum=["tl", "tc", "tr", "bl", "bc", "br"]),
     "border": B(), "bcol": S("border colour #rrggbb"), "borderW": I("border width 0–60 px"), "blink": B("blinking border"),
     "crop": {"type": "array", "items": N(), "minItems": 4, "maxItems": 4, "description": "percent cut from left, top, right, bottom (zoom)"}}},

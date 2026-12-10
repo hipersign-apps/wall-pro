@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hipersign Wall Pro</title>
+<title>Hipersign</title>
 <script src="/i18n.js"></script>
 <link rel="icon" href="favicon.ico">
 <link rel="stylesheet" href="app.css">
@@ -11,25 +11,24 @@
 </head>
 <body>
 <div id="login" class="login" hidden>
+  <div class="loginart" aria-hidden="true"><div class="la-in"><div class="la-logo">Hipersign</div><h2>Video walls, meeting rooms, room booking and signage</h2><p>One console for every Hipersign product on this server.</p><div class="la-tiles"><span>Video Wall</span><span>Meeting Rooms</span><span>Room Booking</span><span>Digital Signage</span></div></div></div>
   <form class="panel loginbox" id="loginForm" autocomplete="on">
-    <div class="brand"><svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg0)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg> Hipersign Wall Pro</div>
+    <div class="brand"><svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg0)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg> Hipersign</div>
+    <h2 style="margin:4px 0 0;font-size:22px">Sign in</h2>
     <p class="muted" id="loginHost" style="margin:0"></p>
     <label class="f"><span>User name</span><input type="text" id="lu" autocomplete="username" required></label>
     <label class="f" id="lpRow"><span>Password</span><input type="password" id="lp" autocomplete="current-password" required></label>
     <label class="f" id="lcodeRow" hidden><span>6-digit code from your authenticator app</span><input type="text" id="lcode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*"></label>
     <p class="err" id="lerr" role="alert"></p>
-    <button class="btn pri">Sign in</button>
+    <button class="btn pri big">Sign in</button>
   </form>
 </div>
 <div class="app" id="app" hidden>
   <header class="top">
-    <div class="brand">
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d6dff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="28" height="28" rx="7" fill="url(#lg)"/><path d="M11 8.5l9 5.5-9 5.5z" fill="#fff"/></svg>
-      Hipersign Wall Pro <small id="ver"></small>
-    </div>
+    <div id="prodSw" class="prodsw"></div><small id="ver" class="verchip"></small>
     <span class="ctl muted" id="machine"></span>
     <div class="stats" id="stats"></div>
-    <div class="who"><select id="langSel" class="btn sm" aria-label="Language" data-noi18n><option value="en">English</option><option value="ar">العربية</option></select><span id="whoName" class="muted"></span><button class="btn sm" data-act="logout">Sign out</button></div>
+    <div class="who"><select id="langSel" class="btn sm" aria-label="Language" data-noi18n><option value="en">English</option><option value="ar">العربية</option></select><details class="more usermenu"><summary class="userchip" aria-label="Account"><span class="av" id="whoAv"></span><span class="wn"><b id="whoName"></b><small id="whoRole"></small></span><span class="caret">▾</span></summary><div class="menu"><button data-act="mypw">Change password</button><button data-act="logout" class="signout">Sign out</button></div></details></div>
   </header>
   <nav class="side" id="nav" aria-label="Main"></nav>
   <main id="view"></main>
