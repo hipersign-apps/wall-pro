@@ -99,10 +99,16 @@ const src = id => (D.allSources || D.sources).find(s => s.id === id);
 // Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
 const ROOM_TYPES = ['share', 'welcome', 'airplay', 'miracast'];
 const roomsHere = () => prodOn('rooms');
+// 10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons (none in Standard, Pro or the trial;
+// wireless share also comes with Meeting Rooms).
+const addonOn = k => { const a = D && D.addons; if (!a) return true; return k === 'share' ? !!a.share : a[k] > 0; };
+const shareHere = () => addonOn('share');
+const ADDON_NAME = { operatorPcs: 'Operator PCs', displayNodes: 'Display nodes', share: 'Wireless share' };
+const addonNote = k => addonOn(k) ? '' : `<p class="addonlock"><span class="pill addon">🔒 Add-on</span> ${ADDON_NAME[k]} ${k === 'share' ? 'is an add-on to Video Wall (it comes with Meeting Rooms)' : 'are an add-on to Video Wall'}, not included in Standard, Pro or the trial. Ask Hipersign to add ${k === 'share' ? 'it' : 'them'} to your licence.</p>`;
 const prep = d => {
   // 10 Dec 2026: the meeting room's own inputs (wireless shares, AirPlay, Miracast, welcome screen) appear only when
   // the Meeting Rooms product runs on this controller.
-  if (d && d.sources) { d.allSources = d.allSources || d.sources; const rm = ((d.products || []).find(p => p.id === 'rooms') || { state: 'licensed' }).state; d.sources = d.allSources.filter(s => !s.locked && (['licensed', 'trial'].includes(rm) || !ROOM_TYPES.includes(s.type))); }
+  if (d && d.sources) { d.allSources = d.allSources || d.sources; const rm = ((d.products || []).find(p => p.id === 'rooms') || { state: 'licensed' }).state; const sh = d.addons ? d.addons.share : ['licensed', 'trial'].includes(rm); d.sources = d.allSources.filter(s => !s.locked && (sh || !ROOM_TYPES.includes(s.type))); }
   // 0.8 several walls: the console works on one wall at a time (the switcher in the top bar).
   if (d && d.layouts) {
     d.allLayouts = d.allLayouts || d.layouts;
@@ -689,8 +695,8 @@ function renderPv() {
 function renderChips() {
   const fl = folderList(D.sources);
   // 10 Dec 2026: operator PCs, VNC and RDP together under PCs; the meeting room's own inputs only where a meeting room runs.
-  if (!['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', 'Sharing', 'Test'].includes(U.filter) || (U.filter === 'Sharing' && !roomsHere())) U.filter = 'All';
-  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', ...(roomsHere() ? ['Sharing'] : []), 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
+  if (!['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', 'Sharing', 'Test'].includes(U.filter) || (U.filter === 'Sharing' && !shareHere())) U.filter = 'All';
+  $('#chips').innerHTML = ['All', '★', 'Inputs', 'Cameras', 'PCs', 'Web', 'Media', 'Overlays', ...(shareHere() ? ['Sharing'] : []), 'Test'].map(c => `<button class="chip${U.filter === c ? ' on' : ''}" data-act="chip" data-id="${c}"${c === '★' ? ' title="Favourites" aria-label="Favourites"' : ''}>${c}</button>`).join('') +
     (fl.length ? folderSel('srcFold', D.sources, U.srcFold || '').replace('<option value="*"', '<option hidden value="*"') : '');
   const fs = $('#srcFold'); if (fs) fs.onchange = () => { U.srcFold = fs.value; saveUi(); renderSrcList(); };
 }
@@ -1520,7 +1526,8 @@ const SRC_TYPES = [
   ['Made by Wall Pro', [['clock', 'Clock'], ['ticker', 'Text ticker'], ['cycle', 'Source cycle (one window, several sources in turn)']]],
   ['Sharing', [['roomshare', 'Wireless sharing (browser, AirPlay, Miracast) and laptop cable']]]];
 const SRC_GUIDED = ['operator', 'capture', 'file', 'roomshare'];
-const srcTypeOptions = () => SRC_TYPES.map(([g, xs]) => `<optgroup label="${g}">${xs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('');
+const SRC_ADDON = { operator: 'operatorPcs', roomshare: 'share' };
+const srcTypeOptions = () => SRC_TYPES.map(([g, xs]) => `<optgroup label="${g}">${xs.map(([k, l]) => `<option value="${k}">${l}${SRC_ADDON[k] && !addonOn(SRC_ADDON[k]) ? ' — 🔒 add-on' : ''}</option>`).join('')}</optgroup>`).join('');
 function srcGuide(t) {
   const lan = ((D.server.lan || [])[0] || location.origin + '/').replace(/\/$/, ''), list = (ty, none) => { const xs = D.sources.filter(x => ty.includes(x.type)); return xs.length ? `<p class="muted small" style="margin:0">Already here: ${xs.map(x => `<b>${esc(x.name)}</b>`).join(', ')}</p>` : `<p class="muted small" style="margin:0">${none}</p>`; };
   if (t === 'operator') return `<div class="guide"><p style="margin:0">An operator's PC sends its screen, or part of it, to the wall with the <b>Hipersign Operator</b> app. Its source appears here by itself, named after the PC, the first time it sends.</p>
@@ -1530,7 +1537,7 @@ function srcGuide(t) {
   if (t === 'file') return `<div class="guide"><p style="margin:0">Upload a video (MP4, MOV, MKV…), an image (JPG, PNG…) or a PDF. Each file becomes a source; a PDF pages through on the wall.</p><div class="row"><button type="button" class="btn pri" id="fUp">Choose a file…</button></div></div>`;
   return `<div class="guide"><p style="margin:0">Laptops, phones and tablets share with no source to add: the sharing screens (browser, AirPlay, Miracast and the laptop cable) are built in. Switch them on and set them up on the Meeting room page.</p><div class="row"><a class="btn pri" href="#room">Open Meeting room</a></div></div>`;
 }
-function srcFields(t, s = {}) { if (SRC_GUIDED.includes(t)) return srcGuide(t); const f = srcFields0(t, s); return t === 'stream' || t === 'hdmi' ? f + viscaField(s) : f; }
+function srcFields(t, s = {}) { if (SRC_GUIDED.includes(t)) return (SRC_ADDON[t] ? addonNote(SRC_ADDON[t]) : '') + srcGuide(t); const f = srcFields0(t, s); return t === 'stream' || t === 'hdmi' ? f + viscaField(s) : f; }
 function srcFields0(t, s = {}) {
   const v = k => esc(s[k] ?? '');
   if (t === 'hdmi') {
@@ -1803,7 +1810,7 @@ function renderDisplays(v) {
   <div id="dprev">${prev()}</div><div class="row"><button class="btn pri">Apply to wall</button><span class="muted">Windows scale with the wall.</span></div></form>
   <div class="panel card" id="outs"></div></div>
   ${can(2) ? '<div class="sec"><h2>EDID</h2><p class="muted" style="margin:-4px 0 10px">What each output tells the graphics card about its screen or LED processor, and what each capture input tells the laptop or player plugged into it.</p><div id="edidBox" class="panel card"><span class="muted">Loading…</span></div></div>' : ''}
-  ${can(2) ? `<div class="sec"><h2>Display nodes</h2><p class="muted" style="margin:-4px 0 10px">Displays anywhere on the network, each with a small Windows PC or Android box that plays its part of a wall. Install the Display Node app (<a href="/app/display-node-setup.exe">Windows</a> · <a href="/app/display-node.apk">Android box</a>), give it this controller's address, then approve it here and choose what it shows.</p>
+  ${can(2) ? `<div class="sec"><h2>Display nodes</h2><p class="muted" style="margin:-4px 0 10px">Displays anywhere on the network, each with a small Windows PC or Android box that plays its part of a wall. Install the Display Node app (<a href="/app/display-node-setup.exe">Windows</a> · <a href="/app/display-node.apk">Android box</a>), give it this controller's address, then approve it here and choose what it shows.</p>${addonNote('displayNodes')}
     <p class="muted" style="margin:-4px 0 10px">For a separate video wall made of display nodes, add a <b>network wall</b>: it is a wall of its own with its own layouts (choose it in the wall menu at the top), and any source can be put on it without changing the main wall. Then give each node one of its displays.</p>
     ${can(3) ? '<div class="row" style="margin:-2px 0 10px"><button class="btn" data-act="addnetwall">Add a network wall…</button></div>' : ''}<div id="nodeBox" class="panel card"><span class="muted">Loading…</span></div></div>` : ''}
   <div class="sec"><h2>Screen power</h2><p class="muted" style="margin:-4px 0 10px">Switch the physical screens over the network or RS232. Most professional displays and projectors support one of these.</p>
@@ -2715,7 +2722,7 @@ function licCard() {
   ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   ${LIC?.products ? licProducts(LIC.products) : ''}
-  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">With Video Wall</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${!any && x.used > x.allowed ? 'bad' : x.allowed ? 'ok' : 'off'}">${x.used} of ${any ? 'any number' : x.allowed}</span></div>`; }).join('')}</div></div>` : ''}
+  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}<div class="lprod"><b>Wireless share</b><span class="pill ${LIC.seats.share ? 'ok' : 'off'}">${LIC.seats.share ? 'On' : '🔒 Add-on'}</span></div></div></div>` : ''}
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
     <button type="button" class="btn" data-act="liclocal">No internet?</button>
@@ -2752,7 +2759,7 @@ function renderSystem(v) {
     <label class="f"><span>Computer windows (VNC, RDP, web pages): one person at a time, seconds after their last input (0 = off)</span><input type="number" id="crK" value="${D.control.kvmLockSec}" min="0" max="3600"></label></div>
     <label class="ck"><input type="checkbox" id="crC"${D.control.controlSystems ? ' checked' : ''}>Telnet, RS232 and the API key also wait while someone controls a wall</label>
     <div class="row"><button class="btn pri">Save</button></div>
-    <h3 style="margin-top:14px">Operator PCs</h3><p class="muted" style="margin:0">With the Hipersign Operator app, an operator pushes the mouse past an edge of their screens and carries on across the wall, to work in its computer windows. <a href="/app/operator.exe">Download the Operator app</a> (Windows) and sign in with the operator's own account.</p>
+    <h3 style="margin-top:14px">Operator PCs</h3>${addonNote('operatorPcs')}<p class="muted" style="margin:0">With the Hipersign Operator app, an operator pushes the mouse past an edge of their screens and carries on across the wall, to work in its computer windows. <a href="/app/operator.exe">Download the Operator app</a> (Windows) and sign in with the operator's own account.</p>
     <div id="opList" class="muted small">Loading…</div></form>` : ''}
   <div class="panel card"><h3>Backup and restore</h3><p class="muted" style="margin:0">Sources, layouts, schedules, the wall and settings in one file. Users are not included.</p><div class="row"><a class="btn" href="/api/backup">Download backup</a><label class="btn" for="imp">Restore from file</label><input type="file" id="imp" accept=".json,application/json" hidden></div></div>` : ''}</div>
   ${adm && s.alerts ? (() => { const a = s.alerts; return `<form class="panel card" id="alf" style="margin-top:16px"><h3>Alerts</h3><p class="muted" style="margin:0">Email or a webhook (Teams, Slack, your helpdesk) when something on the wall stops working, and again when it is back.</p>

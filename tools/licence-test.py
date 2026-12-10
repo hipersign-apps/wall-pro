@@ -51,10 +51,12 @@ s, _ = ls("POST", "/admin/api/login", {"password": A.ls_password}); ok(s == 200,
 p = prods()
 if p["videowall"]["state"] == "trial":
     ok(all(p[x]["state"] == "trial" for x in ("videowall", "rooms", "booking")) and p["signage"]["state"] == "soon", "no key: every product in the 30-day trial, Signage coming soon")
+    s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 0 and l["seats"]["displayNodes"]["allowed"] == 0, "the trial includes no operator PCs or display nodes (paid add-ons)", l["seats"])
 
 # ---- an old key (Controller edition, 5 door panels) maps to products ----
 s, r = add(key("--customer", "Old Co", "--edition", "controller", "--tier", "pro", "--displays", "8", "--doors", "5", "--ai", day(100))); ok(s == 200, "old key accepted", r)
-s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] > 100000 and l["seats"]["displayNodes"]["allowed"] > 100000, "old Pro key keeps any number of operator PCs and nodes")
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 0 and l["seats"]["displayNodes"]["allowed"] == 0, "old Pro key: operator PCs and nodes are now add-ons too", l["seats"])
+ok(l["seats"]["share"] is True, "old Controller key: wireless share comes with its Meeting Rooms", l["seats"])
 p = prods()
 ok(p["videowall"]["state"] == "licensed" and p["videowall"]["qty"] == 8, "old Controller key: Video Wall with 8 displays", p["videowall"])
 ok(p["rooms"]["state"] == "licensed", "old Controller key: Meeting Rooms")
@@ -69,19 +71,28 @@ ok(p["rooms"]["state"] == "off" and p["rooms"]["canTry"], "v2 key without Meetin
 ok(p["booking"]["state"] == "off", "v2 key without Room Booking: off")
 s, l = wp("GET", "/api/licence"); ok(l["tier"] == "standard" and not l["pro"], "the old tier field follows the Video Wall line (Standard turns Pro features off)")
 s, st = wp("GET", "/api/state"); ok([x for x in st["products"] if x["id"] == "rooms"][0]["state"] == "off", "the console's state lists the products")
+ok(st["addons"] == {"operatorPcs": 0, "displayNodes": 0, "share": False}, "Video Wall Standard alone: no add-ons, no wireless share", st.get("addons"))
 
 # ---- note 26: operator PCs and display nodes counted on the Video Wall line ----
 s, l = wp("GET", "/api/licence")
-ok(l["seats"]["operatorPcs"]["allowed"] == 1 and l["seats"]["displayNodes"]["allowed"] == 1, "Standard Video Wall: 1 operator PC and 1 display node", l["seats"])
+ok(l["seats"]["operatorPcs"]["allowed"] == 0 and l["seats"]["displayNodes"]["allowed"] == 0, "Standard Video Wall: no operator PC or display node included", l["seats"])
 import websocket
+w0 = None
+def hello(machine):
+    w = websocket.create_connection(A.base.replace("http", "ws") + "/ws/operator", header=["Authorization: Bearer " + tok], timeout=10); w.recv()
+    w.send(json.dumps({"t": "hello", "machine": machine, "version": "test"})); return w
 s, lg = req(opener(), A.base, "POST", "/api/login", {"username": "admin", "password": "admin"})
 tok = lg["token"]; wsu = A.base.replace("http", "ws") + "/ws/operator"
+w0 = hello("OPS-PC-0"); m = json.loads(w0.recv()); ok(m.get("t") == "denied" and "add-on" in m.get("text", ""), "without the add-on even the first operator PC is refused", m)
+try: w0.close()
+except Exception: pass
+s, r = add(key("--customer", "New Co", "--product", f"videowall:standard:16:{day(365)}:ops=1"))
 w1 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w1.recv()
 w1.send(json.dumps({"t": "hello", "machine": "OPS-PC-1", "version": "test"}))
 import time; time.sleep(0.5)
 w2 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w2.recv()
 w2.send(json.dumps({"t": "hello", "machine": "OPS-PC-2", "version": "test"}))
-m = json.loads(w2.recv()); ok(m.get("t") == "denied" and "1 operator PC" in m.get("text", ""), "a second operator PC is refused with Standard", m)
+m = json.loads(w2.recv()); ok(m.get("t") == "denied" and "1 operator PC" in m.get("text", ""), "a second operator PC is refused when the key allows 1", m)
 w3 = websocket.create_connection(wsu, header=["Authorization: Bearer " + tok], timeout=10); w3.recv()
 w3.send(json.dumps({"t": "hello", "machine": "OPS-PC-1", "version": "test"})); time.sleep(0.5)
 s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["used"] == 1, "the same PC connecting twice counts once", l["seats"])
@@ -89,14 +100,15 @@ for w in (w1, w2, w3):
     try: w.close()
     except Exception: pass
 s, r = add(key("--customer", "New Co", "--product", f"videowall:pro:16:{day(365)}")); p = prods()
-s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 2 and l["seats"]["displayNodes"]["allowed"] == 4, "Pro Video Wall: 2 operator PCs and 4 display nodes", l["seats"])
-s, r = add(key("--customer", "New Co", "--product", f"videowall:pro:16:{day(365)}:ops=6:nodes=0")); s, l = wp("GET", "/api/licence")
-ok(l["seats"]["operatorPcs"]["allowed"] == 6 and l["seats"]["displayNodes"]["allowed"] > 100000, "add-ons on the key: 6 operator PCs and any number of nodes", l["seats"])
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 0 and l["seats"]["displayNodes"]["allowed"] == 0 and not l["seats"]["share"], "Pro Video Wall: no add-ons included", l["seats"])
+s, r = add(key("--customer", "New Co", "--product", f"videowall:pro:16:{day(365)}:ops=6:nodes=-1:share")); s, l = wp("GET", "/api/licence")
+ok(l["seats"]["operatorPcs"]["allowed"] == 6 and l["seats"]["displayNodes"]["allowed"] > 100000 and l["seats"]["share"], "add-ons on the key: 6 operator PCs, any number of nodes, wireless share", l["seats"])
 s, r = add(key("--customer", "New Co", "--product", f"videowall:standard:16:{day(365)}"))
 
 # ---- a 90-day trial of Meeting Rooms, once per PC ----
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 200 and r["state"] == "trial" and 88 <= r["daysLeft"] <= 90, "Meeting Rooms 90-day trial started", r)
 p = prods(); ok(p["rooms"]["state"] == "trial" and p["videowall"]["state"] == "licensed", "the trial sits beside the licence key")
+s, l = wp("GET", "/api/licence"); ok(l["seats"]["share"] is True, "wireless share comes with the Meeting Rooms trial", l["seats"])
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 400, "a second trial of the same product is refused here", r)
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "trial", "the AI can be tried during the Meeting Rooms trial", l["ai"])
 s, t = ls("GET", "/admin/api/trials"); ok(any(x["product"] == "rooms" for x in t["trials"]), "the licence server recorded the trial")
@@ -109,7 +121,7 @@ s, rb = wp("GET", "/api/spaces"); ok(s == 200, "Room Booking page works during t
 
 # ---- an order with product lines, activated online ----
 s, o = ls("POST", "/admin/api/orders", {"customer": "Suite Co", "seats": 1, "products": [
-    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365), "ops": 5, "nodes": 10}, {"p": "booking", "tier": "pro", "qty": 12}]})
+    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365), "ops": 5, "nodes": 10, "share": True}, {"p": "booking", "tier": "pro", "qty": 12}]})
 ok(s == 200, "order with two product lines created", o)
 code = o["order"]["code"]
 s, r = ls("POST", "/admin/api/orders", {"customer": "Bad", "products": [{"p": "booking", "tier": "gold", "qty": 1}]}); ok(s == 400, "an unknown tier is refused")
@@ -120,6 +132,7 @@ ok(p["booking"]["state"] == "licensed" and p["booking"]["qty"] == 12, "online ke
 ok(p["rooms"]["state"] == "trial", "the Meeting Rooms trial is still running beside the new licence")
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "active", "AI add-on from the Video Wall line", l["ai"])
 ok(l["seats"]["operatorPcs"]["allowed"] == 5 and l["seats"]["displayNodes"]["allowed"] == 10, "online order: 5 operator PCs and 10 display nodes", l["seats"])
+ok(l["seats"]["share"] is True, "online order: wireless share add-on", l["seats"])
 
 # ---- the order changes: more panels and Meeting Rooms added; the controller gets it at check-in ----
 s, r = ls("PUT", "/admin/api/orders/" + o["order"]["id"], {"products": [

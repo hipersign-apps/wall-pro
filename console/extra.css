@@ -229,3 +229,8 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .bar span{font-size:10px;color:var(--muted);white-space:nowrap}
 .lprods{display:grid;gap:6px}.lprod{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px}.lprod .pill{justify-self:end}.lprod>span.muted,.lprod>button{grid-column:1/-1}.lprod>button{justify-self:start}
 .navtrial.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+
+/* 10 Dec 2026: paid add-ons (operator PCs, display nodes, wireless share) */
+.pill.addon{background:rgba(105,76,156,.14);color:#694c9c;font-weight:600}
+.addonlock{margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:rgba(105,76,156,.08);border:1px solid rgba(105,76,156,.25);font-size:13px}
+.pill.addon::before{display:none}

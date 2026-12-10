@@ -76,12 +76,13 @@ public class AirPlay : BackgroundService
                 var s = _store.Settings;
                 // A new sharing code (end of meeting): devices paired with the old code must enter the new one.
                 if (s.RoomCode != lastCode) { lastCode = s.RoomCode; TryDelete(RegisterFile); }
-                var want = s.RoomAirplay;
+                var licensed = Licence.Instance?.ShareOn() != false;
+                var want = s.RoomAirplay && licensed;
                 var (args, sig) = Command();
                 bool running; lock (_lock) running = _proc is { HasExited: false };
                 bool kick; lock (_lock) { kick = _kick; _kick = false; }
                 if (running && (!want || sig != _runningSig || kick)) { Stop(kick ? "stopped by the host" : "settings changed"); running = false; }
-                if (!want) { Set("off", "AirPlay is switched off for this room."); }
+                if (!want) { Set("off", licensed ? "AirPlay is switched off for this room." : Licence.ShareOffMessage); }
                 else if (!running)
                 {
                     if (_proc != null) { failures++; _proc = null; _room.AirPlayReset(); }

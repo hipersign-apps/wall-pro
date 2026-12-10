@@ -89,7 +89,7 @@ public class Operators
                     var (allowed, why) = Licence.Instance?.Seats("operator") ?? (int.MaxValue, "");
                     if (!others.Contains(mach, StringComparer.OrdinalIgnoreCase) && others.Count >= allowed)
                     {
-                        await Send(pc, new { t = "denied", text = $"{why} {others.Count} operator PC{(others.Count == 1 ? " is" : "s are")} connected now ({string.Join(", ", others)})." });
+                        await Send(pc, new { t = "denied", text = allowed == 0 ? why : $"{why} {others.Count} operator PC{(others.Count == 1 ? " is" : "s are")} connected now ({string.Join(", ", others)})." });
                         _store.Log(pc.Who!, "Control", $"Operator PC {mach} refused: the licence allows {allowed} operator PC{(allowed == 1 ? "" : "s")}", "Refused");
                         try { await pc.Ws!.CloseAsync(WebSocketCloseStatus.PolicyViolation, "licence", CancellationToken.None); } catch { }
                         return;

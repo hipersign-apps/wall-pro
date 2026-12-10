@@ -27,7 +27,9 @@ public class Licence
 
     public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false);
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
-    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null);
+    /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Video Wall line
+    /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Pro, and trials do not include them.</summary>
+    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -104,8 +106,9 @@ public class Licence
         {
             if (!ProductIds.Contains(e.Name) || e.Value.ValueKind != JsonValueKind.Object) continue;
             string? S(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null;
-            int? I(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(0, v.GetInt32()) : null;
-            d[e.Name] = new Line(S("tier") ?? "pro", I("qty") ?? 0, S("until"), S("ai"), I("ops"), I("nodes"));
+            int? I(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(-1, v.GetInt32()) : null;
+            bool B(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+            d[e.Name] = new Line(S("tier") ?? "pro", Math.Max(0, I("qty") ?? 0), S("until"), S("ai"), I("ops"), I("nodes"), B("share"));
         }
         return d;
     }
@@ -115,7 +118,7 @@ public class Licence
     {
         if (k.Prods != null) return k.Prods;
         var d = new Dictionary<string, Line>();
-        if (k.Edition != "room") d["videowall"] = new Line(k.Tier, k.Displays, k.Expires, k.Ai, k.Tier == "pro" ? 0 : null, k.Tier == "pro" ? 0 : null);   // old Pro keys keep any number of operator PCs and nodes
+        if (k.Edition != "room") d["videowall"] = new Line(k.Tier, k.Displays, k.Expires, k.Ai);   // 10 Dec 2026: old keys include no operator PCs or nodes either
         d["rooms"] = new Line(k.Tier, 1, k.Expires, k.Ai);
         if (k.Doors > 0) d["booking"] = new Line("pro", k.Doors, k.Expires, null);
         return d;
@@ -155,20 +158,23 @@ public class Licence
                 return new(id, "trial", $"Trial: {d} day{(d == 1 ? "" : "s")} left", l.Tier, l.Qty, l.Until, d, l.Ai);
         return null;
     }
-    /// <summary>10 Dec 2026 (note 26): how many operator PCs ("operator") or display nodes ("nodes") may be used at once.
-    /// On the Video Wall line: Standard includes 1 of each, Pro 2 operator PCs and 4 nodes; the key can carry more (0 = any).
-    /// During a trial any number.</summary>
+    /// <summary>10 Dec 2026: how many operator PCs ("operator") or display nodes ("nodes") may be used at once. They are
+    /// add-ons bought on the Video Wall line (a number, or -1 for any); Standard and Pro include none, nor do trials.</summary>
     public (int Allowed, string Message) Seats(string kind)
     {
-        var w = ProductState("videowall");
         var name = kind == "operator" ? "operator PC" : "display node";
-        if (w.State is "trial" or "unlicensed") return (int.MaxValue, $"Any number of {name}s during the trial.");
-        var key = MainKey(); var line = key != null && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
-        if (line == null) return (0, $"{char.ToUpper(name[0]) + name[1..]}s come with Video Wall. Ask Hipersign, or try Video Wall free for 90 days.");
-        var n = (kind == "operator" ? line.Ops : line.Nodes) ?? (line.Tier == "standard" ? 1 : kind == "operator" ? 2 : 4);
-        if (n == 0) return (int.MaxValue, $"Any number of {name}s.");
+        var line = VideoWallLine();
+        var n = line == null ? 0 : (kind == "operator" ? line.Ops : line.Nodes) ?? 0;
+        if (n < 0) return (int.MaxValue, $"Any number of {name}s.");
+        if (n == 0) return (0, $"{char.ToUpper(name[0]) + name[1..]}s are an add-on to Video Wall, not included in Standard, Pro or the trial. Ask Hipersign.");
         return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
     }
+    /// <summary>The bought Video Wall line (an ended one too: nothing stops when a licence ends).</summary>
+    Line? VideoWallLine() => MainKey() is { } key && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
+    /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
+    /// add-on to Video Wall.</summary>
+    public bool ShareOn() => ProductState("rooms").State is "licensed" or "trial" or "expired" or "unlicensed" || VideoWallLine()?.Share == true;
+    public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask Hipersign.";
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
     public List<SuiteProduct> Products(bool bookingOnly) =>
