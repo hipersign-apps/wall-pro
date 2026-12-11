@@ -171,9 +171,9 @@ public class Licence
         return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
     }
     /// <summary>The bought Video Wall line (an ended one too: nothing stops when a licence ends).</summary>
-    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only on a PC with no
-    /// licence key during its first 30-day trial.</summary>
-    bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && MainKey() == null && ProductState("videowall").State == "trial";
+    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only while Video Wall has
+    /// no current paid licence (the trial, or an ended key that marks the wall "Licence expired", as the smoke test uses).</summary>
+    bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && ProductState("videowall").State is "trial" or "expired";
     Line? VideoWallLine() => MainKey() is { } key && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
     /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
     /// add-on to Video Wall.</summary>
