@@ -163,6 +163,7 @@ public class Licence
     public (int Allowed, string Message) Seats(string kind)
     {
         var name = kind == "operator" ? "operator PC" : "display node";
+        if (TestAddons()) return (int.MaxValue, $"Any number of {name}s (build test).");
         var line = VideoWallLine();
         var n = line == null ? 0 : (kind == "operator" ? line.Ops : line.Nodes) ?? 0;
         if (n < 0) return (int.MaxValue, $"Any number of {name}s.");
@@ -170,10 +171,13 @@ public class Licence
         return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
     }
     /// <summary>The bought Video Wall line (an ended one too: nothing stops when a licence ends).</summary>
+    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only on a PC with no
+    /// licence key during its first 30-day trial.</summary>
+    bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && MainKey() == null && ProductState("videowall").State == "trial";
     Line? VideoWallLine() => MainKey() is { } key && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
     /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
     /// add-on to Video Wall.</summary>
-    public bool ShareOn() => ProductState("rooms").State is "licensed" or "trial" or "expired" or "unlicensed" || VideoWallLine()?.Share == true;
+    public bool ShareOn() => ProductState("rooms").State is "licensed" or "trial" or "expired" or "unlicensed" || VideoWallLine()?.Share == true || TestAddons();
     public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask Hipersign.";
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";

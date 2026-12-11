@@ -4,6 +4,7 @@
 # Only "engine connected" fails the build; everything else is reported for a person to read.
 $ErrorActionPreference = 'Stop'
 $env:WALLPRO_DATA = "$env:RUNNER_TEMP\wpdata"
+$env:WALLPRO_TEST_ADDONS = '1'   # operator PCs and display nodes are paid add-ons; open them for the test (trial only)
 $base = 'http://127.0.0.1:8080'
 
 # Optional: a local account with Remote Desktop, so the RDP helper has something to connect to.

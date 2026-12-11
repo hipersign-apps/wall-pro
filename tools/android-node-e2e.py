@@ -99,7 +99,7 @@ def serve(n):
 
 def main():
     subprocess.run(['rm', '-rf', DATA]); os.makedirs(DATA)
-    env = dict(os.environ, WALLPRO_DATA=DATA, ConsolePath=os.path.abspath('console'), WALLPRO_ENGINE_PORT=str(ENGINE_PORT))
+    env = dict(os.environ, WALLPRO_DATA=DATA, WALLPRO_TEST_ADDONS='1', ConsolePath=os.path.abspath('console'), WALLPRO_ENGINE_PORT=str(ENGINE_PORT))
     srv = subprocess.Popen([DOTNET, 'bin/Release/net8.0/WallPro.Server.dll', '--Urls', f'http://0.0.0.0:{PORT}'], cwd=os.path.abspath('server'),
                            env=env, stdout=open('e2e-node-server.log', 'w'), stderr=subprocess.STDOUT)
     threading.Thread(target=fake_engine, daemon=True).start()
