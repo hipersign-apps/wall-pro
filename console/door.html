@@ -54,6 +54,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .foot img{height:calc(26*var(--u));max-width:calc(140*var(--u));object-fit:contain}
 #net{display:inline-flex;align-items:center;gap:calc(6*var(--u));padding:calc(5*var(--u)) calc(11*var(--u));border-radius:calc(99*var(--u));background:#3b2a10;color:#fbbf24;font-weight:650}
 #mark{color:#fca5a5;font-weight:650}
+.lockmsg{padding:calc(var(--u)*12) calc(var(--u)*18);border-radius:calc(var(--u)*12);background:rgba(239,68,68,.16);color:#fecaca;font-size:calc(var(--u)*20);font-weight:600;text-align:center}
 /* sheets */
 .veil{position:fixed;inset:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:calc(20*var(--u))}
 .sheet{background:var(--p1);border:1px solid var(--line);border-radius:calc(24*var(--u));padding:calc(28*var(--u));width:min(calc(560*var(--u)),100%);display:grid;gap:calc(18*var(--u))}
@@ -150,7 +151,7 @@ const T = {
     freeAllDay: 'Free for the rest of the day', freeUntil: 'Free until {t}', until: 'Until {t}', next: 'Next: {n} at {t}', nextAt: 'Next meeting at {t}',
     checkBy: 'Check in by {t}, or the room is released', book: 'Book now', bookFor: 'Book this room', bookHow: 'How long do you need it?',
     confirm: 'Book', cancel: 'Cancel', checkIn: 'Check in', extend: '+{m} min', end: 'End now', endSure: 'Tap again to end', today: 'Today',
-    nothing: 'No more meetings today', offline: 'Offline', offlineSince: 'Offline since {t}', booked: 'Booked until {t}', ended: 'The room is free',
+    nothing: 'No more meetings today', lockedMsg: 'Booking here is paused: the licence has ended. Please contact your administrator.', offline: 'Offline', offlineSince: 'Offline since {t}', booked: 'Booked until {t}', ended: 'The room is free',
     extended: 'Extended', checkedIn: 'Checked in', people: '{n} people', hm: '{h} h {m} min', mins: '{m} min', hours: '{h} h',
     pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
     pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
@@ -161,7 +162,7 @@ const T = {
     freeAllDay: 'متاحة لبقية اليوم', freeUntil: 'متاحة حتى {t}', until: 'حتى {t}', next: 'التالي: {n} الساعة {t}', nextAt: 'الاجتماع التالي الساعة {t}',
     checkBy: 'سجّل الحضور قبل {t} وإلا تُلغى الحجزة', book: 'احجز الآن', bookFor: 'احجز هذه الغرفة', bookHow: 'كم من الوقت تحتاج؟',
     confirm: 'احجز', cancel: 'إلغاء', checkIn: 'تسجيل الحضور', extend: '+{m} دقيقة', end: 'إنهاء الآن', endSure: 'اضغط مرة أخرى للإنهاء', today: 'اليوم',
-    nothing: 'لا توجد اجتماعات أخرى اليوم', offline: 'غير متصل', offlineSince: 'غير متصل منذ {t}', booked: 'محجوزة حتى {t}', ended: 'الغرفة متاحة',
+    nothing: 'لا توجد اجتماعات أخرى اليوم', lockedMsg: 'الحجز متوقف هنا: انتهى الترخيص. يرجى التواصل مع المسؤول.', offline: 'غير متصل', offlineSince: 'غير متصل منذ {t}', booked: 'محجوزة حتى {t}', ended: 'الغرفة متاحة',
     extended: 'تم التمديد', checkedIn: 'تم تسجيل الحضور', people: '{n} أشخاص', hm: '{h} س {m} د', mins: '{m} دقيقة', hours: '{h} ساعة',
     pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
@@ -269,7 +270,8 @@ function render() {
     if (!b.now && b.canBook && (v.lengths || []).length) acts.push(`<button class="btn" data-a="book">${tr('book')}</button>`);
     if (b.now && b.writable) { acts.push(`<button class="btn ghost" data-a="extend">${tr('extend', { m: 15 })}</button>`); acts.push(`<button class="btn ghost" data-a="end">${tr('end')}</button>`); }
   }
-  $('#acts').innerHTML = acts.join('');
+  // 11 Dec 2026: licence ended: the schedule stays, the buttons go.
+  $('#acts').innerHTML = v.locked ? `<div class="lockmsg">${esc(tr('lockedMsg'))}</div>` : acts.join('');
   // agenda
   $('#todayH').textContent = tr('today');
   const list = ((b && b.today) || []).filter(m => new Date(m.end) > now - 3600000);

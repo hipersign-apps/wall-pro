@@ -78,6 +78,9 @@ public class Commands
         else if (w0 == "WALL" && t.Count > 1 && t[1].ToUpperInvariant() == "CLEAR") { w0 = "CLEAR"; t.RemoveAt(0); }
         else if (w0 == "ENGINE" && t.Count > 1 && t[1].ToUpperInvariant() == "RESTART") { w0 = "RESTART"; t.RemoveAt(0); }
         else if (w0 == "AUDIO" && t.Count > 1) { w0 = "AUDIO_" + t[1].ToUpperInvariant(); t.RemoveAt(0); }
+        // 11 Dec 2026: once Video Wall and Meeting Rooms have both ended, control systems can only ask, not change.
+        if (!t[0].EndsWith('?') && w0 is not ("LAYOUTS" or "SOURCES" or "HELP" or "STATUS" or "HEALTH") && _sp.GetService<Licence>() is { } lic && lic.Locked("videowall") && lic.Locked("rooms"))
+            return "ERROR " + Licence.LockedMessage("Video Wall");
         var args = t.Skip(1).ToList();
 
         switch (w0)
@@ -680,6 +683,8 @@ public class Scheduler : BackgroundService
             var m = MaintenanceNow(_store);
             if (m != _maintWas) { _store.Log(Actor.System, "Maintenance", m != null ? "Maintenance started: " + m + " (alerts and signal alarms are held)" : "Maintenance ended"); _maintWas = m; _store.Done("settings"); }
             try { await _sp.GetRequiredService<Recorder>().RunSchedules(now); } catch (Exception e) { _store.Log(Actor.System, "Schedule", "Scheduled recordings: " + e.Message, "Warning"); }
+            var frozen = _sp.GetService<Licence>() is { } lic && lic.Locked("videowall") && lic.Locked("rooms");   // 11 Dec 2026: the wall keeps its last layout
+            if (!frozen)
             foreach (var s in _store.Schedules.Where(s => s.On && s.Action != "record" && s.Time == hm && s.LastRun != stamp && DayMatches(s.Days, now.Date)).ToList())
             {
                 s.LastRun = stamp; _store.SaveSchedule(s);
@@ -711,7 +716,8 @@ public class Scheduler : BackgroundService
 public class TourRunner : BackgroundService
 {
     readonly Store _store;
-    public TourRunner(Store store) => _store = store;
+    readonly Licence? _lic;
+    public TourRunner(Store store, Licence lic) { _store = store; _lic = lic; }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -720,7 +726,7 @@ public class TourRunner : BackgroundService
         {
             var st = _store.Settings;
             if (!st.TourOn) next = DateTime.UtcNow;  // the first step happens as soon as the tour starts
-            else if (DateTime.UtcNow >= next)
+            else if (DateTime.UtcNow >= next && !(_lic is { } l && l.Locked("videowall") && l.Locked("rooms")))   // 11 Dec 2026: locked: the wall keeps its layout
             {
                 var ids = st.TourLayouts.Where(id => _store.Layouts.Any(l => l.Id == id)).ToList();
                 if (ids.Count < 2) { st.TourOn = false; _store.SaveSettings(st); _store.Log(Actor.System, "Layout", "Layout tour stopped: fewer than two layouts left", "Warning"); }

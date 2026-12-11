@@ -193,6 +193,18 @@ app.MapPost("/v1/trial", (HttpContext c, JsonElement b) =>
     return Results.Ok(new { key, until });
 });
 
+// 11 Dec 2026: "Request renewal" on a locked product's page. Shown in the admin page under Requests.
+app.MapPost("/v1/renewal", (HttpContext c, JsonElement b) =>
+{
+    if (Braked(c)) return Results.Json(new { error = "Too many tries. Wait a minute." }, statusCode: 429);
+    var machine = NormMachine(S(b, "machine")); var product = S(b, "product") ?? "";
+    if (!MachineOk(machine)) return Results.Json(new { error = "The Machine ID looks like ABCDE-FGHIJ-KLMNO-PQRST." }, statusCode: 400);
+    if (!ProductIds.Contains(product)) return Results.Json(new { error = "Unknown product." }, statusCode: 400);
+    string Cut(string? v, int n) => (v ?? "").Trim() is var t && t.Length > n ? t[..n] : (v ?? "").Trim();
+    var id = db.AddRenewal(machine, product, Cut(S(b, "customer"), 120), Cut(S(b, "keyId"), 60), Cut(S(b, "contact"), 200), Cut(S(b, "note"), 1000), Cut(S(b, "pc"), 80), Cut(S(b, "state"), 30));
+    return Results.Ok(new { ok = true, id });
+});
+
 // "Move to another PC": frees this PC's place on the code.
 app.MapPost("/v1/release", (JsonElement b) =>
 {
@@ -295,6 +307,8 @@ app.MapPut("/admin/api/orders/{id}", (HttpContext c, string id, JsonElement b) =
     db.SaveOrder(o); db.Log(o.Id, $"Order changed: {Describe(o)}, {o.Seats} PC(s){(o.Revoked ? ", WITHDRAWN" : "")}");
     return Results.Ok(new { order = o });
 });
+app.MapGet("/admin/api/renewals", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new { renewals = db.Renewals() }));
+app.MapPost("/admin/api/renewals/{id}/done", (HttpContext c, long id) => { if (!Admin(c)) return Results.Unauthorized(); db.RenewalDone(id); return Results.Ok(new { ok = true }); });
 app.MapGet("/admin/api/trials", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new { trials = db.Trials() }));
 // A trial key for a site without internet (or a longer trial Hipersign agrees to): made here, recorded like an online one.
 app.MapPost("/admin/api/trials", (HttpContext c, JsonElement b) =>
@@ -355,6 +369,7 @@ class Db
         try { Run("ALTER TABLE orders ADD COLUMN ai TEXT"); } catch (SqliteException) { }   // 1.6: AI add-on; already there after the first start
         try { Run("ALTER TABLE orders ADD COLUMN doors INT DEFAULT 0"); } catch (SqliteException) { }   // 1.9 RoomBook door panels
         try { Run("ALTER TABLE orders ADD COLUMN products TEXT"); } catch (SqliteException) { }        // 10 Dec 2026: licence key v2
+        Run("CREATE TABLE IF NOT EXISTS renewals(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, machine TEXT, product TEXT, customer TEXT, key_id TEXT, contact TEXT, note TEXT, pc TEXT, state TEXT, done TEXT);");
         Run("CREATE TABLE IF NOT EXISTS trials(machine TEXT, product TEXT, started TEXT, until TEXT, key TEXT, note TEXT, how TEXT, PRIMARY KEY(machine, product));");
     }
     SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
@@ -394,5 +409,16 @@ class Db
     public List<Trial> Trials() => Query("SELECT machine,product,started,until,key,note,how FROM trials ORDER BY started DESC LIMIT 500", r => new Trial(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), N(r, 5) ?? "", N(r, 6) ?? ""));
     public void AddTrial(Trial t) => Run("INSERT INTO trials(machine,product,started,until,key,note,how) VALUES($m,$p,$s,$u,$k,$n,$h) ON CONFLICT(machine,product) DO UPDATE SET started=$s,until=$u,key=$k,note=$n,how=$h",
         ("$m", t.Machine), ("$p", t.Product), ("$s", t.Started), ("$u", t.Until), ("$k", t.Key), ("$n", t.Note), ("$h", t.How));
+    public long AddRenewal(string machine, string product, string customer, string keyId, string contact, string note, string pc, string state)
+    {
+        return Query("INSERT INTO renewals(at,machine,product,customer,key_id,contact,note,pc,state) VALUES($a,$m,$p,$c,$k,$ct,$n,$pc,$s) RETURNING id", r => r.GetInt64(0), ("$a", DateTime.UtcNow.ToString("o")), ("$m", machine), ("$p", product),
+            ("$c", customer), ("$k", keyId), ("$ct", contact), ("$n", note), ("$pc", pc), ("$s", state)).FirstOrDefault();
+    }
+    public List<object> Renewals() => Query("SELECT id,at,machine,product,customer,key_id,contact,note,pc,state,done FROM renewals ORDER BY id DESC LIMIT 500", r => (object)new
+    {
+        id = r.GetInt64(0), at = r.GetString(1), machine = r.GetString(2), product = r.GetString(3), customer = N(r, 4) ?? "", keyId = N(r, 5) ?? "",
+        contact = N(r, 6) ?? "", note = N(r, 7) ?? "", pc = N(r, 8) ?? "", state = N(r, 9) ?? "", done = N(r, 10)
+    });
+    public void RenewalDone(long id) => Run("UPDATE renewals SET done=$d WHERE id=$i", ("$d", DateTime.UtcNow.ToString("o")), ("$i", id));
     public List<object> LogOf(string orderId) => Query("SELECT at,text FROM log WHERE order_id=$o ORDER BY id DESC LIMIT 100", r => (object)new { at = r.GetString(0), text = r.GetString(1) }, ("$o", orderId));
 }

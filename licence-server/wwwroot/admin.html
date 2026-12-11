@@ -34,7 +34,9 @@
       </div>
       <div class="row" style="margin-top:12px"><button id="nGo">Create order and activation code</button><span id="nMsg" class="muted"></span></div><div id="err"></div>
     </div>
-    <div class="tabs"><button class="on" data-tab="orders">Orders</button><button data-tab="trials">Trials</button></div>
+    <div class="tabs"><button class="on" data-tab="orders">Orders</button><button data-tab="trials">Trials</button><button data-tab="renewals">Requests <span id="rqN" class="pill" hidden></span></button></div>
+    <div class="card" id="rqCard" hidden><h2>Renewal and licence requests</h2><p class="muted" style="margin-top:-6px">Sent from a controller when a product's licence or trial has ended (the product's pages are locked until a new key arrives). Find the customer's order, renew or extend it, then mark the request done.</p>
+      <table><thead><tr><th>When</th><th>Customer / PC</th><th>Machine ID</th><th>Product</th><th>State</th><th>Contact</th><th>Note</th><th></th></tr></thead><tbody id="rql"></tbody></table></div>
     <div class="card" id="trialCard" hidden><h2>90-day trials</h2><p class="muted" style="margin-top:-6px">Started from a controller's product switcher (Try free for 90 days), once per PC and product. For a site without internet, make the trial key here and send it; it goes into System → Licence → Add licence key.</p>
       <div class="grid"><label>Machine ID<input id="tM" placeholder="ABCDE-FGHIJ-KLMNO-PQRST"></label><label>Product<select id="tP"><option value="videowall">Video Wall</option><option value="rooms">Meeting Rooms</option><option value="booking">Room Booking</option><option value="signage">Digital Signage</option></select></label><label>Days<input id="tD" type="number" min="1" max="365" value="90"></label><label>Note<input id="tN" placeholder="customer, reason"></label></div>
       <div class="row" style="margin-top:12px"><button id="tGo">Make a trial key</button><span id="tMsg" class="muted"></span></div><textarea id="tKey" readonly hidden style="margin-top:10px;height:80px;font:12px Consolas,monospace"></textarea>
@@ -111,9 +113,15 @@ $('#nGo').onclick = async () => {
   } catch (e) { $('#err').textContent = e.message; }
 };
 lineEditor($('#nLines'), []);
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); const t = b.dataset.tab === 'trials'; $('#trialCard').hidden = !t; $('#orderCard').hidden = t; if (t) trials(); });
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); const k = b.dataset.tab; $('#trialCard').hidden = k !== 'trials'; $('#orderCard').hidden = k !== 'orders'; $('#rqCard').hidden = k !== 'renewals'; if (k === 'trials') trials(); if (k === 'renewals') renewals(); });
+async function renewals() {
+  const t = (await api('GET', '/admin/api/renewals')).renewals, open = t.filter(x => !x.done).length;
+  $('#rqN').hidden = !open; $('#rqN').textContent = open;
+  $('#rql').innerHTML = t.map(x => `<tr${x.done ? ' style="opacity:.5"' : ''}><td>${d(x.at)}</td><td>${esc(x.customer || '—')}<div class="muted">${esc(x.pc)}</div></td><td class="code">${esc(x.machine)}</td><td>${esc(PRODS.find(p => p[0] === x.product)?.[1] || x.product)}</td><td>${esc(x.state)}</td><td>${esc(x.contact)}</td><td>${esc(x.note)}</td><td>${x.done ? 'done' : `<button data-done="${x.id}">Done</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No requests yet.</td></tr>';
+  $('#rql').querySelectorAll('[data-done]').forEach(b => b.onclick = async () => { await api('POST', `/admin/api/renewals/${b.dataset.done}/done`); renewals(); });
+}
 async function trials() { const t = (await api('GET', '/admin/api/trials')).trials; $('#tl').innerHTML = t.map(x => `<tr><td class="code">${esc(x.machine)}</td><td>${esc(PRODS.find(p => p[0] === x.product)?.[1] || x.product)}</td><td>${d(x.started)}</td><td>${d(x.until)}${new Date(x.until) < new Date(new Date().toDateString()) ? ' <span class="pill">ended</span>' : ''}</td><td>${x.how === 'admin' ? 'Made here' : 'Online'}</td><td>${esc(x.note)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No trials yet.</td></tr>'; }
 $('#tGo').onclick = async () => { $('#tMsg').textContent = ''; try { const r = await api('POST', '/admin/api/trials', { machine: $('#tM').value, product: $('#tP').value, days: +$('#tD').value || 90, note: $('#tN').value }); $('#tKey').hidden = false; $('#tKey').value = r.key; $('#tMsg').textContent = 'Trial until ' + d(r.until) + ': send this key to the customer.'; trials(); } catch (e) { $('#tMsg').textContent = e.message; } };
-api('GET', '/admin/api/orders').then(j => { ORD = j.orders; show(true); }).catch(() => show(false));
+api('GET', '/admin/api/orders').then(j => { ORD = j.orders; show(true); renewals().catch(() => {}); }).catch(() => show(false));
 </script>
 </body></html>

@@ -158,12 +158,18 @@ public class Licence
                 return new(id, "trial", $"Trial: {d} day{(d == 1 ? "" : "s")} left", l.Tier, l.Qty, l.Until, d, l.Ai);
         return null;
     }
+    /// <summary>11 Dec 2026: a product whose licence or trial has ended (or that was never bought) is locked at once, no
+    /// grace days: its pages show the lock screen and its API refuses changes. The wall keeps its last layout with the mark.</summary>
+    public bool Locked(string id) => ProductState(id).State is "expired" or "trial-ended" or "unlicensed" or "off";
+    public static string LockedMessage(string name) => $"The {name} licence has ended, so changes are locked. Renew it under System → Licence, or ask Hipersign.";
+
     /// <summary>10 Dec 2026: how many operator PCs ("operator") or display nodes ("nodes") may be used at once. They are
     /// add-ons bought on the Video Wall line (a number, or -1 for any); Standard and Pro include none, nor do trials.</summary>
     public (int Allowed, string Message) Seats(string kind)
     {
         var name = kind == "operator" ? "operator PC" : "display node";
         if (TestAddons()) return (int.MaxValue, $"Any number of {name}s (build test).");
+        if (Locked("videowall")) return (0, LockedMessage("Video Wall"));
         var line = VideoWallLine();
         var n = line == null ? 0 : (kind == "operator" ? line.Ops : line.Nodes) ?? 0;
         if (n < 0) return (int.MaxValue, $"Any number of {name}s.");
@@ -171,13 +177,12 @@ public class Licence
         return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
     }
     /// <summary>The bought Video Wall line (an ended one too: nothing stops when a licence ends).</summary>
-    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only while Video Wall has
-    /// no current paid licence (the trial, or an ended key that marks the wall "Licence expired", as the smoke test uses).</summary>
-    bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && ProductState("videowall").State is "trial" or "expired";
+    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only during a Video Wall trial.</summary>
+    bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && ProductState("videowall").State == "trial";
     Line? VideoWallLine() => MainKey() is { } key && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
     /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
     /// add-on to Video Wall.</summary>
-    public bool ShareOn() => ProductState("rooms").State is "licensed" or "trial" or "expired" or "unlicensed" || VideoWallLine()?.Share == true || TestAddons();
+    public bool ShareOn() => !Locked("rooms") || (VideoWallLine()?.Share == true && !Locked("videowall")) || TestAddons();
     public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask Hipersign.";
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
@@ -192,6 +197,19 @@ public class Licence
         if (err != null) return err;
         return Apply(Str(j, "key") ?? "");
     }
+
+    /// <summary>11 Dec 2026: "Request renewal" on a locked product's page; it appears under Requests in the licence server's admin page.</summary>
+    public async Task<string?> RequestRenewal(string product, string contact, string note)
+    {
+        if (!ProductIds.Contains(product)) return "Unknown product.";
+        var k = MainKey();
+        var (_, err) = await Call("/v1/renewal", new { machine = MachineId(), product, customer = k?.Customer, keyId = k?.Id, contact, note,
+            pc = Environment.MachineName, state = ProductState(product).State, version = Version });
+        return err;
+    }
+    /// <summary>Hipersign's own contact for renewals (WhatsApp number with country code, digits only, and email). A
+    /// white-label partner's brand file replaces them with the partner's own.</summary>
+    public const string HipersignWhatsApp = "", HipersignEmail = "";
 
     readonly Store _store;
     static string? _machine;

@@ -64,6 +64,9 @@ const SHARED = ['users', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
 const prodOn = id => ['licensed', 'trial', 'expired', 'trial-ended', 'unlicensed'].includes(prodState(id));
+// 11 Dec 2026: an ended product keeps its menu, but every page of it shows the lock screen (no grace days) and the server
+// refuses its changes; the wall keeps its last layout with the mark.
+const prodLocked = id => ['expired', 'trial-ended', 'unlicensed', 'off'].includes(prodState(id));
 const prodOf = p => p.includes(':') ? p.split(':')[0] : (PRODUCTS.find(x => x.nav.includes(p)) || PRODUCTS.find(x => x.nav.includes(p.split('/')[0])))?.id;
 function curProduct() {
   let p = U.product || (() => { try { return localStorage.getItem('wp.product'); } catch (e) { return null; } })();
@@ -303,7 +306,7 @@ const proOff = () => D.licence && D.licence.pro === false;
 const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).</div>` : '';
 function renderNav() {
   const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page;
-  const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
+  const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}${prodLocked(prodOf(id) || '') && !SHARED.includes(id) ? ' lk' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
   const shared = SHARED.map(item).join('');
   $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + P.nav.map(item).join('') +
     (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
@@ -392,6 +395,35 @@ function roomScreens() {
   return `<h3>Room screens <span class="muted small">${esc(l?.name || '')} · ${w.cols}×${w.rows} displays</span></h3><div class="rtmap rscreens" style="aspect-ratio:${W}/${H}">${live || boxes}</div>
     <div class="row"><a class="btn sm pri" href="#rooms:wall">Screen control</a><a class="btn sm" href="#rooms:layouts">Layouts</a><a class="btn sm" href="#rooms:displays">Displays</a></div>`;
 }
+// 11 Dec 2026: the lock screen of an ended product, with the ways back: activate, add a key, ask for a renewal (to
+// Hipersign's licence server, by WhatsApp or by email), a 90-day trial if that product's is still unused, no internet.
+let CONTACT = null;
+function renderLocked(v, id) {
+  const P = PRODUCTS.find(x => x.id === id), ps = (D.products || []).find(x => x.id === id) || {}, adm = can(3);
+  if (adm && !LIC) loadLicence().then(() => { if (prodOf(U.nav || '') === id && $('#lockMid')) $('#lockMid').textContent = LIC?.machine || ''; });
+  if (!CONTACT) api('GET', '/api/licence/contact').then(c => { CONTACT = c; if (prodOf(U.nav || '') === id && $('#lockCt')) $('#lockCt').innerHTML = lockContact(id); }).catch(() => { });
+  const why = ps.state === 'trial-ended' ? 'The free trial has ended' : ps.state === 'expired' ? 'The licence has ended' : ps.state === 'unlicensed' ? 'The trial has ended and there is no licence' : 'Not licensed on this controller';
+  v.innerHTML = `<div class="lockpg"><div class="panel card lockcard">
+    <div class="lockic">🔒</div><h1>Hipersign ${esc(P.name)} is locked</h1>
+    <p class="lockwhy"><b>${why}.</b> ${esc(ps.note || '')}</p>
+    <p class="muted" style="margin:0">${id === 'booking' ? 'The door panels keep showing the schedule, but nobody can book from them' : id === 'rooms' ? 'The room keeps its screens as they are, but its controls and panels are locked' : 'The wall keeps showing its last layout with the licence mark, but nothing can be changed'} until the licence is renewed. Users, logs and System stay open.</p>
+    ${adm ? `<p class="small" style="margin:4px 0 0">Machine ID <code class="k" id="lockMid">${esc(LIC?.machine || '')}</code></p>
+    <div class="lockacts">
+      <button class="btn pri" data-act="renewreq" data-id="${id}">${ps.state === 'expired' ? 'Request renewal' : 'Request a licence'}</button>
+      <button class="btn" data-act="licact">Activate online</button>
+      <button class="btn" data-act="addlic">Add licence key</button>
+      ${ps.canTry && ps.state !== 'trial-ended' && id !== 'signage' ? `<button class="btn" data-trial90="${id}">Try free for 90 days</button>` : ''}
+      <button class="btn" data-act="liclocal">No internet?</button>
+    </div><div id="lockCt">${lockContact(id)}</div>` : `<p class="lockwhy" style="margin-top:6px">Please contact your administrator to renew it.</p>`}
+  </div></div>`;
+}
+function lockContact(id) {
+  if (!CONTACT || !(CONTACT.whatsapp || CONTACT.email)) return '';
+  const P = PRODUCTS.find(x => x.id === id), txt = `Hello ${CONTACT.company}, please renew Hipersign ${P.name} for Machine ID ${LIC?.machine || ''}${LIC?.customer ? ' (' + LIC.customer + ')' : ''}.`;
+  return `<p class="muted small" style="margin:10px 0 0">Or contact ${esc(CONTACT.company)} directly:
+    ${CONTACT.whatsapp ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(CONTACT.whatsapp)}?text=${encodeURIComponent(txt)}">WhatsApp</a>` : ''}
+    ${CONTACT.email ? `<a class="btn sm" href="mailto:${esc(CONTACT.email)}?subject=${encodeURIComponent('Licence renewal: Hipersign ' + P.name)}&body=${encodeURIComponent(txt)}">Email</a>` : ''}</p>`;
+}
 function renderSignageSoon(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
   <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Digital Signage will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
@@ -401,6 +433,7 @@ function render() {
   if (stageRO) { stageRO.disconnect(); stageRO = null; }
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
+  const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
   ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
@@ -1393,6 +1426,11 @@ const ACT = {
     async () => { await api('POST', '/api/licence/release'); toast('Licence removed from this PC'); await loadLicence(); D = prep(await api('GET', '/api/state')); }, 'Remove from this PC'),
   licsrv: () => modal('Licence server', `<p class="muted" style="margin:0">Leave it as it is unless Hipersign or your partner gave you another address.</p><label class="f"><span>Address</span><input id="lsU" value="${esc(LIC?.server || '')}"></label>`,
     async () => { await api('PUT', '/api/licence/server', { url: $('#lsU').value }); toast('Saved'); await loadLicence(); }, 'Save'),
+  renewreq: (id) => { const P = PRODUCTS.find(x => x.id === id);
+    modal(`Request renewal: Hipersign ${P.name}`, `<p class="muted" style="margin:0">Sent to Hipersign with this controller's Machine ID${LIC?.customer ? ' and customer name (' + esc(LIC.customer) + ')' : ''}. Hipersign renews it; the new licence arrives here by itself (online activation) or as a key to add.</p>
+      <label class="f"><span>Your name and phone or email</span><input type="text" id="rqC" maxlength="200" required></label>
+      <label class="f"><span>Note (optional)</span><textarea id="rqN" maxlength="1000" rows="3" placeholder="e.g. renew for one year, add 2 operator PCs"></textarea></label>`,
+      async () => { if (!$('#rqC').value.trim()) throw new Error('Type how Hipersign can reach you.'); await api('POST', '/api/licence/renewal', { product: id, contact: $('#rqC').value, note: $('#rqN').value }); toast('Request sent to Hipersign'); }, 'Send request'); },
   addlic: () => modal('Add licence key', `<p class="muted" style="margin:0">Paste the key Hipersign sent for this PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>).</p><label class="f"><span>Licence key</span><textarea id="lkK" rows="5" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>`,
     async () => { await api('POST', '/api/licence', { key: $('#lkK').value }); toast('Licence added'); await loadLicence(); }, 'Add key'),
   hwcheck: async () => {

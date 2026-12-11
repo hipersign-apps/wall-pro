@@ -210,11 +210,6 @@ foreach ($x in $stM.engine.status.sources | Where-Object { $_.id -eq 'r-miracast
 Write-Host "=== 0.8: licence, rights per user"
 $lic = Invoke-RestMethod "$base/api/licence" -WebSession $s
 Write-Host ("licence: {0} | machine {1} | {2}" -f $lic.state, $lic.machine, $lic.message)
-# An expired key (harmless to keep here) makes the engine draw the "Licence expired" mark on every display.
-$lic2 = Invoke-RestMethod -Method Post "$base/api/licence" -ContentType 'application/json' -WebSession $s -Body (@{ key = 'HWP1.eyJpZCI6IkwtMEJGMzQ5OEIwOSIsImN1c3RvbWVyIjoiU21va2UgdGVzdCAoZXhwaXJlZCkiLCJlZGl0aW9uIjoiY29udHJvbGxlciIsImRpc3BsYXlzIjowLCJleHBpcmVzIjoiMjAyNi0wMS0wMSIsIm1hY2hpbmUiOiIqIiwiaXNzdWVkIjoiMjAyNi0xMS0yNiJ9.qPbwJ5S3XlvAjPf1rtfgygKM3VI-addnciV8gllaaOMK3CBmuh3Kc-IRSvPvxWNe2KjpXi2ofVrktNrCcwmK1A' } | ConvertTo-Json)
-Write-Host ("after expired key: {0} | {1}" -f $lic2.state, $lic2.watermark)
-Start-Sleep -Seconds 3
-Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-9-licence-mark.jpg
 $op = Invoke-RestMethod -Method Post "$base/api/users" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Smoke operator'; username = 'smokeop'; password = 'smokeop123'; role = 'Operator'; sources = @('p-id'); layouts = @('L-ident') } | ConvertTo-Json)
 $so = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 Invoke-RestMethod -Method Post "$base/api/login" -ContentType 'application/json' -Body '{"username":"smokeop","password":"smokeop123"}' -WebSession $so | Out-Null
@@ -829,12 +824,25 @@ try {
 } catch { Write-Host "::error::display node test: $_"; $nodeFail = "$_" }
 Get-Process HipersignDisplayNode -ErrorAction SilentlyContinue | Stop-Process -Force
 
+Write-Host "=== 0.8 / 11 Dec 2026: an expired key: the licence mark, and the product locked"
+# Last, because an ended licence locks the product: its changes are refused from here on.
+# An expired key (harmless to keep here) makes the engine draw the "Licence expired" mark on every display.
+$lic2 = Invoke-RestMethod -Method Post "$base/api/licence" -ContentType 'application/json' -WebSession $s -Body (@{ key = 'HWP1.eyJpZCI6IkwtMEJGMzQ5OEIwOSIsImN1c3RvbWVyIjoiU21va2UgdGVzdCAoZXhwaXJlZCkiLCJlZGl0aW9uIjoiY29udHJvbGxlciIsImRpc3BsYXlzIjowLCJleHBpcmVzIjoiMjAyNi0wMS0wMSIsIm1hY2hpbmUiOiIqIiwiaXNzdWVkIjoiMjAyNi0xMS0yNiJ9.qPbwJ5S3XlvAjPf1rtfgygKM3VI-addnciV8gllaaOMK3CBmuh3Kc-IRSvPvxWNe2KjpXi2ofVrktNrCcwmK1A' } | ConvertTo-Json)
+Write-Host ("after expired key: {0} | {1}" -f $lic2.state, $lic2.watermark)
+Start-Sleep -Seconds 3
+Invoke-WebRequest "$base/api/engine/snapshot?w=1280" -WebSession $s -OutFile wall-snapshot-9-licence-mark.jpg
+$lockOk = $false
+try { Invoke-RestMethod -Method Post "$base/api/route" -ContentType 'application/json' -WebSession $s -Body '{}' | Out-Null }
+catch { $lockOk = $_.Exception.Response.StatusCode.value__ -eq 403 -and "$($_.ErrorDetails.Message)" -match 'locked' }
+Write-Host ("after expired key, a routing change: {0}" -f $(if ($lockOk) { "refused (locked), as it should" } else { "NOT refused" }))
+
 Write-Host "=== engine.log"
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Out-String | Write-Host
 Stop-Process -Name WallPro.Server, WallEngine, WallRdp, uxplay -Force -ErrorAction SilentlyContinue
 if ($rdpOk) { net user $rdpUser /delete | Out-Null }
 if ($opFail) { throw "Operator node: $opFail" }
 if ($nodeFail) { throw "Display nodes: $nodeFail" }
+if (-not $lockOk) { throw "An expired licence did not lock the product (a routing change was not refused)." }
 if (-not $fsOk) { throw "A page's own full screen did not fill the page (see 'full screen' above)." }
 # Checked on the state read at the start (later sections reuse other variables).
 if (-not $st.engine.connected) { throw "The wall engine did not connect to the control server." }

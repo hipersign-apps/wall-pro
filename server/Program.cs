@@ -276,6 +276,36 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+// 11 Dec 2026: an ended product is locked at once. Its changes are refused here (console, API, apps alike); reading stays
+// open so the wall keeps its last layout and the door panels their schedule. The wall pages serve Video Wall and Meeting
+// Rooms alike, so they lock only when both have ended. Users, logs, system, licence and updates always stay open.
+string? LockedProduct(string path, string method)
+{
+    bool write = method is not ("GET" or "HEAD" or "OPTIONS");
+    bool L(string id) => licence.Locked(id);
+    bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
+    if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls")) return L("videowall") ? "Video Wall" : null;
+    if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
+            "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
+        return L("videowall") && L("rooms") ? "Video Wall" : null;
+    if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meeting Rooms" : null;
+    if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Room Booking" : null;
+    if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meeting Rooms and Room Booking" : null;
+    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") ? "Hipersign" : null;
+    return null;
+}
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path.Value ?? "";
+    if (p.StartsWith("/api/") && LockedProduct(p, ctx.Request.Method) is { } prod)
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = Licence.LockedMessage(prod), locked = prod });
+        return;
+    }
+    await next();
+});
 // How long the server itself took for an API call (diagnostics: tells a slow server from a slow network or client).
 app.Use(async (ctx, next) =>
 {
@@ -576,6 +606,23 @@ app.MapPost("/api/licence/trial", async (HttpContext c, JsonElement b) =>
     store.Log(a, "System", $"Started the 90-day trial of {product}");
     lastMark = licence.Current().Watermark; link.SendScene(); store.Touch("all");
     return Results.Ok(licence.ProductState(product));
+});
+// 11 Dec 2026: a locked product's "Request renewal": to the licence server, and the WhatsApp/email contact for the console's links.
+app.MapPost("/api/licence/renewal", async (HttpContext c, JsonElement b, Brand brand) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var product = Str(b, "product") ?? "";
+    var err = await licence.RequestRenewal(product, Str(b, "contact") ?? "", Str(b, "note") ?? "");
+    if (err != null) return Bad(err);
+    store.Log(a, "System", $"Asked Hipersign to renew {product}");
+    return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/licence/contact", (HttpContext c, Brand brand) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var b = brand.Active;
+    return Results.Ok(b != null ? new { company = b.Company, whatsapp = new string((b.SupportPhone ?? "").Where(char.IsDigit).ToArray()), email = b.SupportEmail ?? "" }
+                                : new { company = "Hipersign", whatsapp = Licence.HipersignWhatsApp, email = Licence.HipersignEmail });
 });
 // 1.4 online activation: with the code Hipersign sent; the key comes back from the licence server.
 app.MapPost("/api/licence/activate", async (HttpContext c, JsonElement b) =>
@@ -1546,6 +1593,7 @@ app.MapPost("/api/screens/refresh", async (HttpContext c) =>
 // ---------- meeting room ----------
 object RoomView(bool full, bool edit = false) => new
 {
+    locked = licence.Locked("rooms"),   // 11 Dec 2026: the touch panel shows "Licence ended" instead of its controls
     signage = full ? (object)SignageAdmin() : app.Services.GetRequiredService<Signage>().View(store.Settings.RoomToken),
     booking = app.Services.GetRequiredService<Booking>().View(full),
     ink = app.Services.GetRequiredService<Ink>().Summary(), touchInk = full ? store.Settings.RoomTouchInk : (bool?)null,
@@ -2361,6 +2409,9 @@ app.MapPut("/api/booking/signage", (HttpContext c, JsonElement b) =>
     store.Touch("spaces");
     return Results.Ok(new { items = store.Settings.DoorSignItems });
 });
+// 11 Dec 2026: a door panel of another room belongs to Room Booking, the room's own door panel to Meeting Rooms. Once that
+// licence ends, the panel keeps showing the schedule but cannot book.
+string? DoorLocked(Panel p, Licence lic) => string.IsNullOrEmpty(p.Space) ? (lic.Locked("rooms") && lic.Locked("booking") ? "Meeting Rooms" : null) : (lic.Locked("booking") ? "Room Booking" : null);
 object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
 {
     var sp = string.IsNullOrEmpty(p.Space) ? null : store.Spaces.FirstOrDefault(x => x.Id == p.Space);
@@ -2384,7 +2435,7 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
         state = Spaces.State(bk), booking = bk.View(false),
         lengths = store.Settings.BookLengths.Where(m => m <= free).ToList(),
         brand = new { product = b?.Product ?? "Hipersign RoomBook", accent = store.Settings.BookColor is { Length: > 0 } bc ? bc : b?.Accent, logo = b != null && brand.Logo != null },
-        lang = store.Settings.Lang, licensed, mark,
+        lang = store.Settings.Lang, licensed, mark, locked = DoorLocked(p, lic) != null,
         serverTime = now.ToString("o"), tzMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes,
         app = RoomBookApp()
     };
@@ -2408,6 +2459,7 @@ async Task<IResult> Door(HttpContext c, Spaces spaces, Licence lic, Brand brand,
 {
     var (p, bk) = DoorOf(c, spaces); if (p == null) return Results.Unauthorized();
     if (bk == null) return Bad("This door panel's room was removed.");
+    if (DoorLocked(p, lic) is { } lp) return Results.Json(new { error = "Booking from this panel is locked: the licence has ended. Please contact your administrator.", locked = lp }, statusCode: 403);
     try { await f(bk, Who(c)!); return Results.Ok(DoorState(p, bk, lic, brand)); }
     catch (CalendarException e) { return Bad(e.Message); }
     catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return Bad("The calendar service cannot be reached: " + e.Message); }

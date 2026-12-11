@@ -151,6 +151,18 @@ s, r = wp("POST", "/api/licence/checkin"); ok("withdrew" in r["changed"], "check
 s, r = add(key("--customer", "Late Co", "--product", f"videowall:pro:4:{day(-3)}", "--product", f"booking:pro:2:{day(200)}")); ok(s == 200, "key with an ended Video Wall line")
 s, l = wp("GET", "/api/licence"); ok(l["state"] == "expired" and l["watermark"], "an ended Video Wall line: the wall shows Licence expired", l["state"])
 p = prods(); ok(p["videowall"]["state"] == "expired" and p["booking"]["state"] == "licensed", "the other products keep their own dates")
+# 11 Dec 2026: an ended product is locked at once (its changes refused), the others keep working.
+s, r = wp("POST", "/api/route", {}); ok(s == 403 and r.get("locked") == "Video Wall", "ended Video Wall: routing changes are refused (locked)", (s, r))
+s, r = wp("POST", "/api/operators/x/kick", {}); ok(s == 403 and r.get("locked"), "ended Video Wall: operator PC changes are refused", (s, r))
+s, r = wp("GET", "/api/state"); ok(s == 200 and "layouts" in r, "ended Video Wall: reading still works")
+s, r = wp("PUT", "/api/booking/signage", {"items": []}); ok(s == 200, "Room Booking, still licensed, keeps working", (s, r))
+s, l = wp("GET", "/api/licence")
+ok(l["seats"]["operatorPcs"]["allowed"] == 0, "ended Video Wall: no operator PCs", l["seats"])
+s, r = wp("POST", "/api/licence/renewal", {"product": "videowall", "contact": "Test person, +91 90000 00000", "note": "renew one year"}); ok(s == 200, "renewal request sent", (s, r))
+s, rq = ls("GET", "/admin/api/renewals"); last = rq["renewals"][0]
+ok(last["product"] == "videowall" and last["machine"] == l["machine"] and last["customer"] == "Late Co" and last["state"] == "expired" and not last["done"], "the request is on the admin page with the customer and Machine ID", last)
+s, r = ls("POST", f"/admin/api/renewals/{last['id']}/done"); s, rq = ls("GET", "/admin/api/renewals"); ok(rq["renewals"][0]["done"], "request marked done")
+s, c = wp("GET", "/api/licence/contact"); ok(s == 200 and c["company"] == "Hipersign", "renewal contact for the WhatsApp/email links", c)
 
 # ---- an offline trial key (made by Hipersign) ----
 s, l = wp("GET", "/api/licence")
@@ -158,5 +170,6 @@ s, t = ls("POST", "/admin/api/trials", {"machine": l["machine"], "product": "vid
 s, r = add(t["key"]); ok(s == 200, "offline trial key added")
 p = prods(); ok(p["videowall"]["state"] == "trial", "the ended Video Wall falls back to its trial", p["videowall"])
 s, l = wp("GET", "/api/licence"); ok(l["state"] != "expired", "no Licence expired mark during the trial", l["state"])
+s, r = wp("POST", "/api/route", {}); ok(not (s == 403 and isinstance(r, dict) and r.get("locked")), "during the trial Video Wall is unlocked again", (s, r))
 
 print(f"All licence checks passed ({n})")
