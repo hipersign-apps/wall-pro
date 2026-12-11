@@ -417,12 +417,19 @@ function renderLocked(v, id) {
     </div><div id="lockCt">${lockContact(id)}</div>` : `<p class="lockwhy" style="margin-top:6px">Please contact your administrator to renew it.</p>`}
   </div></div>`;
 }
+// 11 Dec 2026: renewals go to the partner who supplied the products (on the licence key, or the white-label brand),
+// never to Hipersign's own contact.
+function reqText(id, contact = '', note = '') {
+  const P = PRODUCTS.find(x => x.id === id), ps = (D.products || []).find(x => x.id === id) || {};
+  return [`Licence renewal request: Hipersign ${P.name}`, `Customer: ${LIC?.customer || ''}`, `Machine ID: ${LIC?.machine || ''}`, `Licence key ID: ${LIC?.keyId || LIC?.id || ''}`,
+    `State: ${ps.state || ''}${ps.note ? ' (' + ps.note + ')' : ''}`, `Server: ${D.server?.name || location.host}`, contact && `Contact: ${contact}`, note && `Note: ${note}`].filter(Boolean).join('\n');
+}
 function lockContact(id) {
   if (!CONTACT || !(CONTACT.whatsapp || CONTACT.email)) return '';
-  const P = PRODUCTS.find(x => x.id === id), txt = `Hello ${CONTACT.company}, please renew Hipersign ${P.name} for Machine ID ${LIC?.machine || ''}${LIC?.customer ? ' (' + LIC.customer + ')' : ''}.`;
-  return `<p class="muted small" style="margin:10px 0 0">Or contact ${esc(CONTACT.company)} directly:
-    ${CONTACT.whatsapp ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(CONTACT.whatsapp)}?text=${encodeURIComponent(txt)}">WhatsApp</a>` : ''}
-    ${CONTACT.email ? `<a class="btn sm" href="mailto:${esc(CONTACT.email)}?subject=${encodeURIComponent('Licence renewal: Hipersign ' + P.name)}&body=${encodeURIComponent(txt)}">Email</a>` : ''}</p>`;
+  const P = PRODUCTS.find(x => x.id === id), txt = reqText(id);
+  return `<p class="muted small" style="margin:12px 0 4px">Supplied by <b>${esc(CONTACT.company)}</b>${CONTACT.phone ? ' · ' + esc(CONTACT.phone) : ''}${CONTACT.email ? ' · ' + esc(CONTACT.email) : ''}</p>
+    <div class="row" style="justify-content:center">${CONTACT.whatsapp ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(CONTACT.whatsapp)}?text=${encodeURIComponent(txt)}">WhatsApp</a>` : ''}
+    ${CONTACT.email ? `<a class="btn sm" href="mailto:${esc(CONTACT.email)}?subject=${encodeURIComponent('Licence renewal: Hipersign ' + P.name)}&body=${encodeURIComponent(txt)}">Email</a>` : ''}</div>`;
 }
 function renderSignageSoon(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
@@ -1426,11 +1433,23 @@ const ACT = {
     async () => { await api('POST', '/api/licence/release'); toast('Licence removed from this PC'); await loadLicence(); D = prep(await api('GET', '/api/state')); }, 'Remove from this PC'),
   licsrv: () => modal('Licence server', `<p class="muted" style="margin:0">Leave it as it is unless Hipersign or your partner gave you another address.</p><label class="f"><span>Address</span><input id="lsU" value="${esc(LIC?.server || '')}"></label>`,
     async () => { await api('PUT', '/api/licence/server', { url: $('#lsU').value }); toast('Saved'); await loadLicence(); }, 'Save'),
+  // Request renewal: sent through the licence server when it can be reached, and always shown as text to copy and send
+  // by hand (WhatsApp, email, letter) to the supplier: the manual way works without any licence server.
   renewreq: (id) => { const P = PRODUCTS.find(x => x.id === id);
-    modal(`Request renewal: Hipersign ${P.name}`, `<p class="muted" style="margin:0">Sent to Hipersign with this controller's Machine ID${LIC?.customer ? ' and customer name (' + esc(LIC.customer) + ')' : ''}. Hipersign renews it; the new licence arrives here by itself (online activation) or as a key to add.</p>
+    modal(`Request renewal: Hipersign ${P.name}`, `<p class="muted" style="margin:0">Your supplier${CONTACT?.company ? ' (' + esc(CONTACT.company) + ')' : ''} renews it; the new licence then arrives here by itself (online activation) or as a key to add.</p>
       <label class="f"><span>Your name and phone or email</span><input type="text" id="rqC" maxlength="200" required></label>
-      <label class="f"><span>Note (optional)</span><textarea id="rqN" maxlength="1000" rows="3" placeholder="e.g. renew for one year, add 2 operator PCs"></textarea></label>`,
-      async () => { if (!$('#rqC').value.trim()) throw new Error('Type how Hipersign can reach you.'); await api('POST', '/api/licence/renewal', { product: id, contact: $('#rqC').value, note: $('#rqN').value }); toast('Request sent to Hipersign'); }, 'Send request'); },
+      <label class="f"><span>Note (optional)</span><textarea id="rqN" maxlength="1000" rows="2" placeholder="e.g. renew for one year, add 2 operator PCs"></textarea></label>
+      <label class="f"><span>Request (to copy and send by hand if needed)</span><textarea id="rqT" rows="7" readonly style="font:12px Consolas,monospace">${esc(reqText(id))}</textarea></label>
+      <div class="row"><button type="button" class="btn sm" id="rqCopy">Copy request</button><span class="muted small" id="rqMsg"></span></div>`,
+      async () => {
+        if (!$('#rqC').value.trim()) throw new Error('Type how your supplier can reach you.');
+        try { await api('POST', '/api/licence/renewal', { product: id, contact: $('#rqC').value, note: $('#rqN').value }); toast('Request sent to your supplier'); }
+        catch (e) { $('#rqMsg').textContent = ''; throw new Error('The licence server could not be reached (' + e.message + '). Copy the request and send it to your supplier by WhatsApp or email.'); }
+      }, 'Send request');
+    const upd = () => $('#rqT').value = reqText(id, $('#rqC').value, $('#rqN').value);
+    $('#rqC').oninput = upd; $('#rqN').oninput = upd;
+    $('#rqCopy').onclick = async () => { upd(); try { await navigator.clipboard.writeText($('#rqT').value); $('#rqMsg').textContent = 'Copied'; } catch (e) { $('#rqT').select(); document.execCommand('copy'); $('#rqMsg').textContent = 'Copied'; } };
+  },
   addlic: () => modal('Add licence key', `<p class="muted" style="margin:0">Paste the key Hipersign sent for this PC (Machine ID <code class="k">${esc(LIC?.machine || '')}</code>).</p><label class="f"><span>Licence key</span><textarea id="lkK" rows="5" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea></label>`,
     async () => { await api('POST', '/api/licence', { key: $('#lkK').value }); toast('Licence added'); await loadLicence(); }, 'Add key'),
   hwcheck: async () => {

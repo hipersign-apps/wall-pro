@@ -121,7 +121,7 @@ s, rb = wp("GET", "/api/spaces"); ok(s == 200, "Room Booking page works during t
 
 # ---- an order with product lines, activated online ----
 s, o = ls("POST", "/admin/api/orders", {"customer": "Suite Co", "seats": 1, "products": [
-    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365), "ops": 5, "nodes": 10, "share": True}, {"p": "booking", "tier": "pro", "qty": 12}]})
+    {"p": "videowall", "tier": "pro", "qty": 24, "until": day(365), "ai": day(365), "ops": 5, "nodes": 10, "share": True}, {"p": "booking", "tier": "pro", "qty": 12}], "partner": {"name": "Gulf AV", "phone": "+971 50 123 4567", "email": ""}})
 ok(s == 200, "order with two product lines created", o)
 code = o["order"]["code"]
 s, r = ls("POST", "/admin/api/orders", {"customer": "Bad", "products": [{"p": "booking", "tier": "gold", "qty": 1}]}); ok(s == 400, "an unknown tier is refused")
@@ -133,6 +133,7 @@ ok(p["rooms"]["state"] == "trial", "the Meeting Rooms trial is still running bes
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "active", "AI add-on from the Video Wall line", l["ai"])
 ok(l["seats"]["operatorPcs"]["allowed"] == 5 and l["seats"]["displayNodes"]["allowed"] == 10, "online order: 5 operator PCs and 10 display nodes", l["seats"])
 ok(l["seats"]["share"] is True, "online order: wireless share add-on", l["seats"])
+s, c = wp("GET", "/api/licence/contact"); ok(c["company"] == "Gulf AV" and c["whatsapp"] == "971501234567", "online order: the partner set on the order is the renewal contact", c)
 
 # ---- the order changes: more panels and Meeting Rooms added; the controller gets it at check-in ----
 s, r = ls("PUT", "/admin/api/orders/" + o["order"]["id"], {"products": [
@@ -162,7 +163,10 @@ s, r = wp("POST", "/api/licence/renewal", {"product": "videowall", "contact": "T
 s, rq = ls("GET", "/admin/api/renewals"); last = rq["renewals"][0]
 ok(last["product"] == "videowall" and last["machine"] == l["machine"] and last["customer"] == "Late Co" and last["state"] == "expired" and not last["done"], "the request is on the admin page with the customer and Machine ID", last)
 s, r = ls("POST", f"/admin/api/renewals/{last['id']}/done"); s, rq = ls("GET", "/admin/api/renewals"); ok(rq["renewals"][0]["done"], "request marked done")
-s, c = wp("GET", "/api/licence/contact"); ok(s == 200 and c["company"] == "Hipersign", "renewal contact for the WhatsApp/email links", c)
+s, c = wp("GET", "/api/licence/contact"); ok(s == 200 and not c["whatsapp"] and not c["email"], "no supplier on the key: no contact links (never Hipersign's own)", c)
+s, r = add(key("--customer", "Late Co", "--partner", "Kerala AV Partners|+91 98470 12345|sales@keralaav.example", "--product", f"videowall:pro:4:{day(-3)}", "--product", f"booking:pro:2:{day(200)}"))
+s, c = wp("GET", "/api/licence/contact"); ok(c == {"company": "Kerala AV Partners", "phone": "+91 98470 12345", "whatsapp": "919847012345", "email": "sales@keralaav.example"}, "the supplying partner on the key is the renewal contact", c)
+s, l = wp("GET", "/api/licence"); ok((l.get("supplier") or {}).get("name") == "Kerala AV Partners", "System > Licence shows the supplier", l.get("supplier"))
 
 # ---- an offline trial key (made by Hipersign) ----
 s, l = wp("GET", "/api/licence")

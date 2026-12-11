@@ -592,7 +592,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(),
         products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
-        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn() },
+        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn() }, supplier = licence.Supplier(),
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
 // 10 Dec 2026: "Try free for 90 days" for one product: the licence server gives a trial key for this PC (once per product).
@@ -620,9 +620,13 @@ app.MapPost("/api/licence/renewal", async (HttpContext c, JsonElement b, Brand b
 app.MapGet("/api/licence/contact", (HttpContext c, Brand brand) =>
 {
     if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
-    var b = brand.Active;
-    return Results.Ok(b != null ? new { company = b.Company, whatsapp = new string((b.SupportPhone ?? "").Where(char.IsDigit).ToArray()), email = b.SupportEmail ?? "" }
-                                : new { company = "Hipersign", whatsapp = Licence.HipersignWhatsApp, email = Licence.HipersignEmail });
+    // 11 Dec 2026: the partner who supplied the products (on the licence key), else a white-label brand's support
+    // contact; never Hipersign's own. Nothing known: only the request (to the licence server, or copied by hand).
+    var p = licence.Supplier(); var b = brand.Active;
+    string Digits(string? x) => new((x ?? "").Where(char.IsDigit).ToArray());
+    if (p != null && (p.Phone.Length > 0 || p.Email.Length > 0)) return Results.Ok(new { company = p.Name.Length > 0 ? p.Name : "your supplier", phone = p.Phone, whatsapp = Digits(p.Phone), email = p.Email });
+    if (b != null) return Results.Ok(new { company = b.Company, phone = b.SupportPhone ?? "", whatsapp = Digits(b.SupportPhone), email = b.SupportEmail ?? "" });
+    return Results.Ok(new { company = "", phone = "", whatsapp = "", email = "" });
 });
 // 1.4 online activation: with the code Hipersign sent; the key comes back from the licence server.
 app.MapPost("/api/licence/activate", async (HttpContext c, JsonElement b) =>

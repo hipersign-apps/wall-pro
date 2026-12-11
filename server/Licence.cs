@@ -25,7 +25,9 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false, Partner? Supplier = null);
+    /// <summary>11 Dec 2026: the partner who supplied the products to this customer, offered for renewals (never Hipersign's own contact).</summary>
+    public record Partner(string Name, string Phone, string Email);
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
     /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Video Wall line
     /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Pro, and trials do not include them.</summary>
@@ -207,9 +209,8 @@ public class Licence
             pc = Environment.MachineName, state = ProductState(product).State, version = Version });
         return err;
     }
-    /// <summary>Hipersign's own contact for renewals (WhatsApp number with country code, digits only, and email). A
-    /// white-label partner's brand file replaces them with the partner's own.</summary>
-    public const string HipersignWhatsApp = "", HipersignEmail = "";
+    /// <summary>Who to ask for a renewal: the supplying partner on the licence key.</summary>
+    public Partner? Supplier() => MainKey()?.Supplier;
 
     readonly Store _store;
     static string? _machine;
@@ -265,7 +266,9 @@ public class Licence
                 r.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.Number && on.GetInt32() == 1, S("brand") is { Length: > 0 } br ? br : null,
                 S("ai") is { Length: > 0 } ai ? ai : null,
                 r.TryGetProperty("doors", out var dr) && dr.ValueKind == JsonValueKind.Number ? dr.GetInt32() : 0,
-                ReadProducts(r), r.TryGetProperty("trial", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.GetInt32() == 1);
+                ReadProducts(r), r.TryGetProperty("trial", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.GetInt32() == 1,
+                r.TryGetProperty("partner", out var pa) && pa.ValueKind == JsonValueKind.Object ? new Partner(P(pa, "name"), P(pa, "phone"), P(pa, "email")) : null);
+            static string P(JsonElement o, string n) => o.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "").Trim() : "";
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }
     }

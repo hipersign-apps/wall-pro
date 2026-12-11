@@ -86,6 +86,9 @@ def make(a):
         ais = [l["ai"] for l in (wall, rooms) if l and l.get("ai")]
         if ais: body["ai"] = max(ais)
     if a.brand: body["brand"] = a.brand
+    if a.partner:
+        n, ph, em = (a.partner.split("|") + ["", "", ""])[:3]
+        body["partner"] = {k: v.strip() for k, v in (("name", n), ("phone", ph), ("email", em)) if v.strip()}
     if a.ai: body["ai"] = a.ai
     if a.doors: body["doors"] = a.doors
     data = json.dumps(body, separators=(",", ":")).encode()
@@ -109,6 +112,7 @@ ap.add_argument("--edition", choices=["controller", "room"], default="controller
 ap.add_argument("--tier", choices=["standard", "pro"], default="pro",
                 help="pro adds wall ownership, routing matrix, Operator app, central console and recording")
 ap.add_argument("--brand", help="white-label partner id (its branding package is used on this PC)")
+ap.add_argument("--partner", help='the partner who supplied it, "Name|phone|email" (shown on a locked product\'s page for renewal)')
 ap.add_argument("--displays", type=int, default=0, help="most displays allowed (0 = any)")
 ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent)")
 ap.add_argument("--ai", help="last day of the yearly meeting-room AI add-on, yyyy-mm-dd")

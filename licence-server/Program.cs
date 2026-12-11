@@ -103,10 +103,16 @@ string MakeKey(Order o, string keyId, string machine)
     if (o.Ai is { Length: > 0 }) body["ai"] = o.Ai;   // 1.6: last day of the yearly meeting-room AI add-on
     if (o.Doors > 0) body["doors"] = o.Doors;           // 1.9: RoomBook door panels
     if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines, false);
+    if (PartnerOf(o) is { } pa) body["partner"] = pa;
     return Sign(body);   // IEEE P1363, as Wall Pro expects
 }
 // What the key says, without the issue date: when this changes, the controller gets a new key on its next check-in.
-string Terms(Order o) => $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}" + (o.Ai is { Length: > 0 } ai ? "|ai:" + ai : "") + (o.Doors > 0 ? "|doors:" + o.Doors : "") + (o.Products is { Length: > 0 } pr ? "|p:" + pr : "");
+JsonObject? PartnerOf(Order o)
+{
+    if (o.Partner is not { Length: > 2 }) return null;
+    try { var n = JsonNode.Parse(o.Partner) as JsonObject; return n != null && n.Any(kv => kv.Value?.ToString() is { Length: > 0 }) ? n : null; } catch { return null; }
+}
+string Terms(Order o) => (o.Partner is { Length: > 2 } pt ? "pa:" + pt + "|" : "") + $"{o.Customer}|{o.Edition}|{o.Tier}|{o.Displays}|{o.Expires}|{o.Brand}" + (o.Ai is { Length: > 0 } ai ? "|ai:" + ai : "") + (o.Doors > 0 ? "|doors:" + o.Doors : "") + (o.Products is { Length: > 0 } pr ? "|p:" + pr : "");
 
 (int status, object body) Activate(string? codeIn, string? machineIn, string? name, string? version)
 {
@@ -250,7 +256,7 @@ app.MapPost("/admin/api/login", async (HttpContext c, JsonElement b) =>
 app.MapPost("/admin/api/logout", (HttpContext c) => { if (c.Request.Cookies["hlsid"] is { } t) sessions.TryRemove(t, out _); return Results.Ok(new { ok = true }); });
 app.MapGet("/admin/api/orders", (HttpContext c) => !Admin(c) ? Results.Unauthorized() : Results.Ok(new
 {
-    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, o.Ai, o.Doors, products = Lines(o), summary = Describe(o), used = acts.Count(a => a.Released == null) }; })
+    orders = db.Orders().Select(o => { var acts = db.Activations(o.Id); return new { o.Id, o.Code, o.Customer, o.Edition, o.Tier, o.Displays, o.Expires, o.Seats, o.Note, o.Brand, o.Revoked, o.Created, o.Ai, o.Doors, partner = o.Partner is { } pj ? JsonNode.Parse(pj) : null, products = Lines(o), summary = Describe(o), used = acts.Count(a => a.Released == null) }; })
 }));
 app.MapGet("/admin/api/orders/{id}", (HttpContext c, string id) =>
 {
@@ -258,6 +264,13 @@ app.MapGet("/admin/api/orders/{id}", (HttpContext c, string id) =>
     var o = db.Order(id); if (o == null) return Results.NotFound();
     return Results.Ok(new { order = o, products = Lines(o), activations = db.Activations(id).Select(a => new { a.Id, a.Machine, a.KeyId, a.Name, a.Version, a.Activated, a.LastSeen, a.Released, upToDate = a.Terms == Terms(o) }), log = db.LogOf(id) });
 });
+static string? PartnerJson(JsonElement b, string? old)
+{
+    if (!b.TryGetProperty("partner", out var p) || p.ValueKind != JsonValueKind.Object) return old;
+    string C(string n, int max) => (p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "").Trim() is var t && t.Length > max ? t[..max] : (p.TryGetProperty(n, out var w) && w.ValueKind == JsonValueKind.String ? w.GetString()!.Trim() : "");
+    var o = new JsonObject { ["name"] = C("name", 120), ["phone"] = C("phone", 40), ["email"] = C("email", 120) };
+    return o.Any(kv => kv.Value?.ToString() is { Length: > 0 }) ? o.ToJsonString() : null;
+}
 Order? FromBody(JsonElement b, Order? old)
 {
     string Pick(string n, string d) => S(b, n) ?? d;
@@ -269,7 +282,7 @@ Order? FromBody(JsonElement b, Order? old)
         b.TryGetProperty("revoked", out var rv) && rv.ValueKind is JsonValueKind.True or JsonValueKind.False ? rv.GetBoolean() : old?.Revoked ?? false,
         old?.Created ?? DateTime.UtcNow.ToString("o"),
         S(b, "ai") is { } ai ? (ai.Trim().Length == 0 ? null : ai.Trim()) : old?.Ai,
-        PickI("doors", old?.Doors ?? 0), old?.Products);
+        PickI("doors", old?.Doors ?? 0), old?.Products, PartnerJson(b, old?.Partner));
     if (b.TryGetProperty("products", out var pv) && pv.ValueKind == JsonValueKind.Array)
     {
         var lines = new List<Line>();
@@ -349,7 +362,9 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 <label>Machine ID</label><input type="text" name="machine" placeholder="ABCDE-FGHIJ-KLMNO-PQRST" value="{{H(machine)}}"><button>Make the licence file</button></form></main></body></html>
 """;
 
-record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null);
+// Partner (11 Dec 2026): the partner who supplied the products to this customer, as JSON {name, phone, email}; their
+// contact is what a locked product's page offers for renewal (never Hipersign's own).
+record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null, string? Partner = null);
 /// <summary>10 Dec 2026: one product of an order: videowall (qty = displays), rooms (rooms), booking (door panels), signage (players).</summary>
 record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool? Share = null);
 record Trial(string Machine, string Product, string Started, string Until, string Key, string Note, string How);
@@ -369,6 +384,7 @@ class Db
         try { Run("ALTER TABLE orders ADD COLUMN ai TEXT"); } catch (SqliteException) { }   // 1.6: AI add-on; already there after the first start
         try { Run("ALTER TABLE orders ADD COLUMN doors INT DEFAULT 0"); } catch (SqliteException) { }   // 1.9 RoomBook door panels
         try { Run("ALTER TABLE orders ADD COLUMN products TEXT"); } catch (SqliteException) { }        // 10 Dec 2026: licence key v2
+        try { Run("ALTER TABLE orders ADD COLUMN partner TEXT"); } catch (SqliteException) { }         // 11 Dec 2026: the supplying partner
         Run("CREATE TABLE IF NOT EXISTS renewals(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, machine TEXT, product TEXT, customer TEXT, key_id TEXT, contact TEXT, note TEXT, pc TEXT, state TEXT, done TEXT);");
         Run("CREATE TABLE IF NOT EXISTS trials(machine TEXT, product TEXT, started TEXT, until TEXT, key TEXT, note TEXT, how TEXT, PRIMARY KEY(machine, product));");
     }
@@ -386,15 +402,15 @@ class Db
         }
     }
     static string? N(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11), N(r, 12), r.IsDBNull(13) ? 0 : r.GetInt32(13), N(r, 14));
+    static Order O(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), N(r, 6), r.GetInt32(7), N(r, 8) ?? "", N(r, 9), r.GetInt32(10) != 0, r.GetString(11), N(r, 12), r.IsDBNull(13) ? 0 : r.GetInt32(13), N(r, 14), N(r, 15));
     static Activation A(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), N(r, 6) ?? "", N(r, 7) ?? "", r.GetString(8), r.GetString(9), N(r, 10));
-    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products";
+    const string OC = "id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products,partner";
     const string AC = "id,order_id,machine,key_id,key,terms,name,version,activated,last_seen,released";
     public List<Order> Orders() => Query($"SELECT {OC} FROM orders ORDER BY created DESC", O);
     public Order? Order(string id) => Query($"SELECT {OC} FROM orders WHERE id=$i", O, ("$i", id)).FirstOrDefault();
     public Order? OrderByCode(string code) => Query($"SELECT {OC} FROM orders WHERE code=$c", O, ("$c", code)).FirstOrDefault();
-    public void SaveOrder(Order o) => Run("INSERT INTO orders(id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products) VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr,$ai,$do,$pr) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r,ai=$ai,doors=$do,products=$pr",
-        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created), ("$ai", o.Ai), ("$do", o.Doors), ("$pr", o.Products));
+    public void SaveOrder(Order o) => Run("INSERT INTO orders(id,code,customer,edition,tier,displays,expires,seats,note,brand,revoked,created,ai,doors,products,partner) VALUES($i,$c,$cu,$e,$t,$d,$x,$s,$n,$b,$r,$cr,$ai,$do,$pr,$pa) ON CONFLICT(id) DO UPDATE SET customer=$cu,edition=$e,tier=$t,displays=$d,expires=$x,seats=$s,note=$n,brand=$b,revoked=$r,ai=$ai,doors=$do,products=$pr,partner=$pa",
+        ("$i", o.Id), ("$c", o.Code), ("$cu", o.Customer), ("$e", o.Edition), ("$t", o.Tier), ("$d", o.Displays), ("$x", o.Expires), ("$s", o.Seats), ("$n", o.Note), ("$b", o.Brand), ("$r", o.Revoked ? 1 : 0), ("$cr", o.Created), ("$ai", o.Ai), ("$do", o.Doors), ("$pr", o.Products), ("$pa", o.Partner));
     public List<Activation> Activations(string orderId) => Query($"SELECT {AC} FROM activations WHERE order_id=$o ORDER BY id", A, ("$o", orderId));
     public Activation? ActivationByKey(string keyId, string machine) => Query($"SELECT {AC} FROM activations WHERE key_id=$k AND machine=$m", A, ("$k", keyId), ("$m", machine)).FirstOrDefault();
     public Activation? ActivationById(long id) => Query($"SELECT {AC} FROM activations WHERE id=$i", A, ("$i", id)).FirstOrDefault();
