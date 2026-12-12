@@ -1033,7 +1033,14 @@ app.MapPost("/api/ai/commands/try", async (HttpContext c, JsonObject b) =>
 var agent = app.Services.GetRequiredService<AiAgent>();
 // 12 Dec 2026: control-room AI, step 1: wall commands, typed or spoken, in English and Arabic. A command becomes a plan;
 // the operator applies it (decision support only, nothing changes the wall by itself).
-app.MapGet("/api/ai/wall", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiWall>().View()) : Deny(Who(c)));
+app.MapGet("/api/ai/wall", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    // 12 Dec 2026: the page says plainly that the private AI is a yearly add-on, and its state on this licence.
+    var v = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(app.Services.GetRequiredService<AiWall>().View(), Json.Opts))!.AsObject();
+    v["addon"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(LicenceFeatures.AiItem("ai", "Control Room Private AI", "", licence.ProductState("videowall")), Json.Opts));
+    return Results.Ok(v);
+});
 app.MapPost("/api/ai/wall/ask", async (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);

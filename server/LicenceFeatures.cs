@@ -120,11 +120,12 @@ public static class LicenceFeatures
                    : new(id, name, "purchased", what + (n > 100000 ? ". Any number." : $". {n}{(unit.Length > 0 ? " " + unit : "")}."));
     }
 
-    static Item AiItem(string id, string name, string what, Licence.SuiteProduct p)
+    public static Item AiItem(string id, string name, string what, Licence.SuiteProduct p)
     {
+        var w = what.Length > 0 ? what + ". " : "";
         if (p.State == "licensed" && p.Ai != null && DateTime.TryParse(p.Ai, out var u))
-            return u > DateTime.UtcNow ? new(id, name, "purchased", $"{what}. Until {u:d MMM yyyy}.") : new(id, name, "ended", $"{what}. Ended on {u:d MMM yyyy}.", true);
-        if (p.State == "trial") return new(id, name, "trial", $"{what}. Can be tried during the trial; afterwards it is a yearly add-on.", true);
-        return new(id, name, "not", what + ". Yearly add-on.", true);
+            return u > DateTime.UtcNow ? new(id, name, "purchased", $"{w}Yearly add-on, paid until {u:d MMM yyyy}.") : new(id, name, "ended", $"{w}The yearly add-on ended on {u:d MMM yyyy}.", true);
+        if (p.State == "trial") return new(id, name, "trial", $"{w}Can be tried during the trial; afterwards it is a yearly add-on, not part of the product.", true);
+        return new(id, name, "not", w + "A yearly add-on, not included in the product.", true);
     }
 }

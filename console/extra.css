@@ -248,7 +248,7 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 /* 12 Dec 2026: control-room AI */
 .aiwbox{display:flex;gap:8px;align-items:center}
 .aiwbox input{flex:1;font-size:16px;padding:10px 12px}
-.aiwex{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 14px}
+.aiwex{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}
 .aiwex .chip{border:1px solid var(--line,#d6d9e0);background:var(--card,#fff);border-radius:16px;padding:4px 10px;font-size:12.5px;cursor:pointer}
 .aiwplan{border-left:4px solid #694c9c}
 .aiwsum{font-size:18px;font-weight:600;margin:6px 0 12px}
@@ -320,3 +320,11 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .dgbars i{width:100%;background:var(--acc,#3b6fd8);border-radius:3px 3px 0 0}.dgbars span{font-size:10px;color:var(--muted)}
 .dgprev{aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}.dgprev iframe{width:1920px;height:1080px;border:0;transform-origin:0 0}
 @media(max-width:600px){.dgitem{grid-template-columns:72px 1fr}.dgdrag{display:none}.dgzone{grid-template-columns:1fr}}
+
+/* 12 Dec 2026: Control Room Private AI page layout */
+.aiwsec{display:grid;gap:10px;margin-bottom:14px}
+.aiwsec>h2{margin:0;font-size:17px}.aiwsec>p{margin:-6px 0 0}.aiwsec h3{margin:6px 0 0;font-size:14px}
+.aiwsec .aiwplan,.aiwsec #aiqAns .panel{margin:0;box-shadow:none}
+.aiwstat{display:grid;gap:8px;margin-bottom:14px}
+.aiwstat-r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill.aiwpriv{background:rgba(22,163,74,.12);color:#15803d;border-color:transparent;font-weight:600}.pill.aiwpriv::before{display:none}

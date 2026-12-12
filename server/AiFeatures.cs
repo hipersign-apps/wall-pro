@@ -82,7 +82,7 @@ public class AiFeatures : BackgroundService
 
     static readonly (string id, string name, string what, string needs)[] List =
     {
-        ("basic", "Basic control-room AI", "Usual English and Arabic wall commands, counted answers, incident grouping, counted reports, procedures", "Any controller"),
+        ("basic", "Basic private AI", "Usual English and Arabic wall commands, counted answers, incident grouping, counted reports, procedures", "Any controller"),
         ("text", "Text AI", "Free wording, Explain, AI summaries in reports, meeting notes", "16 GB memory; an 8 GB NVIDIA card and 32 GB recommended"),
         ("speech", "Speech AI", "Voice commands, live captions, meeting transcripts", "16 GB memory; a graphics card recommended"),
         ("vision-watch", "Vision: watching the cameras", "Looks at every camera about every " + "N" + " seconds for what you list", "An NVIDIA card with 12 GB or more besides the wall's graphics, or a Hipersign AI computer"),
@@ -126,7 +126,7 @@ public class AiFeatures : BackgroundService
             if (good) on.Add(f.name);
         }
         s.AiOn = true; _store.SaveSettings(s); _ai.Kick();
-        _store.Log(who, "AI", "AI features set up for this PC: " + (on.Count == 0 ? "basic control-room AI only" : "basic, " + string.Join(", ", on)));
+        _store.Log(who, "AI", "AI features set up for this PC: " + (on.Count == 0 ? "basic private AI only" : "basic, " + string.Join(", ", on)));
         return on;
     }
 
@@ -220,7 +220,7 @@ public class AiFeatures : BackgroundService
         var off = running[0];
         SetOn(s, off, false); s.AiFeatureUntil.Remove(off); _store.SaveSettings(s); _ai.Kick();
         _lastAction = now; _since.Clear();
-        Warn($"{List.First(x => x.id == off).name} switched off to protect the wall: {why}. Switch it on again under Control room AI → AI features when the load allows.");
+        Warn($"{List.First(x => x.id == off).name} switched off to protect the wall: {why}. Switch it on again under Video Wall → Private AI → AI features when the load allows.");
     }
 
     void Warn(string text)

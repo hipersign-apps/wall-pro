@@ -44,7 +44,7 @@ public class AiWall
     /// <summary>Why commands cannot be used now, or null. English works without the AI pack; Arabic and other wordings need the text model.</summary>
     public string? Blocker()
     {
-        if (!_store.Settings.AiOn) return "The AI is switched off (Control room AI → switch on).";
+        if (!_store.Settings.AiOn) return "The private AI is switched off (Settings, at the bottom of this page).";
         var lic = _licence.Ai(); return lic.Allowed ? null : lic.Message;
     }
 
@@ -216,7 +216,7 @@ public class AiWall
         var intent = English(arabic ? ArabicToEnglish(said) : said) ?? await Model(said, ct);
         if (intent == null)
             return (null, _ai.TextReady ? "Sorry, that is not a wall command I know. Try \"show cameras 1 to 4 on the left half\" or \"recall <layout>\"."
-                                        : arabic ? "Arabic commands need the AI text model: start it under Control room AI." : "Sorry, I did not understand. Try \"show cameras 1 to 4 on the left half\" or \"recall <layout>\".");
+                                        : arabic ? "Arabic commands need the AI text model: start it under Settings on this page." : "Sorry, I did not understand. Try \"show cameras 1 to 4 on the left half\" or \"recall <layout>\".");
         var wall = (intent.Wall is { } wn ? _store.Walls.FirstOrDefault(w => w.Name.Equals(wn, StringComparison.OrdinalIgnoreCase)) : null) ?? _store.WallById(wallId);
         if (!who.CanWall(wall.Id)) return (null, "You may not use this wall.");
         string summary; string? layId = null; var srcIds = new List<string>(); double[]? rect = null;
@@ -421,7 +421,7 @@ public class AiWall
         return new
         {
             blocker = Blocker(), textReady = _ai.TextReady, voice = _store.Settings.AiVoiceCommands,
-            hardware = new { hw.Graphics, hw.Tier, warn = hw.Tier is "none" or "small" ? "This PC is below the recommended hardware for the control-room AI (an NVIDIA card with 8 GB or more, 32 GB memory). English commands work; Arabic and free wording will be slow." : null },
+            hardware = new { hw.Graphics, hw.Tier, warn = hw.Tier is "none" or "small" ? "This PC is below the recommended hardware for the Control Room Private AI (an NVIDIA card with 8 GB or more, 32 GB memory). English commands work; Arabic and free wording will be slow." : null },
             pending = VoicePending, recent = Recent,
         };
     }
