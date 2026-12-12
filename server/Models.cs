@@ -597,6 +597,14 @@ public class Settings
     public string AiTextModel { get; set; } = "";
     /// <summary>12 Dec 2026, control-room AI phase 2 (vision): on/off, the vision model on this PC, or a separate Hipersign
     /// AI box (its address, e.g. http://192.168.1.50:8090, and key). The AI box is used when its address is set.</summary>
+    /// <summary>12 Dec 2026, AI features panel: the text and speech models can be switched off on their own (on by default,
+    /// as before), a feature switched on beyond what this PC handles runs until a time and then switches off, and the load
+    /// guard switches AI features off when the PC is overloaded. AiBench: the last speed test.</summary>
+    public bool AiTextOn { get; set; } = true;
+    public bool AiSpeechOn { get; set; } = true;
+    public Dictionary<string, DateTime> AiFeatureUntil { get; set; } = new();
+    public bool AiGuardOn { get; set; } = true;
+    public AiBenchResult? AiBench { get; set; }
     public bool AiVisionOn { get; set; }
     public string AiVisionModel { get; set; } = "";
     public string AiVisionUrl { get; set; } = "";
@@ -902,4 +910,15 @@ public class AiWatchRule
     /// <summary>Put the camera on the wall at once, without waiting for the operator (off by default).</summary>
     public bool OnWall { get; set; }
     public bool On { get; set; } = true;
+}
+
+/// <summary>12 Dec 2026: the AI speed test of this PC (or its AI computer).</summary>
+public class AiBenchResult
+{
+    public DateTime At { get; set; }
+    /// <summary>Words a second the text model writes (about), seconds for the speech model to hear 11 s of speech, seconds per camera picture.</summary>
+    public double? TextWps { get; set; }
+    public double? SpeechSec { get; set; }
+    public double? VisionSec { get; set; }
+    public string Notes { get; set; } = "";
 }

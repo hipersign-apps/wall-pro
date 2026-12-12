@@ -88,6 +88,7 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
+builder.Services.AddSingleton<AiFeatures>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFeatures>());   // AI features panel, load guard
 builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
 builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
@@ -1112,6 +1113,29 @@ app.MapPost("/api/ai/vision/search", async (HttpContext c, JsonObject b) =>
 });
 app.MapGet("/api/ai/vision/pictures/{name}", (HttpContext c, string name) =>
     Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiVision>().Picture(name) is { } f ? Results.File(f, "image/jpeg") : Results.NotFound());
+// 12 Dec 2026: the AI features panel (a switch per feature, rated for this PC), the speed test and the load guard.
+app.MapGet("/api/ai/features", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiFeatures>().View()) : Deny(Who(c)));
+app.MapPost("/api/ai/features/setup", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var on = app.Services.GetRequiredService<AiFeatures>().SetUp(a); return Results.Ok(new { on, view = app.Services.GetRequiredService<AiFeatures>().View() });
+});
+app.MapPost("/api/ai/features/test", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    try { return Results.Ok(await app.Services.GetRequiredService<AiFeatures>().Test(c.RequestAborted)); } catch (Exception e) { return Bad("The speed test stopped: " + e.Message); }
+});
+app.MapPut("/api/ai/features/guard", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    app.Services.GetRequiredService<AiFeatures>().Guard((bool?)b["on"] ?? true, a); return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/ai/features/{id}", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var r = app.Services.GetRequiredService<AiFeatures>().Set(id, (bool?)b["on"] ?? false, (bool?)b["confirm"] ?? false, (int?)b["hours"] ?? 2, a);
+    return r == "confirm" ? Results.Json(new { confirm = true, error = "This PC does not run this well: confirm to run it for a set time." }, statusCode: 409) : r != null ? Bad(r) : Results.Ok(app.Services.GetRequiredService<AiFeatures>().View());
+});
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);

@@ -3513,7 +3513,47 @@ function alarmWhat(r) {
 let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null, AIWFind = null; const AIWWhy = {};
 const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); AIW.sops = await api('GET', '/api/ai/sops'); AIW.vision = await api('GET', '/api/ai/vision'); if (can(3)) AIW.cfg = await api('GET', '/api/ai'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn', 'visIn'].includes(document.activeElement?.id) && !$('#modalRoot').innerHTML) aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); AIW.sops = await api('GET', '/api/ai/sops'); AIW.vision = await api('GET', '/api/ai/vision'); AIW.feat = await api('GET', '/api/ai/features'); if (can(3)) AIW.cfg = await api('GET', '/api/ai'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn', 'visIn'].includes(document.activeElement?.id) && !$('#modalRoot').innerHTML) aiwDraw(); }
+// 12 Dec 2026: AI features. A switch per feature, rated for this PC (green runs well, amber slowly, grey needs more
+// hardware). Amber or grey can be switched on with a warning for a few hours; the load guard switches AI off when the
+// wall suffers.
+const AIF_R = { good: ['', 'Runs well'], slow: ['warn', 'Runs slowly'], needs: ['off', 'Needs more hardware'] };
+function aiwFeatures(a) {
+  const F = a.feat; if (!F) return '';
+  const w = F.warning;
+  return `<h2 class="aiwh">AI features</h2>
+    ${w ? `<div class="note warn"><b>Load guard.</b> ${esc(w.text)} <span class="muted small">${esc(fmtTime(w.at))}</span></div>` : ''}
+    <div class="panel card"><table class="stack aiftab"><tbody>${F.features.map(f => { const [cls, lab] = AIF_R[f.rating];
+      return `<tr><td>${f.basic ? '' : `<label class="ck"><input type="checkbox" data-aif="${esc(f.id)}"${f.on ? ' checked' : ''}${can(3) ? '' : ' disabled'}> On</label>`}</td>
+      <td><b>${esc(f.name)}</b><div class="muted small">${esc(f.what)}</div>${f.until ? `<div class="small" style="color:var(--warn)">On beyond what this PC handles well: switches off by itself at ${esc(fmtTime(f.until))}</div>` : ''}</td>
+      <td><span class="pill ${cls}">${lab}</span><div class="muted small">${esc(f.reason)}</div></td></tr>`; }).join('')}</tbody></table>
+      ${can(3) ? `<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="aifSetup">Set up for this PC</button><button class="btn" id="aifTest">Run speed test</button>
+        <label class="ck small"><input type="checkbox" id="aifGuard"${F.guard ? ' checked' : ''}> Load guard: switch AI off when the wall slows or the PC is overloaded</label></div>` : ''}
+      <p class="muted small" style="margin:8px 0 0">${esc(F.hardware?.graphics || '')}${F.hardware?.memGb ? ` · ${F.hardware.memGb} GB memory` : ''}${F.bench ? ` · speed test ${esc(fmtTime(F.bench.at))}${F.bench.notes ? ': ' + esc(F.bench.notes) : ''}` : ' · no speed test yet'}. The load guard watches the wall's frame rate, the processor, memory and graphics memory; when they stay overloaded it switches the heaviest AI feature off (vision first, speech last) and tells you here, in the event log and by alert. Switch it back on when the load allows.</p></div>`;
+}
+function aiwFeaturesWire() {
+  const done = v => { AIW.feat = v; aiwDraw(); };
+  $$('[data-aif]').forEach(x => x.onchange = async () => {
+    const id = x.dataset.aif, on = x.checked;
+    try { done(await api('POST', '/api/ai/features/' + id, { on })); }
+    catch (err) {
+      x.checked = !on;
+      if (!/confirm/i.test(err.message)) { toast(err.message, 'bad'); return; }
+      const f = AIW.feat.features.find(z => z.id === id);
+      modal('Run beyond what this PC handles?', `<div class="note warn"><b>${esc(f.name)}</b>: ${esc(f.reason)}</div>
+        <p>It may slow the wall and the other AI features. It will switch itself off after the time you choose, and the load guard switches it off sooner if the wall suffers.</p>
+        <label class="f"><span>Switch off after</span><select id="aifH">${[1, 2, 4, 8].map(h => `<option value="${h}"${h === 2 ? ' selected' : ''}>${h} hour${h > 1 ? 's' : ''}</option>`).join('')}</select></label>`,
+        async () => done(await api('POST', '/api/ai/features/' + id, { on: true, confirm: true, hours: +$('#aifH').value })));
+    }
+  });
+  if ($('#aifSetup')) $('#aifSetup').onclick = async () => { if (!confirm('Switch on the AI features that run well on this PC and off the rest?')) return;
+    try { const r = await api('POST', '/api/ai/features/setup', {}); toast(r.on.length ? 'On: ' + r.on.join(', ') : 'Basic control-room AI only'); done(r.view); } catch (err) { toast(err.message, 'bad'); } };
+  if ($('#aifTest')) $('#aifTest').onclick = async () => { const x = $('#aifTest'); x.disabled = true; x.textContent = 'Testing… (up to a minute)';
+    try { await api('POST', '/api/ai/features/test', {}); aiwLoad(); } catch (err) { toast(err.message, 'bad'); x.disabled = false; x.textContent = 'Run speed test'; } };
+  if ($('#aifGuard')) $('#aifGuard').onchange = async () => { const on = $('#aifGuard').checked;
+    if (!on && !confirm('Without the load guard, heavy AI can slow the wall. Switch it off?')) { $('#aifGuard').checked = true; return; }
+    try { await api('PUT', '/api/ai/features/guard', { on }); aiwLoad(); } catch (err) { toast(err.message, 'bad'); } };
+}
 // 12 Dec 2026, phase 2: vision. Watching the cameras (with what to look for), searching what they and the recordings
 // showed, and the hardware it needs (this controller or a separate Hipersign AI computer).
 const VPRIO = { 1: 'Note', 2: 'Important', 3: 'Urgent' };
@@ -3607,6 +3647,7 @@ function aiwDraw() {
         return !inc.length && !sh.length ? '<p class="muted" style="margin:0">No reports yet. An incident report is written by itself when an incident ends.</p>' :
         `<table class="stack"><tbody>${inc.map(r => `<tr><td>${r.open ? '<span class="pill warn">Open</span>' : '<span class="pill">Incident</span>'}</td><td>${esc(r.meta?.headline || r.id)}</td><td class="muted">${esc(r.id.slice(0, 10))} ${esc(r.id.slice(11, 13))}:${esc(r.id.slice(13, 15))}${r.meta ? ` · ${r.meta.minutes} min` : ''}</td><td class="acts">${r.open ? '' : `<button class="btn sm" data-rep="${esc(r.id)}">Open</button>`}</td></tr>`).join('')}
           ${sh.map(r => `<tr><td><span class="pill">Shift</span></td><td>${esc(r.first || r.id)}</td><td class="muted">${esc(r.id.replace('_', ' '))}</td><td class="acts"><button class="btn sm" data-shrep="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`; })()}</div>
+    ${aiwFeatures(a)}
     ${aiwVision(a)}
     <h2 class="aiwh">Procedures (SOP)</h2>
     <div class="panel card"><p class="muted" style="margin:0 0 8px">Your standard operating procedures. When an incident's alarm or problem contains a procedure's words (or comes from an alarm it is linked to), its steps show on the incident as a checklist; each tick goes into the incident report.</p>
@@ -3640,7 +3681,7 @@ function aiwDraw() {
   if ($('#sopAdd')) $('#sopAdd').onclick = () => sopEdit();
   b.querySelectorAll('[data-sope]').forEach(x => x.onclick = () => sopEdit(AIW.sops.find(p => p.id === x.dataset.sope)));
   b.querySelectorAll('[data-sopd]').forEach(x => x.onclick = async () => { if (!confirm('Delete this procedure?')) return; try { await sopSave(AIW.sops.filter(p => p.id !== x.dataset.sopd)); } catch (err) { toast(err.message, 'bad'); } });
-  aiwVisionWire();
+  aiwVisionWire(); aiwFeaturesWire();
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
     const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';

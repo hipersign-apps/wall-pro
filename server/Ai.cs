@@ -182,11 +182,12 @@ public class Ai : BackgroundService
     {
         var s = _store.Settings;
         var block = Blocker();
-        Keep(_speech, block, Find(s.AiSpeechModel) is { Kind: "speech" } sm ? sm : null, "speech");
-        Keep(_text, block, Find(s.AiTextModel) is { Kind: "text" } tm ? tm : null, "text");
+        // 12 Dec 2026: each model can be switched off on its own (AI features panel, load guard).
+        Keep(_speech, block ?? (s.AiSpeechOn ? null : "Speech AI is switched off (AI features)."), Find(s.AiSpeechModel) is { Kind: "speech" } sm ? sm : null, "speech");
+        Keep(_text, block ?? (s.AiTextOn ? null : "Text AI is switched off (AI features)."), Find(s.AiTextModel) is { Kind: "text" } tm ? tm : null, "text");
         // Phase 2: the vision model runs here only when no separate AI box is set.
-        if (s.AiVisionOn && string.IsNullOrWhiteSpace(s.AiVisionUrl)) Keep(_vision, block, Find(s.AiVisionModel) is { Kind: "vision" } vm ? vm : null, "vision");
-        else if (_vision.P != null) Stop(_vision, s.AiVisionOn ? "Using the AI box" : "Vision is switched off");
+        if (s.AiVisionOn && (s.AiWatchOn || s.AiIndexRecordings) && string.IsNullOrWhiteSpace(s.AiVisionUrl)) Keep(_vision, block, Find(s.AiVisionModel) is { Kind: "vision" } vm ? vm : null, "vision");
+        else if (_vision.P != null) Stop(_vision, !s.AiVisionOn || !(s.AiWatchOn || s.AiIndexRecordings) ? "Vision is switched off" : "Using the AI box");
         else { _vision.State = "stopped"; _vision.Detail = s.AiVisionOn ? "Using the AI box at " + s.AiVisionUrl : "Vision is switched off."; }
     }
 
@@ -406,7 +407,7 @@ public class Ai : BackgroundService
     }
 
     /// <summary>One picture and a question to the vision model (this PC or the AI box); the answer's text.</summary>
-    public async Task<string> Look(byte[] jpeg, string system, string question, int maxTokens = 300, CancellationToken ct = default)
+    public async Task<string> Look(byte[] jpeg, string system, string question, int maxTokens = 300, CancellationToken ct = default, string mime = "image/jpeg")
     {
         var s = _store.Settings; string url; string key;
         if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) { url = s.AiVisionUrl.TrimEnd('/'); key = s.AiVisionKey; }
@@ -418,7 +419,7 @@ public class Ai : BackgroundService
                 messages = new object[]
                 {
                     new { role = "system", content = system },
-                    new { role = "user", content = new object[] { new { type = "image_url", image_url = new { url = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } }, new { type = "text", text = question } } },
+                    new { role = "user", content = new object[] { new { type = "image_url", image_url = new { url = $"data:{mime};base64," + Convert.ToBase64String(jpeg) } }, new { type = "text", text = question } } },
                 },
                 max_tokens = maxTokens, temperature = 0.1,
             })

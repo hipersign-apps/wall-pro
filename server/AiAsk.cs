@@ -85,7 +85,7 @@ public class AiAsk
     /// <summary>A source problem from the alert log: "Camera 7: No signal…" (Warning) and "Camera 7: Working again" (OK).</summary>
     static (string name, bool down, string detail)? Problem(Ev e)
     {
-        if (e.Cat != "Alert") return null;
+        if (e.Cat != "Alert" || e.Text.StartsWith("AI load guard:")) return null;
         var i = e.Text.IndexOf(": ", StringComparison.Ordinal); if (i <= 0) return null;
         return (e.Text[..i], e.Res != "OK", e.Text[(i + 2)..]);
     }
