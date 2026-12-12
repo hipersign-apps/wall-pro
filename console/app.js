@@ -44,7 +44,7 @@ const ICON = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
+const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['wallai', 'Control room AI', 0, 'ai'], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Meeting AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
@@ -54,7 +54,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
 // not run are offered under "More Hipersign products".
 const PRODUCTS = [
-  { id: 'videowall', name: 'Video Wall', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'recordings', 'sites'] },
+  { id: 'videowall', name: 'Video Wall', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'wallai', 'recordings', 'sites'] },
   // 10 Dec 2026: Meeting Rooms sold on its own has everything it needs for the room's screens (the controller's main
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Video Wall.
   { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
@@ -441,7 +441,7 @@ function render() {
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -3506,6 +3506,38 @@ function alarmWhat(r) {
   if (r.commands?.length) bits.push(r.commands.length + ' command' + (r.commands.length > 1 ? 's' : ''));
   if (r.notify) bits.push('alert email/webhook');
   return bits.join(' · ') || 'Log only';
+}
+// 12 Dec 2026: control-room AI, step 1: tell the wall what to show, typed (or spoken with the wake word), in English or
+// Arabic. Every command comes back as a suggestion; the operator applies it. Nothing changes the wall by itself.
+let AIW = null, AIWPlan = null, AIWPoll = null;
+const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); } catch (e) { AIW = { blocker: e.message, recent: [] }; } if (U.page === 'wallai') aiwDraw(); }
+function renderWallAi(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
+  aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
+}
+function aiwDraw() {
+  const b = $('#aiwBody'); if (!b) return; const a = AIW || {}, keep = $('#aiwIn')?.value || '';
+  const plan = a.pending && (!AIWPlan || AIWPlan.id !== a.pending.id) ? a.pending : AIWPlan;
+  b.innerHTML = `${a.blocker ? `<div class="note warn">${esc(a.blocker)}${can(3) ? ' <a href="#room/ai">AI settings</a>' : ''}</div>` : ''}
+    ${a.hardware?.warn ? `<div class="note">${esc(a.hardware.warn)}</div>` : ''}
+    <form class="panel card aiwbox" id="aiwF"><input type="text" id="aiwIn" dir="auto" maxlength="400" autocomplete="off" placeholder="e.g. show cameras 12 to 16 on the left half" value="${esc(keep)}"${a.blocker ? ' disabled' : ''}>
+      <button class="btn pri"${a.blocker ? ' disabled' : ''}>Ask</button></form>
+    <div class="aiwex">${AIW_EX.map(x => `<button type="button" class="chip" dir="auto" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div id="aiwPlan">${plan ? `<div class="panel card aiwplan"><div class="muted small">${plan === a.pending ? 'Heard by voice' : 'Suggestion'}: <span dir="auto">“${esc(plan.said)}”</span></div>
+      <div class="aiwsum">${esc(plan.summary)}</div><div class="row"><button class="btn pri" data-aiw="apply" data-id="${esc(plan.id)}">Apply to the wall</button><button class="btn" data-aiw="cancel" data-id="${esc(plan.id)}">Cancel</button></div></div>` : ''}</div>
+    <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
+      <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under AI settings, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>`;
+  $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
+    try { AIWPlan = await api('POST', '/api/ai/wall/ask', { text: t, wall: U.wallId || '' }); $('#aiwIn').value = ''; aiwDraw(); } catch (err) { toast(err.message, 'bad'); } };
+  b.querySelectorAll('[data-ex]').forEach(x => x.onclick = () => { $('#aiwIn').value = x.dataset.ex; $('#aiwIn').focus(); });
+  b.querySelectorAll('[data-aiw]').forEach(x => x.onclick = async () => {
+    try {
+      if (x.dataset.aiw === 'apply') { const r = await api('POST', '/api/ai/wall/apply', { id: x.dataset.id }); toast(r.result); }
+      else await api('POST', '/api/ai/wall/cancel', { id: x.dataset.id });
+    } catch (err) { toast(err.message, 'bad'); }
+    AIWPlan = null; aiwLoad();
+  });
 }
 function renderAlarms(v) {
   const ed = can(2), op = can(1), rules = D.alarmRules || [], act = D.alarms || [];

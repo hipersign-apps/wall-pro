@@ -67,6 +67,8 @@ public class AiCommands
         return d[a.Length, b.Length] <= (b.Length >= 6 ? 2 : 1);
     }
 
+    static readonly Regex WallWords = new(@" (wall|layout|recall|displays?|monitors?|left|right|top|bottom|half|quarter|clear|tour|cameras? \d|confirm|cancel|go back|undo|scada)\b|[\u0600-\u06FF]", RegexOptions.Compiled);
+
     // ---------- the commands ----------
 
     public static readonly (string Id, string Says)[] List =
@@ -117,8 +119,17 @@ public class AiCommands
         string? cmd = null, result;
         try
         {
-            cmd = English(rest) ?? await Model(rest);
-            result = cmd == null ? "Sorry, I did not understand." : await Run(cmd);
+            // 12 Dec 2026: video wall commands (control-room AI). They go first when the words are about the wall, a
+            // wall suggestion is waiting for "confirm", or this controller has no meeting room.
+            string? wallSays = null;
+            if (AiWall.Instance is { } aw && (aw.VoicePending != null || WallWords.IsMatch(" " + rest.ToLowerInvariant() + " ") || Licence.Instance?.Locked("rooms") != false))
+                wallSays = await aw.Voice(rest, Voice);
+            if (wallSays != null) { cmd = "wall"; result = wallSays; }
+            else
+            {
+                cmd = English(rest) ?? await Model(rest);
+                result = cmd == null ? "Sorry, I did not understand." : await Run(cmd);
+            }
         }
         catch (Exception e) { result = "That did not work: " + e.Message; }
         lock (_last) { _last.AddFirst(new Heard(DateTime.UtcNow, text, cmd, result)); while (_last.Count > 10) _last.RemoveLast(); }

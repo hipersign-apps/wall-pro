@@ -84,6 +84,7 @@ if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiC
 builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
 builder.Services.AddSingleton<AiCommands>();
+builder.Services.AddSingleton<AiWall>();   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
 builder.Services.AddSingleton<AiPresence>();
@@ -285,7 +286,7 @@ string? LockedProduct(string path, string method)
     bool L(string id) => licence.Locked(id);
     bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
     if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
-    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls")) return L("videowall") ? "Video Wall" : null;
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall")) return L("videowall") ? "Video Wall" : null;
     if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
             "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
         return L("videowall") && L("rooms") ? "Video Wall" : null;
@@ -1007,6 +1008,26 @@ app.MapPost("/api/ai/commands/try", async (HttpContext c, JsonObject b) =>
 });
 // 1.8 action items to Hipersign ERP, ask the room, shift reports, MCP.
 var agent = app.Services.GetRequiredService<AiAgent>();
+// 12 Dec 2026: control-room AI, step 1: wall commands, typed or spoken, in English and Arabic. A command becomes a plan;
+// the operator applies it (decision support only, nothing changes the wall by itself).
+app.MapGet("/api/ai/wall", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiWall>().View()) : Deny(Who(c)));
+app.MapPost("/api/ai/wall/ask", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var (plan, err) = await app.Services.GetRequiredService<AiWall>().Ask((string?)b["text"] ?? "", a, (string?)b["wall"], c.RequestAborted);
+    return plan == null ? Bad(err ?? "Sorry, I did not understand.") : Results.Ok(plan);
+});
+app.MapPost("/api/ai/wall/apply", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var r = await app.Services.GetRequiredService<AiWall>().Apply((string?)b["id"] ?? "", a);
+    return r.StartsWith('!') ? Bad(r[1..]) : Results.Ok(new { ok = true, result = r });
+});
+app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    app.Services.GetRequiredService<AiWall>().Cancel((string?)b["id"] ?? ""); return Results.Ok(new { ok = true });
+});
 app.MapPost("/api/ai/erp/test", async (HttpContext c) =>
 {
     if (Who(c) is not { Level: >= 3 }) return Deny(Who(c));
