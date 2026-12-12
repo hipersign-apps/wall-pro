@@ -2724,6 +2724,38 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
     return Results.File(path, type, enableRangeProcessing: true);
 });
 
+// The Sign Pro player for Android ({app}\android\HipersignSignPlayer.apk), and a starter for Windows PCs: Microsoft Edge
+// full screen on this server's player page, started at sign-in, with its own profile, and the PC kept awake.
+var signApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
+app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
+app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0 }));
+app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) =>
+{
+    var host = c.Request.Host.Value ?? "localhost:8080";
+    var url = $"{c.Request.Scheme}://{host}/signage?platform=Windows-PC";
+    var cmd = string.Join("\r\n", new[]
+    {
+        "@echo off",
+        "rem Hipersign Sign Pro player for Windows: Microsoft Edge full screen on " + host + ", started when this PC signs in.",
+        "rem Run it once on the signage PC. To stop: delete \"Hipersign Sign Pro player\" from the Startup folder (Win+R, shell:startup).",
+        "setlocal",
+        $"set \"URL={url}\"",
+        "set \"PROFILE=%LOCALAPPDATA%\\HipersignSignPlayer\"",
+        "for /f \"tokens=2,*\" %%a in ('reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe\" /ve 2^>nul ^| find \"REG_\"') do set \"EDGE=%%b\"",
+        "if not defined EDGE set \"EDGE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\"",
+        "if not exist \"%EDGE%\" ( echo Microsoft Edge was not found on this PC. Install it, then run this again. & pause & exit /b 1 )",
+        "set \"ARGS=--kiosk %URL% --edge-kiosk-type=fullscreen --no-first-run --kiosk-idle-timeout-minutes=0 --autoplay-policy=no-user-gesture-required --user-data-dir=\"%PROFILE%\"\"",
+        "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup')+'\\Hipersign Sign Pro player.lnk'); $s.TargetPath=$env:EDGE; $s.Arguments=$env:ARGS; $s.Save()\"",
+        "rem Keep the screen and the PC awake.",
+        "powercfg /change monitor-timeout-ac 0 >nul 2>&1",
+        "powercfg /change standby-timeout-ac 0 >nul 2>&1",
+        "start \"\" \"%EDGE%\" %ARGS%",
+        "echo The player starts now, and every time this PC signs in. It shows a 6-digit code: type it in the console (Sign Pro, Screens, Add screen).",
+        "timeout /t 8 >nul",
+    }) + "\r\n";
+    return Results.File(Encoding.ASCII.GetBytes(cmd), "application/octet-stream", "Hipersign Sign Pro player.cmd");
+});
+
 // The console. Viewing: everyone signed in; content and schedules: editors (2); pairing and removing screens: 2 and 3.
 object DsView(Actor a) => new
 {

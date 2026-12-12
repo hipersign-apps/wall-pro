@@ -1,0 +1,73 @@
+# 12 Dec 2026: Hipersign Sign Pro (digital signage), phase 1, on a fresh server (admin/admin): a player pairs with a code,
+# gets its bundle (schedule, layouts, playlists, media), plays it, reports proof of play; schedule priorities, alerts,
+# removal, and the console's checks. The browser player itself is checked with Playwright where it is installed.
+import json, sys, urllib.request, http.cookiejar, argparse, datetime as dt
+ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); A = ap.parse_args(); B = A.base
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def r(m, p, b=None, raw=None, ct='application/json', jar=True):
+    o = op if jar else urllib.request.build_opener()
+    try:
+        x = o.open(urllib.request.Request(B + p, data=raw if raw is not None else (None if b is None else json.dumps(b).encode()), method=m, headers={'Content-Type': ct}))
+        t = x.read(); 
+        try: return x.status, (json.loads(t) if t else None)
+        except Exception: return x.status, t
+    except urllib.error.HTTPError as e:
+        t = e.read()
+        try: return e.code, json.loads(t)
+        except Exception: return e.code, t[:200]
+fails = 0
+def ok(c, what, extra=None):
+    global fails
+    print(("ok   " if c else "FAIL ") + what + ("" if c else f"  {extra}")); fails += 0 if c else 1
+r('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
+png = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000') + b'\x1f\x15\xc4\x89' + bytes.fromhex('0000000d49444154789c6360f8cfc0000003010100c9fe92ef0000000049454e44ae426082')
+bnd = 'Xy'; body = (f'--{bnd}\r\nContent-Disposition: form-data; name="file"; filename="offer.png"\r\nContent-Type: image/png\r\n\r\n').encode() + png + f'\r\n--{bnd}--\r\n'.encode()
+s, src = r('POST', '/api/media', raw=body, ct='multipart/form-data; boundary=' + bnd); ok(s == 200, 'picture uploaded to the media library', src)
+s, v = r('GET', '/api/ds'); ok(s == 200 and len(v['templates']) >= 8 and v['allowed'] == -1, 'Sign Pro is in its trial: any number of screens, ready-made layouts', v.get('allowed'))
+# Pairing: the screen asks, the console approves, the screen gets its key once.
+s, pr = r('POST', '/signage/api/pair', {}, jar=False); ok(s == 200 and len(pr['code']) == 6, 'a screen asks to be paired and shows a 6-digit code', pr)
+s, x = r('POST', '/api/ds/players/pair', {'code': '000000', 'name': 'x'}); ok(s == 400, 'a wrong code is refused')
+s, pl = r('POST', '/api/ds/players/pair', {'code': pr['code'][:3] + ' ' + pr['code'][3:], 'name': 'Reception', 'groups': ['Kochi']}); ok(s == 200 and pl['groups'] == ['Kochi'], 'paired with the code typed with a space', pl)
+s, pp = r('GET', f"/signage/api/pair/{pr['id']}", jar=False); ok(s == 200 and pp['state'] == 'paired' and len(pp['key']) > 40, 'the screen gets its own key', pp)
+K = pp['key']
+s, pp2 = r('GET', f"/signage/api/pair/{pr['id']}", jar=False); ok(s == 404, 'the key is handed out only once')
+s, b = r('GET', '/signage/api/bundle?k=bad', jar=False); ok(s == 401, 'a wrong key gets nothing')
+# Content.
+s, p1 = r('PUT', '/api/ds/playlists', {'name': 'Offers', 'items': [{'kind': 'media', 'src': src['id'], 'secs': 8}, {'kind': 'text', 'title': 'Biryani 20% off', 'secs': 6}, {'kind': 'web', 'url': 'https://example.com', 'secs': 30}]}); ok(s == 200 and len(p1['items']) == 3, 'playlist with a picture, a text slide and a web page', p1)
+s, x = r('PUT', '/api/ds/playlists', {'name': 'Bad', 'items': [{'kind': 'web', 'url': 'not a url'}]}); ok(s == 400, 'a wrong web address is refused')
+s, p2 = r('PUT', '/api/ds/playlists', {'name': 'Lunch', 'items': [{'kind': 'text', 'title': 'Lunch menu'}, {'kind': 'playlist', 'src': p1['id']}]}); ok(s == 200, 'a playlist inside a playlist')
+s, ly = r('PUT', '/api/ds/layouts', {'name': 'Shop', 'template': 'main-ticker', 'zones': [{'id': 'main', 'name': 'Main', 'x': 0, 'y': 0, 'w': 100, 'h': 90, 'kind': 'playlist', 'playlist': p1['id']}, {'id': 't', 'name': 'Ticker', 'x': 0, 'y': 90, 'w': 100, 'h': 20, 'kind': 'ticker', 'text': 'Open 9 to 9'}]})
+ok(s == 200 and ly['zones'][1]['h'] == 10, 'layout saved; a part that runs off the screen is trimmed', ly['zones'][1] if s == 200 else ly)
+s, x = r('PUT', '/api/ds/default', {'content': 'layout:' + ly['id']}); ok(s == 200, 'default content for every screen')
+s, b = r('GET', '/signage/api/bundle?k=' + K, jar=False)
+ok(s == 200 and b['def'] == 'layout:' + ly['id'] and p1['id'] in b['playlists'] and src['id'] in b['media'] and b['media'][src['id']]['url'].startswith('/signage/media/'), 'the bundle has the layout, its playlist and the media', list(b.keys()) if isinstance(b, dict) else b)
+s, m = r('GET', b['media'][src['id']]['url'], jar=False); ok(s == 200 and m[:4] == b'\x89PNG', 'the screen downloads the media with its key')
+s, m = r('GET', f"/signage/media/{src['id']}?k=bad", jar=False); ok(s == 404, 'not without it')
+# Schedule: a higher priority entry for the group, at lunch.
+s, e1 = r('PUT', '/api/ds/schedule', {'content': 'playlist:' + p2['id'], 'groups': ['Kochi'], 'days': [1, 2, 3, 4, 5], 'from': '12:00', 'to': '14:00', 'priority': 5, 'on': True}); ok(s == 200 and e1['name'] == 'Lunch', 'lunch scheduled for the Kochi group on weekdays', e1)
+s, e2 = r('PUT', '/api/ds/schedule', {'content': 'layout:' + ly['id'], 'from': '22:00', 'to': '06:00', 'startDate': '2026-12-20', 'endDate': '2026-12-01', 'on': True}); ok(s == 400, 'a last day before the first day is refused')
+s, b2 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 200 and b2['entries'][0]['content'] == 'playlist:' + p2['id'] and b2['entries'][0]['priority'] == 5, 'the screen gets its schedule (it decides what to play itself, offline too)', b2.get('entries'))
+s, vv = r('GET', '/signage/api/v?k=' + K, jar=False); ok(s == 200 and vv['v'] == b2['v'], 'the quick version check matches the bundle')
+# Report: proof of play, status.
+now = dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+s, rep = r('POST', '/signage/api/report?k=' + K, {'showing': 'offer.png', 'content': 'layout:' + ly['id'], 'platform': 'Test', 'version': '1.0.0', 'w': 1920, 'h': 1080, 'plays': [{'t': now, 'item': src['id'], 'name': 'offer.png', 'kind': 'image', 'secs': 8, 'zone': 'Main', 'content': 'layout:' + ly['id']}, {'t': now, 'item': 'x', 'name': 'Biryani 20% off', 'kind': 'text', 'secs': 6, 'zone': 'Main'}]}, jar=False)
+ok(s == 200 and rep['v'] == b2['v'], 'the screen reports; the answer carries the version', rep)
+s, v = r('GET', '/api/ds'); p = v['players'][0]; ok(p['online'] and p['showing'] == 'offer.png' and p['width'] == 1920, 'the console shows it online and what it shows', p)
+s, rp = r('GET', '/api/ds/reports'); ok(s == 200 and any(i['name'] == 'offer.png' and i['plays'] == 1 for i in rp['items']) and rp['players'][0]['onlineMin'] >= 1, 'proof of play and online minutes in the report', rp)
+# Commands and alerts.
+s, x = r('POST', f"/api/ds/players/{pl['id']}/cmd", {'cmd': 'shot'}); s, rep = r('POST', '/signage/api/report?k=' + K, {}, jar=False); ok(rep['cmds'] == ['shot'], 'a screenshot request reaches the screen', rep)
+s, rep = r('POST', '/signage/api/report?k=' + K, {'shot': 'data:image/jpeg;base64,' + '/9j/' + 'A' * 200}, jar=False); s, sh = r('GET', f"/api/ds/players/{pl['id']}/shot"); ok(s == 200, 'the screenshot is kept for the console')
+s, al = r('POST', '/api/ds/alerts', {'text': 'Fire drill: leave by the nearest exit', 'style': 'emergency', 'groups': ['Kochi']}); ok(s == 200, 'emergency alert to the Kochi group')
+s, vv2 = r('GET', '/signage/api/v?k=' + K, jar=False); ok(vv2['v'] != b2['v'], 'the version changes, so the screen fetches it within 5 s')
+s, b3 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(b3['alerts'] and b3['alerts'][0]['text'].startswith('Fire drill'), 'the alert is in the bundle', b3.get('alerts'))
+s, x = r('DELETE', '/api/ds/alerts/' + al['id']); s, b4 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(not b4['alerts'], 'cleared')
+# Deleting what is in use is refused, with where.
+s, x = r('DELETE', '/api/ds/playlists/' + p1['id']); ok(s == 400 and 'Shop' in x['error'], 'a playlist used by a layout cannot be deleted', x)
+s, x = r('DELETE', '/api/ds/schedule/' + e1['id']); s, x = r('DELETE', '/api/ds/playlists/' + p2['id']); ok(s == 200, 'once unscheduled it can')
+# Preview for the console.
+s, pv = r('GET', '/api/ds/preview?content=layout:' + ly['id']); ok(s == 200 and pv['def'] == 'layout:' + ly['id'] and pv['media'][src['id']]['url'].startswith('/api/media/'), 'console preview of a layout', pv.get('def'))
+# Removing the screen: its key stops working.
+s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
+s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
+s, cmd = r('GET', '/app/sign-player-windows.cmd', jar=False); ok(s == 200 and b'--kiosk' in cmd and b'/signage' in cmd, 'the Windows player starter')
+print('FAILED' if fails else 'ALL PASSED', fails); sys.exit(1 if fails else 0)

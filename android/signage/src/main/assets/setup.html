@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hipersign Sign Pro player</title>
+<style>
+html,body{margin:0;height:100%;background:radial-gradient(circle at 30% 20%,#244b9a,#0a1630 70%);color:#fff;font-family:system-ui,Roboto,Arial,sans-serif}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;text-align:center;padding:4vmin;box-sizing:border-box}
+h1{margin:0;font-size:5vmin}p{margin:0;font-size:2.6vmin;opacity:.85;max-width:70vw;line-height:1.4}
+input{font-size:4vmin;padding:1.4vmin 2vmin;border-radius:1.2vmin;border:2px solid #ffffff55;background:#0006;color:#fff;width:min(70vw,900px);text-align:center}
+input:focus{outline:none;border-color:#7aa7ff}
+button{font-size:3vmin;padding:1.4vmin 4vmin;border-radius:1.2vmin;border:0;background:#3b82f6;color:#fff;font-weight:700}
+button:focus{outline:4px solid #fff}
+.sec{background:transparent;border:2px solid #ffffff55}
+small{opacity:.7;font-size:2vmin}
+</style></head><body><main>
+<h1>Hipersign Sign Pro player</h1>
+<p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>).</p>
+<input id="a" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
+<div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div>
+<p id="msg"></p>
+<small id="info"></small>
+</main>
+<script>
+const P = window.HipersignPlayer, a = document.getElementById('a'), msg = document.getElementById('msg');
+if (P) { a.value = P.server().replace(/^http:\/\//, ''); try { const i = JSON.parse(P.info()); document.getElementById('info').textContent = `Player ${i.app} · ${i.device} · ${i.os}`; } catch (e) { } }
+document.getElementById('back').style.display = P && P.server() ? '' : 'none';
+document.getElementById('back').onclick = () => P && P.back();
+const go = async () => {
+  let v = a.value.trim(); if (!v) { msg.textContent = 'Type the server address.'; return; }
+  const url = (/^https?:\/\//.test(v) ? v : 'http://' + v).replace(/\/+$/, '');
+  msg.textContent = 'Checking ' + url + '…';
+  try { await fetch(url + '/signage', { mode: 'no-cors', cache: 'no-store' }); }
+  catch (e) { msg.textContent = 'Cannot reach ' + url + ' (' + e.message + '). Check the address and the network, then try again.'; return; }
+  if (P) P.setServer(url); else location.href = url + '/signage';
+};
+document.getElementById('go').onclick = go;
+a.onkeydown = e => { if (e.key === 'Enter') go(); };
+a.focus();
+</script></body></html>

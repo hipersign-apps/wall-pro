@@ -328,3 +328,4 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .aiwstat{display:grid;gap:8px;margin-bottom:14px}
 .aiwstat-r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pill.aiwpriv{background:rgba(22,163,74,.12);color:#15803d;border-color:transparent;font-weight:600}.pill.aiwpriv::before{display:none}
+.dgplayers{display:grid;gap:8px}.dgplayers>div{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}

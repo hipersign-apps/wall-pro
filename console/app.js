@@ -4378,7 +4378,10 @@ function dgAlert() {
   $$('[name=alW]').forEach(r => r.onchange = () => { $('#alSome').style.display = $$('[name=alW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
 }
 function dgPair() {
-  modal('Add a screen', `<p class="muted" style="margin:0">On the screen, open <code>${esc(location.protocol + '//' + location.host)}/signage</code> in its browser, or start the Hipersign player app and point it at this server. It shows a 6-digit code.</p>
+  modal('Add a screen', `<div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="/app/sign-player.apk">Sign Pro player app</a>, open it and type this server's address: <code>${esc(location.host)}</code></span></div>
+      <div><b>Windows PC</b><span class="muted small">Run <a href="/app/sign-player-windows.cmd" download>the player starter</a> on it once: Edge opens full screen, and again at every sign-in.</span></div>
+      <div><b>Smart TV or any browser</b><span class="muted small">Open <code>${esc(location.protocol + '//' + location.host)}/signage</code> full screen.</span></div></div>
+    <p class="muted" style="margin:0">The screen then shows a 6-digit code.</p>
     <label class="f"><span>Code on the screen</span><input type="text" id="pcC" inputmode="numeric" maxlength="7" placeholder="123 456" style="font-size:22px;letter-spacing:.15em"></label>
     <label class="f"><span>Name</span><input type="text" id="pcN" maxlength="60" placeholder="Reception, Kochi"></label>
     <label class="f"><span>Groups (comma-separated, optional)</span><input type="text" id="pcG" maxlength="200" placeholder="Kochi, Menu boards" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>

@@ -56,6 +56,7 @@ jobs:
           cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode.apk   # 1.5: display node player for Android boxes
           cp roombook/build/outputs/apk/release/roombook-release.apk ../HipersignRoomBook.apk   # 1.9: RoomBook Panel (door displays, any Android 8+)
           echo "{\"versionCode\":$BUILD_NUMBER,\"versionName\":\"1.9.$BUILD_NUMBER\"}" > ../HipersignRoomBook.json
+          cp signage/build/outputs/apk/release/signage-release.apk ../HipersignSignPlayer.apk   # 12 Dec 2026: Sign Pro player (HS-Media Box, Android boxes)
           ABI_ALL=1 ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare-test.apk
           cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode-test.apk
@@ -68,6 +69,7 @@ jobs:
             HipersignDisplayNode.apk
             HipersignRoomBook.apk
             HipersignRoomBook.json
+            HipersignSignPlayer.apk
 
       - name: Build the control server for the test
         run: dotnet build server/WallPro.Server.csproj -c Release
@@ -82,6 +84,17 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8095/door >/dev/null && break; sleep 1; done
           rc=0; python3 tools/roombook-test.py --base http://127.0.0.1:8095 --mock http://127.0.0.1:8098 || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8095" || true; pkill -f calendar-mock.py || true
+          exit $rc
+
+      - name: Sign Pro server test (screens, pairing, bundle, schedule, alerts, proof of play)
+        id: dsserver
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/ds-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/ds-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8094 > $GITHUB_WORKSPACE/e2e-dsserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8094/signage >/dev/null && break; sleep 1; done
+          rc=0; python3 tools/signage-test.py --base http://127.0.0.1:8094 || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8094" || true
           exit $rc
 
       - name: Enable KVM for the emulator (and make disk room for it)
@@ -151,9 +164,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: Mark the Android build failed when the display node or RoomBook tests failed (the APKs above are kept)
-        if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure')
+        if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.dsserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure')
         run: |
-          echo "::error::display node: ${{ steps.e2enode.outcome }}, RoomBook server: ${{ steps.rbserver.outcome }}, RoomBook Panel: ${{ steps.e2eroombook.outcome }} (see the steps above and the android-e2e pictures)"
+          echo "::error::display node: ${{ steps.e2enode.outcome }}, RoomBook server: ${{ steps.rbserver.outcome }}, Sign Pro server: ${{ steps.dsserver.outcome }}, RoomBook Panel: ${{ steps.e2eroombook.outcome }} (see the steps above and the android-e2e pictures)"
           exit 1
 
   windows:
@@ -309,6 +322,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/android | Out-Null
           if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }
           if (Test-Path HipersignShare-apk/HipersignRoomBook.apk) { Copy-Item HipersignShare-apk/HipersignRoomBook.apk, HipersignShare-apk/HipersignRoomBook.json dist/android/ } else { Write-Host "::warning::RoomBook Panel app not built" }
+          if (Test-Path HipersignShare-apk/HipersignSignPlayer.apk) { Copy-Item HipersignShare-apk/HipersignSignPlayer.apk dist/android/ } else { Write-Host "::warning::Sign Pro player app not built" }
           if (Test-Path HipersignShare-apk/HipersignDisplayNode.apk) { New-Item -ItemType Directory -Force dist/node | Out-Null; Copy-Item HipersignShare-apk/HipersignDisplayNode.apk dist/node/ } else { Write-Host "::warning::Android display node app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse
