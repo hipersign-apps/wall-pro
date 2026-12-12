@@ -620,11 +620,14 @@ app.MapPost("/api/licence/renewal", async (HttpContext c, JsonElement b, Brand b
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var product = Str(b, "product") ?? "";
-    var err = await licence.RequestRenewal(product, Str(b, "contact") ?? "", Str(b, "note") ?? "");
+    var quote = Str(b, "kind") == "quote";
+    var err = await licence.RequestRenewal(product, Str(b, "contact") ?? "", Str(b, "note") ?? "", quote);
     if (err != null) return Bad(err);
-    store.Log(a, "System", $"Asked Hipersign to renew {product}");
+    store.Log(a, "System", quote ? $"Asked the supplier for a quote ({product}): {Str(b, "note")}" : $"Asked the supplier to renew {product}");
     return Results.Ok(new { ok = true });
 });
+// 12 Dec 2026: Licence & features, for everyone signed in (read-only).
+app.MapGet("/api/licence/features", (HttpContext c) => Who(c) is { Level: >= 0 } ? Results.Ok(LicenceFeatures.View(licence, store)) : Deny(Who(c)));
 app.MapGet("/api/licence/contact", (HttpContext c, Brand brand) =>
 {
     if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));

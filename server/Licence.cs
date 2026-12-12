@@ -221,12 +221,12 @@ public class Licence
     }
 
     /// <summary>11 Dec 2026: "Request renewal" on a locked product's page; it appears under Requests in the licence server's admin page.</summary>
-    public async Task<string?> RequestRenewal(string product, string contact, string note)
+    public async Task<string?> RequestRenewal(string product, string contact, string note, bool quote = false)
     {
         if (!ProductIds.Contains(product)) return "Unknown product.";
         var k = MainKey();
         var (_, err) = await Call("/v1/renewal", new { machine = MachineId(), product, customer = k?.Customer, keyId = k?.Id, contact, note,
-            pc = Environment.MachineName, state = ProductState(product).State, version = Version });
+            pc = Environment.MachineName, state = quote ? "quote" : ProductState(product).State, version = Version });   // 12 Dec 2026: "quote" from Licence & features
         return err;
     }
     /// <summary>Who to ask for a renewal: the supplying partner on the licence key.</summary>

@@ -20,6 +20,7 @@ const ICON = {
   layouts: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
   displays: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
+  features: '<path d="M9 11l2 2 4-4"/><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 17h8"/>',
   logs: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   api: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
@@ -49,7 +50,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
   ['signage', 'Digital Signage', 0, 'signage'],
-  ['users', 'Users & access', 3], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
+  ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
 // not run are offered under "More Hipersign products".
@@ -60,7 +61,7 @@ const PRODUCTS = [
   { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
   { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
   { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen (coming soon)', nav: ['signage'] }];
-const SHARED = ['users', 'logs', 'system', 'api'];
+const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
 const prodOn = id => ['licensed', 'trial', 'expired', 'trial-ended', 'unlicensed'].includes(prodState(id));
@@ -74,7 +75,7 @@ function curProduct() {
   return p;
 }
 // 1.0: the Sites page exists only on a central console.
-const BOOKING_ONLY = ['booking', 'users', 'logs', 'system', 'api'];
+const BOOKING_ONLY = ['booking', 'users', 'features', 'logs', 'system', 'api'];
 const bookingRole = () => D && D.server && D.server.role === 'booking';
 const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && (!bookingRole() || BOOKING_ONLY.includes(n[0]));
 
@@ -441,6 +442,53 @@ function lockContact(id) {
     <div class="row" style="justify-content:center">${CONTACT.whatsapp ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(CONTACT.whatsapp)}?text=${encodeURIComponent(txt)}">WhatsApp</a>` : ''}
     ${CONTACT.email ? `<a class="btn sm" href="mailto:${esc(CONTACT.email)}?subject=${encodeURIComponent('Licence renewal: Hipersign ' + P.name)}&body=${encodeURIComponent(txt)}">Email</a>` : ''}</div>`;
 }
+// 12 Dec 2026: Licence & features. Per product: the licence, what its tier includes, what Pro adds and the add-ons
+// (purchased, a trial, or not purchased), from the licence itself. Everyone may read it; "Request a quote" goes to the
+// partner who supplied the products (never Hipersign's own contact). Print gives a record for the handover.
+let FEAT = null;
+const FST = { included: ['ok', '✓ Included'], purchased: ['ok', '✓ Purchased'], 'with-rooms': ['ok', '✓ With Meeting Rooms'], trial: ['warn', 'Trial'], not: ['off', 'Not purchased'], ended: ['bad', 'Ended'], locked: ['off', '🔒 Not active'] };
+async function renderFeatures(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>Licence &amp; features</h1><p>What this PC's licence includes, what was purchased, and the add-ons. Read from the licence itself.</p></div>
+    <div class="row noprint"><button class="btn" id="ftPrint">Print / PDF</button></div></div><div id="ftBody"><div class="panel card muted">Loading…</div></div>`;
+  $('#ftPrint').onclick = () => window.print();
+  try { FEAT = await api('GET', '/api/licence/features'); if (!CONTACT) CONTACT = await api('GET', '/api/licence/contact').catch(() => null); } catch (e) { $('#ftBody').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  const F = FEAT, pt = F.partner, st = k => { const [c, l] = FST[k] || ['off', k]; return `<span class="pill ${c}">${l}</span>`; };
+  const row = (sec, it) => `<tr><td><b>${esc(it.name)}</b>${it.detail ? `<div class="muted small">${esc(it.detail)}</div>` : ''}</td><td class="ftst">${st(it.status)}${it.quote ? `<button class="btn sm noprint" data-quote="${esc(sec.id)}|${esc(it.name)}">Request a quote</button>` : ''}</td></tr>`;
+  const prodPill = s => ({ licensed: ['ok', 'Licensed'], trial: ['warn', 'Trial'], expired: ['bad', 'Ended'], 'trial-ended': ['bad', 'Trial ended'], unlicensed: ['bad', 'Not licensed'], soon: ['off', 'Coming soon'] }[s] || ['off', 'Not purchased']);
+  $('#ftBody').innerHTML = `<div class="panel card ftmeta"><div><span class="muted small">Customer</span><b>${esc(F.customer || '—')}</b></div><div><span class="muted small">Machine ID</span><code class="k">${esc(F.machine || '')}</code></div>
+      <div><span class="muted small">Licence key</span><b>${esc(F.keyId || 'none')}</b></div><div><span class="muted small">Supplied by</span><b>${esc(pt?.name || CONTACT?.company || '—')}</b>${CONTACT?.phone || CONTACT?.email ? `<div class="muted small">${esc([CONTACT.phone, CONTACT.email].filter(Boolean).join(' · '))}</div>` : ''}</div>
+      <div><span class="muted small">As of</span><b>${esc(fmtTime(F.at))}</b></div></div>
+    ${F.products.map(sec => { const [pc, pl] = prodPill(sec.state);
+      return `<section class="panel card ftsec"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap"><div><h2 style="margin:0">Hipersign ${esc(sec.name)}</h2>
+        <div class="muted">${esc(sec.stateText)}${sec.tier ? ' · ' + esc(sec.tier) : ''}${sec.amount ? ' · ' + esc(sec.amount) : ''}</div></div><div class="row"><span class="pill ${pc}">${pl}</span>${sec.quote && sec.state !== 'soon' ? `<button class="btn sm pri noprint" data-quote="${esc(sec.id)}|${sec.state === 'trial' ? 'Licence after the trial' : sec.state === 'expired' ? 'Renewal' : 'Licence'}">Request a quote</button>` : ''}</div></div>
+        <h3>Included${sec.tier ? ' in ' + esc(sec.tier) : ''}</h3><table class="stack fttab"><tbody>${sec.included.map(it => row(sec, it)).join('')}</tbody></table>
+        ${sec.pro.length ? `<h3>Pro tier</h3><table class="stack fttab"><tbody>${sec.pro.map(it => row(sec, it)).join('')}</tbody></table>` : ''}
+        ${sec.addons.length ? `<h3>Add-ons (sold separately)</h3><table class="stack fttab"><tbody>${sec.addons.map(it => row(sec, it)).join('')}</tbody></table>` : ''}</section>`; }).join('')}
+    <p class="muted small">Trials include the Pro tier but none of the add-ons except what comes with a product (wireless sharing with Meeting Rooms) and trying the AI. Anything marked Trial stops when its trial ends unless it is purchased.</p>`;
+  $$('[data-quote]').forEach(b => b.onclick = () => { const [id, what] = b.dataset.quote.split('|'); quoteDialog(id, what); });
+}
+function quoteDialog(id, what) {
+  const P = PRODUCTS.find(x => x.id === id), txt = (c = '', n = '') => [`Quote request: Hipersign ${P.name} – ${what}`, `Customer: ${FEAT?.customer || ''}`, `Machine ID: ${FEAT?.machine || ''}`,
+    `Licence key ID: ${FEAT?.keyId || ''}`, `Server: ${D.server?.name || location.host}`, c && `Contact: ${c}`, n && `Note: ${n}`].filter(Boolean).join('\n');
+  const ct = CONTACT || {}, sup = ct.company ? esc(ct.company) : 'your supplier';
+  modal(`Request a quote: ${what}`, `<p class="muted" style="margin:0">The quote comes from ${sup}, who supplied Hipersign ${esc(P.name)} to you.</p>
+    <label class="f"><span>Your name and phone or email</span><input type="text" id="qtC" maxlength="200"></label>
+    <label class="f"><span>Note (optional)</span><textarea id="qtN" maxlength="1000" rows="2" placeholder="e.g. 4 operator PCs, for 1 year"></textarea></label>
+    <label class="f"><span>Request (to copy and send by hand if needed)</span><textarea id="qtT" rows="6" readonly style="font:12px Consolas,monospace">${esc(txt())}</textarea></label>
+    <div class="row"><button type="button" class="btn sm" id="qtCopy">Copy request</button>
+      ${ct.whatsapp ? `<a class="btn sm" id="qtWa" target="_blank" rel="noopener" href="#">WhatsApp ${sup}</a>` : ''}${ct.email ? `<a class="btn sm" id="qtEm" href="#">Email ${sup}</a>` : ''}<span class="muted small" id="qtMsg"></span></div>
+    ${can(3) ? '' : '<p class="muted small" style="margin:6px 0 0">Copy the request or use WhatsApp or email; an administrator can also send it from here.</p>'}`,
+    can(3) ? async () => {
+      if (!$('#qtC').value.trim()) throw new Error('Type how your supplier can reach you.');
+      try { await api('POST', '/api/licence/renewal', { product: id, kind: 'quote', contact: $('#qtC').value, note: what + ($('#qtN').value ? ': ' + $('#qtN').value : '') }); toast('Quote request sent to your supplier'); }
+      catch (e) { throw new Error('The request could not be sent (' + e.message + '). Copy it, or use WhatsApp or email to your supplier.'); }
+    } : null, can(3) ? 'Send request' : undefined);
+  const upd = () => { const t = txt($('#qtC').value, $('#qtN').value); $('#qtT').value = t;
+    if ($('#qtWa')) $('#qtWa').href = `https://wa.me/${ct.whatsapp}?text=${encodeURIComponent(t)}`;
+    if ($('#qtEm')) $('#qtEm').href = `mailto:${ct.email}?subject=${encodeURIComponent('Quote request: Hipersign ' + P.name + ' – ' + what)}&body=${encodeURIComponent(t)}`; };
+  $('#qtC').oninput = upd; $('#qtN').oninput = upd; upd();
+  $('#qtCopy').onclick = async () => { upd(); try { await navigator.clipboard.writeText($('#qtT').value); } catch (e) { $('#qtT').select(); document.execCommand('copy'); } $('#qtMsg').textContent = 'Copied'; };
+}
 function renderSignageSoon(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
   <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Digital Signage will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
@@ -451,7 +499,7 @@ function render() {
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia, features: renderFeatures }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -2792,6 +2840,7 @@ function licCard() {
   ${LIC?.products ? licProducts(LIC.products) : ''}
   ${LIC?.products?.some(p => p.ai && ['licensed', 'trial'].includes(p.state)) && LIC.aiNeeds ? `<div class="note" style="margin-top:8px"><b>Private AI is on this licence.</b> Phase 1 runs on most controllers (an 8 GB NVIDIA card and 32 GB of memory recommended). ${esc(LIC.aiNeeds)}</div>` : ''}
   ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}${shareRow(LIC.seats.shareInfo, LIC.seats.share)}</div></div>` : ''}
+  <p class="small" style="margin:6px 0 0"><a href="#features">Licence &amp; features: everything included, purchased and available →</a></p>
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
     <button type="button" class="btn" data-act="liclocal">No internet?</button>

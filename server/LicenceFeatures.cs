@@ -1,0 +1,119 @@
+namespace WallPro;
+
+/// <summary>
+/// 12 Dec 2026: "Licence & features": per product, what the licence gives this PC — the licence itself, what is included
+/// in its tier, what Pro adds, and the add-ons (purchased, a trial, or not purchased) — built from the licence, so it always
+/// matches what the controller allows. Everyone signed in may read it; quotes go to the supplying partner.
+/// </summary>
+public static class LicenceFeatures
+{
+    public record Item(string Id, string Name, string Status, string Detail, bool Quote = false);
+    public record Section(string Id, string Name, string State, string StateText, string? Tier, string? Amount, string? Until, int? DaysLeft,
+        List<Item> Included, List<Item> Pro, List<Item> Addons, bool Quote);
+
+    static string TierName(string? t) => t switch { "standard" => "Standard", "workplace" => "Workplace", null => "", _ => "Pro" };
+    static string Date(string? d) => d != null && DateTime.TryParse(d, out var x) ? x.ToString("d MMM yyyy") : "";
+
+    public static object View(Licence lic, Store store)
+    {
+        var pro = lic.Current().Pro;
+        var list = new List<Section>();
+        foreach (var id in Licence.ProductIds)
+        {
+            var p = lic.ProductState(id);
+            bool on = p.State is "licensed" or "trial";
+            string stateText = p.State switch
+            {
+                "licensed" => p.Until != null ? $"Licensed until {Date(p.Until)}" + (p.DaysLeft is int d && d <= 30 ? $" ({d} days left)" : "") : "Licensed, permanent",
+                "trial" => $"Trial: {p.DaysLeft} day{(p.DaysLeft == 1 ? "" : "s")} left",
+                "expired" => $"Licence ended on {Date(p.Until)}",
+                "trial-ended" => "The trial has ended",
+                "unlicensed" => "Not licensed: the trial has ended",
+                "soon" => "Coming in a later version",
+                _ => "Not purchased",
+            };
+            string Inc() => !on ? "locked" : p.State == "trial" ? "trial" : "included";
+            var included = new List<Item>(); var proList = new List<Item>(); var addons = new List<Item>();
+            string? amount = null;
+            switch (id)
+            {
+                case "videowall":
+                    amount = p.State == "licensed" ? (p.Qty > 0 ? $"Up to {p.Qty} displays" : "Any number of displays") : null;
+                    foreach (var (fid, name, det) in new[]
+                    {
+                        ("wall", "Wall control and layouts", "Windows, presets, layouts on any number of displays, wall messages"),
+                        ("sources", "Sources", "IP cameras (RTSP, SRT), capture inputs, PCs, web pages, pictures, videos, PDFs, tickers and clocks"),
+                        ("schedules", "Schedules and layout tour", "Layouts that change by time, and a tour through layouts"),
+                        ("displays", "Displays and screen power", "Bezel correction, LED walls, screen on/off"),
+                        ("audio", "Audio", "Sound from sources, volume and mute"),
+                        ("alarms", "Alarms", "Alarm rules that bring up layouts and messages"),
+                        ("control", "Control systems and API", "Telnet / RS-232 commands, the HTTP API and the web console"),
+                    }) included.Add(new(fid, name, Inc(), det));
+                    foreach (var (fid, name) in Licence.ProFeatures)
+                        proList.Add(new(fid, name, !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Pro tier", on && !pro));
+                    var ops = lic.Seats("operator").Allowed; var nodes = lic.Seats("nodes").Allowed;
+                    addons.Add(Count("operatorPcs", "Operator PCs", "Operator node and operator connect (Hipersign Operator app)", ops, "connected at once"));
+                    addons.Add(Count("displayNodes", "Display nodes", "Windows and Android Display Node apps", nodes, ""));
+                    var sh = lic.Share();
+                    addons.Add(new("share", "Wireless share", sh.From switch
+                    {
+                        "addon" => "purchased", "rooms" => "with-rooms", "rooms-trial" => "trial", "test" => "purchased", "trial-ended" => "ended", _ => "not",
+                    }, sh.From switch
+                    {
+                        "addon" => "Browser sharing, AirPlay, Miracast and laptop cable sources",
+                        "rooms" => "Comes with Meeting Rooms; not part of Video Wall",
+                        "" => "Browser sharing, AirPlay, Miracast and laptop cable sources",
+                        _ => sh.Note,
+                    }, sh.From is "" or "trial-ended" or "rooms-trial"));
+                    addons.Add(AiItem("ai", "Control-room AI", "Wall commands in English and Arabic, ask the control room, incidents, reports, procedures, vision (needs suitable hardware)", p));
+                    break;
+                case "rooms":
+                    amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} room{(p.Qty == 1 ? "" : "s")}" : "Any number of rooms") : null;
+                    foreach (var (fid, name, det) in new[]
+                    {
+                        ("room", "Room control", "Room overview, screen control, sources, layouts, displays and audio for the room's screens"),
+                        ("share", "Wireless sharing", "Browser sharing, AirPlay, Miracast and laptop cable: included in Meeting Rooms"),
+                        ("panels", "Touch panels and controls", "Room touch panel, custom buttons, PIN"),
+                        ("calendar", "Calendar", "The room's meetings from Microsoft 365 or Google"),
+                        ("byom", "Bring your own meeting", "The laptop's meeting on the room screens, camera and microphone"),
+                        ("idle", "Welcome and idle screens", "Welcome screen with the sharing QR code, idle signage, sleep"),
+                        ("door", "The room's own door panel", "One door panel for this room (others are Room Booking)"),
+                    }) included.Add(new(fid, name, Inc(), det));
+                    proList.Add(new("recording", "Recording the room's screens", !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Pro tier", on && !pro));
+                    addons.Add(AiItem("ai", "Meeting-room AI", "Live captions, meeting notes and summaries, voice commands, people count (private, on this PC)", p));
+                    break;
+                case "booking":
+                    amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} door panel{(p.Qty == 1 ? "" : "s")} for other rooms" : "Any number of door panels") : p.State == "trial" ? "Any number of door panels during the trial" : null;
+                    foreach (var (fid, name, det) in new[]
+                    {
+                        ("doors", "Door panels", "Book, check in, extend and end meetings at the door"),
+                        ("calendars", "Calendars", "Microsoft 365 and Google room calendars"),
+                        ("signage", "Signage on panels", "Pictures and videos on door panels between meetings"),
+                        ("media", "Media library", "Content for the panels"),
+                        ("reports", "Reports", "Room use, no-shows and check-ins"),
+                    }) included.Add(new(fid, name, Inc(), det));
+                    break;
+                case "signage":
+                    included.Add(new("players", "Players, playlists, schedules and content", "locked", "Android players and Windows PCs. Coming in a later version."));
+                    break;
+            }
+            list.Add(new(id, id switch { "videowall" => "Video Wall", "rooms" => "Meeting Rooms", "booking" => "Room Booking", _ => "Digital Signage" },
+                p.State, stateText, on || p.State is "expired" ? TierName(p.Tier) : null, amount, p.Until, p.DaysLeft, included, proList, addons,
+                p.State is not ("licensed" or "soon")));
+        }
+        var key = lic.Current();
+        return new { products = list, partner = lic.Supplier(), customer = key.Customer, machine = key.Machine, keyId = key.Id, at = DateTime.UtcNow.ToString("o") };
+
+        static Item Count(string id, string name, string what, int n, string unit) =>
+            n == 0 ? new(id, name, "not", what + ". Not included in Standard, Pro or the trial.", true)
+                   : new(id, name, "purchased", what + (n > 100000 ? ". Any number." : $". {n}{(unit.Length > 0 ? " " + unit : "")}."));
+    }
+
+    static Item AiItem(string id, string name, string what, Licence.SuiteProduct p)
+    {
+        if (p.State == "licensed" && p.Ai != null && DateTime.TryParse(p.Ai, out var u))
+            return u > DateTime.UtcNow ? new(id, name, "purchased", $"{what}. Until {u:d MMM yyyy}.") : new(id, name, "ended", $"{what}. Ended on {u:d MMM yyyy}.", true);
+        if (p.State == "trial") return new(id, name, "trial", $"{what}. Can be tried during the trial; afterwards it is a yearly add-on.", true);
+        return new(id, name, "not", what + ". Yearly add-on.", true);
+    }
+}

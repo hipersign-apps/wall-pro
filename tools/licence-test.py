@@ -72,6 +72,8 @@ ok(p["booking"]["state"] == "off", "v2 key without Room Booking: off")
 s, l = wp("GET", "/api/licence"); ok(l["tier"] == "standard" and not l["pro"], "the old tier field follows the Video Wall line (Standard turns Pro features off)")
 s, st = wp("GET", "/api/state"); ok([x for x in st["products"] if x["id"] == "rooms"][0]["state"] == "off", "the console's state lists the products")
 ok({k: v for k, v in st["addons"].items() if k != "shareInfo"} == {"operatorPcs": 0, "displayNodes": 0, "share": False} and st["addons"]["shareInfo"]["from"] == "", "Video Wall Standard alone: no add-ons, no wireless share", st.get("addons"))
+s, ft = wp("GET", "/api/licence/features"); vw = next(x for x in ft["products"] if x["id"] == "videowall"); pro = {x["id"]: x["status"] for x in vw["pro"]}; ad = {x["id"]: x for x in vw["addons"]}
+ok(s == 200 and vw["tier"] == "Standard" and set(pro.values()) == {"not"} and ad["operatorPcs"]["status"] == "not" and ad["operatorPcs"]["quote"], "Licence & features: Standard shows Pro and add-ons as not purchased, with a quote button", vw)
 
 # ---- note 26: operator PCs and display nodes counted on the Video Wall line ----
 s, l = wp("GET", "/api/licence")

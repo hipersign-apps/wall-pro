@@ -265,3 +265,14 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .viscell img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#111}
 .visrule{display:grid;grid-template-columns:2fr 1.4fr 90px 90px 110px auto auto;gap:6px;align-items:center;margin:6px 0}
 .vscams{display:flex;flex-wrap:wrap;gap:4px 14px}
+/* 12 Dec 2026: Licence & features */
+.ftmeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.ftmeta>div{display:grid;gap:2px}
+.ftsec h3{margin:14px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.fttab td{vertical-align:top}.fttab .ftst{text-align:right;white-space:nowrap}.fttab .ftst .btn{margin-left:8px}
+@media print{
+  .top,.side,.noprint,#modalRoot,.toasts{display:none!important}
+  .app{display:block!important}
+  body,.main,#view{background:#fff!important;color:#000!important}
+  .panel{break-inside:avoid;box-shadow:none!important;border-color:#bbb!important}
+  .pill{border-color:#999!important}
+}
