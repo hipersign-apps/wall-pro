@@ -250,12 +250,19 @@ public class DigitalSignage
             var f = Path.Combine(Dir, $"uptime-{d:yyyy-MM-dd}.txt"); if (!File.Exists(f)) continue;
             foreach (var id in SafeLines(f)) uptime[id] = uptime.GetValueOrDefault(id) + 1;
         }
-        var days = (toLocal.Date - fromLocal.Date).Days + 1;
+        // 12 Dec 2026: online time is counted against the minutes the screen could have been online in the period
+        // (from when it was added, up to now), not the whole period: a screen added today showed 0% for the week.
+        double Possible(DsPlayer p)
+        {
+            var start = fromLocal.Date; var paired = p.Paired.ToLocalTime(); if (paired > start) start = paired;
+            var end = toLocal.Date.AddDays(1); var nowL = DateTime.Now; if (nowL < end) end = nowL;
+            return Math.Max(1, (end - start).TotalMinutes);
+        }
         return new
         {
             from = fromLocal.ToString("yyyy-MM-dd"), to = toLocal.ToString("yyyy-MM-dd"),
             items = items.Select(kv => new { item = kv.Key.Split('|')[0], name = kv.Value.name, kind = kv.Value.kind, plays = kv.Value.plays, secs = kv.Value.secs }).OrderByDescending(x => x.plays).Take(500),
-            players = _store.DsPlayers.Select(p => new { p.Id, p.Name, plays = perPlayer.GetValueOrDefault(p.Id).Item1, secs = perPlayer.GetValueOrDefault(p.Id).Item2, onlineMin = uptime.GetValueOrDefault(p.Id), uptimePct = Math.Round(100.0 * uptime.GetValueOrDefault(p.Id) / (days * 1440), 1) }),
+            players = _store.DsPlayers.Select(p => new { p.Id, p.Name, plays = perPlayer.GetValueOrDefault(p.Id).Item1, secs = perPlayer.GetValueOrDefault(p.Id).Item2, onlineMin = uptime.GetValueOrDefault(p.Id), uptimePct = Math.Min(100, Math.Round(100.0 * uptime.GetValueOrDefault(p.Id) / Possible(p), 1)) }),
             perDay = perDay.Select(kv => new { day = kv.Key, plays = kv.Value }),
         };
     }

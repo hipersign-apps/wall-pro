@@ -39,7 +39,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 <body>
 <div id="stage"></div>
 <div id="pair"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1>Add this screen</h1><div class="code" id="pcode">······</div>
-  <p>In the Wall Pro console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
+  <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
 <div id="status"></div>
 <script>
@@ -139,7 +139,10 @@ function fitStage() {
 addEventListener('resize', () => { fitStage(); zones.forEach(z => z.resize && z.resize()); });
 
 function clearStage() { zones.forEach(z => z.stop()); zones = []; $('stage').innerHTML = ''; }
+let rpT = null;
 function show(content) {
+  // 12 Dec 2026: tell the console soon after a change, so the screen card doesn't say Waiting for up to 30 s.
+  if (!PREVIEW) { clearTimeout(rpT); rpT = setTimeout(report, 2500); }
   contentNow = content; clearStage(); fitStage();
   $('idle').style.display = 'none';
   const st = $('stage');

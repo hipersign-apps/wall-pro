@@ -243,7 +243,7 @@ async function reload(what) {
   // calendar, people count, AI) redraw just the live card, and only when it shows something new.
   else if (U.page === 'room' && what !== 'all' && what !== 'sources') { refreshRoomLive(); return; }
   // 1.1: do not rebuild a page under someone choosing in a list or typing (the list would close); it catches up later.
-  else if (document.activeElement?.closest('#view') && document.activeElement.matches('select,textarea,input:not([type=checkbox]):not([type=radio])')) { U.redrawLater = true; return; }   // 1.0: don't lose an idle-screen playlist being edited
+  else if (document.activeElement?.closest('#view') && document.activeElement.matches('select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=file])')) { U.redrawLater = true; return; }   // 1.0: don't lose an idle-screen playlist being edited
   // 4 Dec 2026: the System page is not rebuilt for every change message (it flickered every few seconds); its cards
   // update themselves in place when what they show changed.
   else if (U.page === 'system') { if (what === 'all' || what === 'users') render(); else if (what === 'settings') { loadCentral(); loadUpdates(); } }
@@ -4208,7 +4208,7 @@ function dgPlaylists() {
   if (!DG.playlists.length) return `<div class="panel card"><p style="margin:0">No playlists yet. A playlist is pictures, videos, web pages and text slides that play in turn. ${can(2) ? '<button class="btn pri sm" data-dg="newpl">New playlist</button>' : ''}</p></div>`;
   return `<div class="dggrid">${DG.playlists.map(p => { const first = p.items.find(i => i.kind === 'media');
     return `<article class="panel dgcard"><div class="dgth">${first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
-    <b>${esc(p.name)}</b><div class="muted small">${p.items.length} item${p.items.length === 1 ? '' : 's'} · about ${Math.round(dgPlSecs(p) / 60 * 10) / 10 || '<1'} min${p.shuffle ? ' · shuffled' : ''} · ${esc(p.by)} ${esc(dgAgo(p.updated))}</div>
+    <b>${esc(p.name)}</b><div class="muted small">${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${dgDur(dgPlSecs(p))}${p.shuffle ? ' · shuffled' : ''} · ${esc(p.by)} ${esc(dgAgo(p.updated))}</div>
     <div class="muted small">${esc(dgUsedBy('playlist:' + p.id, p.id))}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="playlist:${esc(p.id)}">Play now</button><button class="btn sm" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>` : ''}</div></article>`; }).join('')}</div>`;
 }
@@ -4337,6 +4337,7 @@ function dgLayouts() {
     : `<div class="panel card"><p style="margin:0">No layouts yet. A playlist plays full screen by itself; a layout divides the screen into parts: a main playlist with a ticker, a side column, a clock or a menu board. ${can(2) ? '<button class="btn pri sm" data-dg="newly">New layout</button>' : ''}</p></div>`;
 }
 const DG_SHAPES = [['1920x1080', 'Landscape 16:9 (Full HD, 4K, 8K)'], ['1080x1920', 'Portrait 9:16'], ['3840x1080', 'Two screens side by side (32:9, dual output)'], ['1080x3840', 'Two portrait screens stacked'], ['3840x2160', 'Four screens as one (2×2)'], ['custom', 'Other size (LED wall, stretched display)…']];
+function dgDur(s) { s = Math.round(s); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + s % 60 + ' s' : '') : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min'; }
 function dgLyEditor(l) {
   if (!l) {
     modal('New layout: choose a starting point', `<div class="dgtpls"><button type="button" class="dgtpl" data-t=""><div class="dglay"><i style="left:0;top:0;width:100%;height:100%" class="k-playlist"><span>Draw your own</span></i></div><span>Blank: draw your own parts</span></button>${DG.templates.map(t => `<button type="button" class="dgtpl" data-t="${esc(t.id)}">${dgZoneBoxes(t.zones, t.shape)}<span>${esc(t.name)}</span></button>`).join('')}</div>`, null);
