@@ -417,7 +417,7 @@ function renderMedia(v) {
   const info = x => [kind(x), x.mw ? `${x.mw}×${x.mh}` : '', x.type === 'media' && x.dur ? dur(x.dur) : '', x.bytes ? mb(x.bytes) : (x.fmt || '').split(' · ').pop()].filter(Boolean).join(' · ');
   const use = id => (M.usage && M.usage[id]) || [];
   v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${all.length} file${all.length === 1 ? '' : 's'}${all.length ? ' · ' + mb(all.reduce((s, x) => s + (x.bytes || 0), 0)) : ''} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
-    ${ed ? `<div class="row"><span class="muted small">or drop files here</span><label class="btn pri" for="mUp">Upload pictures, videos or PDFs</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf" multiple hidden></div>` : ''}</div>
+    ${ed ? `<div class="row"><span class="muted small">or drop files here</span><label class="btn pri" for="mUp">Upload pictures, videos, PDFs or PowerPoint</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden></div>` : ''}</div>
     <div class="panel card mbar"><input type="search" id="mQ" placeholder="Search by name, folder or tag" value="${esc(M.q)}">
       ${[['all', 'All'], ['image', 'Pictures'], ['media', 'Videos'], ['document', 'PDFs']].map(([k, l]) => `<button class="chip${M.kind === k ? ' on' : ''}" data-mk="${k}">${l}</button>`).join('')}
       <select id="mF"><option value="">Every folder</option>${folders.map(f => `<option value="${esc(f)}"${M.folder === f ? ' selected' : ''}>📁 ${esc(f)}</option>`).join('')}<option value="-"${M.folder === '-' ? ' selected' : ''}>Not in a folder</option></select>
@@ -1677,7 +1677,7 @@ function renderSources(v) {
     const sect = (t, xs) => xs.length ? `<tr class="fold"><td colspan="8">${t} <span class="muted">${xs.length}</span></td></tr>` + xs.map(row).join('') : '';
     return (fl.length || favs0.length ? sect('★ Favourites', favs0) : '') + fl.map(f => sect('📁 ' + esc(f), list.filter(x => !isFav(x.id) && x.folder === f))).join('') + (fl.length || favs0.length ? sect('Not in a folder', list.filter(x => !isFav(x.id) && !x.folder)) : list.map(row).join(''));
   };
-  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf" hidden><button class="btn" data-act="importf" title="Add sources or a layout from a Wall Pro export file">Import…</button><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
+  v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" hidden><button class="btn" data-act="importf" title="Add sources or a layout from a Wall Pro export file">Import…</button><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
   <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>
   ${ed ? `<span class="sp"></span><span class="row tight" id="sbulk"${U.srcSel.size ? '' : ' hidden'}><span class="muted small" id="scount">${U.srcSel.size} selected</span><button class="btn sm" data-act="foldsel">Move to folder…</button><button class="btn sm" data-act="expsel">Export</button><button class="btn sm" data-act="clrsel">Clear</button></span>` : ''}</div>
   <div class="panel scroll"><table class="stack"><thead><tr><th class="cb">${ed ? '<input type="checkbox" id="sall" aria-label="Select all shown">' : ''}</th><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${body()}</tbody></table></div>
@@ -4310,7 +4310,7 @@ function dgPlEditor(p) {
       <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle (random order)</label></div>
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
-    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf" multiple hidden>
+    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
       <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>`,
@@ -4371,7 +4371,7 @@ function dgPlEditor(p) {
   function mediaPick(done) {
     const ov = overlay('Media library', `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input type="search" id="mpQ" placeholder="Search" style="flex:1;min-width:160px">
         ${['all', 'image', 'video', 'pdf'].map(k => `<button type="button" class="chip${k === 'all' ? ' on' : ''}" data-mpk="${k}">${{ all: 'All', image: 'Pictures', video: 'Videos', pdf: 'PDFs' }[k]}</button>`).join('')}
-        <label class="btn sm" for="mpUp">⬆ Upload</label><input type="file" id="mpUp" accept="video/*,image/*,application/pdf,.pdf" multiple hidden></div><div id="mpUpl"></div>
+        <label class="btn sm" for="mpUp">⬆ Upload</label><input type="file" id="mpUp" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden></div><div id="mpUpl"></div>
       <div class="dgpick" id="mpG"></div><div class="muted small" id="mpN"></div>`, o => done([...o.querySelectorAll('.dgpk input:checked')].map(x => x.value)));
     ov.querySelector('.modal').classList.add('wide');
     let kind = 'all'; const chosen = new Set();
@@ -4567,7 +4567,7 @@ function dgPreview(c) {
   const fit = () => { const wrap = $('.dgprevw'), box = $('.dgprev'); if (!box) return; const k = Math.min(wrap.clientWidth / W, innerHeight * 0.62 / H); box.style.width = W * k + 'px'; box.style.height = H * k + 'px'; box.querySelector('iframe').style.transform = `scale(${k})`; }; requestAnimationFrame(fit);
 }
 async function dgQuickSend(f, pid) {
-  if (!/^(image|video)\//.test(f.type) && !/\.pdf$/i.test(f.name)) return toast('Drop a picture, video or PDF', 'err');
+  if (!/^(image|video)\//.test(f.type) && !/\.(pdf|pptx?|ppsx|odp|docx?)$/i.test(f.name)) return toast('Drop a picture, video, PDF or PowerPoint file', 'err');
   let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
   try {
     const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);

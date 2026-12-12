@@ -95,6 +95,18 @@ s, b8 = r('GET', '/signage/api/bundle?k=' + K, jar=False); n8 = sum(1 for p in b
 ok(n7 > 0 and n8 == 0, 'a file past its expiry date stops playing on the screens', (n7, n8))
 s, x = r('POST', '/api/media/bulk', {'ids': [src['id']], 'action': 'expires', 'value': ''})
 s, x = r('POST', '/api/media/bulk', {'ids': ['nope'], 'action': 'delete'}); ok(s == 400, 'bulk with no real files is refused', x)
+# 12 Dec 2026 (phase 2b): a PowerPoint file becomes a PDF (with LibreOffice on the controller), or the upload says how.
+try:
+    from pptx import Presentation
+    import io, shutil
+    pr0 = Presentation(); [pr0.slides.add_slide(pr0.slide_layouts[0]).shapes.title.__setattr__('text', t) for t in ('One', 'Two')]
+    bio = io.BytesIO(); pr0.save(bio)
+    bodyp = (f'--{bnd}\r\nContent-Disposition: form-data; name="file"; filename="Deck.pptx"\r\nContent-Type: application/octet-stream\r\n\r\n').encode() + bio.getvalue() + f'\r\n--{bnd}--\r\n'.encode()
+    s, dk = r('POST', '/api/media', raw=bodyp, ct='multipart/form-data; boundary=' + bnd)
+    if shutil.which('soffice'): ok(s == 200 and dk['type'] == 'document' and dk['name'] == 'Deck' and 'from PPTX' in dk['fmt'], 'a PowerPoint file is kept as a PDF the screens show page by page', dk)
+    else: ok(s == 400 and 'LibreOffice' in dk['error'], 'without LibreOffice, a PowerPoint upload says how to help', dk)
+except ImportError:
+    print('skip PowerPoint upload (python-pptx is not installed)')
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')

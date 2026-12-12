@@ -3697,14 +3697,29 @@ app.MapPost("/api/media", async (HttpContext c) =>
     var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
     var video = new[] { ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mpg", ".mpeg" };
     var image = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff" };
-    var type = video.Contains(ext) ? SourceTypes.Media : image.Contains(ext) ? SourceTypes.Image : ext == ".pdf" ? SourceTypes.Document : null;
-    if (type == null) return Bad("Use a video (MP4, MOV, MKV…), an image (PNG, JPG, BMP) or a PDF document.");
-    var stored = Store.NewId("m") + ext;
-    await using (var fs = File.Create(Path.Combine(store.MediaDir, stored))) await f.CopyToAsync(fs);
+    var office = Office.Exts.Contains(ext);
+    var type = video.Contains(ext) ? SourceTypes.Media : image.Contains(ext) ? SourceTypes.Image : ext == ".pdf" || office ? SourceTypes.Document : null;
+    if (type == null) return Bad("Use a video (MP4, MOV, MKV…), an image (PNG, JPG, BMP), a PDF or a PowerPoint file.");
+    var stored = Store.NewId("m") + (office ? ".pdf" : ext);
+    if (office)
+    {
+        // 12 Dec 2026: a PowerPoint (or Word) file is kept as the PDF it converts to; screens show it page by page.
+        var tmp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ext);
+        try
+        {
+            await using (var fs0 = File.Create(tmp)) await f.CopyToAsync(fs0);
+            var pdf = await Office.ToPdf(tmp, c.RequestAborted);
+            File.Move(pdf, Path.Combine(store.MediaDir, stored));
+        }
+        catch (Exception e) { return Bad(e.Message); }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
+    else { await using (var fs = File.Create(Path.Combine(store.MediaDir, stored))) await f.CopyToAsync(fs); }
     var name = Clean(form["name"].ToString(), 80); if (name.Length == 0) name = Path.GetFileName(f.FileName);
+    if (office) name = Path.GetFileNameWithoutExtension(name) is { Length: > 0 } nn ? nn : name;
     var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : type == SourceTypes.Document ? "PDF" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
     if (type == SourceTypes.Document) { s.Token = Store.NewKey(); s.Page = 1; }
-    s.Bytes = f.Length; if (type == SourceTypes.Image && MediaInfo.ImageSize(Path.Combine(store.MediaDir, stored)) is var (iw, ih) && iw > 0) { s.MediaW = iw; s.MediaH = ih; }
+    s.Bytes = new FileInfo(Path.Combine(store.MediaDir, stored)).Length; if (office) s.Fmt = $"PDF (from {ext.TrimStart('.').ToUpperInvariant()}) · {s.Bytes / 1048576.0:0.0} MB"; if (type == SourceTypes.Image && MediaInfo.ImageSize(Path.Combine(store.MediaDir, stored)) is var (iw, ih) && iw > 0) { s.MediaW = iw; s.MediaH = ih; }
     var fold = Clean(form["folder"].ToString(), 60); if (fold.Length > 0) s.Folder = fold;
     store.SaveSource(s); Grant(a, source: s.Id); store.Log(a, "Source", $"Uploaded {s.Name}");
     return Results.Ok(SourceView(s));
