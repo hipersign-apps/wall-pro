@@ -604,6 +604,8 @@ public class Settings
     public bool AiSpeechOn { get; set; } = true;
     public Dictionary<string, DateTime> AiFeatureUntil { get; set; } = new();
     public bool AiGuardOn { get; set; } = true;
+    /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
+    public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
     public bool AiVisionOn { get; set; }
     public string AiVisionModel { get; set; } = "";

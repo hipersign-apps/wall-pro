@@ -71,7 +71,7 @@ ok(p["rooms"]["state"] == "off" and p["rooms"]["canTry"], "v2 key without Meetin
 ok(p["booking"]["state"] == "off", "v2 key without Room Booking: off")
 s, l = wp("GET", "/api/licence"); ok(l["tier"] == "standard" and not l["pro"], "the old tier field follows the Video Wall line (Standard turns Pro features off)")
 s, st = wp("GET", "/api/state"); ok([x for x in st["products"] if x["id"] == "rooms"][0]["state"] == "off", "the console's state lists the products")
-ok(st["addons"] == {"operatorPcs": 0, "displayNodes": 0, "share": False}, "Video Wall Standard alone: no add-ons, no wireless share", st.get("addons"))
+ok({k: v for k, v in st["addons"].items() if k != "shareInfo"} == {"operatorPcs": 0, "displayNodes": 0, "share": False} and st["addons"]["shareInfo"]["from"] == "", "Video Wall Standard alone: no add-ons, no wireless share", st.get("addons"))
 
 # ---- note 26: operator PCs and display nodes counted on the Video Wall line ----
 s, l = wp("GET", "/api/licence")
@@ -109,6 +109,7 @@ s, r = add(key("--customer", "New Co", "--product", f"videowall:standard:16:{day
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 200 and r["state"] == "trial" and 88 <= r["daysLeft"] <= 90, "Meeting Rooms 90-day trial started", r)
 p = prods(); ok(p["rooms"]["state"] == "trial" and p["videowall"]["state"] == "licensed", "the trial sits beside the licence key")
 s, l = wp("GET", "/api/licence"); ok(l["seats"]["share"] is True, "wireless share comes with the Meeting Rooms trial", l["seats"])
+si = l["seats"]["shareInfo"]; ok(si["from"] == "rooms-trial" and "not part of Video Wall" in si["note"], "wireless share says it rests on the Meeting Rooms trial, not Video Wall", si)
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 400, "a second trial of the same product is refused here", r)
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "trial", "the AI can be tried during the Meeting Rooms trial", l["ai"])
 s, t = ls("GET", "/admin/api/trials"); ok(any(x["product"] == "rooms" for x in t["trials"]), "the licence server recorded the trial")

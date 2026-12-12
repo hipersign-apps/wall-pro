@@ -300,6 +300,16 @@ function renderTop() {
   const lc = D.licence;
   if (lc && lc.state !== 'licensed' && (lc.state !== 'trial' || lc.daysLeft <= 7))
     $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
+  const si = D.addons?.shareInfo;   // 12 Dec 2026: wireless share resting on the Meeting Rooms trial
+  if (si && ((si.from === 'rooms-trial' && si.daysLeft <= 7) || si.from === 'trial-ended'))
+    $('#stats').innerHTML += `<a class="stat ${si.from === 'trial-ended' ? 'bad' : 'warn'}" href="#system" title="${esc(si.note)}"><i></i>${si.from === 'trial-ended' ? 'Wireless share stopped: trial ended' : `Wireless share: trial ends in ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'}`}</a>`;
+}
+// 12 Dec 2026: wireless share says where it comes from, so a Meeting Rooms trial is never taken for part of Video Wall.
+function shareRow(si, on) {
+  si = si || { on, from: on ? 'addon' : '' };
+  const pill = si.from === 'addon' ? ['ok', 'On · add-on'] : si.from === 'rooms' ? ['ok', 'On · with Meeting Rooms'] : si.from === 'rooms-trial' ? ['warn', `Trial · ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'} left`]
+    : si.from === 'test' ? ['ok', 'On'] : si.from === 'trial-ended' ? ['bad', '🔒 Trial ended'] : ['off', '🔒 Add-on'];
+  return `<div class="lprod"><b>Wireless share</b><span class="pill ${pill[0]}">${pill[1]}</span>${['rooms-trial', 'trial-ended'].includes(si.from) ? `<div class="muted small" style="grid-column:1/-1">${esc(si.note)}</div>` : ''}</div>`;
 }
 // 1.4: Standard licence: the Pro features say so where they are used.
 const proOff = () => D.licence && D.licence.pro === false;
@@ -2781,7 +2791,7 @@ function licCard() {
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   ${LIC?.products ? licProducts(LIC.products) : ''}
   ${LIC?.products?.some(p => p.ai && ['licensed', 'trial'].includes(p.state)) && LIC.aiNeeds ? `<div class="note" style="margin-top:8px"><b>Private AI is on this licence.</b> Phase 1 runs on most controllers (an 8 GB NVIDIA card and 32 GB of memory recommended). ${esc(LIC.aiNeeds)}</div>` : ''}
-  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}<div class="lprod"><b>Wireless share</b><span class="pill ${LIC.seats.share ? 'ok' : 'off'}">${LIC.seats.share ? 'On' : '🔒 Add-on'}</span></div></div></div>` : ''}
+  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}${shareRow(LIC.seats.shareInfo, LIC.seats.share)}</div></div>` : ''}
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
     <button type="button" class="btn" data-act="liclocal">No internet?</button>

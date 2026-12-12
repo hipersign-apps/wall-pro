@@ -54,7 +54,7 @@ public class Miracast : BackgroundService
             _lastProbe = DateTime.UtcNow;
             await Probe();
         }
-        if (on && Licence.Instance?.ShareOn() == false) { Set("off", Licence.ShareOffMessage); return; }   // 10 Dec 2026: an add-on to Video Wall
+        if (on && Licence.Instance?.ShareOn() == false) { Set("off", Licence.Instance?.ShareOffText() ?? Licence.ShareOffMessage); return; }   // 10 Dec 2026: an add-on to Video Wall
         if (!on) { Set("off", "Miracast is switched off for this room."); return; }
         if (_appId.Length == 0) { Set("missing", "The Windows \"Wireless Display\" feature is not installed. Run the Wall Pro installer again and tick Miracast, or add it in Settings → System → Optional features (needs internet)."); return; }
 

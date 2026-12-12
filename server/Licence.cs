@@ -185,7 +185,24 @@ public class Licence
     /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
     /// add-on to Video Wall.</summary>
     public bool ShareOn() => !Locked("rooms") || (VideoWallLine()?.Share == true && !Locked("videowall")) || TestAddons();
-    public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask Hipersign.";
+    public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask your supplier.";
+
+    /// <summary>12 Dec 2026: where wireless share comes from, so nobody takes it for part of Video Wall. "addon" (bought
+    /// on the Video Wall line), "rooms" (a Meeting Rooms licence), "rooms-trial" (only the Meeting Rooms trial: it stops
+    /// when that ends), "test", or "" when off ("trial-ended" when it stopped because the Meeting Rooms trial ended).</summary>
+    public record ShareInfo(bool On, string From, string? Until, int? DaysLeft, string Note);
+    public ShareInfo Share()
+    {
+        var rooms = ProductState("rooms");
+        if (VideoWallLine()?.Share == true && !Locked("videowall")) return new(true, "addon", null, null, "Wireless share add-on on the Video Wall licence.");
+        if (rooms.State == "licensed") return new(true, "rooms", rooms.Until, null, "Comes with the Meeting Rooms licence.");
+        if (rooms.State == "trial") return new(true, "rooms-trial", rooms.Until, rooms.DaysLeft,
+            $"On only because of the Meeting Rooms trial ({rooms.DaysLeft} day{(rooms.DaysLeft == 1 ? "" : "s")} left). It is not part of Video Wall: it stops when the trial ends, unless Meeting Rooms or the Wireless share add-on is bought.");
+        if (TestAddons()) return new(true, "test", null, null, "Test build.");
+        if (rooms.State == "trial-ended") return new(false, "trial-ended", rooms.Until, 0, "Wireless share stopped: it came with the Meeting Rooms trial, which has ended. It is an add-on to Video Wall, or comes with Meeting Rooms. Ask your supplier.");
+        return new(false, "", null, null, ShareOffMessage);
+    }
+    public string ShareOffText() => Share().Note;
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
     public List<SuiteProduct> Products(bool bookingOnly) =>

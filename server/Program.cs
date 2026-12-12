@@ -88,6 +88,7 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
+builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meeting Rooms trial
 builder.Services.AddSingleton<AiFeatures>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFeatures>());   // AI features panel, load guard
 builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
 builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
@@ -382,7 +383,7 @@ object StateFor(Actor a)
     groups = a.Level >= 3 ? store.Groups : null,
     licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null, lic.Tier, lic.Pro },
     products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
-    addons = new { operatorPcs = licence.Seats("operator").Allowed, displayNodes = licence.Seats("nodes").Allowed, share = licence.ShareOn() },
+    addons = new { operatorPcs = licence.Seats("operator").Allowed, displayNodes = licence.Seats("nodes").Allowed, share = licence.ShareOn(), shareInfo = licence.Share() },
     security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
         store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
         cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
@@ -599,7 +600,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(),
         products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
-        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn() }, supplier = licence.Supplier(), aiNeeds = Ai.VisionNeeds,
+        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn(), shareInfo = licence.Share() }, supplier = licence.Supplier(), aiNeeds = Ai.VisionNeeds,
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
 // 10 Dec 2026: "Try free for 90 days" for one product: the licence server gives a trial key for this PC (once per product).
@@ -2235,7 +2236,7 @@ app.Map("/ws/share", async (HttpContext c) =>
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
     var q = c.Request.Query;
     // 10 Dec 2026: wireless share is part of Meeting Rooms and an add-on to Video Wall.
-    if (q["role"] != "recv" && Licence.Instance?.ShareOn() == false) { c.Response.StatusCode = 403; await c.Response.WriteAsync(Licence.ShareOffMessage); return; }
+    if (q["role"] != "recv" && Licence.Instance?.ShareOn() == false) { c.Response.StatusCode = 403; await c.Response.WriteAsync(Licence.Instance?.ShareOffText() ?? Licence.ShareOffMessage); return; }
     if (q["role"] == "recv")
     {
         if (!RoomTokenOk(q["t"])) { c.Response.StatusCode = 404; return; }
