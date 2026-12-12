@@ -2763,7 +2763,7 @@ object DsView(Actor a) => new
     {
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
-            online = l?.Online ?? false, showing = l?.Showing, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark };
+            online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark };
     }),
     groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
@@ -2854,7 +2854,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     {
         var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" ? i.Kind : "media",
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
-            Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "cover" or "contain" or "stretch" ? i.Fit : "cover",
+            Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
         if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return Bad("A picture, video or PDF in the playlist is no longer in the media library.");
         if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");

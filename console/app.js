@@ -255,6 +255,7 @@ async function reload(what) {
   else if (what === 'logs' ? U.page !== 'logs' : what === 'sourcestate' && !['sources', 'layouts'].includes(U.page)) { }
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
+let wsPend = null;
 function connectWs() {
   if (ws) return;
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -267,7 +268,11 @@ function connectWs() {
     if (m.type === 'changed' && m.what === 'signage') { if (U.page === 'signage') dgSoon(); return; }
     // 1.5: display nodes report often: only the Display nodes list refreshes, never the whole page.
     if (m.type === 'changed' && (m.what === 'nodes' || m.what === 'nodeview')) { if ($('#nodeBox')) loadNodes(); return; }
-    if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
+    // 12 Dec 2026: changes that arrive together are merged; before, a "logs" message right after "sources" replaced it,
+    // so an upload never showed in the media library until the page was reloaded.
+    if (m.type === 'changed') { clearTimeout(t); const minor = x => x === 'logs' || x === 'sourcestate'; let w = m.what;
+      if (wsPend && wsPend !== w) w = minor(w) ? (minor(wsPend) ? (U.page === 'logs' ? 'logs' : 'sourcestate') : wsPend) : minor(wsPend) ? w : 'all';
+      wsPend = w; t = setTimeout(() => { wsPend = null; reload(w).catch(() => { }); }, minor(w) ? 600 : 120); }
   };
   ws.onclose = () => { ws = null; if (!$('#app').hidden) setTimeout(connectWs, 2000); };
 }
@@ -4139,9 +4144,14 @@ async function dgLoad() {
 function renderSignage(v) {
   const sec = U.dgSec || 'screens', T = DG_SEC[sec] || DG_SEC.screens;
   v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p>${esc(T[1])}</p></div>
-    <div class="row">${can(1) ? '<button class="btn dan" data-dg="alert">Alert</button>' : ''}${sec === 'screens' && can(2) ? '<button class="btn pri" data-dg="pair">Add screen</button>' : sec === 'playlists' && can(2) ? '<button class="btn pri" data-dg="newpl">New playlist</button>' : sec === 'layouts' && can(2) ? '<button class="btn pri" data-dg="newly">New layout</button>' : sec === 'schedule' && can(2) ? '<button class="btn pri" data-dg="newev">Schedule content</button>' : ''}</div></div>
+    <div class="row">${can(1) ? '<button class="btn dgalertbtn" data-dg="alert" title="Show an urgent message on screens">⚠ Alert…</button>' : ''}${sec === 'screens' && can(2) ? '<button class="btn pri" data-dg="pair">Add screen</button>' : sec === 'playlists' && can(2) ? '<button class="btn pri" data-dg="newpl">New playlist</button>' : sec === 'layouts' && can(2) ? '<button class="btn pri" data-dg="newly">New layout</button>' : sec === 'schedule' && can(2) ? '<button class="btn pri" data-dg="newev">Schedule content</button>' : ''}</div></div>
     <div id="dgBody">${DG ? '' : '<div class="panel card muted">Loading…</div>'}</div>`;
   v.onclick = dgClick;
+  // 12 Dec 2026 (first impressions): drop a picture, video or PDF on a screen card to play it there straight away.
+  const card = e => U.dgSec === 'screens' || !U.dgSec ? e.target.closest?.('.dgcard[data-pid]') : null;
+  v.ondragover = e => { const c = card(e); if (!c || !can(2) || ![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); $$('.dgcard.dropon').forEach(x => x !== c && x.classList.remove('dropon')); c.classList.add('dropon'); };
+  v.ondragleave = e => { const c = card(e); if (c && !c.contains(e.relatedTarget)) c.classList.remove('dropon'); };
+  v.ondrop = e => { const c = card(e); if (!c) return; e.preventDefault(); c.classList.remove('dropon'); const f = e.dataTransfer.files[0]; if (f) dgQuickSend(f, c.dataset.pid); };
   if (DG) dgDraw();
   dgLoad();
   dgLiveTick();
@@ -4177,8 +4187,9 @@ function dgScreens() {
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
       <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button>' : ''}</div>` : ''}
-    <div class="dggrid">${list.map(p => `<article class="panel dgcard">
-      <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Press Screenshot to see it' : 'No screenshot yet'}</span>`}</div>
+    <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
+      <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
+      ${dgShapeWarn(p)}
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span></div>
       <div class="muted small">${p.online ? (p.showing ? 'Showing ' + esc(p.showing) : 'Waiting') + (p.content ? ' · ' + esc(dgContent(p.content)) : '') : 'Last seen ' + esc(dgAgo(p.lastSeen))}</div>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
@@ -4190,6 +4201,21 @@ function dgScreens() {
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
 }
 
+// 12 Dec 2026: what a screen plays now, drawn from its playlist item (no screenshot needed). Layouts show the main part.
+function dgNowThumb(p) {
+  const it = (p.now || '').split(',').filter(Boolean).map(x => { const [pl, id] = x.split(':'); return ((DG.playlists.find(q => q.id === pl) || {}).items || []).find(i => i.id === id); }).find(Boolean);
+  if (!it) return '';
+  return it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgnowtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}"><b>${esc(it.title || '')}</b>${esc(it.text || '')}</span>`
+    : `<span class="dgnowtxt"><b>${it.kind === 'web' ? 'Web page' : 'Playlist'}</b>${esc(dgItemName(it))}</span>`;
+}
+// A layout drawn for one screen shape on a screen of the other shape gets squeezed: say so on the card.
+function dgShapeWarn(p) {
+  const c = p.content || ''; if (!c.startsWith('layout:')) return '';
+  const l = DG.layouts.find(x => x.id === c.slice(7)); if (!l) return '';
+  const sp = p.orientation !== 'landscape' ? 0.56 : (p.width && p.height ? p.width / p.height : 1.78), lp = (l.width || 1920) / (l.height || 1080);
+  if (Math.max(sp, lp) / Math.min(sp, lp) < 1.3) return '';
+  return `<div class="small dgwarn">⚠ ${esc(l.name)} is drawn for a ${lp > 1 ? 'landscape' : 'portrait'} screen; on this ${sp > 1 ? 'landscape' : 'portrait'} screen its parts are squeezed. Make a copy of the layout in this shape.</div>`;
+}
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
 const dgItemName = it => it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
@@ -4224,7 +4250,7 @@ function dgPlEditor(p) {
         <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist' }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-        ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['cover', 'Fill (crop)'], ['contain', 'Whole (bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${it.fit === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+        ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
         ${t === 'video' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
       </div>
@@ -4262,7 +4288,7 @@ function dgPlEditor(p) {
   });
   const addMedia = s0 => { const type = s0.type === 'media' ? 'video' : s0.type === 'document' ? 'pdf' : 'image';
     if (!DG.media.some(x => x.id === s0.id)) DG.media.push({ id: s0.id, name: s0.name, type, fmt: s0.fmt });
-    p.items.push({ id: '', kind: 'media', src: s0.id, secs: type === 'video' ? 0 : 10, transition: 'fade', fit: 'cover', mute: true }); };
+    p.items.push({ id: '', kind: 'media', src: s0.id, secs: type === 'video' ? 0 : 10, transition: 'fade', fit: 'auto', mute: true }); };
   const upload = async files => { sync();
     for (const f of files) { const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
       try { addMedia(await uploadWithProgress('/api/media', fd, $('#plUp'), 'Uploading ' + f.name)); draw(); } catch (e) { fail(e); } } };
@@ -4490,7 +4516,17 @@ function dgPreview(c) {
   $('#mform').classList.add('wide');
   const fit = () => { const wrap = $('.dgprevw'), box = $('.dgprev'); if (!box) return; const k = Math.min(wrap.clientWidth / W, innerHeight * 0.62 / H); box.style.width = W * k + 'px'; box.style.height = H * k + 'px'; box.querySelector('iframe').style.transform = `scale(${k})`; }; requestAnimationFrame(fit);
 }
-function dgPlayNow(c) {
+async function dgQuickSend(f, pid) {
+  if (!/^(image|video)\//.test(f.type) && !/\.pdf$/i.test(f.name)) return toast('Drop a picture, video or PDF', 'err');
+  let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+  try {
+    const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
+    const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name);
+    const pl = await api('PUT', '/api/ds/playlists', { name: f.name.replace(/\.[^.]+$/, ''), items: [{ kind: 'media', src: s0.id, secs: /^video/.test(f.type) ? 0 : 10, transition: 'fade', fit: 'auto', mute: true }] });
+    await dgLoad(); dgPlayNow('playlist:' + pl.id, pid);
+  } catch (e) { fail(e); }
+}
+function dgPlayNow(c, pid) {
   modal('Play now', `<p class="muted" style="margin:0">Plays over everything scheduled on the chosen screens, then the schedule carries on by itself.</p>
     <label class="f"><span>Play</span><select id="pnC">${dgContentOpts(c, 'Choose a layout or playlist')}</select></label>
     <label class="f"><span>For</span><select id="pnM">${[[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '24 hours']].map(([m, l]) => `<option value="${m}"${m === 60 ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -4501,6 +4537,7 @@ function dgPlayNow(c) {
       if (!body.content) throw new Error('Choose what to play.'); if (some && !body.groups.length && !body.players.length) throw new Error('Tick at least one screen or group.');
       await api('POST', '/api/ds/playnow', body); toast('Playing now'); dgLoad(); }, 'Play now');
   $$('[name=pnW]').forEach(r => r.onchange = () => { $('#pnSome').style.display = $$('[name=pnW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
+  if (pid) { $$('[name=pnW]').find(x => x.value === 'some').checked = true; $('#pnSome').style.display = ''; const b = $$('.pnP').find(x => x.value === pid); if (b) b.checked = true; }
 }
 const DG_ALERTS = [['Fire alarm: please leave the building by the nearest exit.', 'emergency'], ['Evacuate now. Do not use the lifts.', 'emergency'], ['Fire drill in progress. Please follow the wardens.', 'warning'], ['Severe weather warning: stay indoors.', 'warning'], ['The building closes in 15 minutes.', 'info']];
 function dgAlert() {
@@ -4528,18 +4565,20 @@ function dgPair() {
   const hosts = local && DG.addrs.length ? DG.addrs : [location.host];
   const addr = hosts[0], base = `http://${addr}`;
   const qr = (txt, cls) => { try { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return `<div class="${cls}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; } catch (e) { return ''; } };
-  modal('Add a screen', `<div class="dgaddr"><div class="dgqrb">${qr(base + '/signage', 'dgqr')}<span class="muted small dgqrl">Scan to open the player on a tablet or phone</span></div><div class="dginfo"><span class="muted small">Server address for the screens</span><b class="dgaddrv">${esc(addr)}</b>
-      ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}
-      <span class="muted small">Player page: <code>${esc(base)}/signage</code></span><button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
-    <div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.apk">Sign Pro player app</a> (${esc(base)}/app/sign-player.apk), open it and type <b>${esc(addr)}</b></span></div>
-      <div><b>Windows PC</b><span class="muted small">On that PC, open <b>${esc(base)}/app/sign-player-windows.cmd</b> and run it once: Edge opens full screen, and again at every sign-in.</span></div>
-      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b> full screen.</span></div></div>
-    <p class="muted" style="margin:0">The screen then shows a 6-digit code.</p>
-    <label class="f"><span>Code on the screen</span><input type="text" id="pcC" inputmode="numeric" maxlength="7" placeholder="123 456" style="font-size:22px;letter-spacing:.15em"></label>
-    <label class="f"><span>Name</span><input type="text" id="pcN" maxlength="60" placeholder="Reception, Kochi"></label>
-    <label class="f"><span>Groups (comma-separated, optional)</span><input type="text" id="pcG" maxlength="200" placeholder="Kochi, Menu boards" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
-    <label class="f"><span>Screen mounted</span><select id="pcO"><option value="landscape">Landscape</option><option value="portrait">Portrait (turned clockwise)</option><option value="portrait-left">Portrait (turned anticlockwise)</option></select></label>`,
-    async () => { const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); dgLoad(); }, 'Add screen');
+  // 12 Dec 2026: two columns, so the code and name are in view without scrolling; how to start a player at the side.
+  modal('Add a screen', `<div class="dgpairg"><div class="dgpairf">
+      <label class="f"><span>Code shown on the screen</span><input type="text" id="pcC" inputmode="numeric" maxlength="7" placeholder="123 456" style="font-size:24px;letter-spacing:.15em" autocomplete="off"></label>
+      <label class="f"><span>Name</span><input type="text" id="pcN" maxlength="60" placeholder="Reception, Kochi"></label>
+      <label class="f"><span>Groups (comma-separated, optional)</span><input type="text" id="pcG" maxlength="200" placeholder="Kochi, Menu boards" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <label class="f"><span>Screen mounted</span><select id="pcO"><option value="landscape">Landscape</option><option value="portrait">Portrait (turned clockwise)</option><option value="portrait-left">Portrait (turned anticlockwise)</option></select></label>
+      <label class="ck small"><input type="checkbox" id="pcMore"> Add another screen after this one</label></div>
+    <div class="dgpairi"><div class="dgaddr"><div class="dgqrb">${qr(base + '/signage', 'dgqr')}<span class="muted small dgqrl">Scan to open the player on a tablet or phone</span></div><div class="dginfo"><span class="muted small">Server address for the screens</span><b class="dgaddrv">${esc(addr)}</b>
+      ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}<button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
+      <p class="muted small" style="margin:2px 0">Start the player on the screen; it shows a 6-digit code:</p>
+      <div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.apk">Sign Pro player app</a>, open it and type <b>${esc(addr)}</b></span></div>
+      <div><b>Windows PC</b><span class="muted small">Open <b>${esc(base)}/app/sign-player-windows.cmd</b> on it and run it once.</span></div>
+      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b> full screen.</span></div></div></div></div>`,
+    async () => { const more = $('#pcMore').checked; const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); await dgLoad(); if (more) setTimeout(dgPair, 50); }, 'Add screen');
   $('#mform').classList.add('wide');
   $('#pcCopy').onclick = async () => { try { await navigator.clipboard.writeText(addr); toast('Copied ' + addr); } catch (e) { toast(addr); } };
 }

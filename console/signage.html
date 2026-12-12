@@ -12,6 +12,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .layer.slide{transform:translateX(100%);opacity:1}.layer.slide.on{transform:none}.layer.slide.off{transform:translateX(-100%)}
 .layer.none{transition:none}
 .layer img,.layer video{width:100%;height:100%;display:block}
+.layer{overflow:hidden}.layer .fg{position:absolute;inset:0;width:100%;height:100%}
+.layer .bgb{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
 .layer iframe{width:100%;height:100%;border:0;background:#fff}
 .slide-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
 .slide-text h1{margin:0;font-size:1em;line-height:1.1;font-weight:700}.slide-text p{margin:0;font-size:.5em;line-height:1.35;white-space:pre-wrap;opacity:.92}
@@ -139,6 +141,22 @@ function fitStage() {
 addEventListener('resize', () => { fitStage(); zones.forEach(z => z.resize && z.resize()); });
 
 function clearStage() { zones.forEach(z => z.stop()); zones = []; $('stage').innerHTML = ''; }
+// 12 Dec 2026: how a picture or video fills its part. "auto" (the default) fills it when the shapes are close and
+// otherwise shows the whole picture over a blurred copy of itself, so a landscape offer on a portrait screen is not
+// cut in half; "blur" always does that; cover / contain / stretch as before.
+function fitInto(layer, el, fit, box) {
+  fit = fit || 'auto'; el.classList.add('fg');
+  if (fit === 'stretch' || fit === 'cover' || fit === 'contain') { el.style.objectFit = fit === 'stretch' ? 'fill' : fit; layer.appendChild(el); return; }
+  const bg = document.createElement('canvas'); bg.className = 'bgb'; bg.width = 64; bg.height = 64; layer.appendChild(bg); el.style.objectFit = 'contain'; layer.appendChild(el);
+  const ready = () => {
+    const w = el.naturalWidth || el.videoWidth, h = el.naturalHeight || el.videoHeight; if (!w || !h) return;
+    const bw = (box && box.clientWidth) || innerWidth, bh = (box && box.clientHeight) || innerHeight, r = (w / h) / (bw / bh);
+    if (fit === 'auto' && r > 0.87 && r < 1.15) { el.style.objectFit = 'cover'; bg.remove(); return; }
+    try { const c = bg.getContext('2d'); bg.width = Math.max(32, Math.round(64 * w / h)); c.drawImage(el, 0, 0, bg.width, bg.height); } catch (e) { bg.style.background = '#111'; }
+  };
+  if (el.tagName === 'IMG') { if (el.complete) ready(); else el.addEventListener('load', ready, { once: true }); }
+  else el.addEventListener('loadeddata', ready, { once: true });
+}
 let rpT = null;
 function show(content) {
   // 12 Dec 2026: tell the console soon after a change, so the screen card doesn't say Waiting for up to 30 s.
@@ -202,9 +220,9 @@ function playlistZone(el, z, content) {
           const cv = document.createElement('canvas'); cv.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'; layer.appendChild(cv);
           pdfShow = { cv, url, secs: Math.max(3, it.secs || 10) };
         } else if (m.type === 'video') {
-          video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; video.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit;
-          layer.appendChild(video);
-        } else { const img = document.createElement('img'); img.src = url; img.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit; layer.appendChild(img); }
+          video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true;
+          fitInto(layer, video, it.fit, el);
+        } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, it.fit, el); }
       } else if (it.kind === 'web') { const f = document.createElement('iframe'); f.src = it.url; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); layer.appendChild(f); }
       else if (it.kind === 'text') {
         const d = document.createElement('div'); d.className = 'slide-text'; d.style.background = it.bg; d.style.color = it.fg;
@@ -222,7 +240,7 @@ function playlistZone(el, z, content) {
     }));
     endRec();
     rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
-    showing[z.id] = rec.name;
+    showing[z.id] = rec.name; showingIds[z.id] = z.playlist + ':' + (it.id || '');
     if (pdfShow) {
       try {
         const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
@@ -248,7 +266,7 @@ function playlistZone(el, z, content) {
   }
   next();
   return {
-    stop() { stopped = true; clearTimeout(timer); endRec(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; },
+    stop() { stopped = true; clearTimeout(timer); endRec(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; delete showingIds[z.id]; },
     draw(g, r) {
       const m = cur && cur.querySelector('img,video,canvas'); const t = cur && cur.querySelector('.slide-text');
       if (m) { try { g.drawImage(m, r.x, r.y, r.w, r.h); } catch (e) { } }
@@ -257,7 +275,7 @@ function playlistZone(el, z, content) {
     }
   };
 }
-const showing = {};
+const showing = {}, showingIds = {};
 
 // ---------- alerts, licence mark, identify ----------
 function alertsNow() {
@@ -320,7 +338,7 @@ async function report() {
   if (PREVIEW || !KEY || reportBusy) return; reportBusy = true;
   const sending = plays.splice(0, 500);
   try {
-    const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), content: contentNow || '', platform: PLATFORM, version: VERSION,
+    const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
       w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
     if (wantShot) { body.shot = screenshot(); wantShot = false; }
     const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });

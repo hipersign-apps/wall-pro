@@ -67,7 +67,7 @@ public class DigitalSignage
     }
 
     // ---------- live state (memory) ----------
-    public class Live { public DateTime Seen; public string Showing = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb; }
+    public class Live { public DateTime Seen; public string Showing = ""; public string Now = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb; }
     readonly ConcurrentDictionary<string, Live> _live = new();
     readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _cmds = new();
     public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
@@ -80,7 +80,7 @@ public class DigitalSignage
         var now = DateTime.UtcNow;
         var l = _live.GetOrAdd(p.Id, _ => new Live());
         var wasOnline = l.Online;
-        l.Seen = now; l.Showing = Str(b, "showing", 200); l.Content = Str(b, "content", 80); l.Error = Str(b, "error", 300);
+        l.Seen = now; l.Showing = Str(b, "showing", 200); l.Now = Str(b, "now", 400); l.Content = Str(b, "content", 80); l.Error = Str(b, "error", 300);
         l.Cached = (int?)b["cached"] ?? 0; l.Needed = (int?)b["needed"] ?? 0; l.CacheMb = (long?)b["cacheMb"] ?? 0;
         var changed = p.Ip != ip || p.Platform != Str(b, "platform", 80) || p.Version != Str(b, "version", 40) || p.Width != ((int?)b["w"] ?? 0) || p.Height != ((int?)b["h"] ?? 0);
         p.Ip = ip; p.Platform = Str(b, "platform", 80); p.Version = Str(b, "version", 40); p.Width = (int?)b["w"] ?? 0; p.Height = (int?)b["h"] ?? 0;

@@ -970,7 +970,7 @@ public class DsItem
     /// <summary>fade, slide or none.</summary>
     public string Transition { get; set; } = "fade";
     /// <summary>cover (fill, crop), contain (whole picture, bars) or stretch.</summary>
-    public string Fit { get; set; } = "cover";
+    public string Fit { get; set; } = "auto";
     public bool Mute { get; set; } = true;
     /// <summary>Plays only between these dates (yyyy-MM-dd, either may be empty).</summary>
     public string From { get; set; } = "";
