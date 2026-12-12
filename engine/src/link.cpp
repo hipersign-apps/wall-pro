@@ -137,6 +137,7 @@ Scene parseScene(const json& j) {
         if (auto v = str(*mj, "style"); v == "emergency" || v == "warning" || v == "info") s.msgStyle = v;
         if (auto v = str(*mj, "pos"); v == "top" || v == "middle" || v == "bottom" || v == "full") s.msgPos = v;
         s.msgBlink = mj->value("blink", false);
+        s.msgSpan = mj->value("span", false);
     }
     if (s.watermark.size() > 120) s.watermark.resize(120);
     if (auto lb = j.find("labels"); lb != j.end() && lb->is_object()) {

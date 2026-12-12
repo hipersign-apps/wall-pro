@@ -889,6 +889,8 @@ public class WallMessage
     /// <summary>top, middle, bottom (a band on each display) or full (each display filled).</summary>
     public string Pos { get; set; } = "bottom";
     public bool Blink { get; set; }
+    /// <summary>12 Dec 2026: shown once across the entire wall instead of on each display.</summary>
+    public bool Span { get; set; }
     public DateTime? Until { get; set; }
     public string By { get; set; } = "";
     public DateTime Since { get; set; } = DateTime.UtcNow;

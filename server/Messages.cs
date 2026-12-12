@@ -15,7 +15,7 @@ public class WallMessages : BackgroundService
 
     public WallMessages(Store store, ILogger<WallMessages> log) { _store = store; _log = log; }
 
-    public static string? Set(Store store, Actor who, string? wall, string text, string? style, string? pos, bool blink, int minutes)
+    public static string? Set(Store store, Actor who, string? wall, string text, string? style, string? pos, bool blink, int minutes, bool span = false)
     {
         wall = string.IsNullOrEmpty(wall) ? "main" : wall;
         if (wall != "main" && store.ExtraWalls.All(w => w.Id != wall)) return "Unknown wall.";
@@ -25,12 +25,12 @@ public class WallMessages : BackgroundService
         var m = new WallMessage
         {
             Wall = wall, Text = text, Style = style is "emergency" or "warning" ? style : "info", Pos = pos is "top" or "middle" or "full" ? pos : "bottom",
-            Blink = blink, Until = minutes > 0 ? DateTime.UtcNow.AddMinutes(Math.Min(minutes, 7 * 24 * 60)) : null, By = who.Name
+            Blink = blink, Span = span, Until = minutes > 0 ? DateTime.UtcNow.AddMinutes(Math.Min(minutes, 7 * 24 * 60)) : null, By = who.Name
         };
         var st = store.Settings;
         st.Messages.RemoveAll(x => Store.SameWall(x.Wall, wall)); st.Messages.Add(m);
         store.SaveSettings(st);
-        store.Log(who, "Message", $"{(m.Style == "emergency" ? "Emergency message" : m.Style == "warning" ? "Warning" : "Message")} on {WallName(store, wall)}: \"{text}\"{(m.Until != null ? $" until {m.Until.Value.ToLocalTime():HH:mm}" : "")}", m.Style == "emergency" ? "Warning" : "OK");
+        store.Log(who, "Message", $"{(m.Style == "emergency" ? "Emergency message" : m.Style == "warning" ? "Warning" : "Message")} on {WallName(store, wall)}{(span ? " (across the entire wall)" : "")}: \"{text}\"{(m.Until != null ? $" until {m.Until.Value.ToLocalTime():HH:mm}" : "")}", m.Style == "emergency" ? "Warning" : "OK");
         return null;
     }
 

@@ -1562,7 +1562,8 @@ app.MapPost("/api/message", (HttpContext c, JsonElement b) =>
     // An emergency message goes on whoever controls the wall.
     if (Str(b, "style") != "emergency" && owners.Guard(a, Str(b, "wall")) is string tk) return Taken(tk);
     var mins = b.TryGetProperty("minutes", out var mi) && mi.TryGetInt32(out var mv) ? mv : 0;
-    var err = WallMessages.Set(store, a, Str(b, "wall"), Str(b, "text") ?? "", Str(b, "style"), Str(b, "pos"), b.TryGetProperty("blink", out var bl) && bl.ValueKind == JsonValueKind.True, mins);
+    var err = WallMessages.Set(store, a, Str(b, "wall"), Str(b, "text") ?? "", Str(b, "style"), Str(b, "pos"), b.TryGetProperty("blink", out var bl) && bl.ValueKind == JsonValueKind.True, mins,
+        b.TryGetProperty("span", out var sp) && sp.ValueKind == JsonValueKind.True);
     return err == null ? Results.Ok(new { ok = true }) : Bad(err);
 });
 app.MapDelete("/api/message", (HttpContext c, string? wall) =>

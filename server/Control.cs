@@ -40,7 +40,7 @@ public class Commands
         "  EDID INPUT <n> <preset>|RESTORE        e.g. EDID INPUT 1 1080p60 (presets: 1080p60 1080p50 720p60 1200p60 1440p60 4k30 4k60)\n" +
         "  ALARM <name> [CLEAR]             start (or clear) an alarm rule;  ALARMS?  lists the alarms on now\n" +
         "  MAINTENANCE ON <minutes> | OFF    hold alerts and signal alarms;  MAINTENANCE?  says if maintenance is on\n" +
-        "  MESSAGE \"<text>\" [EMERGENCY|WARNING|INFO] [minutes] [TOP|MIDDLE|BOTTOM|FULL]   a message across the wall;  MESSAGE CLEAR\n" +
+        "  MESSAGE \"<text>\" [EMERGENCY|WARNING|INFO] [minutes] [TOP|MIDDLE|BOTTOM|FULL] [WALL]   a message on each display (WALL: once across the entire wall);  MESSAGE CLEAR\n" +
         "  TEXT <ticker> \"<text>\"        new text for a text ticker\n" +
         "  RECORD WALL [<wall>] | RECORD SOURCE <source> | RECORD REGION <x> <y> <w> <h> [<wall>]   start recording (region in % of the wall)\n" +
         "  RECORD STOP <id> | RECORD STOP ALL;  RECORD?  lists the recordings running now\n" +
@@ -139,16 +139,17 @@ public class Commands
             {
                 if (args.Count == 0) return "OK MESSAGE " + (_store.Settings.Messages.FirstOrDefault(m => m.Wall == "main") is WallMessage cm ? $"\"{cm.Text}\" {cm.Style.ToUpperInvariant()}" : "NONE");
                 if (args[0].Equals("CLEAR", StringComparison.OrdinalIgnoreCase)) { if (Owned(who, "main") is string oc) return oc; WallMessages.Clear(_store, who, "main"); return "OK MESSAGE CLEAR"; }
-                string style = "info", pos = "bottom"; int mins = 0;
+                string style = "info", pos = "bottom"; int mins = 0; bool span = false;
                 foreach (var x in args.Skip(1))
                 {
                     var u = x.ToUpperInvariant();
                     if (u is "EMERGENCY" or "WARNING" or "INFO") style = u.ToLowerInvariant();
                     else if (u is "TOP" or "MIDDLE" or "BOTTOM" or "FULL") pos = u.ToLowerInvariant();
+                    else if (u is "WALL" or "SPAN") span = true;   // 12 Dec 2026: once across the entire wall
                     else if (int.TryParse(x, out var m)) mins = m;
                 }
                 if (style != "emergency" && Owned(who, "main") is string om) return om;
-                var err = WallMessages.Set(_store, who, "main", args[0], style, pos, style == "emergency", mins);
+                var err = WallMessages.Set(_store, who, "main", args[0], style, pos, style == "emergency", mins, span);
                 return err == null ? "OK MESSAGE" : "ERR " + err;
             }
             case "TEXT":

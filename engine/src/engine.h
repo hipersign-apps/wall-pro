@@ -116,7 +116,7 @@ struct Scene {
     float labelBgAlpha = 0.66f;
     std::string watermark;          // 0.8 licensing: text shown small on every display (unlicensed copy)
     // 1.2 message on the wall: shown on every display of this wall, over everything else.
-    std::string msgText, msgStyle = "info", msgPos = "bottom"; bool msgBlink = false;
+    std::string msgText, msgStyle = "info", msgPos = "bottom"; bool msgBlink = false, msgSpan = false;   // msgSpan (12 Dec 2026): once across the entire wall, not on each display
     std::vector<WinDef> windows;
     std::vector<SourceDef> watch;   // kept running off the wall so their signal is reported (room laptop cable)
     int masterVolume = 80;          // 0..100

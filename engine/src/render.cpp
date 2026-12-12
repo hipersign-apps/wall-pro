@@ -370,7 +370,8 @@ static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* 
 void Renderer::beginFade(const Scene& from, int ms) { fadeFrom_ = from; fadeStart_ = nowSeconds(); fadeMs_ = ms; fading_ = true; }
 
 // ---------- 0.9 ink ----------
-// 1.2 message on the wall: a band (top, middle or bottom) or the whole screen, repeated on every display so it can be
+// 1.2 message on the wall: a band (top, middle or bottom) or the whole screen, repeated on every display (or, since
+// 12 Dec 2026, once across the entire wall) so it can be
 // read from anywhere. Emergency is red, warning amber, info dark blue; it can blink.
 void Renderer::drawMessage(ID2D1DeviceContext* dc, const Scene& sc) {
     if (sc.msgText.empty()) return;
@@ -378,6 +379,24 @@ void Renderer::drawMessage(ID2D1DeviceContext* dc, const Scene& sc) {
     const D2D1_COLOR_F bg = sc.msgStyle == "emergency" ? D2D1::ColorF(0.80f, 0.07f, 0.09f, 0.94f) : sc.msgStyle == "warning" ? D2D1::ColorF(0.96f, 0.66f, 0.05f, 0.94f) : D2D1::ColorF(0.06f, 0.12f, 0.30f, 0.92f);
     const D2D1_COLOR_F fg = sc.msgStyle == "warning" ? D2D1::ColorF(0.10f, 0.07f, 0.01f, 1) : D2D1::ColorF(1, 1, 1, 1);
     if (sc.msgBlink && std::fmod(nowSeconds() - t0_, 1.2) > 0.85) return;   // off for a moment every 1.2 s
+    // 12 Dec 2026: across the entire wall. "full" fills the wall with one message; a band runs the full width of the wall
+    // and sits inside one row of displays (top row, bottom row or the middle row), so no horizontal bezel cuts the text.
+    if (sc.msgSpan) {
+        const float W = float(sc.width()), H = float(sc.height()), dh = float(sc.dh);
+        D2D1_RECT_F r;
+        if (sc.msgPos == "full") r = D2D1::RectF(0, 0, W, H);
+        else {
+            const int row = sc.msgPos == "top" ? 0 : sc.msgPos == "middle" ? (sc.rows - 1) / 2 : sc.rows - 1;
+            const float bh = dh * 0.26f, y0 = row * dh;
+            const float top = sc.msgPos == "top" ? y0 : sc.msgPos == "middle" ? y0 + (dh - bh) / 2 : y0 + dh - bh;
+            r = D2D1::RectF(0, top, W, top + bh);
+        }
+        brush_->SetColor(bg); dc->FillRectangle(r, brush_.get());
+        const float rh = r.bottom - r.top, rw = r.right - r.left;
+        const float fs = std::max(18.f, std::min(rh * (sc.msgPos == "full" ? 0.14f : 0.42f), rw * 0.06f));
+        drawText(dc, t, D2D1::RectF(r.left + float(sc.dw) * 0.04f, r.top + rh * 0.06f, r.right - float(sc.dw) * 0.04f, r.bottom - rh * 0.06f), fs, fg, true, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        return;
+    }
     for (int row = 0; row < sc.rows; ++row)
         for (int col = 0; col < sc.cols; ++col) {
             const float x0 = float(col * sc.dw), y0 = float(row * sc.dh), w = float(sc.dw), h = float(sc.dh);

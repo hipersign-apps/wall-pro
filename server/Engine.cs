@@ -285,7 +285,7 @@ public class EngineLink : BackgroundService
             ["transition"] = _store.Settings.TransitionMs,
             ["watermark"] = Watermark?.Invoke(),
             ["message"] = _store.Settings.Messages.FirstOrDefault(m => Store.SameWall(m.Wall, wall.Id) && (m.Until == null || m.Until > DateTime.UtcNow)) is WallMessage wm
-                ? new { text = wm.Text, style = wm.Style, pos = wm.Pos, blink = wm.Blink } : null,
+                ? new { text = wm.Text, style = wm.Style, pos = wm.Pos, blink = wm.Blink, span = wm.Span } : null,
             ["labels"] = new { size = _store.Settings.LabelSize, color = _store.Settings.LabelColor, bg = _store.Settings.LabelBg, bgOpacity = _store.Settings.LabelBgOpacity },
             ["audio"] = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
             // Sources the engine keeps running although they are not on the wall, to report their signal (room laptop cable).
