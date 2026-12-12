@@ -2139,7 +2139,7 @@ function aiModels() {
     const st = m.installed ? '<span class="pill">On this PC</span>' : act ? (d.state === 'checking' ? 'Checking the file…' : `Downloading ${Math.floor(100 * d.done / d.total)}% (${aiSize(d.done)} of ${aiSize(d.total)})`) + (d.error ? `<br><span class="muted small">${esc(d.error)}</span>` : '')
       : d && d.state === 'error' ? `<span class="pill bad">Failed</span> <span class="muted small">${esc(d.error || '')}</span>` : m.partial ? `<span class="muted">${aiSize(m.partial)} downloaded</span>` : '<span class="muted">Not downloaded</span>';
     const btn = m.installed ? `<button class="btn sm" data-aidel="${m.id}">Remove</button>` : act ? `<button class="btn sm" data-aistop="${m.id}">Stop</button>` : `<button class="btn sm" data-aidl="${m.id}">${m.partial ? 'Resume' : 'Download'}</button>`;
-    return `<tr><td><b>${esc(m.name)}</b>${rec}<br><span class="muted small">${m.kind === 'speech' ? 'Speech' : 'Text'} · ${esc(m.licence)} licence</span></td><td class="nowrap">${aiSize(m.size)}</td><td class="small">${esc(m.note)}</td><td>${st}</td><td class="acts">${btn}</td></tr>`;
+    return `<tr><td><b>${esc(m.name)}</b>${rec}<br><span class="muted small">${m.kind === 'speech' ? 'Speech' : m.kind === 'text' ? 'Text' : 'Vision (control-room AI phase 2)'} · ${esc(m.licence)} licence</span></td><td class="nowrap">${aiSize(m.size)}</td><td class="small">${esc(m.note)}</td><td>${st}</td><td class="acts">${btn}</td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function aiWireModels() {
@@ -2779,6 +2779,7 @@ function licCard() {
   ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   ${LIC?.products ? licProducts(LIC.products) : ''}
+  ${LIC?.products?.some(p => p.ai && ['licensed', 'trial'].includes(p.state)) && LIC.aiNeeds ? `<div class="note" style="margin-top:8px"><b>Private AI is on this licence.</b> Phase 1 runs on most controllers (an 8 GB NVIDIA card and 32 GB of memory recommended). ${esc(LIC.aiNeeds)}</div>` : ''}
   ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}<div class="lprod"><b>Wireless share</b><span class="pill ${LIC.seats.share ? 'ok' : 'off'}">${LIC.seats.share ? 'On' : '🔒 Add-on'}</span></div></div></div>` : ''}
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
@@ -3509,10 +3510,68 @@ function alarmWhat(r) {
 }
 // 12 Dec 2026: control-room AI, step 1: tell the wall what to show, typed (or spoken with the wake word), in English or
 // Arabic. Every command comes back as a suggestion; the operator applies it. Nothing changes the wall by itself.
-let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null; const AIWWhy = {};
+let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null, AIWFind = null; const AIWWhy = {};
 const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); AIW.sops = await api('GET', '/api/ai/sops'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); AIW.sops = await api('GET', '/api/ai/sops'); AIW.vision = await api('GET', '/api/ai/vision'); if (can(3)) AIW.cfg = await api('GET', '/api/ai'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn', 'visIn'].includes(document.activeElement?.id) && !$('#modalRoot').innerHTML) aiwDraw(); }
+// 12 Dec 2026, phase 2: vision. Watching the cameras (with what to look for), searching what they and the recordings
+// showed, and the hardware it needs (this controller or a separate Hipersign AI computer).
+const VPRIO = { 1: 'Note', 2: 'Important', 3: 'Urgent' };
+function aiwVision(a) {
+  const v = a.vision || {}, c = a.cfg, cap = v.capacity || {}, run = v.status === 'running';
+  return `<h2 class="aiwh">Vision: watching the cameras <span class="pill">Phase 2</span></h2>
+    <div class="note${cap.warn ? ' warn' : ''}"><b>What it needs.</b> ${esc(v.needs || '')}${cap.warn ? `<br><b>This controller:</b> ${esc(cap.warn)}` : ''}</div>
+    <div class="panel card"><div class="row" style="justify-content:space-between;align-items:center"><div><b>${run ? '● Running' : '○ ' + esc(v.status || '')}</b>
+      <div class="muted small">${run ? `On ${esc(v.where)} · ${v.watching ? `watching ${v.watched} camera${v.watched === 1 ? '' : 's'} about every ${v.everySec} s · ${v.looksLastHour} looks in the last hour` : 'watching is off'} · recordings: ${v.recordings?.on ? `${v.recordings.done} described, ${v.recordings.waiting} waiting` : 'off'}` : ''}</div></div>
+      ${c ? '<button class="btn" id="visSet">Set up</button>' : ''}</div></div>
+    <div class="panel card"><h3>What to look for</h3>
+      <table class="stack"><tbody>${(v.rules || []).map(r => `<tr><td><b>${esc(r.text)}</b></td><td class="muted">${r.sources?.length ? esc(r.sources.map(id => src(id)?.name || id).join(', ')) : 'every watched camera'}${r.from ? ` · ${esc(r.from)}–${esc(r.to)}` : ''}</td><td>${VPRIO[r.priority] || ''}${r.onWall ? ' · <span class="pill warn">on the wall at once</span>' : ''}</td></tr>`).join('')}</tbody></table>
+      ${v.defaults ? '<p class="muted small" style="margin:6px 0 0">These are the built-in safety checks. Your own list replaces them.</p>' : ''}
+      ${can(2) ? '<button class="btn" id="visRules" style="margin-top:8px">Change the list</button>' : ''}</div>
+    ${(v.findings || []).length ? `<div class="panel card"><h3>Noticed recently</h3><div class="visgrid">${v.findings.slice(0, 12).map(f => `<div class="viscell">${f.img ? `<img src="/api/ai/vision/pictures/${esc(f.img)}" alt="">` : ''}<div><b>${esc(f.name)}</b> · ${esc(fmtTime(f.at))}</div><div class="small">${esc(f.what)}</div><div class="muted small">${esc(VPRIO[f.priority] || '')}: ${esc(f.ruleText)}</div></div>`).join('')}</div></div>` : ''}
+    <form class="panel card aiwbox" id="visF"><input type="text" id="visIn" dir="auto" maxlength="300" autocomplete="off" placeholder="Search the cameras and recordings, e.g. white truck at gate 2 after 10 pm" value="${esc($('#visIn')?.value || '')}"${run ? '' : ' disabled'}>
+      <label class="ck small"><input type="checkbox" id="visSum"${a.textReady ? '' : ' disabled'}> Summarise</label><button class="btn pri"${run ? '' : ' disabled'}>Search</button></form>
+    <div id="visRes">${AIWFind ? `<div class="panel card"><div class="muted small">“${esc(AIWFind.q)}” · ${esc(AIWFind.period)} · ${AIWFind.hits.length} found${AIWFind.model ? ' · checked by the AI model' : ''}</div>
+      ${AIWFind.summary ? `<div class="aiwans" dir="auto">${esc(AIWFind.summary)}</div>` : ''}
+      <div class="visgrid">${AIWFind.hits.map(h => `<div class="viscell">${h.img ? `<img src="/api/ai/vision/pictures/${esc(h.img)}" alt="">` : ''}<div><b>${esc(h.name)}</b> · ${esc(fmtTime(h.at))}</div><div class="small">${esc(h.text)}</div>${h.rec ? `<a class="small" href="#recordings">In recording, at ${Math.floor(h.offset / 60)}:${String(Math.floor(h.offset % 60)).padStart(2, '0')}</a>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Nothing matches.</p>'}</div></div>` : ''}</div>`;
+}
+function aiwVisionWire() {
+  if ($('#visF')) $('#visF').onsubmit = async e => { e.preventDefault(); const t = $('#visIn').value.trim(); if (!t) return; const btn = $('#visF .btn'); btn.disabled = true; btn.textContent = 'Searching…';
+    try { AIWFind = { q: t, ...(await api('POST', '/api/ai/vision/search', { text: t, summary: $('#visSum').checked })) }; aiwDraw(); } catch (err) { toast(err.message, 'bad'); btn.disabled = false; btn.textContent = 'Search'; } };
+  if ($('#visRules')) $('#visRules').onclick = () => {
+    const rules = (AIW.vision.rules || []).map(r => ({ ...r }));
+    const cams = D.sources.filter(x => ['stream', 'hdmi'].includes(x.type));
+    const row = (r, i) => `<div class="visrule" data-i="${i}"><input type="text" class="vrT" maxlength="200" value="${esc(r.text || '')}" placeholder="a person in the car park">
+      <select class="vrS"><option value="">Every watched camera</option>${cams.map(x => `<option value="${esc(x.id)}"${(r.sources || [])[0] === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <input type="time" class="vrF" value="${esc(r.from || '')}" title="From"><input type="time" class="vrTo" value="${esc(r.to || '')}" title="To">
+      <select class="vrP">${[1, 2, 3].map(p => `<option value="${p}"${(r.priority || 2) === p ? ' selected' : ''}>${VPRIO[p]}</option>`).join('')}</select>
+      <label class="ck small" title="Put the camera on the wall at once, without waiting for the operator"><input type="checkbox" class="vrW"${r.onWall ? ' checked' : ''}> On the wall at once</label><button type="button" class="btn sm vrX">Remove</button></div>`;
+    modal('What the AI looks for', `<p class="muted" style="margin:0">Plain words, one thing per line. Leave the times empty for always. “On the wall at once” acts without the operator: use it only for what is always urgent.</p><div id="vrL">${rules.map(row).join('')}</div><button type="button" class="btn sm" id="vrAdd">Add</button>`,
+      async () => { const list = $$('.visrule').map(el => ({ id: rules[+el.dataset.i]?.id || '', text: el.querySelector('.vrT').value, sources: el.querySelector('.vrS').value ? [el.querySelector('.vrS').value] : [], from: el.querySelector('.vrF').value, to: el.querySelector('.vrTo').value, priority: +el.querySelector('.vrP').value, onWall: el.querySelector('.vrW').checked, on: true })).filter(r => r.text.trim());
+        AIW.vision = await api('PUT', '/api/ai/vision/rules', list); aiwDraw(); });
+    const wire = () => $$('.vrX').forEach(b => b.onclick = () => b.closest('.visrule').remove());
+    $('#vrAdd').onclick = () => { rules.push({ text: '', priority: 2 }); $('#vrL').insertAdjacentHTML('beforeend', row(rules[rules.length - 1], rules.length - 1)); wire(); }; wire();
+  };
+  if ($('#visSet')) $('#visSet').onclick = () => {
+    const c = AIW.cfg, box = !!c.visionUrl, cams = D.sources.filter(x => ['stream', 'hdmi'].includes(x.type));
+    const vm = (c.models || []).filter(m => m.kind === 'vision');
+    modal('Vision AI set-up', `<label class="ck"><input type="checkbox" id="vsOn"${c.visionOn ? ' checked' : ''}> Vision AI on</label>
+      <div class="f"><span>Where it runs</span><label class="ck"><input type="radio" name="vsW" value="pc"${box ? '' : ' checked'}> This controller</label><label class="ck"><input type="radio" name="vsW" value="box"${box ? ' checked' : ''}> A separate Hipersign AI computer</label></div>
+      <label class="f"><span>Vision model on this controller</span><select id="vsM"><option value="">Choose</option>${vm.map(m => `<option value="${m.id}"${c.visionModel === m.id ? ' selected' : ''}>${esc(m.name)}${m.installed ? '' : ' (download it under Meeting room → Meeting AI → Models)'}</option>`).join('')}</select></label>
+      <div class="g2"><label class="f"><span>AI computer address</span><input type="text" id="vsU" value="${esc(c.visionUrl || '')}" placeholder="http://192.168.1.50:8090"></label><label class="f"><span>Its key</span><input type="password" id="vsK" placeholder="${c.visionKeySet ? 'unchanged' : ''}"></label></div>
+      <hr><label class="ck"><input type="checkbox" id="vsWatch"${c.watchOn ? ' checked' : ''}> Watch the cameras</label>
+      <div class="g2"><label class="f"><span>Each camera about every (seconds)</span><input type="number" id="vsSec" min="10" max="3600" value="${c.watchSec || 60}"></label>
+      <label class="f"><span>Describe recordings for search, a frame every (seconds)</span><input type="number" id="vsIdx" min="2" max="120" value="${c.indexEverySec || 10}"></label></div>
+      <label class="ck"><input type="checkbox" id="vsRec"${c.indexRecordings ? ' checked' : ''}> Describe recordings for search</label>
+      <div class="f"><span>Cameras to watch (none ticked = every camera and capture input)</span><div class="vscams">${cams.map(x => `<label class="ck small"><input type="checkbox" class="vsC" value="${esc(x.id)}"${(c.watchSources || []).includes(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div></div>
+      <p class="muted small">${esc(c.visionNeeds || '')}</p>`,
+      async () => { const b = $$('[name=vsW]').find(r => r.checked).value === 'box';
+        const body = { visionOn: $('#vsOn').checked, visionModel: $('#vsM').value, visionUrl: b ? $('#vsU').value.trim() : '', watchOn: $('#vsWatch').checked, watchSec: +$('#vsSec').value, indexRecordings: $('#vsRec').checked, indexEverySec: +$('#vsIdx').value, watchSources: $$('.vsC').filter(x => x.checked).map(x => x.value) };
+        if ($('#vsK').value) body.visionKey = $('#vsK').value;
+        if (b && !body.visionUrl) throw new Error('Type the AI computer\'s address.');
+        await api('PUT', '/api/ai', body); aiwLoad(); });
+  };
+}
 function renderWallAi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
   aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
@@ -3548,6 +3607,7 @@ function aiwDraw() {
         return !inc.length && !sh.length ? '<p class="muted" style="margin:0">No reports yet. An incident report is written by itself when an incident ends.</p>' :
         `<table class="stack"><tbody>${inc.map(r => `<tr><td>${r.open ? '<span class="pill warn">Open</span>' : '<span class="pill">Incident</span>'}</td><td>${esc(r.meta?.headline || r.id)}</td><td class="muted">${esc(r.id.slice(0, 10))} ${esc(r.id.slice(11, 13))}:${esc(r.id.slice(13, 15))}${r.meta ? ` · ${r.meta.minutes} min` : ''}</td><td class="acts">${r.open ? '' : `<button class="btn sm" data-rep="${esc(r.id)}">Open</button>`}</td></tr>`).join('')}
           ${sh.map(r => `<tr><td><span class="pill">Shift</span></td><td>${esc(r.first || r.id)}</td><td class="muted">${esc(r.id.replace('_', ' '))}</td><td class="acts"><button class="btn sm" data-shrep="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`; })()}</div>
+    ${aiwVision(a)}
     <h2 class="aiwh">Procedures (SOP)</h2>
     <div class="panel card"><p class="muted" style="margin:0 0 8px">Your standard operating procedures. When an incident's alarm or problem contains a procedure's words (or comes from an alarm it is linked to), its steps show on the incident as a checklist; each tick goes into the incident report.</p>
       ${(a.sops || []).length ? `<table class="stack"><tbody>${a.sops.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc([p.match, ...(p.alarms || []).map(id => (D.alarmRules || []).find(r => r.id === id)?.name).filter(Boolean)].filter(Boolean).join(', ') || '—')}</td><td>${p.steps.length} steps</td><td class="acts">${can(2) ? `<button class="btn sm" data-sope="${esc(p.id)}">Edit</button> <button class="btn sm" data-sopd="${esc(p.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">No procedures yet.</p>'}
@@ -3580,6 +3640,7 @@ function aiwDraw() {
   if ($('#sopAdd')) $('#sopAdd').onclick = () => sopEdit();
   b.querySelectorAll('[data-sope]').forEach(x => x.onclick = () => sopEdit(AIW.sops.find(p => p.id === x.dataset.sope)));
   b.querySelectorAll('[data-sopd]').forEach(x => x.onclick = async () => { if (!confirm('Delete this procedure?')) return; try { await sopSave(AIW.sops.filter(p => p.id !== x.dataset.sopd)); } catch (err) { toast(err.message, 'bad'); } });
+  aiwVisionWire();
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
     const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';

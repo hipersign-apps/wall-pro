@@ -43,6 +43,9 @@ public class AiTriage
             var src = e.Kind == "Source" ? _store.Sources.FirstOrDefault(s => s.Name == e.Name)?.Id : null;
             res.Add(new Item(e.Kind, e.Name, e.Detail, e.At, src != null ? new() { src } : new(), null, e.Kind is "Engine" or "Display" ? 2 : 1, false));
         }
+        // Phase 2: what the vision AI noticed in the last 10 minutes.
+        foreach (var f in AiVision.Instance?.Active() ?? new())
+            res.Add(new Item("Vision", f.Name, f.What + (f.What.Contains(f.RuleText, StringComparison.OrdinalIgnoreCase) ? "" : $" (looking for: {f.RuleText})"), f.At, new() { f.Src }, null, f.Priority, false));
         return res.OrderBy(i => i.Since).ToList();
     }
 

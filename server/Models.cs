@@ -595,6 +595,20 @@ public class Settings
     public bool AiOn { get; set; }
     public string AiSpeechModel { get; set; } = "";
     public string AiTextModel { get; set; } = "";
+    /// <summary>12 Dec 2026, control-room AI phase 2 (vision): on/off, the vision model on this PC, or a separate Hipersign
+    /// AI box (its address, e.g. http://192.168.1.50:8090, and key). The AI box is used when its address is set.</summary>
+    public bool AiVisionOn { get; set; }
+    public string AiVisionModel { get; set; } = "";
+    public string AiVisionUrl { get; set; } = "";
+    public string AiVisionKey { get; set; } = "";
+    /// <summary>Phase 2: watch the cameras (each one about every AiWatchSec seconds), the sources watched (empty = every
+    /// camera, stream and capture input), what to look for, and indexing recordings for plain-word search.</summary>
+    public bool AiWatchOn { get; set; }
+    public int AiWatchSec { get; set; } = 60;
+    public List<string> AiWatchSources { get; set; } = new();
+    public List<AiWatchRule> AiWatchRules { get; set; } = new();
+    public bool AiIndexRecordings { get; set; } = true;
+    public int AiIndexEverySec { get; set; } = 10;
     /// <summary>Use the graphics (Vulkan); off = the processor only.</summary>
     public bool AiGpu { get; set; } = true;
     /// <summary>Days meeting transcripts and notes are kept (1 to 365).</summary>
@@ -870,4 +884,22 @@ public class WallMessage
     public DateTime? Until { get; set; }
     public string By { get; set; } = "";
     public DateTime Since { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>12 Dec 2026, control-room AI phase 2: something for the AI to look for in the cameras, in plain words.</summary>
+public class AiWatchRule
+{
+    public string Id { get; set; } = "";
+    /// <summary>"a person in the car park", "smoke or fire", "a vehicle stopped on the hard shoulder".</summary>
+    public string Text { get; set; } = "";
+    /// <summary>Sources this rule is for (empty = every watched source).</summary>
+    public List<string> Sources { get; set; } = new();
+    /// <summary>Only between these times (HH:mm, may cross midnight); empty = always.</summary>
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    /// <summary>1 note, 2 important, 3 urgent.</summary>
+    public int Priority { get; set; } = 2;
+    /// <summary>Put the camera on the wall at once, without waiting for the operator (off by default).</summary>
+    public bool OnWall { get; set; }
+    public bool On { get; set; } = true;
 }

@@ -1,0 +1,25 @@
+HIPERSIGN WALL PRO - WHAT THIS PC NEEDS
+
+VIDEO WALL, MEETING ROOMS, ROOM BOOKING
+- Windows 10 or 11, 64-bit, fully updated.
+- A graphics card with 2 GB or more of its own memory for 4K or many live windows, with the maker's own driver.
+- 16 GB of memory, and 20 GB free on the disk for media, recordings and updates.
+- If an antivirus has its own firewall (McAfee, Norton, Quick Heal, Kaspersky...), allow TCP 8080 and 8443 and
+  UDP 9100-9163 in it. Wall Pro opens them in Windows Firewall only.
+
+PRIVATE AI, PHASE 1 (optional add-on: wall commands, ask the control room, alarm triage, reports, procedures;
+meeting captions and notes)
+- Recommended: an NVIDIA graphics card with 8 GB or more of its own memory, and 32 GB of memory.
+- Weaker PCs work, more slowly; the usual English and Arabic commands and questions work even without the AI model.
+
+VISION AI, PHASE 2 (optional: the AI watches the cameras and searches recordings in plain words)
+Either, on this controller:
+- An NVIDIA graphics card with 12 GB or more of its own memory (RTX 4070, RTX A4000 or better), besides the
+  graphics that drive the wall, and 32 GB of memory. About 30 cameras checked once a minute.
+Or a separate Hipersign AI computer on the same network (recommended for more than 30 cameras, or when this PC's
+card already drives a large wall):
+- NVIDIA RTX 4060 Ti 16 GB or better (RTX 4070 Ti Super, RTX A4000), an 8-core processor, 32 GB of memory,
+  a 1 TB NVMe disk, gigabit Ethernet. Set it up with the Hipersign AI computer kit (ask Hipersign), then give its
+  address under Video Wall > Control room AI > Vision > Set up.
+
+You can install now and add the AI later; these needs are shown again when the AI add-on is activated.

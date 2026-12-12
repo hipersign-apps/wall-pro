@@ -49,6 +49,8 @@ PrivilegesRequired=admin
 WizardStyle=modern
 MinVersion=10.0.17763
 CloseApplications=no
+; 12 Dec 2026: what the PC needs, including the private AI and the vision AI (phase 2), shown before installing.
+InfoBeforeFile=requirements.txt
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut to the web console on the desktop"

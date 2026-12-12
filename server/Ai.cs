@@ -50,7 +50,26 @@ public class Ai : BackgroundService
         new("text-small", "text", "Qwen3.5 4B", "Qwen3.5-4B-Q4_K_M.gguf",
             "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf", 2740937888,
             "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", "Apache 2.0", "Shorter, simpler notes; 16 GB of memory"),
+        // 12 Dec 2026, control-room AI phase 2: vision models (Qwen2.5-VL, Apache 2.0) with their image encoders ("-proj").
+        new("vision-standard", "vision", "Qwen2.5-VL 7B (vision)", "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf", 4683072032,
+            "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392", "Apache 2.0", "Watching cameras and searching recordings; a 12 GB card or a separate AI box"),
+        new("vision-standard-proj", "vision-proj", "Qwen2.5-VL 7B image encoder", "mmproj-Qwen2.5-VL-7B-Instruct-Q8_0.gguf",
+            "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-7B-Instruct-Q8_0.gguf", 853119712,
+            "2ddb555391bae966e412deab9e07b58afa18bcc06930ba0f1c78a3695ab9e506", "Apache 2.0", "Needed with Qwen2.5-VL 7B"),
+        new("vision-small", "vision", "Qwen2.5-VL 3B (vision)", "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", 1929901056,
+            "d02fe9b69ad8cadbbd228e387667af66612c44bed29ffc8eb1e7caf9ac486c12", "Apache 2.0", "Fewer cameras, simpler descriptions; an 8 GB card"),
+        new("vision-small-proj", "vision-proj", "Qwen2.5-VL 3B image encoder", "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+            "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf", 844757728,
+            "980c9b2f78c04e6cff93d277ada09e768394f112d75db3b4e9dea8a69f9fb904", "Apache 2.0", "Needed with Qwen2.5-VL 3B"),
     };
+
+    /// <summary>12 Dec 2026, phase 2: what the vision AI needs, shown at installation, activation and on the AI page.</summary>
+    public const string VisionNeeds = "Vision AI (watching cameras, searching recordings) needs, on this controller: an NVIDIA graphics card with 12 GB or more " +
+        "of its own memory (RTX 4070, RTX A4000 or better) and 32 GB of memory, besides the graphics that drive the wall; about 30 cameras checked once a minute. " +
+        "Or a separate Hipersign AI computer on the same network: NVIDIA RTX 4060 Ti 16 GB or better (RTX 4070 Ti Super, RTX A4000), an 8-core processor, " +
+        "32 GB of memory, a 1 TB NVMe disk and gigabit Ethernet; recommended for more than 30 cameras or when the controller's card already drives a large wall.";
 
     readonly Store _store;
     Store store => _store;
@@ -130,7 +149,7 @@ public class Ai : BackgroundService
         public readonly Queue<string> Recent = new();
         public Proc(string name) { Name = name; }
     }
-    readonly Proc _speech = new("speech"), _text = new("text");
+    readonly Proc _speech = new("speech"), _text = new("text"), _vision = new("vision");
     readonly object _lock = new();
     readonly string _apiKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     volatile bool _kick;
@@ -146,7 +165,7 @@ public class Ai : BackgroundService
             for (int i = 0; i < 20 && !_kick && !ct.IsCancellationRequested; i++) await Task.Delay(100, ct).ContinueWith(_ => { });
             _kick = false;
         }
-        Stop(_speech, "Wall Pro is stopping"); Stop(_text, "Wall Pro is stopping");
+        Stop(_speech, "Wall Pro is stopping"); Stop(_text, "Wall Pro is stopping"); Stop(_vision, "Wall Pro is stopping");
     }
 
     /// <summary>Why the AI cannot run now, or null.</summary>
@@ -165,11 +184,16 @@ public class Ai : BackgroundService
         var block = Blocker();
         Keep(_speech, block, Find(s.AiSpeechModel) is { Kind: "speech" } sm ? sm : null, "speech");
         Keep(_text, block, Find(s.AiTextModel) is { Kind: "text" } tm ? tm : null, "text");
+        // Phase 2: the vision model runs here only when no separate AI box is set.
+        if (s.AiVisionOn && string.IsNullOrWhiteSpace(s.AiVisionUrl)) Keep(_vision, block, Find(s.AiVisionModel) is { Kind: "vision" } vm ? vm : null, "vision");
+        else if (_vision.P != null) Stop(_vision, s.AiVisionOn ? "Using the AI box" : "Vision is switched off");
+        else { _vision.State = "stopped"; _vision.Detail = s.AiVisionOn ? "Using the AI box at " + s.AiVisionUrl : "Vision is switched off."; }
     }
 
     void Keep(Proc pr, string? block, ModelDef? model, string kind)
     {
-        string? why = block ?? (model == null ? $"Choose a {kind} model." : !HasModel(model) ? $"Download the {model.Name} model first." : null);
+        string? why = block ?? (model == null ? $"Choose a {kind} model." : !HasModel(model) ? $"Download the {model.Name} model first."
+                      : model.Kind == "vision" && Find(model.Id + "-proj") is { } pj && !HasModel(pj) ? $"Download the {pj.Name} first." : null);
         if (why != null) { if (pr.P != null) Stop(pr, why); else { pr.State = "stopped"; pr.Detail = why; } return; }
         var gpu = _store.Settings.AiGpu;
         var sig = $"{model!.Id}|{gpu}";
@@ -200,8 +224,9 @@ public class Ai : BackgroundService
         else
         {
             exe = LlamaExe;
-            var ctx = m.Id == "text-small" ? 16384 : 32768;   // an hour of meeting is about 12,000 words
+            var ctx = m.Kind == "vision" ? 8192 : m.Id == "text-small" ? 16384 : 32768;   // an hour of meeting is about 12,000 words
             args = $"-m \"{ModelPath(m)}\" --host 127.0.0.1 --port {port} -t {threads} -c {ctx} -ngl {(cpu ? 0 : 999)} --jinja --no-webui --api-key {_apiKey}";
+            if (m.Kind == "vision" && Find(m.Id + "-proj") is { } proj) args += $" --mmproj \"{ModelPath(proj)}\"";
         }
         var psi = new ProcessStartInfo(exe, args)
         {
@@ -263,8 +288,8 @@ public class Ai : BackgroundService
         {
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{pr.Port}/{(pr == _text ? "health" : "")}");
-                if (pr == _text) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{pr.Port}/{(pr != _speech ? "health" : "")}");
+                if (pr != _speech) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
                 using var cts = new CancellationTokenSource(2000);
                 using var r = await Local.SendAsync(req, cts.Token);
                 if (!r.IsSuccessStatusCode) return;
@@ -343,6 +368,67 @@ public class Ai : BackgroundService
         if (!r.IsSuccessStatusCode) throw new Exception($"The text model answered {(int)r.StatusCode}: {txt}");
         var content = (string?)JsonNode.Parse(txt)?["choices"]?[0]?["message"]?["content"] ?? "";
         // Some models still write their reasoning in <think> tags.
+        var end = content.LastIndexOf("</think>", StringComparison.Ordinal);
+        return (end >= 0 ? content[(end + 8)..] : content).Trim();
+    }
+
+    // ---------- phase 2: vision ----------
+
+    DateTime _boxOk = DateTime.MinValue;
+    /// <summary>The vision model can be asked: on this PC, or the AI box answered within the last 2 minutes.</summary>
+    public bool VisionReady
+    {
+        get
+        {
+            var s = _store.Settings; if (!s.AiVisionOn) return false;
+            if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) return DateTime.UtcNow - _boxOk < TimeSpan.FromMinutes(2) || BoxProbe();
+            lock (_lock) return _vision.Ready && _vision.P != null;
+        }
+    }
+    DateTime _boxTried = DateTime.MinValue;
+    bool BoxProbe()
+    {
+        if (DateTime.UtcNow - _boxTried < TimeSpan.FromSeconds(20)) return false;
+        _boxTried = DateTime.UtcNow;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, _store.Settings.AiVisionUrl.TrimEnd('/') + "/health");
+                if (_store.Settings.AiVisionKey.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _store.Settings.AiVisionKey);
+                using var cts = new CancellationTokenSource(4000);
+                using var r = await Local.SendAsync(req, cts.Token);
+                if (r.IsSuccessStatusCode) _boxOk = DateTime.UtcNow;
+            }
+            catch { }
+        });
+        return false;
+    }
+
+    /// <summary>One picture and a question to the vision model (this PC or the AI box); the answer's text.</summary>
+    public async Task<string> Look(byte[] jpeg, string system, string question, int maxTokens = 300, CancellationToken ct = default)
+    {
+        var s = _store.Settings; string url; string key;
+        if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) { url = s.AiVisionUrl.TrimEnd('/'); key = s.AiVisionKey; }
+        else { int port; lock (_lock) { if (!_vision.Ready) throw new InvalidOperationException("The vision model is not ready."); port = _vision.Port; } url = $"http://127.0.0.1:{port}"; key = _apiKey; }
+        using var req = new HttpRequestMessage(HttpMethod.Post, url + "/v1/chat/completions")
+        {
+            Content = JsonContent.Create(new
+            {
+                messages = new object[]
+                {
+                    new { role = "system", content = system },
+                    new { role = "user", content = new object[] { new { type = "image_url", image_url = new { url = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } }, new { type = "text", text = question } } },
+                },
+                max_tokens = maxTokens, temperature = 0.1,
+            })
+        };
+        if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using var r = await Local.SendAsync(req, ct);
+        var txt = await r.Content.ReadAsStringAsync(ct);
+        if (!r.IsSuccessStatusCode) throw new Exception($"The vision model answered {(int)r.StatusCode}: {(txt.Length > 300 ? txt[..300] : txt)}");
+        if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) _boxOk = DateTime.UtcNow;
+        var content = (string?)JsonNode.Parse(txt)?["choices"]?[0]?["message"]?["content"] ?? "";
         var end = content.LastIndexOf("</think>", StringComparison.Ordinal);
         return (end >= 0 ? content[(end + 8)..] : content).Trim();
     }
@@ -563,7 +649,9 @@ public class Ai : BackgroundService
             licence = _licence.Ai(), hardware = hw, recommended = new { speech = rs, text = rt },
             runtime = new { installed = RuntimeInstalled, version = RuntimeVersion },
             blocker = Blocker(), freeGb = FreeGb() is double f ? Math.Round(f, 1) : (double?)null,
-            speech = ProcView(_speech), text = ProcView(_text),
+            speech = ProcView(_speech), text = ProcView(_text), vision = ProcView(_vision), visionNeeds = VisionNeeds,
+            visionOn = s.AiVisionOn, visionModel = s.AiVisionModel, visionUrl = s.AiVisionUrl, visionKeySet = s.AiVisionKey.Length > 0, visionReady = VisionReady,
+            watchOn = s.AiWatchOn, watchSec = s.AiWatchSec, watchSources = s.AiWatchSources, indexRecordings = s.AiIndexRecordings, indexEverySec = s.AiIndexEverySec,
             models = Catalog.Select(m =>
             {
                 _dl.TryGetValue(m.Id, out var d);

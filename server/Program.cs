@@ -88,6 +88,7 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
+builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
 builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
@@ -290,7 +291,7 @@ string? LockedProduct(string path, string method)
     bool L(string id) => licence.Locked(id);
     bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
     if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
-    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops")) return L("videowall") ? "Video Wall" : null;
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops", "/api/ai/vision")) return L("videowall") ? "Video Wall" : null;
     if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
             "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
         return L("videowall") && L("rooms") ? "Video Wall" : null;
@@ -597,7 +598,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(),
         products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
-        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn() }, supplier = licence.Supplier(),
+        seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn() }, supplier = licence.Supplier(), aiNeeds = Ai.VisionNeeds,
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
 // 10 Dec 2026: "Try free for 90 days" for one product: the licence server gives a trial key for this PC (once per product).
@@ -812,6 +813,16 @@ app.MapPut("/api/ai", (HttpContext c, JsonObject b) =>
         s.AiErpUrl = v;
     }
     if (b["erpKey"] is JsonValue ek) s.AiErpKey = ((string?)ek ?? "").Trim();
+    // 12 Dec 2026, phase 2: vision (this PC or a separate AI box), watching cameras, indexing recordings.
+    if (b["visionOn"] is JsonValue von) s.AiVisionOn = (bool?)von ?? false;
+    if (b["visionModel"] is JsonValue vmo) { var v = (string?)vmo ?? ""; if (v != "" && Ai.Find(v) is not { Kind: "vision" }) return Bad("Unknown vision model."); s.AiVisionModel = v; }
+    if (b["visionUrl"] is JsonValue vu) { var v = ((string?)vu ?? "").Trim(); if (v != "" && !Uri.TryCreate(v, UriKind.Absolute, out var vuri) | (vuri?.Scheme is not ("http" or "https") && v != "")) return Bad("The AI box address looks like http://192.168.1.50:8090"); s.AiVisionUrl = v; }
+    if (b["visionKey"] is JsonValue vk) s.AiVisionKey = ((string?)vk ?? "").Trim();
+    if (b["watchOn"] is JsonValue wo) s.AiWatchOn = (bool?)wo ?? false;
+    if (b["watchSec"] is JsonValue ws) s.AiWatchSec = Math.Clamp((int?)ws ?? 60, 10, 3600);
+    if (b["watchSources"] is JsonArray wsa) s.AiWatchSources = wsa.Select(x => (string?)x ?? "").Where(id => store.Sources.Any(z => z.Id == id)).Distinct().ToList();
+    if (b["indexRecordings"] is JsonValue ir) s.AiIndexRecordings = (bool?)ir ?? true;
+    if (b["indexEverySec"] is JsonValue ie) s.AiIndexEverySec = Math.Clamp((int?)ie ?? 10, 2, 120);
     if (b["erpSecret"] is JsonValue es && ((string?)es ?? "").Trim() is { Length: > 0 } esv) s.AiErpSecret = Secrets.Protect(esv);
     if (b["erpDoctype"] is JsonValue ed) s.AiErpDoctype = (string?)ed == "Task" ? "Task" : "ToDo";
     if (b["erpAuto"] is JsonValue ea) s.AiErpAuto = (bool?)ea ?? false;
@@ -1074,6 +1085,33 @@ app.MapPost("/api/ai/wall/incidents/{id}/sop-wall", (HttpContext c, string id, J
     var inc = app.Services.GetRequiredService<AiTriage>().Incidents(a, false).FirstOrDefault(i => i.Id == id); if (inc == null) return Bad("That incident is over.");
     return app.Services.GetRequiredService<AiSops>().ToWall(inc, (string?)b["sop"] ?? "", a) is { } err ? Bad(err) : Results.Ok(new { ok = true });
 });
+// 12 Dec 2026, control-room AI phase 2: vision (watching the cameras, searching what they and the recordings showed).
+app.MapGet("/api/ai/vision", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiVision>().View()) : Deny(Who(c)));
+app.MapPut("/api/ai/vision/rules", (HttpContext c, List<AiWatchRule> rules) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (rules.Count > 50) return Bad("At most 50 things to look for.");
+    foreach (var r in rules)
+    {
+        r.Text = (r.Text ?? "").Trim(); if (r.Text.Length == 0) return Bad("Say what to look for.");
+        if (r.Text.Length > 200) r.Text = r.Text[..200];
+        if (string.IsNullOrEmpty(r.Id)) r.Id = Store.NewId("wr");
+        r.Sources = (r.Sources ?? new()).Where(id => store.Sources.Any(x => x.Id == id)).Distinct().ToList();
+        r.From = TimeSpan.TryParse(r.From, out var f) ? f.ToString(@"hh\:mm") : ""; r.To = TimeSpan.TryParse(r.To, out var t) ? t.ToString(@"hh\:mm") : "";
+        r.Priority = Math.Clamp(r.Priority, 1, 3);
+    }
+    var s = store.Settings; s.AiWatchRules = rules; store.SaveSettings(s);
+    store.Log(a, "AI", $"Vision: {rules.Count} thing{(rules.Count == 1 ? "" : "s")} to look for");
+    return Results.Ok(app.Services.GetRequiredService<AiVision>().View());
+});
+app.MapPost("/api/ai/vision/search", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    try { return Results.Ok(await app.Services.GetRequiredService<AiVision>().Search((string?)b["text"] ?? "", (bool?)b["summary"] ?? false, c.RequestAborted)); }
+    catch (Exception e) { return Bad(e.Message); }
+});
+app.MapGet("/api/ai/vision/pictures/{name}", (HttpContext c, string name) =>
+    Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiVision>().Picture(name) is { } f ? Results.File(f, "image/jpeg") : Results.NotFound());
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
