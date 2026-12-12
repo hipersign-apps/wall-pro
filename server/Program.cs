@@ -84,7 +84,8 @@ if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiC
 builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
 builder.Services.AddSingleton<AiCommands>();
-builder.Services.AddSingleton<AiWall>();   // 12 Dec 2026: control-room AI, wall commands
+builder.Services.AddSingleton<AiWall>();
+builder.Services.AddSingleton<AiAsk>();     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
 builder.Services.AddSingleton<AiPresence>();
@@ -1022,6 +1023,12 @@ app.MapPost("/api/ai/wall/apply", async (HttpContext c, JsonObject b) =>
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var r = await app.Services.GetRequiredService<AiWall>().Apply((string?)b["id"] ?? "", a);
     return r.StartsWith('!') ? Bad(r[1..]) : Results.Ok(new { ok = true, result = r });
+});
+app.MapPost("/api/ai/wall/question", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    try { return Results.Ok(await app.Services.GetRequiredService<AiAsk>().Ask((string?)b["text"] ?? "", c.RequestAborted)); }
+    catch (Exception e) { return Bad(e.Message); }
 });
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
 {

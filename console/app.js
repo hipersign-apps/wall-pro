@@ -3509,9 +3509,10 @@ function alarmWhat(r) {
 }
 // 12 Dec 2026: control-room AI, step 1: tell the wall what to show, typed (or spoken with the wake word), in English or
 // Arabic. Every command comes back as a suggestion; the operator applies it. Nothing changes the wall by itself.
-let AIW = null, AIWPlan = null, AIWPoll = null;
+let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null;
+const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); } catch (e) { AIW = { blocker: e.message, recent: [] }; } if (U.page === 'wallai') aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); } catch (e) { AIW = { blocker: e.message, recent: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
 function renderWallAi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
   aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
@@ -3526,11 +3527,22 @@ function aiwDraw() {
     <div class="aiwex">${AIW_EX.map(x => `<button type="button" class="chip" dir="auto" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
     <div id="aiwPlan">${plan ? `<div class="panel card aiwplan"><div class="muted small">${plan === a.pending ? 'Heard by voice' : 'Suggestion'}: <span dir="auto">“${esc(plan.said)}”</span></div>
       <div class="aiwsum">${esc(plan.summary)}</div><div class="row"><button class="btn pri" data-aiw="apply" data-id="${esc(plan.id)}">Apply to the wall</button><button class="btn" data-aiw="cancel" data-id="${esc(plan.id)}">Cancel</button></div></div>` : ''}</div>
+    <h2 class="aiwh">Ask the control room</h2>
+    <form class="panel card aiwbox" id="aiqF"><input type="text" id="aiqIn" dir="auto" maxlength="500" autocomplete="off" placeholder="e.g. how often did camera 7 lose signal this week?" value="${esc($('#aiqIn')?.value || '')}"${a.blocker ? ' disabled' : ''}>
+      <button class="btn pri"${a.blocker ? ' disabled' : ''}>Ask</button></form>
+    <div class="aiwex">${AIW_Q.map(x => `<button type="button" class="chip" dir="auto" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div id="aiqAns">${AIWAns ? `<div class="panel card aiwplan"><div class="muted small" dir="auto">“${esc(AIWAns.q)}” · ${esc(AIWAns.period)}${AIWAns.model ? ' · answered by the AI model' : ' · counted from the event log'}</div>
+      <div class="aiwans" dir="auto">${esc(AIWAns.answer).replace(/\n/g, '<br>')}</div>
+      ${AIWAns.events?.length ? `<details><summary class="muted small">The ${AIWAns.events.length} event${AIWAns.events.length === 1 ? '' : 's'} behind this answer</summary><table class="stack" style="margin-top:6px"><tbody>${AIWAns.events.map(e => `<tr><td>${esc(fmtTime(e.at))}</td><td>${esc(e.cat)}</td><td>${esc(e.text)}</td><td>${esc(e.user)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>` : ''}</div>
     <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
       <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under AI settings, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>`;
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
     try { AIWPlan = await api('POST', '/api/ai/wall/ask', { text: t, wall: U.wallId || '' }); $('#aiwIn').value = ''; aiwDraw(); } catch (err) { toast(err.message, 'bad'); } };
   b.querySelectorAll('[data-ex]').forEach(x => x.onclick = () => { $('#aiwIn').value = x.dataset.ex; $('#aiwIn').focus(); });
+  b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
+  $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
+    const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';
+    try { AIWAns = { q: t, ...(await api('POST', '/api/ai/wall/question', { text: t })) }; aiwDraw(); } catch (err) { toast(err.message, 'bad'); btn.disabled = false; btn.textContent = 'Ask'; } };
   b.querySelectorAll('[data-aiw]').forEach(x => x.onclick = async () => {
     try {
       if (x.dataset.aiw === 'apply') { const r = await api('POST', '/api/ai/wall/apply', { id: x.dataset.id }); toast(r.result); }

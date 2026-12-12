@@ -61,8 +61,8 @@ public class AiWall
         }
         return sb.ToString().Trim();
     }
-    static bool IsArabic(string t) => t.Any(c => c >= '؀' && c <= 'ۿ');
-    static string Low(string t) => " " + Regex.Replace(t.ToLowerInvariant(), @"[^\p{L}\p{N}\-]+", " ").Trim() + " ";
+    public static bool IsArabic(string t) => t.Any(c => c >= '؀' && c <= 'ۿ');
+    public static string Low(string t) => " " + Regex.Replace(t.ToLowerInvariant(), @"[^\p{L}\p{N}\-]+", " ").Trim() + " ";
 
     /// <summary>English: the usual control-room wordings. Null when it is not clearly one of them.</summary>
     public Intent? English(string text)
@@ -108,7 +108,7 @@ public class AiWall
     static readonly Regex Kind = new(@" (cameras?|cams?|cctv|inputs?|hdmi|pcs?|computers?|streams?|sources?|webs?|pages?|channels?) ((?:\d{1,4}(?: ?(?:-|to|through|and|,) ?)?)+)", RegexOptions.Compiled);
 
     /// <summary>Sources named in the text: whole names ("SCADA", "Main entrance"), or a kind with numbers ("cameras 12 to 16", "camera 3 and 5").</summary>
-    List<string> MatchSources(string t)
+    public List<string> MatchSources(string t)
     {
         var found = new List<string>();
         var srcs = _store.Sources.Where(s => !s.Id.StartsWith("r-") && !s.Id.StartsWith("p-")).ToList();
@@ -166,7 +166,7 @@ public class AiWall
         ["اعرض"] = "show", ["أعرض"] = "show", ["عرض"] = "show", ["أظهر"] = "show", ["اظهر"] = "show", ["ضع"] = "show",
         ["و"] = "and", ["على"] = "on", ["في"] = "on",
     };
-    static string ArabicToEnglish(string t) => string.Join(' ', Regex.Split(t, @"\s+").Select(w =>
+    public static string ArabicToEnglish(string t) => string.Join(' ', Regex.Split(t, @"\s+").Select(w =>
     {
         var x = w.Trim('،', ',', '.', '؟', '?', '!');
         if (ArWords.TryGetValue(x, out var e)) return e;
