@@ -87,6 +87,7 @@ builder.Services.AddSingleton<AiCommands>();
 builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
+builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
@@ -289,7 +290,7 @@ string? LockedProduct(string path, string method)
     bool L(string id) => licence.Locked(id);
     bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
     if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
-    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall")) return L("videowall") ? "Video Wall" : null;
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops")) return L("videowall") ? "Video Wall" : null;
     if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
             "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
         return L("videowall") && L("rooms") ? "Video Wall" : null;
@@ -1035,7 +1036,14 @@ app.MapPost("/api/ai/wall/question", async (HttpContext c, JsonObject b) =>
 app.MapGet("/api/ai/wall/incidents", (HttpContext c) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
-    return Results.Ok(new { incidents = app.Services.GetRequiredService<AiWall>().Blocker() == null ? app.Services.GetRequiredService<AiTriage>().Incidents(a) : new() });
+    if (app.Services.GetRequiredService<AiWall>().Blocker() != null) return Results.Ok(new { incidents = Array.Empty<object>() });
+    var sops = app.Services.GetRequiredService<AiSops>();
+    // 12 Dec 2026 (step 5): each incident with its procedures (SOP) and the steps ticked so far.
+    return Results.Ok(new { incidents = app.Services.GetRequiredService<AiTriage>().Incidents(a).Select(i => new
+    {
+        i.Id, i.Since, i.Headline, i.Summary, i.Items, i.Sources, i.Suggestion,
+        sops = sops.For(i).Select(s => new { s.Id, s.Name, s.Steps, done = sops.Done(i.Id, s.Id) }),
+    }) });
 });
 app.MapPost("/api/ai/wall/incidents/{id}/explain", async (HttpContext c, string id, JsonObject b) =>
 {
@@ -1048,6 +1056,24 @@ app.MapGet("/api/ai/wall/reports/{id}", (HttpContext c, string id) =>
     Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiIncidents>().Report(id) is { } t ? Results.Ok(new { text = t }) : Results.NotFound());
 app.MapGet("/api/ai/wall/reports/{id}/{name}", (HttpContext c, string id, string name) =>
     Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiIncidents>().Picture(id, name) is { } f ? Results.File(f, "image/jpeg") : Results.NotFound());
+app.MapGet("/api/ai/sops", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(app.Services.GetRequiredService<AiSops>().List()) : Deny(Who(c)));
+app.MapPut("/api/ai/sops", (HttpContext c, List<AiSops.Sop> list) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    return app.Services.GetRequiredService<AiSops>().Save(list, a) is { } err ? Bad(err) : Results.Ok(app.Services.GetRequiredService<AiSops>().List());
+});
+app.MapPost("/api/ai/wall/incidents/{id}/step", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var inc = app.Services.GetRequiredService<AiTriage>().Incidents(a, false).FirstOrDefault(i => i.Id == id); if (inc == null) return Bad("That incident is over.");
+    return app.Services.GetRequiredService<AiSops>().Tick(inc, (string?)b["sop"] ?? "", (int?)b["step"] ?? -1, (bool?)b["done"] ?? true, a) is { } err ? Bad(err) : Results.Ok(new { ok = true });
+});
+app.MapPost("/api/ai/wall/incidents/{id}/sop-wall", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var inc = app.Services.GetRequiredService<AiTriage>().Incidents(a, false).FirstOrDefault(i => i.Id == id); if (inc == null) return Bad("That incident is over.");
+    return app.Services.GetRequiredService<AiSops>().ToWall(inc, (string?)b["sop"] ?? "", a) is { } err ? Bad(err) : Results.Ok(new { ok = true });
+});
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);

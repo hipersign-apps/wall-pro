@@ -257,3 +257,6 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .aiwinc{border-left:4px solid #e5484d}
 .aiwinch{font-weight:650;font-size:16px}
 .aiwwhy{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:rgba(105,76,156,.08)}
+.aiwsop{margin:10px 0 0;padding:10px 12px;border-radius:8px;background:rgba(229,72,77,.06);border:1px solid rgba(229,72,77,.2)}
+.aiwstep{display:flex;gap:8px;align-items:flex-start;padding:4px 0;cursor:pointer}
+.aiwstep input:checked+span{text-decoration:line-through;opacity:.6}

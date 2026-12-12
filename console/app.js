@@ -3512,7 +3512,7 @@ function alarmWhat(r) {
 let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null; const AIWWhy = {};
 const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); AIW.sops = await api('GET', '/api/ai/sops'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
 function renderWallAi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
   aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
@@ -3526,6 +3526,8 @@ function aiwDraw() {
       <p style="margin:8px 0">${esc(i.summary)}</p>
       ${i.sources.length ? `<div class="muted small">Related sources: ${esc(i.sources.map(id => src(id)?.name || id).join(', '))}</div>` : ''}
       ${AIWWhy[i.id] ? `<div class="aiwwhy" dir="auto"><b>AI reading (a suggestion to verify):</b> ${esc(AIWWhy[i.id])}</div>` : ''}
+      ${(i.sops || []).map(p => `<div class="aiwsop"><div class="row" style="justify-content:space-between"><b>Procedure: ${esc(p.name)}</b><button type="button" class="btn sm" data-sopwall="${esc(i.id)}|${esc(p.id)}">Show steps on the wall</button></div>
+        ${p.steps.map((st, n) => `<label class="aiwstep"><input type="checkbox" data-step="${esc(i.id)}|${esc(p.id)}|${n}"${p.done.includes(n) ? ' checked' : ''}> <span>${n + 1}. ${esc(st)}</span></label>`).join('')}</div>`).join('')}
       <div class="row" style="margin-top:10px">${i.suggestion ? `<button class="btn pri" data-aiw="apply" data-id="${esc(i.suggestion.id)}">${esc(i.suggestion.summary)}</button>` : ''}
         ${a.textReady ? `<button class="btn" data-why="${esc(i.id)}">Explain</button>` : ''}</div></div>`).join('')}
     <form class="panel card aiwbox" id="aiwF"><input type="text" id="aiwIn" dir="auto" maxlength="400" autocomplete="off" placeholder="e.g. show cameras 12 to 16 on the left half" value="${esc(keep)}"${a.blocker ? ' disabled' : ''}>
@@ -3546,6 +3548,10 @@ function aiwDraw() {
         return !inc.length && !sh.length ? '<p class="muted" style="margin:0">No reports yet. An incident report is written by itself when an incident ends.</p>' :
         `<table class="stack"><tbody>${inc.map(r => `<tr><td>${r.open ? '<span class="pill warn">Open</span>' : '<span class="pill">Incident</span>'}</td><td>${esc(r.meta?.headline || r.id)}</td><td class="muted">${esc(r.id.slice(0, 10))} ${esc(r.id.slice(11, 13))}:${esc(r.id.slice(13, 15))}${r.meta ? ` · ${r.meta.minutes} min` : ''}</td><td class="acts">${r.open ? '' : `<button class="btn sm" data-rep="${esc(r.id)}">Open</button>`}</td></tr>`).join('')}
           ${sh.map(r => `<tr><td><span class="pill">Shift</span></td><td>${esc(r.first || r.id)}</td><td class="muted">${esc(r.id.replace('_', ' '))}</td><td class="acts"><button class="btn sm" data-shrep="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`; })()}</div>
+    <h2 class="aiwh">Procedures (SOP)</h2>
+    <div class="panel card"><p class="muted" style="margin:0 0 8px">Your standard operating procedures. When an incident's alarm or problem contains a procedure's words (or comes from an alarm it is linked to), its steps show on the incident as a checklist; each tick goes into the incident report.</p>
+      ${(a.sops || []).length ? `<table class="stack"><tbody>${a.sops.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc([p.match, ...(p.alarms || []).map(id => (D.alarmRules || []).find(r => r.id === id)?.name).filter(Boolean)].filter(Boolean).join(', ') || '—')}</td><td>${p.steps.length} steps</td><td class="acts">${can(2) ? `<button class="btn sm" data-sope="${esc(p.id)}">Edit</button> <button class="btn sm" data-sopd="${esc(p.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">No procedures yet.</p>'}
+      ${can(2) ? '<button class="btn" id="sopAdd" style="margin-top:8px">Add a procedure</button>' : ''}</div>
     <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
       <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under AI settings, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>`;
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
@@ -3557,6 +3563,23 @@ function aiwDraw() {
     try { const r = await api('POST', '/api/ai/shift', {}); repView('Shift report', r.text); aiwLoad(); } catch (err) { toast(err.message, 'bad'); } x.disabled = false; x.textContent = 'Write a shift handover report now'; };
   b.querySelectorAll('[data-rep]').forEach(x => x.onclick = async () => { try { repView('Incident report', (await api('GET', '/api/ai/wall/reports/' + x.dataset.rep)).text, '/api/ai/wall/reports/' + x.dataset.rep + '/'); } catch (err) { toast(err.message, 'bad'); } });
   b.querySelectorAll('[data-shrep]').forEach(x => x.onclick = async () => repView('Shift report', await (await fetch('/api/ai/shifts/' + x.dataset.shrep)).text()));
+  b.querySelectorAll('[data-step]').forEach(x => x.onchange = async () => { const [inc, sop, step] = x.dataset.step.split('|');
+    try { await api('POST', `/api/ai/wall/incidents/${inc}/step`, { sop, step: +step, done: x.checked }); } catch (err) { toast(err.message, 'bad'); x.checked = !x.checked; } });
+  b.querySelectorAll('[data-sopwall]').forEach(x => x.onclick = async () => { const [inc, sop] = x.dataset.sopwall.split('|');
+    try { await api('POST', `/api/ai/wall/incidents/${inc}/sop-wall`, { sop }); toast('Steps on the wall for 10 minutes'); } catch (err) { toast(err.message, 'bad'); } });
+  const sopSave = async list => { AIW.sops = await api('PUT', '/api/ai/sops', list); aiwDraw(); };
+  const sopEdit = p => { p = p || { name: '', match: '', alarms: [], steps: [] };
+    modal(p.id ? 'Edit procedure' : 'Add a procedure', `<label class="f"><span>Name</span><input type="text" id="sopN" maxlength="100" value="${esc(p.name)}" placeholder="Fire response"></label>
+      <label class="f"><span>Starts when an alarm or problem contains (words, comma-separated)</span><input type="text" id="sopM" maxlength="300" value="${esc(p.match)}" placeholder="fire, smoke"></label>
+      ${(D.alarmRules || []).length ? `<div class="f"><span>Or comes from these alarms</span>${D.alarmRules.map(r => `<label class="ck"><input type="checkbox" class="sopA" value="${esc(r.id)}"${(p.alarms || []).includes(r.id) ? ' checked' : ''}> ${esc(r.name)}</label>`).join('')}</div>` : ''}
+      <label class="f"><span>Steps, one per line</span><textarea id="sopS" rows="8" placeholder="Confirm on the zone cameras&#10;Call the fire brigade&#10;Start the evacuation announcement">${esc(p.steps.join('\n'))}</textarea></label>`,
+      async () => { const list = (AIW.sops || []).filter(x => x.id !== p.id);
+        list.push({ id: p.id || '', name: $('#sopN').value, match: $('#sopM').value, alarms: $$('.sopA').filter(c => c.checked).map(c => c.value), steps: $('#sopS').value.split('\n') });
+        await sopSave(list); });
+  };
+  if ($('#sopAdd')) $('#sopAdd').onclick = () => sopEdit();
+  b.querySelectorAll('[data-sope]').forEach(x => x.onclick = () => sopEdit(AIW.sops.find(p => p.id === x.dataset.sope)));
+  b.querySelectorAll('[data-sopd]').forEach(x => x.onclick = async () => { if (!confirm('Delete this procedure?')) return; try { await sopSave(AIW.sops.filter(p => p.id !== x.dataset.sopd)); } catch (err) { toast(err.message, 'bad'); } });
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
     const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';
