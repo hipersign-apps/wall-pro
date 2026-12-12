@@ -337,10 +337,21 @@ async function checkVersion() {   // every 5 s: a change or an alert arrives wit
   if (!KEY || !B) return;
   try { const r = await fetch('/signage/api/v?k=' + encodeURIComponent(KEY), { cache: 'no-store' }); if (r.status === 401) { LS.set('key', null); location.reload(); return; } const j = await r.json(); if (j.v && j.v !== B.v) await refresh(); } catch (e) { }
 }
+// What a content is made of (its layout, its playlists and their media), so an edited playlist or layout restarts on
+// the screen even when the same content stays scheduled (12 Dec 2026: edits did not show until the content changed).
+function contentSig(b, c) {
+  if (!b || !c) return '';
+  const lay = c.startsWith('layout:') ? b.layouts[c.slice(7)] : null;
+  const ids = lay ? lay.zones.filter(z => z.kind === 'playlist').map(z => z.playlist) : c.startsWith('playlist:') ? [c.slice(9)] : [];
+  const pls = ids.map(id => b.playlists[id] || null);
+  const media = pls.flatMap(p => p ? p.items.filter(i => i.kind === 'media').map(i => b.media[i.src] ? i.src + '@' + b.media[i.src].tag : i.src) : []);
+  return JSON.stringify([lay, pls, media, b.player && b.player.orientation]);
+}
 async function refresh() {
+  const before = contentSig(B, contentNow);
   try { await loadBundle(); } catch (e) { lastError = e.message; return; }
   drawMark(); syncMedia().then(() => {}); const c = pickContent();
-  if (c !== contentNow || PREVIEW) show(c);
+  if (c !== contentNow || PREVIEW || contentSig(B, c) !== before) show(c);
   drawAlert();
 }
 

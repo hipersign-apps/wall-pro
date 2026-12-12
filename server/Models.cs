@@ -1013,6 +1013,10 @@ public class DsLayout
     /// <summary>landscape or portrait: the shape it is designed for.</summary>
     public string Shape { get; set; } = "landscape";
     public string Bg { get; set; } = "#000000";
+    /// <summary>12 Dec 2026: the screen size it is designed for, in pixels (the parts are kept in percent, so it plays on any
+    /// screen of that shape; the size only shapes the editor and shows each part's pixels).</summary>
+    public int Width { get; set; } = 1920;
+    public int Height { get; set; } = 1080;
     public List<DsZone> Zones { get; set; } = new();
     public DateTime Updated { get; set; } = DateTime.UtcNow;
 }

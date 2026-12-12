@@ -4336,26 +4336,75 @@ function dgLayouts() {
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="layout:${esc(l.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="layout:${esc(l.id)}">Play now</button><button class="btn sm" data-dg="copyly" data-id="${esc(l.id)}">Copy</button><button class="btn sm" data-dg="editly" data-id="${esc(l.id)}">Edit</button><button class="btn sm dan" data-dg="delly" data-id="${esc(l.id)}">Delete</button>` : ''}</div></article>`).join('')}</div>`
     : `<div class="panel card"><p style="margin:0">No layouts yet. A playlist plays full screen by itself; a layout divides the screen into parts: a main playlist with a ticker, a side column, a clock or a menu board. ${can(2) ? '<button class="btn pri sm" data-dg="newly">New layout</button>' : ''}</p></div>`;
 }
+const DG_SHAPES = [['1920x1080', 'Landscape 16:9 (Full HD, 4K, 8K)'], ['1080x1920', 'Portrait 9:16'], ['3840x1080', 'Two screens side by side (32:9, dual output)'], ['1080x3840', 'Two portrait screens stacked'], ['3840x2160', 'Four screens as one (2×2)'], ['custom', 'Other size (LED wall, stretched display)…']];
 function dgLyEditor(l) {
   if (!l) {
-    modal('New layout: choose a starting point', `<div class="dgtpls">${DG.templates.map(t => `<button type="button" class="dgtpl" data-t="${esc(t.id)}">${dgZoneBoxes(t.zones, t.shape)}<span>${esc(t.name)}</span></button>`).join('')}</div>`, null);
+    modal('New layout: choose a starting point', `<div class="dgtpls"><button type="button" class="dgtpl" data-t=""><div class="dglay"><i style="left:0;top:0;width:100%;height:100%" class="k-playlist"><span>Draw your own</span></i></div><span>Blank: draw your own parts</span></button>${DG.templates.map(t => `<button type="button" class="dgtpl" data-t="${esc(t.id)}">${dgZoneBoxes(t.zones, t.shape)}<span>${esc(t.name)}</span></button>`).join('')}</div>`, null);
     $('#mform').classList.add('wide');
-    $$('.dgtpl').forEach(b => b.onclick = () => { const t = DG.templates.find(x => x.id === b.dataset.t); dgLyEditor({ id: '', name: t.name, template: t.id, shape: t.shape, bg: '#000000', zones: t.zones.map(z => ({ ...z, playlist: '', text: z.kind === 'ticker' ? 'Welcome' : z.kind === 'text' ? 'Today\'s menu' : '', bg: z.kind === 'ticker' ? '#0f2a5c' : z.kind === 'text' ? '#111111' : '#000000', fg: '#ffffff' })) }); });
+    $$('.dgtpl').forEach(b => b.onclick = () => {
+      const t = DG.templates.find(x => x.id === b.dataset.t) || { id: 'custom', name: 'My layout', shape: 'landscape', zones: [{ id: 'main', name: 'Main', x: 0, y: 0, w: 100, h: 100, kind: 'playlist' }] };
+      const por = t.shape === 'portrait';
+      dgLyEditor({ id: '', name: t.name, template: t.id, shape: t.shape, width: por ? 1080 : 1920, height: por ? 1920 : 1080, bg: '#000000',
+        zones: t.zones.map(z => ({ ...z, playlist: '', text: z.kind === 'ticker' ? 'Welcome' : z.kind === 'text' ? 'Today\'s menu' : '', bg: z.kind === 'ticker' ? '#0f2a5c' : z.kind === 'text' ? '#111111' : '#000000', fg: '#ffffff' })) });
+    });
     return;
   }
-  l = JSON.parse(JSON.stringify(l));
-  modal(l.id ? 'Edit layout' : 'New layout', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="lyN" maxlength="80" value="${esc(l.name)}"></label><label class="f"><span>Background</span><input type="color" id="lyB" value="${esc(l.bg)}"></label></div>
-    ${dgZoneBoxes(l.zones, l.shape)}
-    ${l.zones.map((z, n) => `<div class="dgzone" data-n="${n}"><b>${esc(z.name)}</b>
-      ${z.kind === 'playlist' ? `<label class="f"><span>Plays</span><select data-z="playlist"><option value="">Nothing</option>${DG.playlists.map(p => `<option value="${esc(p.id)}"${z.playlist === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`
-        : z.kind === 'clock' ? '<span class="muted small">Clock and date</span>' : `<label class="f"><span>${z.kind === 'ticker' ? 'Scrolling text (one line per message)' : 'Text'}</span><textarea data-z="text" rows="2" maxlength="1000">${esc(z.text)}</textarea></label>`}
-      <label class="f"><span>Colours</span><span class="row" style="gap:6px"><input type="color" data-z="bg" value="${esc(z.bg)}"><input type="color" data-z="fg" value="${esc(z.fg)}"></span></label></div>`).join('')}
-    ${DG.playlists.length ? '' : '<p class="muted small">Make a playlist first (Playlists), then choose it for the main part.</p>'}`,
-    async () => {
-      $$('.dgzone').forEach(el => { const z = l.zones[+el.dataset.n]; el.querySelectorAll('[data-z]').forEach(f => z[f.dataset.z] = f.value); });
-      await api('PUT', '/api/ds/layouts', { ...l, name: $('#lyN').value, bg: $('#lyB').value }); toast('Layout saved'); dgLoad();
-    }, 'Save');
+  l = JSON.parse(JSON.stringify(l)); l.width = l.width || (l.shape === 'portrait' ? 1080 : 1920); l.height = l.height || (l.shape === 'portrait' ? 1920 : 1080);
+  let sel = 0;
+  const KIND = { playlist: 'Playlist', ticker: 'Scrolling text', clock: 'Clock', text: 'Text' };
+  const shapeVal = () => DG_SHAPES.some(s => s[0] === `${l.width}x${l.height}`) ? `${l.width}x${l.height}` : 'custom';
+  modal(l.id ? 'Edit layout' : 'New layout', `<div class="g2" style="grid-template-columns:2fr 2fr 1fr"><label class="f"><span>Name</span><input type="text" id="lyN" maxlength="80" value="${esc(l.name)}"></label>
+      <label class="f"><span>Screen</span><select id="lyS">${DG_SHAPES.map(([k, t]) => `<option value="${k}"${shapeVal() === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="f"><span>Background</span><input type="color" id="lyB" value="${esc(l.bg)}"></label></div>
+    <div class="row small" id="lyWH" style="gap:6px;align-items:center${shapeVal() === 'custom' ? '' : ';display:none'}">Width <input type="number" id="lyW" min="320" max="15360" value="${l.width}" style="width:90px"> × height <input type="number" id="lyH" min="180" max="15360" value="${l.height}" style="width:90px"> pixels</div>
+    <div class="dglyed"><div class="dgcanvas" id="lyC"></div>
+      <div class="dglyside"><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm pri" data-lyadd="playlist">+ Playlist part</button><button type="button" class="btn sm" data-lyadd="ticker">+ Scrolling text</button><button type="button" class="btn sm" data-lyadd="clock">+ Clock</button><button type="button" class="btn sm" data-lyadd="text">+ Text</button></div>
+        <div id="lyZ"></div></div></div>
+    <p class="muted small" style="margin:0">Drag a part to move it, drag its corner to resize it. Parts are kept in percent, so the layout fits any screen of this shape; the screen size is only needed for odd shapes such as LED walls.</p>`,
+    async () => { sideSync(); if (!l.zones.length) throw new Error('Add at least one part.');
+      await api('PUT', '/api/ds/layouts', { ...l, name: $('#lyN').value, bg: $('#lyB').value }); toast('Layout saved'); dgLoad(); }, 'Save');
   $('#mform').classList.add('wide');
+  const C = $('#lyC'), r1 = v => Math.round(v * 2) / 2;
+  const sizeC = () => { const maxW = C.parentElement.clientWidth - 300, maxH = 420, k = Math.min(maxW / l.width, maxH / l.height); C.style.width = Math.max(200, l.width * k) + 'px'; C.style.height = Math.max(120, l.height * k) + 'px'; C.style.background = $('#lyB').value; };
+  const drawC = () => { sizeC();
+    C.innerHTML = l.zones.map((z, n) => `<div class="dgz k-${esc(z.kind)}${n === sel ? ' sel' : ''}" data-n="${n}" style="left:${z.x}%;top:${z.y}%;width:${z.w}%;height:${z.h}%;z-index:${n + 1};background:${z.kind === 'playlist' ? '' : esc(z.bg)};color:${esc(z.fg)}"><span>${esc(z.name)}<small>${KIND[z.kind]}${z.kind === 'playlist' ? ': ' + esc((DG.playlists.find(p => p.id === z.playlist) || {}).name || 'nothing yet') : ''} · ${Math.round(z.w / 100 * l.width)}×${Math.round(z.h / 100 * l.height)}</small></span><i class="dgzr"></i></div>`).join('');
+    $$('.dgz', C).forEach(el => el.onpointerdown = e => {
+      const n = +el.dataset.n; sideSync(); sel = n; const z = l.zones[n], rect = C.getBoundingClientRect(), resize = e.target.classList.contains('dgzr');
+      const x0 = e.clientX, y0 = e.clientY, s = { ...z }; e.preventDefault(); el.setPointerCapture(e.pointerId);
+      $$('.dgz', C).forEach(x => x.classList.toggle('sel', x === el)); drawSide();
+      el.onpointermove = ev => { const dx = (ev.clientX - x0) / rect.width * 100, dy = (ev.clientY - y0) / rect.height * 100;
+        if (resize) { z.w = Math.max(3, Math.min(100 - z.x, r1(s.w + dx))); z.h = Math.max(3, Math.min(100 - z.y, r1(s.h + dy))); }
+        else { z.x = Math.max(0, Math.min(100 - z.w, r1(s.x + dx))); z.y = Math.max(0, Math.min(100 - z.h, r1(s.y + dy))); }
+        Object.assign(el.style, { left: z.x + '%', top: z.y + '%', width: z.w + '%', height: z.h + '%' }); };
+      el.onpointerup = () => { el.onpointermove = el.onpointerup = null; drawC(); drawSide(); };
+    });
+  };
+  const sideSync = () => { const z = l.zones[sel]; if (!z) return; $$('#lyZ [data-zf]').forEach(f => { const k = f.dataset.zf; z[k] = ['x', 'y', 'w', 'h'].includes(k) ? Math.max(0, Math.min(100, +f.value || 0)) : f.value; }); z.w = Math.max(1, Math.min(100 - z.x, z.w)); z.h = Math.max(1, Math.min(100 - z.y, z.h)); };
+  const drawSide = () => { const z = l.zones[sel];
+    $('#lyZ').innerHTML = `<div class="row" style="gap:4px;flex-wrap:wrap;margin:8px 0">${l.zones.map((x, n) => `<button type="button" class="chip${n === sel ? ' on' : ''}" data-lysel="${n}">${esc(x.name || 'Part ' + (n + 1))}</button>`).join('')}</div>` + (!z ? '<p class="muted small">Add a part.</p>' : `
+      <label class="f"><span>Name</span><input type="text" data-zf="name" maxlength="40" value="${esc(z.name)}"></label>
+      ${z.kind === 'playlist' ? `<label class="f"><span>Plays</span><select data-zf="playlist"><option value="">Nothing</option>${DG.playlists.map(p => `<option value="${esc(p.id)}"${z.playlist === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`
+        : z.kind === 'clock' ? '<p class="muted small" style="margin:0">Time and date</p>' : `<label class="f"><span>${z.kind === 'ticker' ? 'Scrolling text (one line per message)' : 'Text'}</span><textarea data-zf="text" rows="2" maxlength="1000">${esc(z.text)}</textarea></label>`}
+      ${z.kind === 'playlist' ? '' : `<div class="row small" style="gap:8px;align-items:center">Colours <input type="color" data-zf="bg" value="${esc(z.bg)}"><input type="color" data-zf="fg" value="${esc(z.fg)}"></div>`}
+      <div class="dgxywh">${[['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']].map(([k, t]) => `<label>${t} %<input type="number" step="0.5" min="0" max="100" data-zf="${k}" value="${z[k]}"></label>`).join('')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" data-lya="front">To front</button><button type="button" class="btn sm" data-lya="full">Fill the screen</button><button type="button" class="btn sm" data-lya="dup">Duplicate</button><button type="button" class="btn sm dan" data-lya="rm">Delete part</button></div>`);
+    $$('#lyZ [data-zf]').forEach(f => f.onchange = f.oninput = () => { sideSync(); drawC(); });
+    $$('#lyZ [data-lysel]').forEach(b => b.onclick = () => { sideSync(); sel = +b.dataset.lysel; drawC(); drawSide(); });
+    $$('#lyZ [data-lya]').forEach(b => b.onclick = () => { sideSync(); const a = b.dataset.lya, zz = l.zones[sel];
+      if (a === 'rm') { l.zones.splice(sel, 1); sel = Math.max(0, sel - 1); }
+      else if (a === 'front') { l.zones.push(l.zones.splice(sel, 1)[0]); sel = l.zones.length - 1; }
+      else if (a === 'full') Object.assign(zz, { x: 0, y: 0, w: 100, h: 100 });
+      else if (a === 'dup') { if (l.zones.length >= 16) return toast('16 parts at most', 'err'); l.zones.push({ ...zz, id: '', name: zz.name + ' 2', x: Math.min(100 - zz.w, zz.x + 5), y: Math.min(100 - zz.h, zz.y + 5) }); sel = l.zones.length - 1; }
+      drawC(); drawSide(); });
+  };
+  $$('[data-lyadd]').forEach(b => b.onclick = () => { sideSync(); if (l.zones.length >= 16) return toast('16 parts at most', 'err'); const k = b.dataset.lyadd;
+    const d = { playlist: [25, 25, 50, 50], ticker: [0, 90, 100, 10], clock: [80, 0, 20, 12], text: [0, 0, 100, 12] }[k];
+    l.zones.push({ id: '', name: { playlist: 'Part ' + (l.zones.length + 1), ticker: 'Ticker', clock: 'Clock', text: 'Heading' }[k], kind: k, x: d[0], y: d[1], w: d[2], h: d[3], playlist: '', text: k === 'ticker' ? 'Welcome' : k === 'text' ? 'Heading' : '', bg: k === 'ticker' ? '#0f2a5c' : k === 'text' ? '#111111' : '#000000', fg: '#ffffff' });
+    sel = l.zones.length - 1; drawC(); drawSide(); });
+  $('#lyS').onchange = () => { const v = $('#lyS').value; $('#lyWH').style.display = v === 'custom' ? '' : 'none'; if (v !== 'custom') { [l.width, l.height] = v.split('x').map(Number); $('#lyW').value = l.width; $('#lyH').value = l.height; } drawC(); };
+  $('#lyW').oninput = $('#lyH').oninput = () => { l.width = Math.max(320, +$('#lyW').value || 1920); l.height = Math.max(180, +$('#lyH').value || 1080); drawC(); };
+  $('#lyB').oninput = () => C.style.background = $('#lyB').value;
+  drawC(); drawSide();
 }
 
 // Schedule
@@ -4434,9 +4483,11 @@ async function dgReport() {
 
 // Actions
 function dgPreview(c) {
-  modal('Preview: ' + dgContent(c), `<div class="dgprev"><iframe src="/signage?preview=${encodeURIComponent(c)}" title="Preview"></iframe></div><p class="muted small" style="margin:6px 0 0">This is the player itself, playing ${esc(dgContent(c))} as a 1920×1080 screen would.</p>`, null);
+  // The player itself, at the layout's own screen size (1920×1080 for playlists), scaled into the dialog.
+  const l = c.startsWith('layout:') ? DG.layouts.find(x => x.id === c.slice(7)) : null, W = l?.width || 1920, H = l?.height || 1080;
+  modal('Preview: ' + dgContent(c), `<div class="dgprevw"><div class="dgprev" style="position:relative;aspect-ratio:auto;margin:0 auto"><iframe src="/signage?preview=${encodeURIComponent(c)}" title="Preview" style="position:absolute;left:0;top:0;width:${W}px;height:${H}px"></iframe></div></div><p class="muted small" style="margin:6px 0 0">This is the player itself, playing ${esc(dgContent(c))} as a ${W}×${H} screen would.</p>`, null);
   $('#mform').classList.add('wide');
-  const fit = () => { const box = $('.dgprev'); const f = box && box.querySelector('iframe'); if (f) f.style.transform = `scale(${box.clientWidth / 1920})`; }; requestAnimationFrame(fit);
+  const fit = () => { const wrap = $('.dgprevw'), box = $('.dgprev'); if (!box) return; const k = Math.min(wrap.clientWidth / W, innerHeight * 0.62 / H); box.style.width = W * k + 'px'; box.style.height = H * k + 'px'; box.querySelector('iframe').style.transform = `scale(${k})`; }; requestAnimationFrame(fit);
 }
 function dgPlayNow(c) {
   modal('Play now', `<p class="muted" style="margin:0">Plays over everything scheduled on the chosen screens, then the schedule carries on by itself.</p>

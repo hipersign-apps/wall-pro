@@ -158,7 +158,7 @@ public class DigitalSignage
     {
         if (c.StartsWith("layout:") && _store.DsLayouts.FirstOrDefault(l => l.Id == c[7..]) is DsLayout l)
         {
-            layouts[l.Id] = new { l.Id, l.Name, l.Shape, l.Bg, zones = l.Zones };
+            layouts[l.Id] = new { l.Id, l.Name, l.Shape, l.Bg, l.Width, l.Height, zones = l.Zones };
             foreach (var z in l.Zones.Where(z => z.Kind == "playlist" && z.Playlist.Length > 0)) AddPlaylist(z.Playlist, playlists, media, key);
         }
         else if (c.StartsWith("playlist:")) AddPlaylist(c[9..], playlists, media, key);

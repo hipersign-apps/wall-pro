@@ -2875,7 +2875,7 @@ app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
     var old = string.IsNullOrEmpty(b.Id) ? null : store.DsLayouts.FirstOrDefault(x => x.Id == b.Id);
     if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
     var zones = new List<DsZone>();
-    foreach (var z in (b.Zones ?? new()).Take(12))
+    foreach (var z in (b.Zones ?? new()).Take(16))
     {
         var zz = new DsZone { Id = string.IsNullOrEmpty(z.Id) ? Store.NewId("z") : Clean(z.Id, 20), Name = Clean(z.Name, 40), Kind = z.Kind is "playlist" or "ticker" or "clock" or "text" ? z.Kind : "playlist",
             X = Math.Clamp(z.X, 0, 100), Y = Math.Clamp(z.Y, 0, 100), Playlist = Clean(z.Playlist, 40), Text = Clean(z.Text, 1000), Bg = DsColor(z.Bg, "#000000"), Fg = DsColor(z.Fg, "#ffffff") };
@@ -2885,7 +2885,7 @@ app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
     }
     if (zones.Count == 0) return Bad("A layout needs at least one part.");
     var l = old ?? new DsLayout { Id = Store.NewId("ly") };
-    l.Name = name; l.Template = Clean(b.Template, 30); l.Shape = b.Shape == "portrait" ? "portrait" : "landscape"; l.Bg = DsColor(b.Bg, "#000000"); l.Zones = zones; l.Updated = DateTime.UtcNow;
+    l.Name = name; l.Template = Clean(b.Template, 30); l.Width = Math.Clamp(b.Width <= 0 ? 1920 : b.Width, 320, 15360); l.Height = Math.Clamp(b.Height <= 0 ? 1080 : b.Height, 180, 15360); l.Shape = l.Height > l.Width ? "portrait" : "landscape"; l.Bg = DsColor(b.Bg, "#000000"); l.Zones = zones; l.Updated = DateTime.UtcNow;
     store.SaveDs(l); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} layout {l.Name}");
     return Results.Json(l, Json.Opts);
 });
