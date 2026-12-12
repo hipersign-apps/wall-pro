@@ -2772,6 +2772,9 @@ object DsView(Actor a) => new
     alerts = store.DsAlerts.Where(x => x.Until == null || x.Until > DateTime.UtcNow),
     templates = DigitalSignage.Templates,
     def = store.Settings.DsDefault,
+    // 12 Dec 2026: this server's addresses on the network, for the Add screen dialog (a console opened as localhost
+    // would otherwise show an address the screens cannot reach).
+    addrs = Room.LanAddresses().Select(ip => $"{ip}:{EngineLink.HttpPort}").ToList(),
     allowed = ds.Allowed() is var n && n == int.MaxValue ? -1 : n,
     media = store.Sources.Where(s => s.Type is SourceTypes.Image or SourceTypes.Media && a.CanSource(s.Id)).Select(s => new { s.Id, s.Name, type = s.Type == SourceTypes.Media ? "video" : "image", s.Fmt }),
 };

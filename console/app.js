@@ -3,6 +3,9 @@
 {
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
+// 12 Dec 2026: pages that refresh every few seconds only touch the page when something changed (no blinking,
+// no lost scroll position, pictures not loaded again).
+const setH = (el, html) => { if (!el || el.__h === html) return false; el.innerHTML = html; el.__h = html; return true; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TCOL = { hdmi: '#3d6dff', stream: '#1fa463', web: '#9b5cf6', media: '#e19516', image: '#c2410c', vnc: '#139fb0', rdp: '#139fb0', pattern: '#64748b', clock: '#0f766e', ticker: '#b45309', cycle: '#4f46e5', desktop: '#0369a1', document: '#be123c', share: '#7c3aed', welcome: '#0e7490', airplay: '#334155', miracast: '#15803d', sender: '#b91c1c' };
 const TSHORT = { hdmi: 'HDMI', stream: 'IP', web: 'WEB', media: 'VIDEO', image: 'IMG', vnc: 'VNC', rdp: 'RDP', pattern: 'TEST', clock: 'CLOCK', ticker: 'TEXT', cycle: 'CYCLE', desktop: 'PC', document: 'PDF', share: 'SHARE', welcome: 'ROOM', airplay: 'AIR', miracast: 'CAST', sender: 'OPS' };
@@ -244,6 +247,12 @@ async function reload(what) {
   // 4 Dec 2026: the System page is not rebuilt for every change message (it flickered every few seconds); its cards
   // update themselves in place when what they show changed.
   else if (U.page === 'system') { if (what === 'all' || what === 'users') render(); else if (what === 'settings') { loadCentral(); loadUpdates(); } }
+  // 12 Dec 2026: pages with their own live data refresh it in place (they blinked when rebuilt on every change); the
+  // event log and source states change all the time and rebuild only the pages that show them.
+  else if (U.page === 'wallai') { if (what !== 'logs' && what !== 'sourcestate') aiwLoad(); }
+  else if (U.page === 'signage') { if (what === 'sources' || what === 'all') dgSoon(); }
+  else if (U.page === 'features' || U.page === 'recordings' || U.page === 'sites' || U.page === 'booking') { if (what === 'all') render(); }
+  else if (what === 'logs' ? U.page !== 'logs' : what === 'sourcestate' && !['sources', 'layouts'].includes(U.page)) { }
   else if (!(U.page === 'api' || (U.page === 'logs' && what !== 'logs'))) render();
 }
 function connectWs() {
@@ -1971,14 +1980,14 @@ async function loadNodes() {
     : !n.stream ? '<span class="pill">Connected, shows nothing</span>'
     : n.player && n.player.playing ? '<span class="pill ok">Playing</span>'
     : `<span class="pill warn" title="${esc((n.player && n.player.error) || (n.stream && n.stream.error) || '')}">Starting</span>`;
-  box.innerHTML = list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Display</th><th>State</th><th>Shows</th><th>Picture</th><th></th></tr></thead><tbody>${list.map(n => `<tr>
+  if (!setH(box, list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Display</th><th>State</th><th>Shows</th><th>Picture</th><th></th></tr></thead><tbody>${list.map(n => `<tr>
       <td><b>${esc(n.name)}</b><div class="muted small">${esc(n.machine)} · ${esc(n.ip)} · ${n.kind === 'android' ? 'Android' : 'Windows'} · ${n.screenW}×${n.screenH}</div></td>
       <td>${st(n)}</td>
       <td>${n.approved ? (adm ? `<select data-nplace="${esc(n.id)}" style="max-width:280px">${nodePlaces(nodePlace(n))}</select>` : esc(n.wall ? ((D.walls || []).find(w => w.id === n.wall)?.name || n.wall) + (n.col >= 0 ? ` · display ${n.col + 1},${n.row + 1}` : ' · whole wall') : '—')) : '<span class="muted">Approve it first</span>'}</td>
       <td class="small">${n.stream ? `${n.stream.w}×${n.stream.h} · ${n.fps} fps · ${Math.round(n.stream.kbps / 1000)} Mbit/s${n.stream.encoder ? ' · ' + esc(n.stream.encoder) : ''}${n.stream.error ? `<div class="bad">${esc(n.stream.error)}</div>` : ''}${n.player && n.player.error && !n.player.playing ? `<div class="muted">${esc(n.player.error)}</div>` : ''}` : '<span class="muted">—</span>'}</td>
       <td class="acts">${!n.approved && adm ? `<button class="btn sm pri" data-napprove="${esc(n.id)}">Approve…</button>` : ''}${n.online && n.approved ? `<button class="btn sm" data-nident="${esc(n.id)}" title="Shows its name on that display for 10 seconds">Identify</button>` : ''}${adm && n.approved ? `<button class="btn sm" data-nedit="${esc(n.id)}">Settings</button>` : ''}${adm ? `<button class="btn sm" data-ndel="${esc(n.id)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     <p class="muted small" style="margin:6px 0 0">Each display uses one UDP port on this controller (${R.portBase}–${R.portBase + 63}); the installer opens them in the Windows firewall. About 12 Mbit/s per full HD display at 30 pictures a second.</p>`
-    : '<p class="muted" style="margin:0">No display nodes yet. Install the Display Node app on a PC or Android box at a display and type this controller\'s address; it then appears here with a code.</p>';
+    : '<p class="muted" style="margin:0">No display nodes yet. Install the Display Node app on a PC or Android box at a display and type this controller\'s address; it then appears here with a code.</p>')) return;
   const byId = id => list.find(n => n.id === id);
   $$('[data-nplace]', box).forEach(sel => sel.onchange = async () => { const [wall, col, row] = sel.value ? sel.value.split('|') : ['', '-1', '-1'];
     try { await api('PUT', '/api/nodes/' + sel.dataset.nplace, { wall, col: +col, row: +row }); toast('Saved'); loadNodes(); } catch (e) { fail(e); loadNodes(); } });
@@ -2698,7 +2707,7 @@ async function renderLogs(v) {
 let HEALTH = null;
 async function loadHealth() {
   try { HEALTH = await api('GET', '/api/health'); } catch (e) { return; }
-  if ($('#hwCard')) $('#hwCard').innerHTML = hwCard();
+  setH($('#hwCard'), hwCard());
   const st = $('#snSt'); if (st && D.settings.snmp?.on) { st.textContent = /^Listening/.test(HEALTH.snmp) ? 'On' : 'Problem'; st.className = 'pill ' + (/^Listening/.test(HEALTH.snmp) ? '' : 'bad'); st.title = HEALTH.snmp; }
 }
 const pct = (v, warn, bad) => v == null ? '<span class="muted">not reported</span>' : `<span class="meter ${v >= bad ? 'bad' : v >= warn ? 'warn' : ''}"><i style="width:${Math.min(100, v)}%"></i></span> ${Math.round(v)} %`;
@@ -3718,7 +3727,7 @@ function aiwDraw() {
   const b = $('#aiwBody'); if (!b) return; const a = AIW || {}, keep = $('#aiwIn')?.value || '';
   const plan = a.pending && (!AIWPlan || AIWPlan.id !== a.pending.id) ? a.pending : AIWPlan;
   const ad = a.addon || {}, adPill = { purchased: ['', 'Add-on active'], trial: ['warn', 'Add-on: trial'], ended: ['bad', 'Add-on ended'], not: ['off', 'Add-on not purchased'] }[ad.status] || ['off', 'Add-on'];
-  b.innerHTML = `<div class="panel card aiwstat"><div class="aiwstat-r"><span class="pill aiwpriv">🔒 Private · works offline</span><span class="pill ${adPill[0]}">${adPill[1]}</span>
+  if (!setH(b, `<div class="panel card aiwstat"><div class="aiwstat-r"><span class="pill aiwpriv">🔒 Private · works offline</span><span class="pill ${adPill[0]}">${adPill[1]}</span>
       <span class="muted small">${esc(ad.detail || '')}${ad.quote ? ' <a href="#features">Licence &amp; features</a>' : ''}</span></div>
       ${a.blocker ? `<div class="aiwstat-r"><span class="pill bad">Off</span><span class="small">${esc(a.blocker)}</span>${can(3) ? '<a class="btn sm" href="#" data-aiwset>Open settings</a>' : ''}</div>` : '<div class="aiwstat-r"><span class="pill">On</span><span class="muted small">' + (a.textReady ? 'Text model running: free wording, Explain and summaries work.' : 'Usual commands and counted answers work; free wording needs the text model (Settings).') + '</span></div>'}
       ${a.hardware?.warn ? `<div class="aiwstat-r"><span class="pill warn">Hardware</span><span class="muted small">${esc(a.hardware.warn)}</span></div>` : ''}</div>
@@ -3757,7 +3766,7 @@ function aiwDraw() {
       ${can(2) ? '<button class="btn" id="sopAdd" style="margin-top:8px">Add a procedure</button>' : ''}</div>
     <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
       <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under Meet Pro → Private AI, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>
-    ${can(3) && a.cfg ? aiwSettings(a) : ''}`;
+    ${can(3) && a.cfg ? aiwSettings(a) : ''}`)) return;
   aiwSettingsWire(a);
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
     try { AIWPlan = await api('POST', '/api/ai/wall/ask', { text: t, wall: U.wallId || '' }); $('#aiwIn').value = ''; aiwDraw(); } catch (err) { toast(err.message, 'bad'); } };
@@ -3886,15 +3895,15 @@ async function loadRecordings() {
   const st = RECS.storage, list = RECS.recordings, on = list.filter(r => r.state === 'recording');
   if ($('#recNewB')) $('#recNewB').hidden = !RECS.canRecord;
   $('#recSum').textContent = `${on.length ? on.length + ' recording now · ' : ''}${list.length} recording${list.length === 1 ? '' : 's'} · ${fmtBytes(st.used)} used · ${st.free >= 0 ? fmtBytes(st.free) + ' free' : 'free space unknown'} in ${st.dir}`;
-  $('#recLive').innerHTML = on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
+  setH($('#recLive'), on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
     <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)} · started by ${r.trigger === 'manual' ? esc(r.by) : r.trigger === 'alarm' ? 'an alarm' : 'a schedule'}${r.stopAt ? ' · stops at ' + new Date(r.stopAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
     ${r.liveFps != null && r.liveFps < r.fps * 0.8 ? `<div class="twarn">Recording at ${r.liveFps} frames a second instead of ${r.fps}: the controller is too busy. Record a smaller part, fewer frames a second, or fewer recordings at once.</div>` : ''}</div>
-    ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join('');
+    ${can(1) ? `<div class="row"><button class="btn pri" data-act="recstop" data-id="${esc(r.id)}">Stop</button></div>` : ''}</div>`).join(''));
   const done = list.filter(r => r.state !== 'recording');
-  $('#recB').innerHTML = done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}${r.keep ? ' <span class="pill ok" title="Not deleted by the clean-up rules">Kept</span>' : ''}${r.hasSound ? ' <span class="pill" title="Has the sound the controller played">Sound</span>' : r.sound ? ' <span class="pill" title="No sound device could be recorded">No sound</span>' : ''}${recExportsHtml(r)}${r.trigger !== 'manual' ? ` <span class="pill">${r.trigger === 'alarm' ? 'Alarm' : 'Schedule'}</span>` : ''}</td>
+  setH($('#recB'), done.map(r => `<tr><td><b>${esc(r.name)}</b>${r.state === 'failed' ? ` <span class="pill bad" title="${esc(r.error || '')}">Stopped by a problem</span>` : ''}${r.files.length > 1 ? ` <span class="pill">${r.files.length} pieces</span>` : ''}${r.keep ? ' <span class="pill ok" title="Not deleted by the clean-up rules">Kept</span>' : ''}${r.hasSound ? ' <span class="pill" title="Has the sound the controller played">Sound</span>' : r.sound ? ' <span class="pill" title="No sound device could be recorded">No sound</span>' : ''}${recExportsHtml(r)}${r.trigger !== 'manual' ? ` <span class="pill">${r.trigger === 'alarm' ? 'Alarm' : 'Schedule'}</span>` : ''}</td>
     <td>${esc(recWhat(r))}</td><td>${esc(fmtTime(r.started))}</td><td>${fmtLen(r.seconds)}</td><td>${fmtBytes(r.bytes)}</td><td>${esc(r.by)}</td>
     <td class="acts">${r.saving ? '<span class="muted">Saving…</span>' : r.files.length ? `<button class="btn sm" data-act="recplay" data-id="${esc(r.id)}">Play</button> <button class="btn sm" data-act="recdl" data-id="${esc(r.id)}">Download</button> <button class="btn sm" data-act="recexp" data-id="${esc(r.id)}" title="One MP4 of the whole recording or a part of it; or show it on the wall">Export…</button>` : '<span class="muted">No video</span>'}${can(2) ? ` <button class="btn sm" data-act="reckeep" data-id="${esc(r.id)}" title="${r.keep ? 'Let the clean-up rules delete it' : 'Never delete it automatically'}">${r.keep ? 'Unkeep' : 'Keep'}</button> <button class="btn sm" data-act="recren" data-id="${esc(r.id)}">Rename</button> <button class="btn sm" data-act="recdel" data-id="${esc(r.id)}">Delete</button>` : ''}</td></tr>`).join('')
-    || `<tr><td colspan="7" class="muted">${on.length ? 'Finished recordings appear here.' : 'No recordings yet.'}${can(1) && !list.length ? ' Record the whole wall, part of it or one source; the video is saved as MP4 on this controller.' : ''}</td></tr>`;
+    || `<tr><td colspan="7" class="muted">${on.length ? 'Finished recordings appear here.' : 'No recordings yet.'}${can(1) && !list.length ? ' Record the whole wall, part of it or one source; the video is saved as MP4 on this controller.' : ''}</td></tr>`);
   if (can(3) && !$('#recSet').dataset.on) {
     const s = RECS.settings;
     $('#recSet').dataset.on = '1';
@@ -4137,7 +4146,7 @@ function dgDraw() {
   const sec = U.dgSec || 'screens';
   const alerts = DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
     <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
-  b.innerHTML = alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)();
+  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
 }
 
@@ -4378,15 +4387,26 @@ function dgAlert() {
   $$('[name=alW]').forEach(r => r.onchange = () => { $('#alSome').style.display = $$('[name=alW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
 }
 function dgPair() {
-  modal('Add a screen', `<div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="/app/sign-player.apk">Sign Pro player app</a>, open it and type this server's address: <code>${esc(location.host)}</code></span></div>
-      <div><b>Windows PC</b><span class="muted small">Run <a href="/app/sign-player-windows.cmd" download>the player starter</a> on it once: Edge opens full screen, and again at every sign-in.</span></div>
-      <div><b>Smart TV or any browser</b><span class="muted small">Open <code>${esc(location.protocol + '//' + location.host)}/signage</code> full screen.</span></div></div>
+  // The address the screens use: this page's own, unless it was opened on the server itself (localhost); then the
+  // server's network address(es).
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const hosts = local && DG.addrs.length ? DG.addrs : [location.host];
+  const addr = hosts[0], base = `http://${addr}`;
+  const qr = (txt, cls) => { try { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return `<div class="${cls}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; } catch (e) { return ''; } };
+  modal('Add a screen', `<div class="dgaddr"><div class="dgqrb">${qr(base + '/signage', 'dgqr')}<span class="muted small dgqrl">Scan to open the player on a tablet or phone</span></div><div class="dginfo"><span class="muted small">Server address for the screens</span><b class="dgaddrv">${esc(addr)}</b>
+      ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}
+      <span class="muted small">Player page: <code>${esc(base)}/signage</code></span><button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
+    <div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.apk">Sign Pro player app</a> (${esc(base)}/app/sign-player.apk), open it and type <b>${esc(addr)}</b></span></div>
+      <div><b>Windows PC</b><span class="muted small">On that PC, open <b>${esc(base)}/app/sign-player-windows.cmd</b> and run it once: Edge opens full screen, and again at every sign-in.</span></div>
+      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b> full screen.</span></div></div>
     <p class="muted" style="margin:0">The screen then shows a 6-digit code.</p>
     <label class="f"><span>Code on the screen</span><input type="text" id="pcC" inputmode="numeric" maxlength="7" placeholder="123 456" style="font-size:22px;letter-spacing:.15em"></label>
     <label class="f"><span>Name</span><input type="text" id="pcN" maxlength="60" placeholder="Reception, Kochi"></label>
     <label class="f"><span>Groups (comma-separated, optional)</span><input type="text" id="pcG" maxlength="200" placeholder="Kochi, Menu boards" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
     <label class="f"><span>Screen mounted</span><select id="pcO"><option value="landscape">Landscape</option><option value="portrait">Portrait (turned clockwise)</option><option value="portrait-left">Portrait (turned anticlockwise)</option></select></label>`,
     async () => { const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); dgLoad(); }, 'Add screen');
+  $('#mform').classList.add('wide');
+  $('#pcCopy').onclick = async () => { try { await navigator.clipboard.writeText(addr); toast('Copied ' + addr); } catch (e) { toast(addr); } };
 }
 function dgEdit(p) {
   modal('Screen: ' + p.name, `<label class="f"><span>Name</span><input type="text" id="peN" maxlength="60" value="${esc(p.name)}"></label>
