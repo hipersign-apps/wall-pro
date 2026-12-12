@@ -89,6 +89,8 @@ builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
+builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<LedProcessors>());
 builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meet Pro trial
 builder.Services.AddSingleton<AiFeatures>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFeatures>());   // AI features panel, load guard
 builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
@@ -294,7 +296,7 @@ string? LockedProduct(string path, string method)
     bool L(string id) => licence.Locked(id);
     bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
     if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
-    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops", "/api/ai/vision")) return L("videowall") ? "Wall Pro" : null;
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops", "/api/ai/vision", "/api/led")) return L("videowall") ? "Wall Pro" : null;
     if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
             "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
         return L("videowall") && L("rooms") ? "Wall Pro" : null;
@@ -2778,6 +2780,63 @@ object DsView(Actor a) => new
     allowed = ds.Allowed() is var n && n == int.MaxValue ? -1 : n,
     media = store.Sources.Where(s => s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document && a.CanSource(s.Id)).Select(s => new { s.Id, s.Name, type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", s.Fmt }),
 };
+// ---------- 12 Dec 2026: LED processors (NovaStar) ----------
+var leds = app.Services.GetRequiredService<LedProcessors>();
+object LedView(LedProc p) { var st = leds.Of(p.Id); var info = Nova.Info(p.Model);
+    return new { p.Id, p.Name, p.Model, modelName = info.Name, p.Host, port = p.Port > 0 ? p.Port : info.Port, p.Wall, p.ScheduleOn, p.Schedule, p.Notes,
+        inputs = info.Inputs, presets = info.Presets, layers = info.Layers, online = st.Online, seen = st.ModelSeen, brightness = st.Brightness, display = st.Display, error = st.Error,
+        lastSeen = st.Seen?.ToString("o"), stepNow = p.ScheduleOn ? LedProcessors.StepNow(p, DateTime.Now) : null }; }
+app.MapGet("/api/led", (HttpContext c) => Who(c) is not { Level: >= 1 } a ? Deny(Who(c)) :
+    Results.Ok(new { procs = store.LedProcs.OrderBy(x => x.Name).Select(LedView), models = Nova.Models.Select(m => new { m.Id, m.Name, m.Port }), canEdit = a.Level >= 3 }));
+app.MapPut("/api/led", async (HttpContext c, LedProc b) =>
+{
+    if (Who(c) is not { Level: >= 3 } a) return Deny(Who(c));
+    var old = string.IsNullOrEmpty(b.Id) ? null : store.LedProcs.FirstOrDefault(x => x.Id == b.Id);
+    if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
+    var host = Clean(b.Host, 120).Trim();
+    if (host.Length == 0 || Uri.CheckHostName(host) == UriHostNameType.Unknown) return Bad("Type the processor's IP address, for example 192.168.0.10");
+    if (!Nova.Models.Any(m => m.Id == b.Model)) return Bad("Choose the processor model.");
+    var steps = new List<LedStep>();
+    foreach (var s0 in (b.Schedule ?? new()).Take(24))
+    {
+        if (!TimeSpan.TryParse(s0.At, out var t) || t < TimeSpan.Zero || t >= TimeSpan.FromDays(1)) return Bad("Each brightness step needs a time such as 07:30.");
+        steps.Add(new LedStep { At = t.ToString(@"hh\:mm"), Pct = Math.Clamp(s0.Pct, 0, 100), Days = (s0.Days ?? new()).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList() });
+    }
+    var p = new LedProc { Id = old?.Id ?? Store.NewId("led"), Name = Clean(b.Name, 60) is { Length: > 0 } n ? n : host, Model = b.Model, Host = host, Port = b.Port is > 0 and < 65536 ? b.Port : 0,
+        Wall = Clean(b.Wall, 40), ScheduleOn = b.ScheduleOn && steps.Count > 0, Schedule = steps.OrderBy(x => x.At).ToList(), Notes = Clean(b.Notes, 500) };
+    store.SaveLed(p); store.Log(a, "LED", (old == null ? "Added LED processor " : "Changed LED processor ") + p.Name);
+    if (old == null || old.Host != p.Host || old.Port != p.Port || old.Model != p.Model) _ = leds.Check(p);
+    if (old != null && System.Text.Json.JsonSerializer.Serialize(old.Schedule) != System.Text.Json.JsonSerializer.Serialize(p.Schedule)) leds.Of(p.Id).LastStep = "";
+    return Results.Ok(LedView(p));
+});
+app.MapDelete("/api/led/{id}", (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 3 } a) return Deny(Who(c));
+    var p = store.LedProcs.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    store.DeleteLed(id); store.Log(a, "LED", "Removed LED processor " + p.Name); return Results.Ok();
+});
+app.MapPost("/api/led/{id}/check", async (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 1 }) return Deny(Who(c));
+    var p = store.LedProcs.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    await leds.Check(p); return Results.Ok(LedView(p));
+});
+app.MapPost("/api/led/{id}/{what}", async (HttpContext c, string id, string what, System.Text.Json.Nodes.JsonObject b) =>
+{
+    if (Who(c) is not { Level: >= 1 } a) return Deny(Who(c));
+    var p = store.LedProcs.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    int I(string k) { try { return (int?)b[k] ?? -1; } catch { return -1; } }
+    var err = what switch
+    {
+        "brightness" => I("pct") is var v and >= 0 and <= 100 ? await leds.SetBrightness(a, p, v) : "Brightness is 0 to 100.",
+        "display" => (string?)b["mode"] is "normal" or "freeze" or "black" ? await leds.SetDisplay(a, p, (string)b["mode"]!) : "Mode is normal, freeze or black.",
+        "preset" => await leds.LoadPreset(a, p, I("n")),
+        "input" => await leds.SetInput(a, p, I("layer") < 1 ? 1 : I("layer"), I("input")),
+        _ => "unknown"
+    };
+    return err == "unknown" ? Results.NotFound() : err != null ? Bad(err) : Results.Ok(LedView(p));
+});
+
 app.MapGet("/api/ds", (HttpContext c) =>
 {
     if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));

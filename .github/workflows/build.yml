@@ -97,6 +97,17 @@ jobs:
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8094" || true
           exit $rc
 
+      - name: LED processor test (NovaStar frames against a simulator, brightness schedule)
+        id: ledserver
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/led-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/led-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8093 > $GITHUB_WORKSPACE/e2e-ledserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8093/signage >/dev/null && break; sleep 1; done
+          rc=0; python3 tools/led-test.py --base http://127.0.0.1:8093 || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8093" || true
+          exit $rc
+
       - name: Enable KVM for the emulator (and make disk room for it)
         run: |
           sudo rm -rf /usr/share/swift /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
@@ -164,9 +175,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: Mark the Android build failed when the display node or RoomBook tests failed (the APKs above are kept)
-        if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.dsserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure')
+        if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.dsserver.outcome == 'failure' || steps.ledserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure')
         run: |
-          echo "::error::display node: ${{ steps.e2enode.outcome }}, RoomBook server: ${{ steps.rbserver.outcome }}, Sign Pro server: ${{ steps.dsserver.outcome }}, RoomBook Panel: ${{ steps.e2eroombook.outcome }} (see the steps above and the android-e2e pictures)"
+          echo "::error::display node: ${{ steps.e2enode.outcome }}, RoomBook server: ${{ steps.rbserver.outcome }}, Sign Pro server: ${{ steps.dsserver.outcome }}, LED processors: ${{ steps.ledserver.outcome }}, RoomBook Panel: ${{ steps.e2eroombook.outcome }} (see the steps above and the android-e2e pictures)"
           exit 1
 
   windows:

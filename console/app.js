@@ -44,11 +44,12 @@ const ICON = {
   calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
   ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  led: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M7 8h.01M11 8h.01M15 8h.01M7 12h.01M11 12h.01M15 12h.01M19 8h.01M19 12h.01" stroke-width="2.6" stroke-linecap="round"/><path d="M9 21h6M12 17v4"/>',
   signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['wallai', 'Private AI', 0, 'ai'], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
+const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources', 'Sources', 0], ['layouts', 'Layouts & schedules', 0], ['displays', 'Displays', 2], ['led', 'LED processors', 1, 'led'], ['audio', 'Audio', 1], ['alarms', 'Alarms', 0], ['wallai', 'Private AI', 0, 'ai'], ['recordings', 'Recordings', 0], ['sites', 'Sites', 1],
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Private AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
@@ -58,7 +59,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
 // not run are offered under "More Hipersign products".
 const PRODUCTS = [
-  { id: 'videowall', name: 'Wall Pro', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'wallai', 'recordings', 'sites'] },
+  { id: 'videowall', name: 'Wall Pro', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'led', 'audio', 'alarms', 'wallai', 'recordings', 'sites'] },
   // 10 Dec 2026: Meet Pro sold on its own has everything it needs for the room's screens (the controller's main
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Wall Pro.
   { id: 'rooms', name: 'Meet Pro', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
@@ -266,6 +267,7 @@ function connectWs() {
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
     if (m.type === 'changed' && (m.what === 'spaces' || m.what === 'panels') && U.page === 'booking') { rbSoon(); return; }
     if (m.type === 'changed' && m.what === 'signage') { if (U.page === 'signage') dgSoon(); return; }
+    if (m.type === 'changed' && m.what === 'led') { if (U.page === 'led') ledSoon(); return; }
     // 1.5: display nodes report often: only the Display nodes list refreshes, never the whole page.
     if (m.type === 'changed' && (m.what === 'nodes' || m.what === 'nodeview')) { if ($('#nodeBox')) loadNodes(); return; }
     // 12 Dec 2026: changes that arrive together are merged; before, a "logs" message right after "sources" replaced it,
@@ -519,7 +521,7 @@ function render() {
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view'); v.ondragover = v.ondragleave = v.ondrop = null; v.classList.remove('dropping');
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, media: renderMedia, features: renderFeatures }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, media: renderMedia, features: renderFeatures, led: renderLed }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -4635,6 +4637,82 @@ function dgLiveTick() {
   DG.players.filter(p => p.online).forEach(p => api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'shot' }).catch(() => { }));
   setTimeout(dgLoad, 5000);
   dgLiveT = setTimeout(dgLiveTick, 30000);
+}
+
+// ---------- 12 Dec 2026: LED processors (NovaStar) ----------
+let LED = null, ledT = null;
+async function ledLoad() { try { LED = await api('GET', '/api/led'); ledDraw(); } catch (e) { const b = $('#ledBody'); if (b) b.innerHTML = `<div class="panel card">${esc(e.message)}</div>`; } }
+const ledSoon = () => { clearTimeout(ledT); ledT = setTimeout(ledLoad, 250); };
+function renderLed(v) {
+  v.innerHTML = `<div class="pghead"><div><h1>LED processors</h1><p>Brightness, blackout, presets and inputs of the NovaStar processors behind your LED walls, with a day and night brightness schedule</p></div>
+    <div class="row">${can(3) ? '<button class="btn pri" data-led="add">Add processor</button>' : ''}</div></div><div id="ledBody">${LED ? '' : '<div class="panel card muted">Loading…</div>'}</div>`;
+  v.onclick = ledClick; v.onchange = ledChange;
+  if (LED) ledDraw(); ledLoad();
+}
+const ledDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function ledDraw() {
+  const b = $('#ledBody'); if (!b || !LED) return;
+  if (document.activeElement?.matches?.('#ledBody input[type=range]')) return;   // not under a finger on the slider
+  const list = LED.procs;
+  setH(b, !list.length ? `<div class="panel card"><h3 style="margin-top:0">No LED processor yet</h3><p class="muted" style="margin:0 0 8px">Add the NovaStar processor or sending box that drives your LED wall: its IP address on this network and its model. Wall Pro then controls brightness, blackout, freeze, presets and inputs, from here, the operator tablet, Telnet (<code>LED &lt;name&gt; BRIGHTNESS 40</code>) and the API, and dims the LED at night by itself.</p>
+      <p class="muted small" style="margin:0">Set the LED up once with NovaLCT (receiving cards, mapping, calibration); Wall Pro runs it every day after that.</p>${can(3) ? '<p style="margin:10px 0 0"><button class="btn pri" data-led="add">Add processor</button></p>' : ''}</div>`
+    : `<div class="ledgrid">${list.map(p => `<article class="panel ledcard" data-id="${esc(p.id)}">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><div><b style="font-size:16px">${esc(p.name)}</b><div class="muted small">${esc(p.modelName)}${p.seen ? ' · says ' + esc(p.seen) : ''} · ${esc(p.host)}:${p.port}</div></div>
+        <span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span></div>
+      ${p.error ? `<div class="small dgwarn">${esc(p.error)}</div>` : ''}
+      ${p.display && p.display !== 'normal' ? `<div class="small ledstate ${esc(p.display)}">${p.display === 'black' ? '■ Blacked out' : '❚❚ Frozen'}</div>` : ''}
+      <div class="ledrow"><span class="small muted">Brightness</span><input type="range" min="0" max="100" step="1" value="${p.brightness ?? 0}" data-ledb="${esc(p.id)}"${can(1) ? '' : ' disabled'}><b class="ledpct">${p.brightness ?? '–'}%</b></div>
+      <div class="row" style="gap:4px;flex-wrap:wrap">${[10, 30, 50, 80, 100].map(x => `<button class="chip${p.brightness === x ? ' on' : ''}" data-led="bq" data-id="${esc(p.id)}" data-v="${x}"${can(1) ? '' : ' disabled'}>${x}%</button>`).join('')}</div>
+      <div class="ledrow"><span class="small muted">Picture</span><div class="row" style="gap:6px;flex-wrap:wrap">${[['normal', 'Normal'], ['freeze', 'Freeze'], ['black', 'Black']].map(([m, l]) => `<button class="btn sm${(p.display || 'normal') === m ? ' on' : ''}${m === 'black' ? ' dan' : ''}" data-led="disp" data-id="${esc(p.id)}" data-v="${m}"${can(1) ? '' : ' disabled'}>${l}</button>`).join('')}</div></div>
+      ${p.presets ? `<div class="ledrow"><span class="small muted">Presets</span><div class="row" style="gap:4px;flex-wrap:wrap">${Array.from({ length: p.presets }, (_, i) => `<button class="chip" data-led="pre" data-id="${esc(p.id)}" data-v="${i + 1}"${can(1) ? '' : ' disabled'}>${i + 1}</button>`).join('')}</div></div>` : ''}
+      ${p.inputs.length ? `<div class="ledrow"><span class="small muted">Input</span><div class="row" style="gap:6px">${p.layers ? `<select data-ledlayer="${esc(p.id)}"><option value="1">Layer 1</option><option value="2">Layer 2</option></select>` : ''}<select data-ledin="${esc(p.id)}"${can(1) ? '' : ' disabled'}><option value="">Choose…</option>${p.inputs.map((x, i) => `<option value="${i + 1}">${esc(x)}</option>`).join('')}</select></div></div>` : ''}
+      <div class="ledrow"><span class="small muted">Schedule</span><span class="small">${p.scheduleOn && p.schedule.length ? p.schedule.map(s => `${esc(s.at)} → ${s.pct}%${s.days.length ? ' (' + s.days.map(d => ledDays[d]).join(' ') + ')' : ''}`).join(' · ') + (p.stepNow ? ` <span class="muted">· now ${p.stepNow.pct}%</span>` : '') : '<span class="muted">off</span>'}</span></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-led="check" data-id="${esc(p.id)}">Test connection</button>${can(3) ? `<button class="btn sm" data-led="edit" data-id="${esc(p.id)}">Edit &amp; schedule</button><button class="btn sm dan" data-led="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div>
+      ${p.lastSeen ? `<div class="muted small">Last answer ${esc(fmtTime(p.lastSeen))}</div>` : ''}</article>`).join('')}</div>
+    <p class="muted small">Wall Pro checks each processor every 30 seconds. Every change is in the event log with who made it. Commands follow NovaStar's network control protocol (port 15200 on VX Pro, 5200 on the others); receiving cards, mapping and calibration stay in NovaLCT.</p>`);
+}
+async function ledCmd(id, what, body, okMsg) {
+  try { const p = await api('POST', `/api/led/${id}/${what}`, body); const i = LED.procs.findIndex(x => x.id === id); if (i >= 0) LED.procs[i] = p; ledDraw(); if (okMsg) toast(okMsg); }
+  catch (e) { fail(e); ledLoad(); }
+}
+async function ledClick(e) {
+  const t = e.target.closest('[data-led]'); if (!t) return; const id = t.dataset.id, p = LED?.procs.find(x => x.id === id), a = t.dataset.led;
+  if (a === 'add') return ledEdit(null);
+  if (!p) return;
+  if (a === 'bq') return ledCmd(id, 'brightness', { pct: +t.dataset.v }, `${p.name}: ${t.dataset.v}%`);
+  if (a === 'disp') { if (t.dataset.v === 'black' && !confirm(`Black out ${p.name}? The LED goes black for everyone until someone presses Normal.`)) return; return ledCmd(id, 'display', { mode: t.dataset.v }, `${p.name}: ${t.textContent}`); }
+  if (a === 'pre') return ledCmd(id, 'preset', { n: +t.dataset.v }, `${p.name}: preset ${t.dataset.v}`);
+  if (a === 'check') { t.disabled = true; try { const r = await api('POST', `/api/led/${id}/check`); toast(r.online ? `${r.name} answers${r.seen ? ': ' + r.seen : ''}` : `${r.name}: ${r.error}`, r.online ? '' : 'err'); ledLoad(); } catch (er) { fail(er); } return; }
+  if (a === 'edit') return ledEdit(p);
+  if (a === 'rm') { if (!confirm(`Remove ${p.name} from Wall Pro? The LED itself is not changed.`)) return; try { await api('DELETE', '/api/led/' + id); toast('Removed'); ledLoad(); } catch (er) { fail(er); } }
+}
+function ledChange(e) {
+  const t = e.target;
+  if (t.matches('[data-ledb]')) { const p = LED.procs.find(x => x.id === t.dataset.ledb); t.blur(); return ledCmd(p.id, 'brightness', { pct: +t.value }, `${p.name}: ${t.value}%`); }
+  if (t.matches('[data-ledin]') && t.value) { const id = t.dataset.ledin, p = LED.procs.find(x => x.id === id), ly = $(`[data-ledlayer="${id}"]`), layer = ly ? +ly.value : 1;
+    return ledCmd(id, 'input', { layer, input: +t.value }, `${p.name}: ${p.layers ? 'layer ' + layer + ' → ' : ''}${t.selectedOptions[0].text}`); }
+}
+document.addEventListener('input', e => { if (e.target.matches?.('[data-ledb]')) { const b = e.target.parentElement.querySelector('.ledpct'); if (b) b.textContent = e.target.value + '%'; } });
+function ledEdit(p) {
+  const x = p ? JSON.parse(JSON.stringify(p)) : { id: '', name: '', model: 'vxpro', host: '', port: 0, scheduleOn: false, schedule: [{ at: '07:00', pct: 80, days: [] }, { at: '19:00', pct: 30, days: [] }], notes: '' };
+  const steps = () => x.schedule.map((s, i) => `<div class="row ledstep" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="time" data-st="at" data-i="${i}" value="${esc(s.at)}"><input type="number" min="0" max="100" data-st="pct" data-i="${i}" value="${s.pct}" style="width:70px">%
+      <span class="row" style="gap:2px">${ledDays.map((d, k) => `<label class="ck small" title="${d}"><input type="checkbox" data-st="day" data-i="${i}" value="${k}"${s.days.includes(k) ? ' checked' : ''}>${d[0]}</label>`).join('')}</span><button type="button" class="btn sm" data-strm="${i}">✕</button></div>`).join('');
+  modal(p ? 'Edit ' + p.name : 'Add LED processor', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="lpN" maxlength="60" value="${esc(x.name)}" placeholder="Lobby LED"></label>
+      <label class="f"><span>Model</span><select id="lpM">${LED.models.map(m => `<option value="${esc(m.id)}"${x.model === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>IP address</span><input type="text" id="lpH" maxlength="120" value="${esc(x.host)}" placeholder="192.168.0.10"></label>
+      <label class="f"><span>Port (empty = the model's usual one)</span><input type="number" id="lpP" min="1" max="65535" value="${x.port && x.port !== (LED.models.find(m => m.id === x.model) || {}).port ? x.port : ''}" placeholder="${(LED.models.find(m => m.id === x.model) || {}).port || ''}"></label></div>
+    <div class="f"><span>Brightness schedule</span><label class="ck"><input type="checkbox" id="lpS"${x.scheduleOn ? ' checked' : ''}> Change the brightness by itself at these times (no days ticked = every day)</label><div id="lpSt">${steps()}</div>
+      <div><button type="button" class="btn sm" id="lpAdd">+ Add a time</button></div></div>
+    <label class="f"><span>Notes</span><input type="text" id="lpNo" maxlength="500" value="${esc(x.notes)}" placeholder="Where it is, who installed it"></label>`,
+    async () => { sync(); const body = { id: x.id, name: $('#lpN').value, model: $('#lpM').value, host: $('#lpH').value, port: +$('#lpP').value || 0, scheduleOn: $('#lpS').checked, schedule: x.schedule, notes: $('#lpNo').value };
+      const r = await api('PUT', '/api/led', body); toast(r.online ? `${r.name} saved and answering` : `${r.name} saved`); ledLoad(); }, p ? 'Save' : 'Add');
+  $('#mform').classList.add('wide');
+  const sync = () => $$('#lpSt [data-st]').forEach(f => { const s = x.schedule[+f.dataset.i]; if (!s) return; if (f.dataset.st === 'at') s.at = f.value; else if (f.dataset.st === 'pct') s.pct = Math.max(0, Math.min(100, +f.value || 0)); });
+  const syncDays = () => x.schedule.forEach((s, i) => s.days = $$(`#lpSt [data-st=day][data-i="${i}"]`).filter(c => c.checked).map(c => +c.value));
+  const redraw = () => { $('#lpSt').innerHTML = steps(); $$('#lpSt [data-strm]').forEach(b => b.onclick = () => { sync(); syncDays(); x.schedule.splice(+b.dataset.strm, 1); redraw(); }); $$('#lpSt [data-st=day]').forEach(c => c.onchange = syncDays); };
+  redraw();
+  $('#lpAdd').onclick = () => { sync(); syncDays(); if (x.schedule.length >= 24) return; x.schedule.push({ at: '12:00', pct: 60, days: [] }); redraw(); };
+  $('#lpM').onchange = () => { $('#lpP').placeholder = (LED.models.find(m => m.id === $('#lpM').value) || {}).port || ''; };
 }
 
 // ---------- start ----------

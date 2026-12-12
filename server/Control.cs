@@ -58,6 +58,8 @@ public class Commands
         "  ENGINE RESTART                   restart the wall engine\n" +
         "  AUDIO VOLUME <0-100>             master volume\n" +
         "  AUDIO MUTE | AUDIO UNMUTE        master mute\n" +
+        "  LED?                             LED processors with their state\n" +
+        "  LED <name> BRIGHTNESS <0-100> | NORMAL | FREEZE | BLACK | PRESET <n> | INPUT [<layer>] <n>   control a NovaStar LED processor\n" +
         "  AUDIO SOURCE <source id> | NONE  play the sound of that source's windows only\n" +
         "Short forms: status, layouts, recall <name>, sources, add <id> [n], clear, restart.";
 
@@ -86,6 +88,28 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "LED":
+            {
+                // 12 Dec 2026: NovaStar LED processors.
+                var leds = _sp.GetRequiredService<LedProcessors>();
+                if (t[0].EndsWith('?') || args.Count == 0)
+                    return _store.LedProcs.Count == 0 ? "OK no LED processors" : string.Join("\n", _store.LedProcs.Select(p => { var st = leds.Of(p.Id);
+                        return $"LED \"{p.Name}\" {(st.Online ? "ONLINE" : "OFFLINE")} {st.ModelSeen} brightness={(st.Brightness?.ToString() ?? "?")} {(st.Display is { Length: > 0 } d ? d.ToUpperInvariant() : "")}".TrimEnd(); }));
+                if (who.Level < 1) return "ERR NotAllowed";
+                var lp = _store.LedProcs.FirstOrDefault(x => x.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase) || x.Name.Equals(args[0], StringComparison.OrdinalIgnoreCase));
+                if (lp == null) return $"ERR LedNotFound \"{args[0]}\"";
+                if (args.Count < 2) return "ERR Usage: LED <name> BRIGHTNESS <0-100> | NORMAL | FREEZE | BLACK | PRESET <n> | INPUT [<layer>] <n>";
+                var verb = args[1].ToUpperInvariant(); int N(int i) => args.Count > i && int.TryParse(args[i], out var v) ? v : -1;
+                var err = verb switch
+                {
+                    "BRIGHTNESS" => N(2) is >= 0 and <= 100 ? leds.SetBrightness(who, lp, N(2)).GetAwaiter().GetResult() : "Usage: LED <name> BRIGHTNESS <0-100>",
+                    "NORMAL" or "FREEZE" or "BLACK" => leds.SetDisplay(who, lp, verb.ToLowerInvariant()).GetAwaiter().GetResult(),
+                    "PRESET" => leds.LoadPreset(who, lp, N(2)).GetAwaiter().GetResult(),
+                    "INPUT" => args.Count > 3 ? leds.SetInput(who, lp, N(2), N(3)).GetAwaiter().GetResult() : leds.SetInput(who, lp, 1, N(2)).GetAwaiter().GetResult(),
+                    _ => "Usage: LED <name> BRIGHTNESS <0-100> | NORMAL | FREEZE | BLACK | PRESET <n> | INPUT [<layer>] <n>"
+                };
+                return err == null ? $"OK LED {lp.Name} {string.Join(' ', args.Skip(1)).ToUpperInvariant()}" : "ERR " + err;
+            }
             case "RECORD":
             case "RECORDINGS":
             {
