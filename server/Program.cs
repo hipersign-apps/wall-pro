@@ -353,6 +353,7 @@ object SourceView(Source s) => new
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, s.Visca, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
+    tags = s.Tags ?? new(), expires = s.Expires ?? "", mw = s.MediaW, mh = s.MediaH, dur = s.Duration, bytes = s.Bytes,
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null,
     sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null
 };
@@ -3703,8 +3704,77 @@ app.MapPost("/api/media", async (HttpContext c) =>
     var name = Clean(form["name"].ToString(), 80); if (name.Length == 0) name = Path.GetFileName(f.FileName);
     var s = new Source { Id = Store.NewId("s"), Name = name, Type = type, Addr = stored, Fmt = $"{(type == SourceTypes.Media ? "Video" : type == SourceTypes.Document ? "PDF" : "Image")} · {f.Length / 1048576.0:0.0} MB" };
     if (type == SourceTypes.Document) { s.Token = Store.NewKey(); s.Page = 1; }
+    s.Bytes = f.Length; if (type == SourceTypes.Image && MediaInfo.ImageSize(Path.Combine(store.MediaDir, stored)) is var (iw, ih) && iw > 0) { s.MediaW = iw; s.MediaH = ih; }
+    var fold = Clean(form["folder"].ToString(), 60); if (fold.Length > 0) s.Folder = fold;
     store.SaveSource(s); Grant(a, source: s.Id); store.Log(a, "Source", $"Uploaded {s.Name}");
     return Results.Ok(SourceView(s));
+});
+
+// 12 Dec 2026: the media library: name, folder, tags and expiry of a file; its size as the browser measured it (videos);
+// many files at once; and where each file is used.
+app.MapPut("/api/media/{id}", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document); if (s == null) return Results.NotFound();
+    if (!a.CanSource(id)) return NoRight("source");
+    if (b["name"] is not null) { var n = Clean((string?)b["name"], 80); if (n.Length == 0) return Bad("Name the file."); s.Name = n; }
+    if (b["folder"] is not null) { var f = Clean((string?)b["folder"], 60); s.Folder = f.Length > 0 ? f : null; }
+    if (b["tags"] is JsonArray ta) s.Tags = MediaInfo.CleanTags(ta.Select(x => (string?)x));
+    if (b["expires"] is not null) { var e = (string?)b["expires"] ?? ""; if (e.Length > 0 && !DateTime.TryParseExact(e, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _)) return Bad("Expiry date as yyyy-MM-dd."); s.Expires = e.Length > 0 ? e : null; }
+    store.SaveSource(s); store.Touch("signage"); store.Log(a, "Source", $"Changed {s.Name} in the media library");
+    return Results.Ok(SourceView(s));
+});
+app.MapPost("/api/media/{id}/info", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var s = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Media or SourceTypes.Image); if (s == null) return Results.NotFound();
+    if (s.MediaW > 0 && s.Type == SourceTypes.Image) return Results.Ok();
+    int I(string k) { try { return Math.Clamp((int?)b[k] ?? 0, 0, 32768); } catch { return 0; } }
+    double dur = 0; try { dur = Math.Clamp((double?)b["dur"] ?? 0, 0, 864000); } catch { }
+    if (I("w") > 0 && I("h") > 0) { s.MediaW = I("w"); s.MediaH = I("h"); if (dur > 0) s.Duration = Math.Round(dur, 1); if (s.Bytes == 0 && File.Exists(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr)))) s.Bytes = new FileInfo(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))).Length; store.SaveSource(s); }
+    return Results.Ok();
+});
+app.MapPost("/api/media/bulk", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var ids = (b["ids"] as JsonArray ?? new()).Select(x => (string?)x).Where(x => x != null).Distinct().Take(1000).ToList();
+    var act = (string?)b["action"] ?? ""; var val = (string?)b["value"] ?? "";
+    var list = store.Sources.Where(x => ids.Contains(x.Id) && x.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document && a.CanSource(x.Id)).ToList();
+    if (list.Count == 0) return Bad("Choose some files.");
+    if (act == "expires" && val.Length > 0 && !DateTime.TryParseExact(val, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _)) return Bad("Expiry date as yyyy-MM-dd.");
+    foreach (var s in list)
+    {
+        switch (act)
+        {
+            case "delete": try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } store.DeleteSource(s.Id);
+                foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(s.Id)).ToList()) { cy.Items.Remove(s.Id); store.SaveSource(cy); } continue;
+            case "folder": s.Folder = Clean(val, 60) is { Length: > 0 } f ? f : null; break;
+            case "tag": s.Tags = MediaInfo.CleanTags((s.Tags ?? new()).Append(val)); break;
+            case "untag": s.Tags = (s.Tags ?? new()).Where(t => !t.Equals(val.Trim(), StringComparison.OrdinalIgnoreCase)).ToList(); break;
+            case "expires": s.Expires = val.Length > 0 ? val : null; break;
+            default: return Bad("Unknown action.");
+        }
+        store.SaveSource(s);
+    }
+    store.Touch("signage"); store.Log(a, "Source", $"Media library: {act} on {list.Count} file{(list.Count == 1 ? "" : "s")}" + (val.Length > 0 && act != "delete" ? $" ({val})" : ""));
+    return Results.Ok(new { done = list.Count });
+});
+app.MapGet("/api/media/usage", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var u = new Dictionary<string, List<string>>();
+    void Add(string? id, string where) { if (string.IsNullOrEmpty(id)) return; if (!u.TryGetValue(id, out var l)) u[id] = l = new(); if (!l.Contains(where)) l.Add(where); }
+    foreach (var p in store.DsPlaylists) foreach (var i in p.Items)
+    {
+        if (i.Kind == "media") Add(i.Src, "Sign Pro playlist: " + p.Name);
+        if (i.Kind == "design" && i.Design != null) { Add(i.Design.BgSrc, "Sign Pro slide in " + p.Name); foreach (var e in i.Design.Els) Add(e.Src, "Sign Pro slide in " + p.Name); }
+    }
+    Add(store.Settings.DsBrand.Logo, "Sign Pro brand kit");
+    foreach (var l in store.Layouts) foreach (var w in l.Wins) Add(w.Src, "Wall layout: " + l.Name);
+    foreach (var cy in store.Sources.Where(x => x.Type == SourceTypes.Cycle)) foreach (var id in cy.Items) Add(id, "Cycle: " + cy.Name);
+    foreach (var i in store.Settings.SignageItems) Add(i.Src, "Meeting room idle screen");
+    foreach (var i in store.Settings.DoorSignItems) Add(i.Src, "Book Pro door panels");
+    return Results.Ok(u);
 });
 
 // ---------- wall, schedules, users, settings ----------

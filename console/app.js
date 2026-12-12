@@ -400,23 +400,70 @@ function go(p) {
 // 10 Dec 2026: the Media library: pictures, videos and PDFs uploaded once and used everywhere (the video wall and
 // meeting room as sources, the idle screen and the door panels' signage, and Sign Pro later).
 function renderMedia(v) {
-  const ed = can(2), items = D.sources.filter(x => ['image', 'media', 'document'].includes(x.type));
+  // 12 Dec 2026 (Sign Pro phase 2b): folders, tags, expiry dates, where each file is used, video length and size, and
+  // many files at once. Filters stay as they were when the page redraws.
+  const ed = can(2), all = D.sources.filter(x => ['image', 'media', 'document'].includes(x.type));
+  const M = U.media = U.media || { q: '', kind: 'all', folder: '', tag: '', sel: new Set(), usage: null };
   const kind = x => x.type === 'image' ? 'Picture' : x.type === 'media' ? 'Video' : 'PDF';
-  v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${items.length} file${items.length === 1 ? '' : 's'} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
-    ${ed ? '<div class="row"><span class="muted small">or drop files here</span><label class="btn pri" for="mUp">Upload pictures, videos or PDFs</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf" multiple hidden></div>' : ''}</div>
-    <div class="mgrid">${items.map(x => `<article class="mcard panel"><div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
-      <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${kind(x)}${x.fmt ? ' · ' + esc(x.fmt) : ''}</span></div>
-      ${ed ? `<div class="row"><button class="btn sm" data-act="editsrc" data-id="${esc(x.id)}">Rename</button><button class="btn sm dan" data-act="delsrc" data-id="${esc(x.id)}">Delete</button></div>` : ''}</article>`).join('') || '<p class="muted">Nothing uploaded yet.</p>'}</div>`;
-  // 12 Dec 2026: drop files anywhere on the page to upload them.
+  const today = new Date().toISOString().slice(0, 10), soon = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  const folders = [...new Set(all.map(x => x.folder).filter(Boolean))].sort(), tags = [...new Set(all.flatMap(x => x.tags || []))].sort();
+  const items = all.filter(x => (M.kind === 'all' || x.type === M.kind) && (!M.folder || (M.folder === '-' ? !x.folder : x.folder === M.folder)) && (!M.tag || (x.tags || []).includes(M.tag))
+    && (!M.q || (x.name + ' ' + (x.folder || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(M.q.toLowerCase())));
+  [...M.sel].forEach(id => { if (!all.some(x => x.id === id)) M.sel.delete(id); });
+  const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const dur = s => s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(Math.round(s % 60)).padStart(2, '0') : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  // Heavy for a small player: beyond 4K, or above 40 Mbit/s.
+  const heavy = x => x.type === 'media' && ((x.mw > 3840 || x.mh > 3840) || (x.dur > 0 && x.bytes * 8 / x.dur > 40e6));
+  const info = x => [kind(x), x.mw ? `${x.mw}×${x.mh}` : '', x.type === 'media' && x.dur ? dur(x.dur) : '', x.bytes ? mb(x.bytes) : (x.fmt || '').split(' · ').pop()].filter(Boolean).join(' · ');
+  const use = id => (M.usage && M.usage[id]) || [];
+  v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${all.length} file${all.length === 1 ? '' : 's'}${all.length ? ' · ' + mb(all.reduce((s, x) => s + (x.bytes || 0), 0)) : ''} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
+    ${ed ? `<div class="row"><span class="muted small">or drop files here</span><label class="btn pri" for="mUp">Upload pictures, videos or PDFs</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf" multiple hidden></div>` : ''}</div>
+    <div class="panel card mbar"><input type="search" id="mQ" placeholder="Search by name, folder or tag" value="${esc(M.q)}">
+      ${[['all', 'All'], ['image', 'Pictures'], ['media', 'Videos'], ['document', 'PDFs']].map(([k, l]) => `<button class="chip${M.kind === k ? ' on' : ''}" data-mk="${k}">${l}</button>`).join('')}
+      <select id="mF"><option value="">Every folder</option>${folders.map(f => `<option value="${esc(f)}"${M.folder === f ? ' selected' : ''}>📁 ${esc(f)}</option>`).join('')}<option value="-"${M.folder === '-' ? ' selected' : ''}>Not in a folder</option></select>
+      ${tags.length ? `<select id="mT"><option value="">Every tag</option>${tags.map(t => `<option value="${esc(t)}"${M.tag === t ? ' selected' : ''}># ${esc(t)}</option>`).join('')}</select>` : ''}
+      ${ed && items.length ? `<label class="ck small"><input type="checkbox" id="mAll"${items.length && items.every(x => M.sel.has(x.id)) ? ' checked' : ''}> Select all ${items.length}</label>` : ''}</div>
+    ${ed && M.sel.size ? `<div class="panel card mbulk"><b>${M.sel.size} selected</b><button class="btn sm" data-mb="folder">Move to folder…</button><button class="btn sm" data-mb="tag">Add a tag…</button>${tags.length ? '<button class="btn sm" data-mb="untag">Remove a tag…</button>' : ''}<button class="btn sm" data-mb="expires">Expiry date…</button><button class="btn sm dan" data-mb="delete">Delete</button><button class="btn sm" data-mb="none">Clear selection</button></div>` : ''}
+    <div class="mgrid">${items.map(x => { const u = use(x.id), ex = x.expires && x.expires < today, exs = x.expires && !ex && x.expires <= soon;
+      return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}">${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
+      <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${esc(info(x))}</span>
+        <div class="mtags">${x.folder ? `<span class="pill off">📁 ${esc(x.folder)}</span>` : ''}${(x.tags || []).map(t => `<span class="pill off"># ${esc(t)}</span>`).join('')}
+        ${ex ? `<span class="pill bad" title="Stopped playing in Sign Pro after ${esc(x.expires)}">Expired ${esc(x.expires)}</span>` : x.expires ? `<span class="pill${exs ? ' warn' : ' off'}">Until ${esc(x.expires)}</span>` : ''}
+        ${heavy(x) ? '<span class="pill warn" title="Over 4K or over 40 Mbit/s: it may stutter on an HS-Media Box or a small PC. The video wall controller plays it fine.">Heavy for small players</span>' : ''}</div>
+        <span class="muted small" title="${esc(u.join('\n'))}">${M.usage ? (u.length ? `Used in ${u.length} place${u.length === 1 ? '' : 's'}` : 'Not used anywhere') : ''}</span></div>
+      ${ed ? `<div class="row"><button class="btn sm" data-act="medit" data-id="${esc(x.id)}">Edit</button><button class="btn sm dan" data-act="delsrc" data-id="${esc(x.id)}">Delete</button></div>` : ''}</article>`; }).join('') || `<p class="muted">${all.length ? 'Nothing matches.' : 'Nothing uploaded yet.'}</p>`}</div>`;
+  const rd = () => renderMedia(v);
+  $('#mQ').oninput = e => { M.q = e.target.value; const p = e.target.selectionStart; rd(); const q = $('#mQ'); q.focus(); q.setSelectionRange(p, p); };
+  $$('[data-mk]').forEach(b => b.onclick = () => { M.kind = b.dataset.mk; rd(); });
+  $('#mF').onchange = e => { M.folder = e.target.value; rd(); }; if ($('#mT')) $('#mT').onchange = e => { M.tag = e.target.value; rd(); };
+  if ($('#mAll')) $('#mAll').onchange = e => { items.forEach(x => e.target.checked ? M.sel.add(x.id) : M.sel.delete(x.id)); rd(); };
+  $$('.mck').forEach(c => c.onchange = () => { c.checked ? M.sel.add(c.dataset.mid) : M.sel.delete(c.dataset.mid); rd(); });
+  const bulk = async (action, value = '') => { try { const r = await api('POST', '/api/media/bulk', { ids: [...M.sel], action, value }); toast(`${r.done} file${r.done === 1 ? '' : 's'} ${action === 'delete' ? 'deleted' : 'changed'}`); if (action === 'delete') M.sel.clear(); M.usage = null; } catch (e) { fail(e); } };
+  $$('[data-mb]').forEach(b => b.onclick = () => { const a = b.dataset.mb;
+    if (a === 'none') { M.sel.clear(); return rd(); }
+    if (a === 'delete') { const used = [...M.sel].filter(id => use(id).length); if (!confirm(`Delete ${M.sel.size} file${M.sel.size === 1 ? '' : 's'}?${used.length ? ` ${used.length} of them ${used.length === 1 ? 'is' : 'are'} used and will disappear from where ${used.length === 1 ? 'it is' : 'they are'} used.` : ''} This cannot be undone.`)) return; return bulk('delete'); }
+    const title = { folder: 'Move to folder', tag: 'Add a tag', untag: 'Remove a tag', expires: 'Expiry date' }[a];
+    modal(title, a === 'expires' ? `<label class="f"><span>Stops playing in Sign Pro after (empty = never)</span><input type="date" id="mbV"></label>`
+      : `<label class="f"><span>${a === 'folder' ? 'Folder (empty = no folder)' : 'Tag'}</span><input type="text" id="mbV" maxlength="${a === 'folder' ? 60 : 30}" list="mbL"><datalist id="mbL">${(a === 'folder' ? folders : tags).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>`,
+      async () => { const val = $('#mbV').value.trim(); if ((a === 'tag' || a === 'untag') && !val) throw new Error('Type the tag.'); await bulk(a, val); }, 'Apply'); });
+  v.onclick = async e => { const t = e.target.closest('[data-act="medit"]'); if (!t) return; const x = all.find(y => y.id === t.dataset.id); if (!x) return;
+    modal('Edit ' + x.name, `<label class="f"><span>Name</span><input type="text" id="meN" maxlength="80" value="${esc(x.name)}"></label>
+      <div class="g2"><label class="f"><span>Folder</span><input type="text" id="meF" maxlength="60" value="${esc(x.folder || '')}" list="meFl"><datalist id="meFl">${folders.map(f => `<option value="${esc(f)}">`).join('')}</datalist></label>
+      <label class="f"><span>Stops playing in Sign Pro after</span><input type="date" id="meE" value="${esc(x.expires || '')}"></label></div>
+      <label class="f"><span>Tags (comma-separated)</span><input type="text" id="meT" value="${esc((x.tags || []).join(', '))}" placeholder="menu, offers, kochi"></label>
+      <div class="muted small">${esc(info(x))}</div>${use(x.id).length ? `<div class="muted small">Used in: ${use(x.id).map(esc).join(' · ')}</div>` : ''}`,
+      async () => { await api('PUT', '/api/media/' + x.id, { name: $('#meN').value, folder: $('#meF').value, expires: $('#meE').value, tags: $('#meT').value.split(',').map(s => s.trim()).filter(Boolean) }); toast('Saved'); }); };
+  // Where each file is used (asked once per visit), and the size and length of videos (measured here, once).
+  if (!M.usage) api('GET', '/api/media/usage').then(u => { M.usage = u; if (U.page === 'media') rd(); }).catch(() => { });
+  all.filter(x => x.type === 'media' && !x.mw && !(M.probed || (M.probed = new Set())).has(x.id)).slice(0, 4).forEach(x => { M.probed.add(x.id);
+    const vd = document.createElement('video'); vd.preload = 'metadata'; vd.muted = true; vd.src = `/api/media/${x.id}/file`;
+    vd.onloadedmetadata = () => { if (vd.videoWidth) api('POST', `/api/media/${x.id}/info`, { w: vd.videoWidth, h: vd.videoHeight, dur: vd.duration }).catch(() => { }); vd.removeAttribute('src'); vd.load(); }; });
+  // Drop files anywhere on the page to upload them (into the folder being looked at).
   const send = async files => { let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
-    for (const f of files) { const fd = new FormData(); fd.append('file', f); fd.append('name', f.name); try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); toast(s0.name + ' added'); } catch (e) { fail(e); } } };
+    for (const f of files) { const fd = new FormData(); fd.append('file', f); fd.append('name', f.name); if (M.folder && M.folder !== '-') fd.append('folder', M.folder); try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); toast(s0.name + ' added'); M.usage = M.usage || {}; } catch (e) { fail(e); } } };
   if (ed) { v.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); v.classList.add('dropping'); } }; v.ondragleave = e => { if (!v.contains(e.relatedTarget)) v.classList.remove('dropping'); };
     v.ondrop = e => { v.classList.remove('dropping'); if (e.dataTransfer.files.length) { e.preventDefault(); send([...e.dataTransfer.files]); } }; }
-  const up = $('#mUp'); if (up) up.onchange = async () => {
-    let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
-    for (const f of [...up.files]) { const fd = new FormData(); fd.append('file', f); fd.append('name', f.name); try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); toast(s0.name + ' added'); } catch (e) { fail(e); } }
-    up.value = '';
-  };
+  const up = $('#mUp'); if (up) up.onchange = async () => { await send([...up.files]); up.value = ''; };
 }
 // 10 Dec 2026: the room's screens (the controller's main wall) on the Meeting room overview: the live picture when the
 // wall engine runs, otherwise a drawing of the windows and what is in them.

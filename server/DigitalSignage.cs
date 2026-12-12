@@ -198,7 +198,8 @@ public class DigitalSignage
                 if (depth < 3 && i.Src != pl.Id && _store.DsPlaylists.FirstOrDefault(x => x.Id == i.Src) is DsPlaylist sub)
                     foreach (var j in Flatten(sub, depth + 1)) yield return j;
             }
-            else if (i.Kind != "media" || _store.Sources.Any(s => s.Id == i.Src)) yield return i;
+            // 12 Dec 2026: a file past its expiry date in the media library no longer plays.
+            else if (i.Kind != "media" || _store.Sources.Any(s => s.Id == i.Src && !MediaInfo.Expired(s))) yield return i;
         }
     }
 

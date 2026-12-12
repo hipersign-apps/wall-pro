@@ -416,3 +416,10 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .dgwc>b{font-size:26px;width:40px;text-align:center}.dgwc>span{display:grid;gap:2px}.dgwc:hover{border-color:#3b6fd8;box-shadow:0 0 0 2px #3b6fd833}
 .dgwq{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
 .dgctrs{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.dgctr{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line,#e3e6ec);border-radius:10px;min-width:170px}.dgctr>b{font-size:28px}
+/* 12 Dec 2026: media library folders, tags, expiry, bulk */
+.mbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.mbar input[type=search]{flex:1;min-width:200px;width:auto}.mbar select{width:auto}
+.mbulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;background:#3b6fd812;border-color:#3b6fd855}
+.mcard{position:relative}.mcard .mck{position:absolute;top:16px;left:16px;z-index:2;width:18px;height:18px}
+.mcard.msel{outline:2px solid #3b6fd8}
+.mtags{display:flex;gap:4px;flex-wrap:wrap}.mtags .pill{font-size:11px}
+.mmeta{display:grid;gap:3px}

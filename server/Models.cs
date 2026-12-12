@@ -150,6 +150,14 @@ public class Source
     public string Fmt { get; set; } = "";
     /// <summary>1.1: folder (category) this source is filed under; "" = none. Sub-folders with "/", e.g. "Lobby/Cameras".</summary>
     public string? Folder { get; set; }
+    /// <summary>12 Dec 2026 (media library): tags, an expiry date (yyyy-MM-dd: it stops playing in Sign Pro after that
+    /// day), and what the file is: pixels, seconds (videos) and bytes.</summary>
+    public List<string>? Tags { get; set; }
+    public string? Expires { get; set; }
+    public int MediaW { get; set; }
+    public int MediaH { get; set; }
+    public double Duration { get; set; }
+    public long Bytes { get; set; }
 }
 
 public class Win
