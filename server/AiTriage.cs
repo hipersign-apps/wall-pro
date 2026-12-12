@@ -55,7 +55,7 @@ public class AiTriage
     }
 
     /// <summary>The incidents now, with a suggested wall for each (made for this operator, applied only by them).</summary>
-    public List<Incident> Incidents(Actor who)
+    public List<Incident> Incidents(Actor who, bool suggest = true)
     {
         var items = Items(); var res = new List<Incident>();
         var groups = new List<List<Item>>();
@@ -78,7 +78,7 @@ public class AiTriage
             AiWall.Plan? plan = null;
             lock (_sug) if (_sug.TryGetValue(id + "|" + who.Id, out var pid) && _wall.Get(pid) is { } kept) plan = kept;
             var lay = g.Where(i => i.Layout != null).OrderByDescending(i => i.Priority).Select(i => i.Layout).FirstOrDefault();
-            if (plan == null && _wall.Blocker() == null)
+            if (suggest && plan == null && _wall.Blocker() == null)
             {
                 if (lay != null && srcs.Count <= g.Where(i => i.Layout == lay).SelectMany(i => i.Sources).Distinct().Count() && who.CanLayout(lay) && _store.Layouts.Any(l => l.Id == lay))
                     plan = _wall.Suggest($"Incident: {headline}", "recall", new(), lay, "Control-room AI");

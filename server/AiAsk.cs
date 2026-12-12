@@ -106,7 +106,8 @@ public class AiAsk
 
         var srcIds = _wall.MatchSources(en);
         var names = srcIds.Select(id => _store.Sources.First(s => s.Id == id).Name).ToList();
-        var problems = evs.Select(e => (e, p: Problem(e))).Where(x => x.p != null).Select(x => (x.e, p: x.p!.Value)).ToList();
+        var alarmNames = _store.AlarmRules.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var problems = evs.Select(e => (e, p: Problem(e))).Where(x => x.p != null && !alarmNames.Contains(x.p.Value.name)).Select(x => (x.e, p: x.p!.Value)).ToList();
 
         // 1. Now: what is down at this moment.
         if (Has("now", "right now", "currently", "at the moment") && Has("down", "fail", "problem", "signal", "offline", "not working", "wrong", "alarm"))
@@ -199,6 +200,51 @@ public class AiAsk
         return new Reply(answer.Trim(), label, pick.TakeLast(30).ToList(), true);
     }
 
+    /// <summary>Step 4: the counted facts of a period in Markdown, for shift handover and incident reports (no AI model
+    /// needed): alarms and who dealt with them, source problems with their downtime, layouts recalled, AI suggestions
+    /// applied, and who was working.</summary>
+    public string Facts(DateTime from, DateTime to)
+    {
+        var evs = Events(from, to);
+        var sb = new StringBuilder();
+        var al = evs.Where(e => e.Cat == "Alarm" && e.Res == "Warning" && e.Text.StartsWith("Alarm ")).ToList();
+        sb.AppendLine("## Alarms");
+        if (al.Count == 0) sb.AppendLine("No alarm went off.");
+        foreach (var a in al)
+        {
+            var name = Regex.Match(a.Text, @"^Alarm (.+?):").Groups[1].Value;
+            var after = evs.Where(e => e.At >= a.At && e.Cat == "Alarm" && e.Text.Contains(name) && e != a).ToList();
+            var ack = after.FirstOrDefault(e => e.Text.StartsWith("Acknowledged")); var clr = after.FirstOrDefault(e => e.Text.StartsWith("Alarm " + name + " ") && e.Res == "OK");
+            sb.AppendLine($"- {a.At:HH:mm} **{name}**: {a.Text[(a.Text.IndexOf(':') + 1)..].Trim()}." +
+                          (ack != null ? $" Acknowledged by {ack.User} at {ack.At:HH:mm}." : "") + (clr != null ? $" {Cap(clr.Text[(6 + name.Length)..].Trim().TrimEnd('.'))} at {clr.At:HH:mm}." : " Still open at the end of the period."));
+        }
+        var alarmNames = _store.AlarmRules.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);   // an alarm's own alert is not a fault
+        var probs = evs.Select(e => (e, p: Problem(e))).Where(x => x.p != null && !alarmNames.Contains(x.p.Value.name)).Select(x => (x.e, p: x.p!.Value)).ToList();
+        sb.AppendLine().AppendLine("## Faults");
+        var byName = probs.GroupBy(x => x.p.name).Select(g => (name: g.Key, n: g.Count(x => x.p.down), dur: Downtime(g.Select(x => (x.e.At, x.p.down)).ToList(), to), open: g.Last().p.down, last: g.Last(x => x.p.down || true)))
+                          .Where(x => x.n > 0).OrderByDescending(x => x.dur).ToList();
+        if (byName.Count == 0) sb.AppendLine("No source, display or hardware problem.");
+        foreach (var x in byName.Take(20)) sb.AppendLine($"- **{x.name}**: {Times(x.n)}, {Dur(x.dur)} down{(x.open ? " — still not working at the end of the period" : "")}.");
+        if (byName.Count > 20) sb.AppendLine($"- and {byName.Count - 20} more.");
+        var lays = evs.Where(e => e.Cat == "Layout" && e.Text.StartsWith("Recalled")).ToList();
+        sb.AppendLine().AppendLine("## Wall");
+        sb.AppendLine(lays.Count == 0 ? "No layout was recalled." : $"Layouts recalled {Times(lays.Count)}: " + string.Join(", ", lays.GroupBy(e => e.Text[9..]).OrderByDescending(g => g.Count()).Take(6).Select(g => $"{g.Key} ({g.Count()})")) + $". Last: {lays[^1].Text[9..]} by {lays[^1].User} at {lays[^1].At:HH:mm}.");
+        var ai = evs.Where(e => e.Cat == "AI" && e.Text.StartsWith("Control-room AI")).ToList();
+        if (ai.Count > 0) sb.AppendLine($"Control-room AI suggestions applied: {ai.Count}.");
+        var people = evs.Where(e => e.User is not ("System" or "Voice command" or "API client" or "")).GroupBy(e => e.User).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()} actions)").ToList();
+        sb.AppendLine().AppendLine("## Operators");
+        sb.AppendLine(people.Count == 0 ? "Nobody made changes." : string.Join(", ", people) + ".");
+        var open = _alarms.Now; var down = _store.Sources.Where(s2 => s2.State is "nosignal" or "error" && !SourceTypes.Generated(s2.Type) && !SourceTypes.Room(s2.Type)).Select(s2 => s2.Name).ToList();
+        if (to >= DateTime.Now.AddMinutes(-2))
+        {
+            sb.AppendLine().AppendLine("## Open now");
+            sb.AppendLine(open.Count == 0 && down.Count == 0 ? "Nothing is open: no alarm is on and every source works." :
+                string.Join(" ", new[] { open.Count > 0 ? "Alarms on: " + string.Join(", ", open.Select(a => $"{a.Name} since {a.Since.ToLocalTime():HH:mm}{(a.Acked ? $" (acknowledged by {a.AckedBy})" : " (not acknowledged)")}")) + "." : null,
+                                         down.Count > 0 ? "Not working: " + string.Join(", ", down) + "." : null }.Where(x => x != null)));
+        }
+        return sb.ToString();
+    }
+
     static string ArWords(string q)
     {
         var s = new StringBuilder();
@@ -214,6 +260,7 @@ public class AiAsk
         "today" => "اليوم", "yesterday" => "أمس", "this week" => "هذا الأسبوع", "last week" => "الأسبوع الماضي",
         "this month" => "هذا الشهر", "last month" => "الشهر الماضي", "the last hour" => "الساعة الأخيرة", "the last 7 days" => "آخر ٧ أيام", _ => l,
     };
+    static string Cap(string t) => t.Length == 0 ? t : char.ToUpper(t[0]) + t[1..];
     static string In(string label) => label is "today" or "yesterday" or "this week" or "last week" or "this month" or "last month" ? label : "in " + label;
     static string Times(int n) => n == 1 ? "once" : n == 2 ? "twice" : $"{n} times";
     static string Dur(TimeSpan d) => d.TotalMinutes < 1 ? "under a minute" : d.TotalHours < 1 ? $"{(int)d.TotalMinutes} min" : d.TotalDays < 1 ? $"{(int)d.TotalHours} h {d.Minutes} min" : $"{(int)d.TotalDays} d {d.Hours} h";

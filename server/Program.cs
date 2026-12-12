@@ -86,7 +86,8 @@ if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiF
 builder.Services.AddSingleton<AiCommands>();
 builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
-builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
+builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
+builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
 builder.Services.AddSingleton<AiPresence>();
@@ -1042,6 +1043,11 @@ app.MapPost("/api/ai/wall/incidents/{id}/explain", async (HttpContext c, string 
     try { return Results.Ok(new { text = await app.Services.GetRequiredService<AiTriage>().Explain(id, a, (bool?)b["arabic"] ?? false, c.RequestAborted) }); }
     catch (Exception e) { return Bad(e.Message); }
 });
+app.MapGet("/api/ai/wall/reports", (HttpContext c) => Who(c) is { Level: >= 1 } ? Results.Ok(new { incidents = app.Services.GetRequiredService<AiIncidents>().List(), shifts = agent.ShiftList() }) : Deny(Who(c)));
+app.MapGet("/api/ai/wall/reports/{id}", (HttpContext c, string id) =>
+    Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiIncidents>().Report(id) is { } t ? Results.Ok(new { text = t }) : Results.NotFound());
+app.MapGet("/api/ai/wall/reports/{id}/{name}", (HttpContext c, string id, string name) =>
+    Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : app.Services.GetRequiredService<AiIncidents>().Picture(id, name) is { } f ? Results.File(f, "image/jpeg") : Results.NotFound());
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
@@ -3576,6 +3582,7 @@ app.MapPost("/api/edid/inputs/{index:int}", async (HttpContext c, int index, Jso
     return Results.Ok(new { ok = true });
 });
 
+AiAgent.AiAskFacts = (f, t) => app.Services.GetRequiredService<AiAsk>().Facts(f, t);   // 12 Dec 2026: shift reports without the AI model
 app.Run();
 
 /// <summary>Pushes "something changed" and engine status to every open console over WebSocket.</summary>

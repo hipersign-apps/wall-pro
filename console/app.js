@@ -3512,7 +3512,7 @@ function alarmWhat(r) {
 let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null; const AIWWhy = {};
 const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; AIW.reports = await api('GET', '/api/ai/wall/reports'); } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
 function renderWallAi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
   aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
@@ -3540,6 +3540,12 @@ function aiwDraw() {
     <div id="aiqAns">${AIWAns ? `<div class="panel card aiwplan"><div class="muted small" dir="auto">“${esc(AIWAns.q)}” · ${esc(AIWAns.period)}${AIWAns.model ? ' · answered by the AI model' : ' · counted from the event log'}</div>
       <div class="aiwans" dir="auto">${esc(AIWAns.answer).replace(/\n/g, '<br>')}</div>
       ${AIWAns.events?.length ? `<details><summary class="muted small">The ${AIWAns.events.length} event${AIWAns.events.length === 1 ? '' : 's'} behind this answer</summary><table class="stack" style="margin-top:6px"><tbody>${AIWAns.events.map(e => `<tr><td>${esc(fmtTime(e.at))}</td><td>${esc(e.cat)}</td><td>${esc(e.text)}</td><td>${esc(e.user)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>` : ''}</div>
+    <h2 class="aiwh">Reports</h2>
+    <div class="panel card">${can(2) ? `<div class="row" style="margin-bottom:8px"><button class="btn" id="aiwShift">Write a shift handover report now</button><span class="muted small">Counted from the event log${a.textReady ? ', with a summary by the AI model' : ''}. Automatic times are set under AI settings.</span></div>` : ''}
+      ${(() => { const R = a.reports || {}, inc = R.incidents || [], sh = R.shifts || [];
+        return !inc.length && !sh.length ? '<p class="muted" style="margin:0">No reports yet. An incident report is written by itself when an incident ends.</p>' :
+        `<table class="stack"><tbody>${inc.map(r => `<tr><td>${r.open ? '<span class="pill warn">Open</span>' : '<span class="pill">Incident</span>'}</td><td>${esc(r.meta?.headline || r.id)}</td><td class="muted">${esc(r.id.slice(0, 10))} ${esc(r.id.slice(11, 13))}:${esc(r.id.slice(13, 15))}${r.meta ? ` · ${r.meta.minutes} min` : ''}</td><td class="acts">${r.open ? '' : `<button class="btn sm" data-rep="${esc(r.id)}">Open</button>`}</td></tr>`).join('')}
+          ${sh.map(r => `<tr><td><span class="pill">Shift</span></td><td>${esc(r.first || r.id)}</td><td class="muted">${esc(r.id.replace('_', ' '))}</td><td class="acts"><button class="btn sm" data-shrep="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`; })()}</div>
     <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
       <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under AI settings, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>`;
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
@@ -3547,6 +3553,10 @@ function aiwDraw() {
   b.querySelectorAll('[data-ex]').forEach(x => x.onclick = () => { $('#aiwIn').value = x.dataset.ex; $('#aiwIn').focus(); });
   b.querySelectorAll('[data-why]').forEach(x => x.onclick = async () => { x.disabled = true; x.textContent = 'Thinking…';
     try { AIWWhy[x.dataset.why] = (await api('POST', `/api/ai/wall/incidents/${x.dataset.why}/explain`, { arabic: (D.settings?.lang || '').startsWith('ar') })).text; aiwDraw(); } catch (err) { toast(err.message, 'bad'); x.disabled = false; x.textContent = 'Explain'; } });
+  if ($('#aiwShift')) $('#aiwShift').onclick = async () => { const x = $('#aiwShift'); x.disabled = true; x.textContent = 'Writing…';
+    try { const r = await api('POST', '/api/ai/shift', {}); repView('Shift report', r.text); aiwLoad(); } catch (err) { toast(err.message, 'bad'); } x.disabled = false; x.textContent = 'Write a shift handover report now'; };
+  b.querySelectorAll('[data-rep]').forEach(x => x.onclick = async () => { try { repView('Incident report', (await api('GET', '/api/ai/wall/reports/' + x.dataset.rep)).text, '/api/ai/wall/reports/' + x.dataset.rep + '/'); } catch (err) { toast(err.message, 'bad'); } });
+  b.querySelectorAll('[data-shrep]').forEach(x => x.onclick = async () => repView('Shift report', await (await fetch('/api/ai/shifts/' + x.dataset.shrep)).text()));
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
     const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';
@@ -3558,6 +3568,20 @@ function aiwDraw() {
     } catch (err) { toast(err.message, 'bad'); }
     AIWPlan = null; aiwLoad();
   });
+}
+// 12 Dec 2026: a report (Markdown from the server) shown as a page: headings, bullets, bold and the wall pictures.
+function mdLite(t, imgBase) {
+  return t.split('\n').map(l => {
+    const img = l.match(/^!\[[^\]]*\]\(([\w\-.]+\.jpg)\)$/); if (img && imgBase) return `<img src="${esc(imgBase + img[1])}" alt="" style="max-width:100%;border-radius:8px;margin:6px 0">`;
+    let h = esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/_(.+?)_$/, '<i class="muted">$1</i>');
+    if (/^# /.test(l)) return `<h2 style="margin:4px 0">${h.slice(2)}</h2>`; if (/^## /.test(l)) return `<h3 style="margin:14px 0 4px">${h.slice(3)}</h3>`;
+    if (/^- /.test(l)) return `<div style="padding-left:14px;text-indent:-10px">• ${h.slice(2)}</div>`;
+    return l.trim() ? `<p style="margin:4px 0">${h}</p>` : '';
+  }).join('');
+}
+function repView(title, text, imgBase) {
+  modal(title, `<div style="max-height:65vh;overflow:auto" dir="auto">${mdLite(text, imgBase)}</div><div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="repDl">Download</button></div>`);
+  $('#repDl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })); a.download = title.toLowerCase().replace(/ /g, '-') + '.md'; a.click(); };
 }
 function renderAlarms(v) {
   const ed = can(2), op = can(1), rules = D.alarmRules || [], act = D.alarms || [];

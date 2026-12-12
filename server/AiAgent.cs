@@ -197,13 +197,16 @@ public class AiAgent : BackgroundService
         }
     }
 
+    /// <summary>12 Dec 2026: the counted facts of a period (AiAsk.Facts), set at start-up.</summary>
+    public static Func<DateTime, DateTime, string>? AiAskFacts;
     public record ShiftReport(string Id, DateTime From, DateTime To, string Text);
 
     /// <summary>A report of the hours since the last shift change (or the last 8 hours): what happened on the walls,
     /// the alarms and who dealt with them, and faults.</summary>
     public async Task<ShiftReport> Shift(int? hours, Actor who)
     {
-        if (!_ai.TextReady) throw new Exception("The text model is not running (Meeting room → Meeting-room AI).");
+        // 12 Dec 2026 (control-room AI step 4): the counted facts come from the log itself, so a shift report is written
+        // even without the AI model; with it, the model adds the summary and what to hand over.
         var to = DateTime.Now;
         var from = to.AddHours(-(hours ?? LastShiftHours(to)));
         var logs = _store.Logs(null, null, 3000).Where(l => DateTime.TryParse(l.T, out var t) && t.ToLocalTime() >= from && l.Cat is not ("Auth" or "Session")).OrderBy(l => l.Id).ToList();
@@ -211,11 +214,13 @@ public class AiAgent : BackgroundService
         var sb = new StringBuilder();
         foreach (var l in logs.TakeLast(600)) sb.AppendLine($"{DateTime.Parse(l.T).ToLocalTime():HH:mm} [{l.Cat}] {l.User}: {l.Ev}{(l.Res != "OK" ? $" ({l.Res})" : "")}");
         var still = active.Count == 0 ? "No alarms are active now." : "Alarms active now: " + string.Join("; ", active.Select(a => $"{a.Name} since {a.Since.ToLocalTime():HH:mm}{(a.Acked ? $", acknowledged by {a.AckedBy}" : ", not acknowledged")}"));
-        var text = logs.Count == 0 ? "Nothing was logged in this shift." : await _ai.Chat(
+        var facts = AiAskFacts?.Invoke(from, to) ?? "";
+        var text = logs.Count == 0 ? "Nothing was logged in this shift." : !_ai.TextReady ? "" : await _ai.Chat(
             "You write the shift handover report of a control room (video wall). Use only the log given. Plain English, short.",
             $"Shift from {from:dddd d MMM HH:mm} to {to:HH:mm}. {still}\n\nWrite with these Markdown headings: ## Summary (3 sentences), ## Alarms and incidents (each: what, when, who dealt with it, whether it is still open), ## Faults (sources or screens that failed or recovered), ## For the next shift (open items).\n\nLog:\n{sb}", 1400);
         var id = to.ToString("yyyy-MM-dd_HHmm");
-        var doc = $"# Shift report: {S.RoomName}\n{from:dddd d MMMM yyyy, HH:mm}–{to:HH:mm}\n\n{text.Trim()}\n\n_Written by the AI from the log: check before relying on it._\n";
+        var doc = $"# Shift report: {(Licence.Instance?.Locked("rooms") == false && Licence.Instance?.Locked("videowall") != false ? S.RoomName : "control room")}\n{from:dddd d MMMM yyyy, HH:mm}–{to:HH:mm}\n\n" +
+                  (text.Trim().Length > 0 ? $"{text.Trim()}\n\n_Written by the AI from the log: check before relying on it._\n\n# Counted from the log\n\n" : "") + facts;
         try { Directory.CreateDirectory(Shifts); File.WriteAllText(Path.Combine(Shifts, id + ".md"), doc, new UTF8Encoding(false)); } catch { }
         _store.Log(who, "AI", $"Shift report written ({from:HH:mm}–{to:HH:mm}, {logs.Count} log lines)");
         return new ShiftReport(id, from, to, doc);
