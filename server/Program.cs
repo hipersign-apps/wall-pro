@@ -85,7 +85,8 @@ builder.Services.AddSingleton<AiFaces>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFaces>());
 builder.Services.AddSingleton<AiCommands>();
 builder.Services.AddSingleton<AiWall>();
-builder.Services.AddSingleton<AiAsk>();     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
+builder.Services.AddSingleton<AiAsk>();
+builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
 builder.Services.AddSingleton<AiFraming>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFraming>());
 builder.Services.AddSingleton<AiPresence>();
@@ -1028,6 +1029,17 @@ app.MapPost("/api/ai/wall/question", async (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     try { return Results.Ok(await app.Services.GetRequiredService<AiAsk>().Ask((string?)b["text"] ?? "", c.RequestAborted)); }
+    catch (Exception e) { return Bad(e.Message); }
+});
+app.MapGet("/api/ai/wall/incidents", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    return Results.Ok(new { incidents = app.Services.GetRequiredService<AiWall>().Blocker() == null ? app.Services.GetRequiredService<AiTriage>().Incidents(a) : new() });
+});
+app.MapPost("/api/ai/wall/incidents/{id}/explain", async (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    try { return Results.Ok(new { text = await app.Services.GetRequiredService<AiTriage>().Explain(id, a, (bool?)b["arabic"] ?? false, c.RequestAborted) }); }
     catch (Exception e) { return Bad(e.Message); }
 });
 app.MapPost("/api/ai/wall/cancel", (HttpContext c, JsonObject b) =>

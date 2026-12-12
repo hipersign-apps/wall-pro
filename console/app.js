@@ -3509,10 +3509,10 @@ function alarmWhat(r) {
 }
 // 12 Dec 2026: control-room AI, step 1: tell the wall what to show, typed (or spoken with the wake word), in English or
 // Arabic. Every command comes back as a suggestion; the operator applies it. Nothing changes the wall by itself.
-let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null;
+let AIW = null, AIWPlan = null, AIWPoll = null, AIWAns = null; const AIWWhy = {};
 const AIW_Q = ['How often did camera 7 lose signal this week?', 'Which cameras failed most today?', 'What alarms went off yesterday?', 'What is down now?', 'Which layout was recalled most this week?', 'كم مرة فقدت الكاميرا ٧ الإشارة هذا الأسبوع؟'];
 const AIW_EX = ['Show cameras 1 to 4 on the left half', 'SCADA full wall', 'Camera 3 on display 2', 'Clear the right side', 'Recall night shift', 'Go back', 'اعرض الكاميرات ١ إلى ٤ على اليسار', 'امسح النصف الأيمن'];
-async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); } catch (e) { AIW = { blocker: e.message, recent: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
+async function aiwLoad() { try { AIW = await api('GET', '/api/ai/wall'); AIW.incidents = (await api('GET', '/api/ai/wall/incidents')).incidents || []; } catch (e) { AIW = { blocker: e.message, recent: [], incidents: [] }; } if (U.page === 'wallai' && !['aiwIn', 'aiqIn'].includes(document.activeElement?.id)) aiwDraw(); }
 function renderWallAi(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Control room AI</h1><p>Tell the wall what to show, in English or Arabic. Each command comes back as a suggestion that you apply; the AI never changes the wall by itself.</p></div></div><div id="aiwBody"><div class="panel card muted">Loading…</div></div>`;
   aiwLoad(); clearInterval(AIWPoll); AIWPoll = setInterval(() => { if (U.page !== 'wallai') { clearInterval(AIWPoll); return; } aiwLoad(); }, 4000);
@@ -3522,6 +3522,12 @@ function aiwDraw() {
   const plan = a.pending && (!AIWPlan || AIWPlan.id !== a.pending.id) ? a.pending : AIWPlan;
   b.innerHTML = `${a.blocker ? `<div class="note warn">${esc(a.blocker)}${can(3) ? ' <a href="#room/ai">AI settings</a>' : ''}</div>` : ''}
     ${a.hardware?.warn ? `<div class="note">${esc(a.hardware.warn)}</div>` : ''}
+    ${(a.incidents || []).map(i => `<div class="panel card aiwinc"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="aiwinch">⚠ ${esc(i.headline)}</div><div class="muted small">Since ${esc(fmtTime(i.since))}</div></div><a class="btn sm" href="#alarms">Alarms</a></div>
+      <p style="margin:8px 0">${esc(i.summary)}</p>
+      ${i.sources.length ? `<div class="muted small">Related sources: ${esc(i.sources.map(id => src(id)?.name || id).join(', '))}</div>` : ''}
+      ${AIWWhy[i.id] ? `<div class="aiwwhy" dir="auto"><b>AI reading (a suggestion to verify):</b> ${esc(AIWWhy[i.id])}</div>` : ''}
+      <div class="row" style="margin-top:10px">${i.suggestion ? `<button class="btn pri" data-aiw="apply" data-id="${esc(i.suggestion.id)}">${esc(i.suggestion.summary)}</button>` : ''}
+        ${a.textReady ? `<button class="btn" data-why="${esc(i.id)}">Explain</button>` : ''}</div></div>`).join('')}
     <form class="panel card aiwbox" id="aiwF"><input type="text" id="aiwIn" dir="auto" maxlength="400" autocomplete="off" placeholder="e.g. show cameras 12 to 16 on the left half" value="${esc(keep)}"${a.blocker ? ' disabled' : ''}>
       <button class="btn pri"${a.blocker ? ' disabled' : ''}>Ask</button></form>
     <div class="aiwex">${AIW_EX.map(x => `<button type="button" class="chip" dir="auto" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
@@ -3539,6 +3545,8 @@ function aiwDraw() {
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
     try { AIWPlan = await api('POST', '/api/ai/wall/ask', { text: t, wall: U.wallId || '' }); $('#aiwIn').value = ''; aiwDraw(); } catch (err) { toast(err.message, 'bad'); } };
   b.querySelectorAll('[data-ex]').forEach(x => x.onclick = () => { $('#aiwIn').value = x.dataset.ex; $('#aiwIn').focus(); });
+  b.querySelectorAll('[data-why]').forEach(x => x.onclick = async () => { x.disabled = true; x.textContent = 'Thinking…';
+    try { AIWWhy[x.dataset.why] = (await api('POST', `/api/ai/wall/incidents/${x.dataset.why}/explain`, { arabic: (D.settings?.lang || '').startsWith('ar') })).text; aiwDraw(); } catch (err) { toast(err.message, 'bad'); x.disabled = false; x.textContent = 'Explain'; } });
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
     const btn = $('#aiqF .btn'); btn.disabled = true; btn.textContent = 'Thinking…';

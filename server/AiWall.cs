@@ -256,6 +256,16 @@ public class AiWall
         return (plan, null);
     }
 
+    /// <summary>Step 3 (alarm triage): a suggestion made by the AI itself, waiting for the operator like a typed one.</summary>
+    public Plan Suggest(string said, string action, List<string> srcIds, string? layoutId, string by, string? wallId = null)
+    {
+        var wall = _store.WallById(layoutId != null ? _store.Layouts.FirstOrDefault(l => l.Id == layoutId)?.WallId : wallId);
+        var summary = action == "recall" ? $"Recall the layout \"{_store.Layouts.First(l => l.Id == layoutId).Name}\" on {wall.Name}" : $"Show {Names(srcIds)} on the whole of {wall.Name}";
+        var plan = new Plan(Store.NewId("aiw"), said, action, summary, wall.Id, layoutId, srcIds, action == "place" ? Rect(wall, "full") : null, true, "en", DateTime.UtcNow, by);
+        lock (_pending) _pending[plan.Id] = plan;
+        return plan;
+    }
+
     string Names(List<string> ids)
     {
         var n = ids.Select(id => _store.Sources.First(s => s.Id == id).Name).ToList();

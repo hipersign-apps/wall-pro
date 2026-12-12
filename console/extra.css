@@ -254,3 +254,6 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .aiwsum{font-size:18px;font-weight:600;margin:6px 0 12px}
 .aiwh{font-size:18px;margin:22px 0 8px}
 .aiwans{font-size:16px;line-height:1.5;margin:6px 0 8px}
+.aiwinc{border-left:4px solid #e5484d}
+.aiwinch{font-weight:650;font-size:16px}
+.aiwwhy{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:rgba(105,76,156,.08)}
