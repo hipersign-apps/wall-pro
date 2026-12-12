@@ -89,6 +89,7 @@ builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
+builder.Services.AddSingleton<SignageFeeds>();
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<LedProcessors>());
 builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meet Pro trial
@@ -2691,6 +2692,8 @@ app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
 // ---------- 12 Dec 2026: Hipersign Sign Pro ----------
 // Players: no sign-in; each has its own key (pairing), sent as ?k= or the X-Player-Key header.
 var ds = app.Services.GetRequiredService<DigitalSignage>();
+var feeds = app.Services.GetRequiredService<SignageFeeds>();
+(string? value, string? err) DsCounterSet(string name, string? value, string? step) => ds.Counter(name, value, step);
 string? PKey(HttpContext c) => c.Request.Headers["X-Player-Key"].FirstOrDefault() ?? c.Request.Query["k"].FirstOrDefault();
 app.MapPost("/signage/api/pair", (HttpContext c) =>
 {
@@ -2705,6 +2708,18 @@ app.MapGet("/signage/api/bundle", (HttpContext c) =>
     return Results.Json(ds.Bundle(p, k!), Json.Opts);
 });
 // Checked every 5 s, so an alert or a change reaches the screens within seconds (the full report is every 30 s).
+// 12 Dec 2026: what widgets fetch through the controller (a paired screen, or a signed-in console for the preview).
+bool FeedOk(HttpContext c) => ds.ByKey(PKey(c)) != null || Who(c) is { Level: >= 1 };
+app.MapGet("/signage/api/weather", async (HttpContext c, double lat, double lon) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    try { return Results.Ok(await feeds.Weather(lat, lon)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
+app.MapGet("/signage/api/feed", async (HttpContext c, string u) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    try { return Results.Ok(await feeds.Feed(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
 app.MapGet("/signage/api/v", (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
@@ -2775,6 +2790,7 @@ object DsView(Actor a) => new
     templates = DigitalSignage.Templates,
     def = store.Settings.DsDefault,
     brand = store.Settings.DsBrand,
+    counters = store.Settings.DsCounters,
     // 12 Dec 2026: this server's addresses on the network, for the Add screen dialog (a console opened as localhost
     // would otherwise show an address the screens cannot reach).
     addrs = Room.LanAddresses().Select(ip => $"{ip}:{EngineLink.HttpPort}").ToList(),
@@ -2920,6 +2936,35 @@ DsDesign? DsCleanDesign(DsDesign? d)
     }
     return o;
 }
+// 12 Dec 2026: a widget as it may be stored.
+(DsWidget?, string?) DsCleanWidget(DsWidget? w)
+{
+    if (w == null || w.Type is not ("clock" or "countdown" or "weather" or "rss" or "sheet" or "youtube" or "qr" or "counter")) return (null, "Choose what the widget shows.");
+    var o = new DsWidget { Type = w.Type, Title = Clean(w.Title, 120), Bg = DsColor(w.Bg, "#0f2a5c"), Fg = DsColor(w.Fg, "#ffffff"), Accent = DsColor(w.Accent, "#f2a20c"), H24 = w.H24, Caption = Clean(w.Caption, 200) };
+    bool Web(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http");
+    switch (o.Type)
+    {
+        case "countdown":
+            if (!DateTime.TryParse(w.To, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to)) return (null, "Choose the date and time the countdown runs to.");
+            o.To = to.ToString("yyyy-MM-ddTHH:mm"); o.DoneText = Clean(w.DoneText, 200); break;
+        case "weather":
+            if (!double.IsFinite(w.Lat) || !double.IsFinite(w.Lon) || Math.Abs(w.Lat) > 90 || Math.Abs(w.Lon) > 180 || (w.Lat == 0 && w.Lon == 0)) return (null, "Search for the city and choose it from the list.");
+            o.Lat = Math.Round(w.Lat, 4); o.Lon = Math.Round(w.Lon, 4); o.Place = Clean(w.Place, 120); break;
+        case "rss": case "sheet": case "youtube": case "qr":
+            var u = Clean(w.Url, 1000); if (o.Type == "sheet") u = SignageFeeds.SheetUrl(u);
+            if (o.Type == "qr" ? u.Length == 0 : !Web(u)) return (null, o.Type == "qr" ? "Type the link or text for the QR code." : "Type the whole address, starting with https://");
+            if (o.Type == "youtube" && DsYouTubeId(u) == null) return (null, "That is not a YouTube video link.");
+            o.Url = u; break;
+        case "counter":
+            o.Name = Clean(w.Name, 40); if (o.Name.Length == 0) return (null, "Name the counter, for example Counter 1."); break;
+    }
+    return (o, null);
+}
+static string? DsYouTubeId(string u)
+{
+    var m = System.Text.RegularExpressions.Regex.Match(u, @"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})");
+    return m.Success ? m.Groups[1].Value : null;
+}
 static string DsColor(string? s, string d) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$") ? s! : d;
 static string DsDate(string? s) => DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _) ? s! : "";
 static string DsTime(string? s) => TimeSpan.TryParseExact(s ?? "", "hh\\:mm", null, out _) ? s! : "";
@@ -2932,7 +2977,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     var items = new List<DsItem>();
     foreach (var i in (b.Items ?? new()).Take(500))
     {
-        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" ? i.Kind : "media",
+        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
             Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
@@ -2941,6 +2986,12 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
         if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
         if (it.Kind == "design") { if (DsCleanDesign(i.Design) is not { } dd) return Bad("A designed slide is empty or damaged."); it.Design = dd; it.Title = dd.Name; }
+        if (it.Kind == "widget")
+        {
+            var (wg, werr) = DsCleanWidget(i.Widget); if (wg == null) return Bad(werr!); it.Widget = wg;
+            // The widget's own title is shown on screen only when one was typed; the playlist and reports always have a name.
+            it.Title = wg.Title.Length > 0 ? wg.Title : wg.Type switch { "clock" => "Clock", "countdown" => "Countdown", "weather" => "Weather: " + wg.Place, "rss" => "News", "sheet" => "Table", "youtube" => "YouTube video", "qr" => "QR code", _ => "Now serving: " + wg.Name };
+        }
         if (it.Kind != "media" && it.Secs == 0) it.Secs = 10;
         items.Add(it);
     }
@@ -3017,6 +3068,20 @@ app.MapPut("/api/ds/default", (HttpContext c, JsonObject b) =>
     var d = (string?)b["content"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists.");
     var s = store.Settings; s.DsDefault = d; store.SaveSettings(s); store.Touch("signage"); store.Log(a, "Signage", "Changed what plays when nothing is scheduled");
     return Results.Ok(new { ok = true });
+});
+// 12 Dec 2026: "now serving" counters (counter widgets): set, next, previous; operators may change them.
+app.MapPost("/api/ds/counter", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var name = Clean((string?)b["name"], 40); if (name.Length == 0) return Bad("Name the counter.");
+    var r = DsCounterSet(name, (string?)b["value"], (string?)b["step"]); if (r.err != null) return Bad(r.err);
+    return Results.Ok(new { name, value = r.value });
+});
+app.MapGet("/api/ds/geocode", async (HttpContext c, string? q) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (string.IsNullOrWhiteSpace(q) || q.Length > 80) return Bad("Type a city.");
+    try { return Results.Ok(await feeds.Geocode(q.Trim())); } catch (Exception e) { return Bad("Could not look up the place (is this controller on the internet?): " + e.Message); }
 });
 // 12 Dec 2026: the brand kit (logo, colours, font) for designer slides.
 app.MapPut("/api/ds/brand", (HttpContext c, DsBrand b) =>

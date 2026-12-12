@@ -137,7 +137,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["brand"] = _store.Settings.DsBrand,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };
@@ -199,6 +199,29 @@ public class DigitalSignage
                     foreach (var j in Flatten(sub, depth + 1)) yield return j;
             }
             else if (i.Kind != "media" || _store.Sources.Any(s => s.Id == i.Src)) yield return i;
+        }
+    }
+
+    /// <summary>12 Dec 2026: "now serving" counters. A number steps up or down (A 042 → A 043 keeps its letters and
+    /// zeros); any text can be set. Screens see the change within 5 seconds, without restarting what they play.</summary>
+    public (string? value, string? err) Counter(string name, string? value, string? step)
+    {
+        lock (_playLock)
+        {
+            var st = _store.Settings; var cur = st.DsCounters.TryGetValue(name, out var v) ? v : "0";
+            string nv;
+            if (value != null) { nv = value.Trim(); if (nv.Length > 20) return (null, "At most 20 characters."); }
+            else if (step is "next" or "prev")
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(cur, @"^(.*?)(\d+)$");
+                if (!m.Success) nv = step == "next" ? cur + "1" : cur;
+                else { var n = long.Parse(m.Groups[2].Value) + (step == "next" ? 1 : -1); if (n < 0) n = 0; nv = m.Groups[1].Value + n.ToString().PadLeft(m.Groups[2].Value.Length, '0'); }
+            }
+            else if (step == "reset") nv = System.Text.RegularExpressions.Regex.Replace(cur, @"\d+$", mm => new string('0', mm.Value.Length - 1) + "1");
+            else return (null, "Say value, or step next, prev or reset.");
+            st.DsCounters[name] = nv; if (st.DsCounters.Count > 50) return (null, "At most 50 counters.");
+            _store.SaveSettings(st); _store.Touch("signage");
+            return (nv, null);
         }
     }
 

@@ -4185,7 +4185,7 @@ function dgStart() {
 function dgScreens() {
   const groups = DG.groups, list = DG.players.filter(p => (!dgGroup || p.groups.includes(dgGroup)) && (!dgQ || (p.name + ' ' + p.groups.join(' ') + ' ' + p.notes).toLowerCase().includes(dgQ.toLowerCase())));
   const on = DG.players.filter(p => p.online).length;
-  return dgStart() + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+  return dgStart() + dgCounters() + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
@@ -4221,7 +4221,7 @@ function dgShapeWarn(p) {
 }
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
-const dgItemName = it => it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
 const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
 // Where a playlist or layout is used, so nobody wonders why a change shows (or does not) on a screen.
 function dgUsedBy(c, plId) {
@@ -4247,10 +4247,10 @@ function dgPlEditor(p) {
   const dates = it => it.from || it.until ? `${it.from || '…'} to ${it.until || '…'}` : 'Always';
   const row = (it, n) => { const t = it.kind === 'media' ? mType(it.src) : it.kind;
     return `<div class="dgitem" draggable="true" data-n="${n}"><span class="dgdrag" title="Drag to reorder">⋮⋮</span>
-    <div class="dgith">${it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
+    <div class="dgith">${it.kind === 'widget' ? `<span class="dgtxt" style="background:${esc(it.widget?.bg || '#0f2a5c')};color:${esc(it.widget?.fg || '#fff')}">${(DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, '?'])[1]}</span>` : it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
     <div class="dgimeta"><b title="${esc(dgItemName(it))}">${esc(dgItemName(it))}</b>
       <div class="dgictl">
-        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist', design: 'Designed slide' }[t] || t}</span>
+        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
@@ -4258,12 +4258,12 @@ function dgPlEditor(p) {
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
       </div>
       <div class="dgdrow" hidden><label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label><span class="muted small">Empty = always</span></div></div>
-    <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
+    <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' || it.kind === 'widget' || it.kind === 'web' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
   modal(p.id ? 'Edit playlist' : 'New playlist', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="plN" maxlength="80" value="${esc(p.name)}" placeholder="Weekend offers"></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle (random order)</label></div>
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
-    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf" multiple hidden>
+    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf" multiple hidden>
       <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>`,
@@ -4283,7 +4283,7 @@ function dgPlEditor(p) {
     el.querySelectorAll('[data-f]').forEach(f => f.onchange = () => { sync(); $('#plTot').textContent = total(); });
     el.querySelectorAll('[data-it]').forEach(bt => bt.onclick = () => { sync(); const a = bt.dataset.it;
       if (a === 'dates') { const d = el.querySelector('.dgdrow'); d.hidden = !d.hidden; return; }
-      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
+      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'widget' ? dgWidgetForm(p.items[n].widget, w => { p.items[n].widget = w; p.items[n].title = w.title; draw(); }) : p.items[n].kind === 'web' ? dgWebForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
       draw(); });
     el.ondragstart = e => { if (e.target.closest('input,select,button')) { e.preventDefault(); return; } sync(); dragN = n; e.dataTransfer.setData('text/plain', 'item'); };
     el.ondragover = e => e.preventDefault();
@@ -4304,10 +4304,9 @@ function dgPlEditor(p) {
   $$('[data-add]').forEach(bt => bt.onclick = () => { sync(); const k = bt.dataset.add;
     if (k === 'media') return mediaPick(ids => { ids.forEach(id => addMedia({ id, ...DG.media.find(x => x.id === id), type: { video: 'media', pdf: 'document', image: 'image' }[mType(id)] })); draw(); });
     if (k === 'text') return textItem(null, it => { p.items.push(it); draw(); });
+    if (k === 'widget') return dgWidgetForm(null, w => { p.items.push({ id: '', kind: 'widget', widget: w, title: w.title, secs: ['youtube', 'counter', 'clock'].includes(w.type) ? 60 : 20, transition: 'fade' }); draw(); });
     if (k === 'design') return dgTemplatePick(t => dgDesigner(t, dd => { p.items.push({ id: '', kind: 'design', design: dd, title: dd.name, secs: 10, transition: 'fade' }); draw(); }));
-    if (k === 'web') return overlay('Web page', `<label class="f"><span>Address</span><input type="url" id="wbU" placeholder="https://…"></label><label class="f"><span>Seconds</span><input type="number" id="wbS" min="5" max="86400" value="30"></label><p class="muted small" style="margin:0">Some sites refuse to be shown inside another page; dashboards and your own pages usually work.</p>`, ov => {
-      const u = ov.querySelector('#wbU').value.trim(); if (!/^https?:\/\/\S+$/.test(u)) { toast('Type the whole address, starting with https://', 'err'); return false; }
-      p.items.push({ id: '', kind: 'web', url: u, secs: +ov.querySelector('#wbS').value || 30, transition: 'fade' }); draw(); });
+    if (k === 'web') return dgWebForm(null, x => { p.items.push(x); draw(); });
     if (k === 'playlist') return overlay('Another playlist', `<label class="f"><span>Playlist</span><select id="opP">${DG.playlists.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><p class="muted small">Its items play here, in its order.</p>`, ov => {
       p.items.push({ id: '', kind: 'playlist', src: ov.querySelector('#opP').value, secs: 0, transition: 'fade' }); draw(); });
   });
@@ -4602,6 +4601,8 @@ async function dgClick(ev) {
     if (a === 'pair') return dgPair();
     if (a === 'alert') return dgAlert();
     if (a === 'brand') return dgBrandKit();
+    if (a === 'ctr') { let v = null; if (b.dataset.v === 'set') { v = prompt(`New value for ${id}`, (DG.counters || {})[id] || ''); if (v == null) return; }
+      const r = await api('POST', '/api/ds/counter', v == null ? { name: id, step: b.dataset.v } : { name: id, value: v }); DG.counters = { ...(DG.counters || {}), [id]: r.value }; toast(`${id}: ${r.value}`); return dgDraw(); }
     if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
     if (a === 'grp') { dgGroup = id; return dgDraw(); }
     if (a === 'days') { dgRepDays = +id; return dgDraw(); }
@@ -4804,6 +4805,66 @@ function dgDesigner(design, done) {
 function dgDesThumb(design) { return `<span class="dgdesth" data-design="${esc(JSON.stringify(design))}" style="aspect-ratio:${design.w || 1920}/${design.h || 1080}"></span>`; }
 function dgHydrate(root = document) {
   root.querySelectorAll('.dgdesth[data-design]').forEach(el => { if (el.querySelector('.hsd-root')) return; try { HSDesign.render(el, JSON.parse(el.dataset.design), { brand: DG && DG.brand }); } catch (e) { } });
+}
+
+// ---------- 12 Dec 2026: Sign Pro widgets (phase 2b) ----------
+const DG_WIDGETS = [['clock', '🕐', 'Clock and date', 'Big time and date, in this controller\'s time zone'], ['countdown', '⏳', 'Countdown', 'Days, hours, minutes to an opening, a sale or an event'],
+  ['weather', '⛅', 'Weather', 'Now and the next 3 days for a city (needs internet on the controller)'], ['rss', '📰', 'News feed', 'Headlines from any RSS or Atom feed'],
+  ['sheet', '▦', 'Table from Google Sheets', 'A price board or timetable that staff edit in a Google Sheet (or any CSV link)'], ['youtube', '▶', 'YouTube video', 'Plays muted, on a loop'],
+  ['qr', '▣', 'QR code', 'A big QR code with a line of text'], ['counter', '#', 'Now serving', 'A token number that operators move on from the console, Telnet or the API']];
+function dgWidgetForm(w0, done) {
+  const pick = t => { const w = Object.assign({ type: t, title: '', bg: (DG.brand || HSDesign.BRAND0).colors[0], fg: '#ffffff', accent: (DG.brand || HSDesign.BRAND0).colors[2], h24: false }, w0 && w0.type === t ? w0 : {});
+    const meta = DG_WIDGETS.find(x => x[0] === t);
+    const f = { clock: `<label class="ck"><input type="checkbox" id="wH24"${w.h24 ? ' checked' : ''}> 24-hour time</label><label class="f"><span>Line under the time (optional)</span><input type="text" id="wCap" maxlength="200" value="${esc(w.caption || '')}"></label>`,
+      countdown: `<div class="g2"><label class="f"><span>Counts down to</span><input type="datetime-local" id="wTo" value="${esc(w.to || '')}"></label><label class="f"><span>When it is reached, show</span><input type="text" id="wDone" maxlength="200" value="${esc(w.doneText || 'We are open!')}"></label></div><label class="f"><span>Line under it (optional)</span><input type="text" id="wCap" maxlength="200" value="${esc(w.caption || '')}"></label>`,
+      weather: `<div class="row" style="gap:6px"><input type="search" id="wQ" placeholder="City, e.g. Kochi" value="${esc(w.place || '')}" style="flex:1"><button type="button" class="btn sm" id="wQb">Search</button></div><div id="wQr" class="dgwq"></div><input type="hidden" id="wLat" value="${w.lat || ''}"><input type="hidden" id="wLon" value="${w.lon || ''}"><input type="hidden" id="wPl" value="${esc(w.place || '')}"><div class="muted small" id="wSel">${w.place ? 'Chosen: ' + esc(w.place) : ''}</div>`,
+      rss: `<label class="f"><span>Feed address</span><input type="url" id="wU" placeholder="https://…/rss" value="${esc(w.url || '')}"></label>`,
+      sheet: `<label class="f"><span>Google Sheet link (shared with "Anyone with the link") or a CSV address</span><input type="url" id="wU" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(w.url || '')}"></label><p class="muted small" style="margin:0">The first row is the heading. Long tables turn pages by themselves. Changes in the sheet show within about 2 minutes.</p>`,
+      youtube: `<label class="f"><span>YouTube link</span><input type="url" id="wU" placeholder="https://www.youtube.com/watch?v=…" value="${esc(w.url || '')}"></label><p class="muted small" style="margin:0">The screen needs internet for YouTube. Set how long it plays with the seconds in the playlist.</p>`,
+      qr: `<label class="f"><span>Link or text in the code</span><input type="text" id="wU" placeholder="https://…" value="${esc(w.url || '')}"></label><label class="f"><span>Line under the code</span><input type="text" id="wCap" maxlength="200" value="${esc(w.caption || 'Scan to order')}"></label>`,
+      counter: `<label class="f"><span>Counter name</span><input type="text" id="wN" maxlength="40" value="${esc(w.name || 'Counter 1')}" list="wNl"><datalist id="wNl">${Object.keys(DG.counters || {}).map(k => `<option value="${esc(k)}">`).join('')}</datalist></label><label class="f"><span>Line under the number (optional)</span><input type="text" id="wCap" maxlength="200" value="${esc(w.caption || 'Please go to counter 1')}"></label><p class="muted small" style="margin:0">Move it on from Sign Pro → Screens (Now serving), Telnet <code>COUNTER "Counter 1" NEXT</code> or the API. Screens show the new number within 5 seconds.</p>` }[t];
+    const ov = dgOverlay(`<div class="modal"><h2>${esc(meta[2])}</h2><label class="f"><span>Title${t === 'clock' ? ' (not shown)' : ''}</span><input type="text" id="wT" maxlength="120" value="${esc(w.title || '')}" placeholder="${esc(meta[2])}"></label>${f}
+      <div class="row small" style="gap:10px;align-items:center;flex-wrap:wrap">Colours <label class="row" style="gap:4px;align-items:center">background <input type="color" id="wBg" value="${esc(w.bg)}"></label><label class="row" style="gap:4px;align-items:center">text <input type="color" id="wFg" value="${esc(w.fg)}"></label><label class="row" style="gap:4px;align-items:center">highlight <input type="color" id="wAc" value="${esc(w.accent)}"></label></div>
+      <p class="err" id="wE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="wOk">${w0 ? 'Save' : 'Add'}</button></div></div>`);
+    const q = s => ov.querySelector(s);
+    q('[data-close]').onclick = () => ov.remove();
+    if (q('#wQb')) { const go = async () => { q('#wQr').innerHTML = '<span class="muted small">Searching…</span>'; try { const r = await api('GET', '/api/ds/geocode?q=' + encodeURIComponent(q('#wQ').value));
+        q('#wQr').innerHTML = r.length ? r.map((x, i) => `<button type="button" class="chip" data-g="${i}">${esc([x.name, x.region, x.country].filter(Boolean).join(', '))}</button>`).join('') : '<span class="muted small">Nothing found</span>';
+        q('#wQr').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const x = r[+b.dataset.g]; q('#wLat').value = x.lat; q('#wLon').value = x.lon; q('#wPl').value = x.name; q('#wSel').textContent = 'Chosen: ' + b.textContent; }); }
+      catch (e) { q('#wQr').innerHTML = `<span class="small" style="color:var(--bad)">${esc(e.message)}</span>`; } };
+      q('#wQb').onclick = go; q('#wQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; }
+    q('#wOk').onclick = () => { const v = id => q(id) ? q(id).value : undefined;
+      const out = { type: t, title: v('#wT').trim(), bg: v('#wBg'), fg: v('#wFg'), accent: v('#wAc'), h24: q('#wH24') ? q('#wH24').checked : false, caption: v('#wCap') || '', url: (v('#wU') || '').trim(), to: v('#wTo') || '', doneText: v('#wDone') || '', name: (v('#wN') || '').trim(), lat: +v('#wLat') || 0, lon: +v('#wLon') || 0, place: v('#wPl') || '' };
+      if (t === 'weather' && !out.lat) return q('#wE').textContent = 'Search for the city and choose it.';
+      if (t === 'countdown' && !out.to) return q('#wE').textContent = 'Choose the date and time.';
+      if (['rss', 'sheet', 'youtube'].includes(t) && !/^https?:\/\//.test(out.url)) return q('#wE').textContent = 'Type the whole address, starting with https://';
+      if (t === 'qr' && !out.url) return q('#wE').textContent = 'Type the link or text.';
+      if (t === 'counter' && !out.name) return q('#wE').textContent = 'Name the counter.';
+      ov.remove(); done(out); };
+  };
+  if (w0) return pick(w0.type);
+  const ov = dgOverlay(`<div class="modal wide"><h2>Add a widget</h2><div class="dgwgrid">${DG_WIDGETS.map(([k, i, n, d]) => `<button type="button" class="dgwc" data-w="${k}"><b>${i}</b><span><strong>${esc(n)}</strong><span class="muted small">${esc(d)}</span></span></button>`).join('')}</div><div class="acts"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
+  ov.querySelector('[data-close]').onclick = () => ov.remove();
+  ov.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { ov.remove(); pick(b.dataset.w); });
+}
+function dgWebForm(it0, done) {
+  const it = Object.assign({ url: '', secs: 30, refresh: 0, zoom: 100, scroll: 0 }, it0 || {});
+  const ov = dgOverlay(`<div class="modal"><h2>Web page</h2><label class="f"><span>Address</span><input type="url" id="wbU" placeholder="https://…" value="${esc(it.url)}"></label>
+    <div class="g2"><label class="f"><span>Seconds on screen</span><input type="number" id="wbS" min="5" max="86400" value="${it.secs}"></label><label class="f"><span>Reload every (minutes, 0 = never)</span><input type="number" id="wbR" min="0" max="1440" value="${it.refresh || 0}"></label>
+    <label class="f"><span>Zoom %</span><input type="number" id="wbZ" min="25" max="400" value="${it.zoom || 100}"></label><label class="f"><span>Scroll down (pixels)</span><input type="number" id="wbC" min="0" max="20000" value="${it.scroll || 0}"></label></div>
+    <p class="muted small" style="margin:0">Some sites do not allow being shown inside another page; preview to check.</p><p class="err" id="wbE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="wbOk">${it0 ? 'Save' : 'Add'}</button></div></div>`);
+  const q = s => ov.querySelector(s);
+  q('[data-close]').onclick = () => ov.remove();
+  q('#wbOk').onclick = () => { const u = q('#wbU').value.trim(); if (!/^https?:\/\/\S+$/.test(u)) return q('#wbE').textContent = 'Type the whole address, starting with https://';
+    ov.remove(); done({ ...it, id: it.id || '', kind: 'web', url: u, secs: +q('#wbS').value || 30, refresh: +q('#wbR').value || 0, zoom: +q('#wbZ').value || 100, scroll: +q('#wbC').value || 0, transition: it.transition || 'fade' }); };
+}
+// "Now serving" counters on the Screens page.
+function dgCounters() {
+  const names = [...new Set([...Object.keys(DG.counters || {}), ...DG.playlists.flatMap(p => p.items.filter(i => i.kind === 'widget' && i.widget?.type === 'counter').map(i => i.widget.name))])];
+  if (!names.length) return '';
+  return `<div class="panel card"><b>Now serving</b><div class="dgctrs">${names.map(n => `<div class="dgctr"><span class="muted small">${esc(n)}</span><b>${esc((DG.counters || {})[n] || '–')}</b>
+    <div class="row" style="gap:4px"><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="prev">−</button><button class="btn sm pri" data-dg="ctr" data-id="${esc(n)}" data-v="next">Next ›</button><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="set">Set…</button></div></div>`).join('')}</div></div>`;
 }
 
 // ---------- 12 Dec 2026: LED processors (NovaStar) ----------

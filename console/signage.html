@@ -15,6 +15,18 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .layer{overflow:hidden}.layer .fg{position:absolute;inset:0;width:100%;height:100%}
 .layer .bgb{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
 .layer iframe{width:100%;height:100%;border:0;background:#fff}
+.wdg{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3em;padding:5em;box-sizing:border-box;font-family:'HS Poppins','HS Malayalam','HS Tamil','HS Devanagari','HS Arabic',system-ui,sans-serif;text-align:center;overflow:hidden}
+.wt{font-size:6em;font-weight:700;line-height:1.1}.wmsg{font-size:4.5em;opacity:.8}.wcap{font-size:4.5em;opacity:.9}
+.wclock{display:grid;gap:1.5em}.wclock b{font-size:22em;font-weight:700;line-height:1}.wclock span{font-size:6em;opacity:.9}.wclock i{font-style:normal;font-size:4.5em;opacity:.75}
+.wcd{display:flex;gap:4em}.wcd div{display:grid;gap:.8em}.wcd b{font-size:16em;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}.wcd span{font-size:4em;opacity:.85;text-transform:uppercase;letter-spacing:.1em}
+.wdone{font-size:13em;font-weight:800}
+.wnow{display:flex;align-items:center;gap:4em}.wnow .wic{font-size:20em;line-height:1}.wnow div{display:grid;gap:.6em;text-align:left}.wnow b{font-size:18em;line-height:1}.wnow span{font-size:5em}.wnow .wsm{font-size:3.6em;opacity:.8}
+.wdays{display:flex;gap:6em}.wdays div{display:grid;gap:.4em;font-size:4.2em}.wdays b{font-size:1.8em;font-weight:400}
+.wnews{display:grid;gap:1.6em;width:100%;text-align:left}.wnews div{font-size:5.6em;font-weight:600;line-height:1.2;display:flex;gap:.6em;align-items:baseline}.wnews span{flex:none;width:.45em;height:.45em;border-radius:50%;transform:translateY(-.1em)}
+.wtab{width:100%;border-collapse:collapse;font-size:4.6em;text-align:left}.wtab th{padding:.45em .6em;font-weight:700}.wtab td{padding:.4em .6em;border-bottom:.06em solid currentColor;border-color:rgba(255,255,255,.25)}.wtab tr:nth-child(even) td{background:rgba(255,255,255,.06)}
+.wpg{font-size:3.4em;opacity:.7}
+.wqr{display:grid;justify-items:center;gap:2em;height:70%}.wqrb{background:#fff;padding:2em;border-radius:2em;height:100%;aspect-ratio:1;box-sizing:border-box}.wqrb svg{width:100%;height:100%}
+.wctr{font-size:34em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.wctr.flash{animation:wfl 1s ease 3}@keyframes wfl{50%{transform:scale(1.08);opacity:.6}}
 .slide-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
 .slide-text h1{margin:0;font-size:1em;line-height:1.1;font-weight:700}.slide-text p{margin:0;font-size:.5em;line-height:1.35;white-space:pre-wrap;opacity:.92}
 .ticker{position:absolute;inset:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
@@ -44,6 +56,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
   <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
 <div id="status"></div>
+<link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <script src="/vendor/qrcode/qrcode.js"></script>
 <script src="/design.js"></script>
 <script>
@@ -159,6 +172,66 @@ function fitInto(layer, el, fit, box) {
   if (el.tagName === 'IMG') { if (el.complete) ready(); else el.addEventListener('load', ready, { once: true }); }
   else el.addEventListener('loadeddata', ready, { once: true });
 }
+// 12 Dec 2026 (phase 2b): widgets. Sizes follow the part they play in (1em = 1% of its shorter side, about), so a
+// widget fills a whole screen or a small side part alike. Internet things come through the controller.
+// Web pages: zoomed, scrolled down, and reloaded every so many minutes (12 Dec 2026).
+function webOpts(layer, f, it, el) {
+  const z = (it.zoom || 100) / 100, sc = it.scroll || 0;
+  if (z !== 1 || sc) { const W = el.clientWidth, H = el.clientHeight; Object.assign(f.style, { position: 'absolute', left: '0', top: '0', width: W / z + 'px', height: (H / z + sc) + 'px', transformOrigin: '0 0', transform: `scale(${z}) translateY(${-sc}px)` }); }
+  if (it.refresh > 0) { const iv = setInterval(() => { f.src = it.url; }, it.refresh * 60000); layer._stop = () => clearInterval(iv); }
+}
+const wLocal = () => new Date(serverNow().getTime() + ((B ? B.tz : -new Date().getTimezoneOffset()) + new Date().getTimezoneOffset()) * 60000);
+const wEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function wGet(path) {
+  const sep = path.includes('?') ? '&' : '?', ck = 'w:' + path;
+  try { const r = await fetch(path + (KEY ? sep + 'k=' + encodeURIComponent(KEY) : ''), { cache: 'no-store' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); LS.set(ck, JSON.stringify(j)); return j.stale ? j.data : j; }
+  catch (e) { const c = LS.get(ck); if (c) { const j = JSON.parse(c); return j.stale ? j.data : j; } throw e; }
+}
+const WMO = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['🌤️', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫️', 'Fog'] : c <= 57 ? ['🌦️', 'Drizzle'] : c <= 67 ? ['🌧️', 'Rain'] : c <= 77 ? ['🌨️', 'Snow'] : c <= 82 ? ['🌧️', 'Showers'] : c <= 86 ? ['🌨️', 'Snow showers'] : ['⛈️', 'Thunderstorm'];
+function renderWidget(layer, w, el) {
+  const box = document.createElement('div'); box.className = 'wdg wdg-' + w.type; box.style.background = w.bg || '#0f2a5c'; box.style.color = w.fg || '#fff'; layer.appendChild(box);
+  const acc = w.accent || '#f2a20c', tm = [], every = (f, ms) => { f(); tm.push(setInterval(f, ms)); };
+  const size = () => { box.style.fontSize = Math.max(4, Math.min(el.clientHeight, el.clientWidth * .62) / 100) + 'px'; }; size();
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(size) : null; if (ro) ro.observe(el);
+  const title = w.title && !['clock'].includes(w.type) ? `<div class="wt">${wEsc(w.title)}</div>` : '';
+  const err = m => `${title}<div class="wmsg">${wEsc(m)}</div>`;
+  if (w.type === 'clock') every(() => { const t = wLocal(); box.innerHTML = `<div class="wclock"><b>${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !w.h24 })}</b><span>${t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>${w.caption ? `<i>${wEsc(w.caption)}</i>` : ''}</div>`; }, 1000);
+  else if (w.type === 'countdown') every(() => {
+    const ms = new Date(w.to).getTime() - wLocal().getTime();
+    if (!(ms > 0)) { box.innerHTML = `${title}<div class="wdone" style="color:${acc}">${wEsc(w.doneText || 'Now!')}</div>`; return; }
+    const s = Math.floor(ms / 1000), parts = [[Math.floor(s / 86400), 'days'], [Math.floor(s % 86400 / 3600), 'hours'], [Math.floor(s % 3600 / 60), 'minutes'], [s % 60, 'seconds']];
+    box.innerHTML = `${title}<div class="wcd">${parts.map(([n, l]) => `<div><b style="color:${acc}">${String(n).padStart(2, '0')}</b><span>${l}</span></div>`).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
+  else if (w.type === 'weather') every(async () => {
+    try { const j = await wGet(`/signage/api/weather?lat=${w.lat}&lon=${w.lon}`), c = j.current || {}, d = j.daily || {}, [ic, tx] = WMO(c.weather_code);
+      const days = (d.time || []).slice(1, 4).map((t, i) => { const [di] = WMO(d.weather_code[i + 1]); return `<div><span>${new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short' })}</span><b>${di}</b><span>${Math.round(d.temperature_2m_max[i + 1])}° / ${Math.round(d.temperature_2m_min[i + 1])}°</span></div>`; }).join('');
+      box.innerHTML = `<div class="wt">${wEsc(w.title || w.place)}</div><div class="wnow"><span class="wic">${ic}</span><div><b>${Math.round(c.temperature_2m)}°C</b><span>${tx} · ${Math.round(d.temperature_2m_max?.[0])}° / ${Math.round(d.temperature_2m_min?.[0])}°</span><span class="wsm">Humidity ${Math.round(c.relative_humidity_2m)}% · Wind ${Math.round(c.wind_speed_10m)} km/h</span></div></div><div class="wdays">${days}</div>`;
+    } catch (e) { box.innerHTML = err('Weather is not available right now'); } }, 15 * 60000);
+  else if (w.type === 'rss') {
+    let items = [], i = 0;
+    const show = () => { if (!items.length) return; const n = Math.max(1, Math.min(5, items.length)); const page = items.slice(i, i + n); i = i + n >= items.length ? 0 : i + n;
+      box.innerHTML = `${title}<div class="wnews">${page.map(x => `<div><span style="background:${acc}"></span>${wEsc(x.title)}</div>`).join('')}</div>`; };
+    every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)); items = j.items || []; if (!items.length) box.innerHTML = err('The news feed is empty'); else show(); } catch (e) { box.innerHTML = err('The news feed is not available right now'); } }, 10 * 60000);
+    tm.push(setInterval(show, 12000));
+  } else if (w.type === 'sheet') {
+    let rows = [], pg = 0;
+    const show = () => { if (rows.length < 1) return; const head = rows[0], body = rows.slice(1), per = Math.max(3, Math.floor((el.clientHeight * (title ? .78 : .88)) / (parseFloat(box.style.fontSize) * 8.2)) - 1), pages = Math.max(1, Math.ceil(body.length / per)); pg %= pages;
+      const part = body.slice(pg * per, pg * per + per); pg++;
+      box.innerHTML = `${title}<table class="wtab"><thead><tr>${head.map(h => `<th style="background:${acc}">${wEsc(h)}</th>`).join('')}</tr></thead><tbody>${part.map(r => `<tr>${head.map((_, k) => `<td>${wEsc(r[k] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>${pages > 1 ? `<div class="wpg">${pg} / ${pages}</div>` : ''}`; };
+    every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)); rows = j.rows || []; pg = 0; if (!rows.length) box.innerHTML = err('The table is empty'); else show(); } catch (e) { box.innerHTML = err('The table could not be read: share the sheet with "Anyone with the link"'); } }, 2 * 60000);
+    tm.push(setInterval(show, 8000));
+  } else if (w.type === 'youtube') {
+    const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(w.url || ''); box.style.background = '#000';
+    box.innerHTML = m ? `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=1&loop=1&playlist=${m[1]}&controls=0&modestbranding=1&rel=0&playsinline=1" allow="autoplay; encrypted-media" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>` : err('Not a YouTube link');
+  } else if (w.type === 'qr') {
+    let svg = ''; try { const q = qrcode(0, 'M'); q.addData(w.url); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
+    box.innerHTML = `${title}<div class="wqr"><div class="wqrb">${svg}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}</div>`;
+  } else if (w.type === 'counter') {
+    let last = null;
+    every(() => { const v = (B && B.counters && B.counters[w.name]) || '–'; if (v === last) return; const fresh = last !== null; last = v;
+      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Now serving')}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(v)}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
+  }
+  return () => { tm.forEach(clearInterval); if (ro) ro.disconnect(); };
+}
 let rpT = null;
 function show(content) {
   // 12 Dec 2026: tell the console soon after a change, so the screen card doesn't say Waiting for up to 30 s.
@@ -225,7 +298,7 @@ function playlistZone(el, z, content) {
           video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true;
           fitInto(layer, video, it.fit, el);
         } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, it.fit, el); }
-      } else if (it.kind === 'web') { const f = document.createElement('iframe'); f.src = it.url; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); layer.appendChild(f); }
+      } else if (it.kind === 'web') { const f = document.createElement('iframe'); f.src = it.url; webOpts(layer, f, it, el); f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); layer.appendChild(f); }
       else if (it.kind === 'text') {
         const d = document.createElement('div'); d.className = 'slide-text'; d.style.background = it.bg; d.style.color = it.fg;
         if (it.title) { const h = document.createElement('h1'); h.textContent = it.title; d.appendChild(h); }
@@ -234,12 +307,13 @@ function playlistZone(el, z, content) {
         layer.appendChild(d);
       }
       // 12 Dec 2026: a slide made in the designer, drawn the same way as in the console.
-      else if (it.kind === 'design' && it.design && window.HSDesign) HSDesign.render(layer, it.design, { media: id => B.media[id] ? mediaUrl(id) : null, brand: B.brand });
+      else if (it.kind === 'design' && it.design && window.HSDesign) { const r0 = HSDesign.render(layer, it.design, { media: id => B.media[id] ? mediaUrl(id) : null, brand: B.brand }); layer._stop = () => r0.stop(); }
+      else if (it.kind === 'widget' && it.widget) layer._stop = renderWidget(layer, it.widget, el);
     } catch (e) { timer = setTimeout(next, 1000); return; }
     el.appendChild(layer);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       layer.classList.add('on');
-      if (cur) { const old = cur; old.classList.remove('on'); if (old.classList.contains('slide')) old.classList.add('off'); setTimeout(() => { old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
+      if (cur) { const old = cur; old.classList.remove('on'); if (old.classList.contains('slide')) old.classList.add('off'); setTimeout(() => { if (old._stop) old._stop(); old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
       cur = layer;
     }));
     endRec();
@@ -270,7 +344,7 @@ function playlistZone(el, z, content) {
   }
   next();
   return {
-    stop() { stopped = true; clearTimeout(timer); endRec(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; delete showingIds[z.id]; },
+    stop() { stopped = true; clearTimeout(timer); endRec(); if (cur && cur._stop) cur._stop(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; delete showingIds[z.id]; },
     draw(g, r) {
       const m = cur && cur.querySelector('img,video,canvas'); const t = cur && cur.querySelector('.slide-text');
       if (m) { try { g.drawImage(m, r.x, r.y, r.w, r.h); } catch (e) { } }

@@ -607,6 +607,8 @@ public class Settings
     /// <summary>12 Dec 2026, Sign Pro: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
     public string DsDefault { get; set; } = "";
     public DsBrand DsBrand { get; set; } = new();
+    /// <summary>12 Dec 2026: "now serving" counters shown by counter widgets.</summary>
+    public Dictionary<string, string> DsCounters { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -978,6 +980,32 @@ public class DsItem
     public string Until { get; set; } = "";
     /// <summary>12 Dec 2026: a slide made in the designer (kind "design").</summary>
     public DsDesign? Design { get; set; }
+    /// <summary>12 Dec 2026: a widget (kind "widget"): weather, clock, countdown, news, table, YouTube, QR, counter.</summary>
+    public DsWidget? Widget { get; set; }
+    /// <summary>Web pages: reload every so many minutes (0 = never), zoom in percent, scrolled down so many pixels.</summary>
+    public int Refresh { get; set; }
+    public int Zoom { get; set; } = 100;
+    public int Scroll { get; set; }
+}
+public class DsWidget
+{
+    /// <summary>clock, countdown, weather, rss, sheet, youtube, qr, counter.</summary>
+    public string Type { get; set; } = "clock";
+    public string Title { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Place { get; set; } = "";
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+    /// <summary>Countdown target, local time yyyy-MM-ddTHH:mm.</summary>
+    public string To { get; set; } = "";
+    public string DoneText { get; set; } = "";
+    /// <summary>Counter name (now serving).</summary>
+    public string Name { get; set; } = "";
+    public string Caption { get; set; } = "";
+    public string Bg { get; set; } = "#0f2a5c";
+    public string Fg { get; set; } = "#ffffff";
+    public string Accent { get; set; } = "#f2a20c";
+    public bool H24 { get; set; }
 }
 
 /// <summary>12 Dec 2026: a slide from the Sign Pro designer. Positions in percent of the slide; sizes of text and corners

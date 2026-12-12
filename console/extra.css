@@ -410,3 +410,9 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .dgbkcols{display:flex;gap:12px;flex-wrap:wrap}.dgbkcols label{display:grid;justify-items:center;gap:2px}.dgbkcols input{width:46px;height:34px;border:0;padding:0;background:none}
 .dgpkb{border:0;background:transparent;cursor:pointer;color:inherit;text-align:left}
 .dgdtop input[type=text],.dgdtop select{width:auto}
+/* 12 Dec 2026: widgets */
+.dgwgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.dgwc{display:flex;gap:12px;align-items:center;text-align:left;padding:12px;border:1px solid var(--line,#e3e6ec);border-radius:10px;background:transparent;cursor:pointer;color:inherit}
+.dgwc>b{font-size:26px;width:40px;text-align:center}.dgwc>span{display:grid;gap:2px}.dgwc:hover{border-color:#3b6fd8;box-shadow:0 0 0 2px #3b6fd833}
+.dgwq{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+.dgctrs{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.dgctr{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line,#e3e6ec);border-radius:10px;min-width:170px}.dgctr>b{font-size:28px}

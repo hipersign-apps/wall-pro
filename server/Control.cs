@@ -59,6 +59,7 @@ public class Commands
         "  AUDIO VOLUME <0-100>             master volume\n" +
         "  AUDIO MUTE | AUDIO UNMUTE        master mute\n" +
         "  LED?                             LED processors with their state\n" +
+        "  COUNTER <name> NEXT|PREV|RESET | COUNTER <name> SET <value>   Sign Pro \"now serving\" numbers;  COUNTER?  lists them\n" +
         "  LED <name> BRIGHTNESS <0-100> | NORMAL | FREEZE | BLACK | PRESET <n> | INPUT [<layer>] <n>   control a NovaStar LED processor\n" +
         "  AUDIO SOURCE <source id> | NONE  play the sound of that source's windows only\n" +
         "Short forms: status, layouts, recall <name>, sources, add <id> [n], clear, restart.";
@@ -88,6 +89,18 @@ public class Commands
         switch (w0)
         {
             case "HELP": return Help;
+            case "COUNTER":
+            {
+                var dsv = _sp.GetRequiredService<DigitalSignage>();
+                if (t[0].EndsWith('?') || args.Count == 0) return _store.Settings.DsCounters.Count == 0 ? "OK no counters" : string.Join("\n", _store.Settings.DsCounters.Select(kv => $"COUNTER \"{kv.Key}\" {kv.Value}"));
+                if (who.Level < 1) return "ERR NotAllowed";
+                if (args.Count < 2) return "ERR Usage: COUNTER <name> NEXT|PREV|RESET|SET <value>";
+                var verb = args[1].ToUpperInvariant();
+                var (val, err) = verb == "SET" ? (args.Count > 2 ? dsv.Counter(args[0], string.Join(' ', args.Skip(2)), null) : (null, "Usage: COUNTER <name> SET <value>")) : dsv.Counter(args[0], null, verb.ToLowerInvariant());
+                if (err != null) return "ERR " + err;
+                _store.Log(who, "Signage", $"Counter {args[0]}: {val}");
+                return $"OK COUNTER {args[0]} {val}";
+            }
             case "LED":
             {
                 // 12 Dec 2026: NovaStar LED processors.

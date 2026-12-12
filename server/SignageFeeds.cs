@@ -1,0 +1,107 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+
+namespace WallPro;
+
+/// <summary>
+/// 12 Dec 2026 (Sign Pro phase 2b): what widgets need from the internet, fetched by the controller (screens never reach
+/// out themselves, and keep the last answer when the internet is down): weather (Open-Meteo, no key), news feeds (RSS or
+/// Atom) and tables (CSV, including a Google Sheet shared by link). Only addresses that are in a widget can be fetched,
+/// so this is not an open proxy.
+/// </summary>
+public class SignageFeeds
+{
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    static SignageFeeds() { Http.DefaultRequestHeaders.UserAgent.ParseAdd("HipersignSignPro/1.0"); }
+    readonly Store _store;
+    readonly ConcurrentDictionary<string, (DateTime at, object data)> _cache = new();
+    public SignageFeeds(Store store) { _store = store; }
+    static string Meteo => Environment.GetEnvironmentVariable("WALLPRO_OPENMETEO") ?? "https://api.open-meteo.com";
+    static string Geo => Environment.GetEnvironmentVariable("WALLPRO_GEOCODE") ?? "https://geocoding-api.open-meteo.com";
+
+    IEnumerable<DsWidget> Widgets() => _store.DsPlaylists.SelectMany(p => p.Items).Where(i => i.Kind == "widget" && i.Widget != null).Select(i => i.Widget!);
+
+    /// <summary>A Google Sheet link as people copy it (…/edit#gid=0) becomes its CSV export address.</summary>
+    public static string SheetUrl(string url)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(url, @"^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]+)(?:/[^#?]*)?(?:[?#].*?gid=(\d+))?");
+        if (!m.Success || url.Contains("/export?") || url.Contains("output=csv")) return url;
+        return $"https://docs.google.com/spreadsheets/d/{m.Groups[1].Value}/export?format=csv" + (m.Groups[2].Success ? "&gid=" + m.Groups[2].Value : "");
+    }
+
+    async Task<object> Cached(string key, TimeSpan life, Func<Task<object>> get)
+    {
+        if (_cache.TryGetValue(key, out var c) && DateTime.UtcNow - c.at < life) return c.data;
+        try { var d = await get(); _cache[key] = (DateTime.UtcNow, d); return d; }
+        catch (Exception e)
+        {
+            // Keep showing the last answer when the internet is down; say how old it is.
+            if (_cache.TryGetValue(key, out c)) return new { stale = true, since = c.at.ToString("o"), error = e.Message, data = c.data };
+            throw;
+        }
+    }
+
+    public async Task<object> Weather(double lat, double lon)
+    {
+        lat = Math.Round(lat, 2); lon = Math.Round(lon, 2);
+        if (!Widgets().Any(w => w.Type == "weather" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No weather widget for that place.");
+        return await Cached($"w|{lat}|{lon}", TimeSpan.FromMinutes(15), async () =>
+        {
+            var u = $"{Meteo}/v1/forecast?latitude={lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
+                "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4";
+            var j = JsonNode.Parse(await Http.GetStringAsync(u))!;
+            return new { current = j["current"], daily = j["daily"] };
+        });
+    }
+
+    public async Task<object> Geocode(string q)
+    {
+        var u = $"{Geo}/v1/search?name={Uri.EscapeDataString(q)}&count=6&language=en&format=json";
+        var j = JsonNode.Parse(await Http.GetStringAsync(u))!;
+        return (j["results"] as JsonArray ?? new()).Select(r => new { name = (string?)r!["name"], region = (string?)r["admin1"], country = (string?)r["country"], lat = (double?)r["latitude"], lon = (double?)r["longitude"] }).ToList();
+    }
+
+    public async Task<object> Feed(string url)
+    {
+        if (!Widgets().Any(w => (w.Type is "rss" or "sheet") && w.Url == url)) throw new UnauthorizedAccessException("No widget uses that address.");
+        var sheet = Widgets().Any(w => w.Type == "sheet" && w.Url == url);
+        return await Cached("f|" + url, TimeSpan.FromMinutes(sheet ? 2 : 10), async () =>
+        {
+            using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            r.EnsureSuccessStatusCode();
+            if (r.Content.Headers.ContentLength > 3_000_000) throw new Exception("The file is too big for a screen.");
+            var text = await r.Content.ReadAsStringAsync(); if (text.Length > 3_000_000) text = text[..3_000_000];
+            return sheet ? new { rows = Csv(text).Take(200).Select(x => x.Take(12).ToList()).ToList() } : Rss(text);
+        });
+    }
+
+    static object Rss(string xml)
+    {
+        using var rd = System.Xml.XmlReader.Create(new StringReader(xml), new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null, MaxCharactersInDocument = 5_000_000 });
+        var x = XDocument.Load(rd);
+        XNamespace atom = "http://www.w3.org/2005/Atom";
+        var title = x.Root?.Element("channel")?.Element("title")?.Value ?? x.Root?.Element(atom + "title")?.Value ?? "";
+        var items = x.Descendants("item").Select(i => new { title = i.Element("title")?.Value?.Trim() ?? "", date = i.Element("pubDate")?.Value ?? "" })
+            .Concat(x.Descendants(atom + "entry").Select(e => new { title = e.Element(atom + "title")?.Value?.Trim() ?? "", date = e.Element(atom + "updated")?.Value ?? "" }))
+            .Where(i => i.title.Length > 0).Take(30).ToList();
+        return new { title, items };
+    }
+
+    /// <summary>CSV with quotes ("a, b"), doubled quotes and line breaks inside quotes.</summary>
+    public static List<List<string>> Csv(string s)
+    {
+        var rows = new List<List<string>>(); var row = new List<string>(); var f = new System.Text.StringBuilder(); bool q = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (q) { if (c == '"') { if (i + 1 < s.Length && s[i + 1] == '"') { f.Append('"'); i++; } else q = false; } else f.Append(c); continue; }
+            if (c == '"') q = true;
+            else if (c == ',') { row.Add(f.ToString()); f.Clear(); }
+            else if (c == '\n' || c == '\r') { if (c == '\r' && i + 1 < s.Length && s[i + 1] == '\n') i++; row.Add(f.ToString()); f.Clear(); if (row.Any(x => x.Length > 0)) rows.Add(row); row = new(); }
+            else f.Append(c);
+        }
+        row.Add(f.ToString()); if (row.Any(x => x.Length > 0)) rows.Add(row);
+        return rows;
+    }
+}
