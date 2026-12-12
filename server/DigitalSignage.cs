@@ -1,0 +1,287 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace WallPro;
+
+/// <summary>
+/// 12 Dec 2026: Hipersign Digital Signage, phase 1. Players (Android, Windows, any browser) pair with a 6-digit code and
+/// get their own key. Each player downloads a bundle — its schedule, the layouts and playlists in it and the media they
+/// use — keeps the media in its own storage and works out what to play from its schedule by itself, so it keeps playing
+/// when the network or this server is down. It reports every 30 s: what it is showing, its screen, proof of play, and a
+/// screenshot when asked. Alerts override everything on the screens they are sent to.
+/// </summary>
+public class DigitalSignage
+{
+    readonly Store _store; readonly Licence _lic;
+    public DigitalSignage(Store store, Licence lic) { _store = store; _lic = lic; Directory.CreateDirectory(Dir); Directory.CreateDirectory(ShotDir); }
+    public string Dir => Path.Combine(_store.DataDir, "signage");
+    string ShotDir => Path.Combine(Dir, "shots");
+
+    // ---------- pairing (as touch panels: the screen shows a code, an editor types it in the console) ----------
+    record Pair(string Code, DateTime Created, string Ip) { public string? Key; public string? PlayerId; public string? Name; }
+    readonly ConcurrentDictionary<string, Pair> _pairs = new();
+    void Prune() { foreach (var kv in _pairs) if (DateTime.UtcNow - kv.Value.Created > TimeSpan.FromMinutes(30)) _pairs.TryRemove(kv.Key, out _); }
+    public static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+
+    public (string id, string code)? PairStart(string ip)
+    {
+        Prune();
+        if (_pairs.Count >= 100 || _pairs.Values.Count(p => p.Ip == ip) >= 5) return null;
+        string code;
+        do code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6"); while (_pairs.Values.Any(p => p.Code == code));
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        _pairs[id] = new Pair(code, DateTime.UtcNow, ip);
+        return (id, code);
+    }
+    public object? PairPoll(string id)
+    {
+        Prune();
+        if (!_pairs.TryGetValue(id, out var p)) return null;
+        if (p.Key == null) return new { state = "waiting", code = p.Code };
+        _pairs.TryRemove(id, out _);
+        return new { state = "paired", key = p.Key, id = p.PlayerId, name = p.Name };
+    }
+    public DsPlayer? PairApprove(string code, string name, List<string> groups, string orientation, Actor who)
+    {
+        Prune();
+        code = new string((code ?? "").Where(char.IsDigit).ToArray());
+        var kv = _pairs.FirstOrDefault(x => x.Value.Code == code && x.Value.Key == null);
+        if (kv.Value == null) return null;
+        var key = Store.NewKey() + Store.NewKey();
+        var pl = new DsPlayer { Id = Store.NewId("dp"), Name = name.Length > 0 ? name : $"Screen {_store.DsPlayers.Count + 1}", KeyHash = Hash(key), Ip = kv.Value.Ip, Groups = groups, Orientation = Orient(orientation) };
+        _store.SaveDs(pl);
+        kv.Value.Key = key; kv.Value.PlayerId = pl.Id; kv.Value.Name = pl.Name;
+        _store.Log(who, "Signage", $"Paired screen {pl.Name} ({kv.Value.Ip})");
+        return pl;
+    }
+    public static string Orient(string? o) => o is "portrait" or "portrait-left" ? o : "landscape";
+
+    public DsPlayer? ByKey(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length < 20) return null;
+        var h = Hash(key);
+        return _store.DsPlayers.FirstOrDefault(p => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p.KeyHash), Encoding.ASCII.GetBytes(h)));
+    }
+
+    // ---------- live state (memory) ----------
+    public class Live { public DateTime Seen; public string Showing = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb; }
+    readonly ConcurrentDictionary<string, Live> _live = new();
+    readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _cmds = new();
+    public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
+    public void Command(string id, string cmd) => _cmds.GetOrAdd(id, _ => new()).Enqueue(cmd);
+    public string? ShotPath(string id) { var p = Path.Combine(ShotDir, Path.GetFileName(id) + ".jpg"); return File.Exists(p) ? p : null; }
+
+    /// <summary>A player's report: status, proof of play and maybe a screenshot. Answers with the commands waiting for it.</summary>
+    public object Report(DsPlayer p, JsonObject b, string ip)
+    {
+        var now = DateTime.UtcNow;
+        var l = _live.GetOrAdd(p.Id, _ => new Live());
+        var wasOnline = l.Online;
+        l.Seen = now; l.Showing = Str(b, "showing", 200); l.Content = Str(b, "content", 80); l.Error = Str(b, "error", 300);
+        l.Cached = (int?)b["cached"] ?? 0; l.Needed = (int?)b["needed"] ?? 0; l.CacheMb = (long?)b["cacheMb"] ?? 0;
+        var changed = p.Ip != ip || p.Platform != Str(b, "platform", 80) || p.Version != Str(b, "version", 40) || p.Width != ((int?)b["w"] ?? 0) || p.Height != ((int?)b["h"] ?? 0);
+        p.Ip = ip; p.Platform = Str(b, "platform", 80); p.Version = Str(b, "version", 40); p.Width = (int?)b["w"] ?? 0; p.Height = (int?)b["h"] ?? 0;
+        if (changed || p.LastSeen == null || now - p.LastSeen > TimeSpan.FromMinutes(5)) { p.LastSeen = now; _store.SaveDsQuiet(p); }
+        else p.LastSeen = now;
+        // Proof of play: what played, where and how long.
+        if (b["plays"] is JsonArray plays && plays.Count > 0)
+        {
+            var sb = new StringBuilder();
+            foreach (var x in plays.Take(500).OfType<JsonObject>())
+                sb.AppendLine(JsonSerializer.Serialize(new { t = Str(x, "t", 40), p = p.Id, i = Str(x, "item", 40), n = Str(x, "name", 120), k = Str(x, "kind", 20), s = Math.Clamp((int?)x["secs"] ?? 0, 0, 86400), z = Str(x, "zone", 40), c = Str(x, "content", 80) }));
+            lock (_playLock) File.AppendAllText(Path.Combine(Dir, $"plays-{now:yyyy-MM-dd}.jsonl"), sb.ToString());
+        }
+        Uptime(p.Id, now);
+        if (Str(b, "shot", 4_000_000) is { Length: > 100 } shot && shot.Contains(','))
+        {
+            try { File.WriteAllBytes(Path.Combine(ShotDir, p.Id + ".jpg"), Convert.FromBase64String(shot[(shot.IndexOf(',') + 1)..])); l.ShotAt = now; } catch { }
+        }
+        if (!wasOnline) { _store.Touch("signage"); }
+        var cmds = new List<string>();
+        if (_cmds.TryGetValue(p.Id, out var q)) while (q.TryDequeue(out var c)) cmds.Add(c);
+        return new { cmds, v = Version(p) };
+    }
+    readonly object _playLock = new();
+    static string Str(JsonObject b, string k, int max) { var s = b[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : ""; return s.Length > max ? s[..max] : s; }
+
+    // Minutes online per player and day (one per minute at most), for the uptime report.
+    readonly ConcurrentDictionary<string, DateTime> _lastMinute = new();
+    void Uptime(string id, DateTime now)
+    {
+        var minute = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Utc);
+        if (_lastMinute.TryGetValue(id, out var m) && m == minute) return;
+        _lastMinute[id] = minute;
+        lock (_playLock) File.AppendAllText(Path.Combine(Dir, $"uptime-{now.ToLocalTime():yyyy-MM-dd}.txt"), id + "\n");
+    }
+
+    // ---------- the bundle a player plays from ----------
+    /// <summary>A hash of everything that makes up a player's bundle, so it fetches the bundle again only when it changed.</summary>
+    public string Version(DsPlayer p) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(BundleCore(p, "", false), Json.Opts))))[..16];
+
+    public object Bundle(DsPlayer p, string key) => BundleCore(p, key, true);
+
+    object BundleCore(DsPlayer p, string key, bool withVersion)
+    {
+        var events = _store.DsEvents.Where(e => e.On && Targets(e.Players, e.Groups, p)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
+        var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
+        var contents = events.Select(e => e.Content).Append(def).Where(c => c.Length > 0).Distinct().ToList();
+        var layouts = new Dictionary<string, object>(); var playlists = new Dictionary<string, object>(); var media = new Dictionary<string, object>();
+        foreach (var c in contents) AddContent(c, layouts, playlists, media, key);
+        var (mark, locked) = Mark(p);
+        var bundle = new Dictionary<string, object?>
+        {
+            ["player"] = new { p.Id, p.Name, p.Orientation },
+            ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority }),
+            ["def"] = def,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media,
+            ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
+            ["mark"] = mark, ["locked"] = locked,
+        };
+        if (withVersion)
+        {
+            bundle["v"] = Version(p);
+            bundle["now"] = DateTime.UtcNow.ToString("o");
+            bundle["tz"] = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes;
+        }
+        return bundle;
+    }
+
+    public static bool Targets(List<string> players, List<string> groups, DsPlayer p) =>
+        (players.Count == 0 && groups.Count == 0) || players.Contains(p.Id) || groups.Any(g => p.Groups.Contains(g, StringComparer.OrdinalIgnoreCase));
+
+    public IEnumerable<DsAlert> Alerts(DsPlayer p) => _store.DsAlerts.Where(a => (a.Until == null || a.Until > DateTime.UtcNow) && Targets(a.Players, a.Groups, p));
+
+    void AddContent(string c, Dictionary<string, object> layouts, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)
+    {
+        if (c.StartsWith("layout:") && _store.DsLayouts.FirstOrDefault(l => l.Id == c[7..]) is DsLayout l)
+        {
+            layouts[l.Id] = new { l.Id, l.Name, l.Shape, l.Bg, zones = l.Zones };
+            foreach (var z in l.Zones.Where(z => z.Kind == "playlist" && z.Playlist.Length > 0)) AddPlaylist(z.Playlist, playlists, media, key);
+        }
+        else if (c.StartsWith("playlist:")) AddPlaylist(c[9..], playlists, media, key);
+    }
+
+    void AddPlaylist(string id, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)
+    {
+        if (playlists.ContainsKey(id) || _store.DsPlaylists.FirstOrDefault(x => x.Id == id) is not DsPlaylist pl) return;
+        var items = Flatten(pl, 0).ToList();
+        playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
+        foreach (var i in items.Where(i => i.Kind == "media"))
+            if (_store.Sources.FirstOrDefault(s => s.Id == i.Src) is Source s && MediaFile(s) is string f)
+            {
+                var fi = new FileInfo(f);
+                media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
+            }
+    }
+
+    /// <summary>A playlist's items with nested playlists opened up (3 levels at most, no loops).</summary>
+    IEnumerable<DsItem> Flatten(DsPlaylist pl, int depth)
+    {
+        foreach (var i in pl.Items)
+        {
+            if (i.Kind == "playlist")
+            {
+                if (depth < 3 && i.Src != pl.Id && _store.DsPlaylists.FirstOrDefault(x => x.Id == i.Src) is DsPlaylist sub)
+                    foreach (var j in Flatten(sub, depth + 1)) yield return j;
+            }
+            else if (i.Kind != "media" || _store.Sources.Any(s => s.Id == i.Src)) yield return i;
+        }
+    }
+
+    public string? MediaFile(Source s)
+    {
+        if (s.Type is not (SourceTypes.Image or SourceTypes.Media)) return null;
+        var path = Path.Combine(_store.MediaDir, Path.GetFileName(s.Addr));
+        return File.Exists(path) ? path : null;
+    }
+
+    // ---------- licence ----------
+    /// <summary>The mark a player shows over its content, and whether the product is locked (licence ended).</summary>
+    public (string? mark, bool locked) Mark(DsPlayer p)
+    {
+        var st = _lic.ProductState("signage");
+        if (Licence.On(st))
+        {
+            if (st.State == "licensed" && st.Qty > 0)
+            {
+                var rank = _store.DsPlayers.OrderBy(x => x.Paired).ThenBy(x => x.Id).ToList().FindIndex(x => x.Id == p.Id);
+                if (rank >= st.Qty) return ($"Not licensed: this licence covers {st.Qty} screen{(st.Qty == 1 ? "" : "s")}", false);
+            }
+            return (null, false);
+        }
+        return (st.State == "expired" ? "Licence expired" : "Unlicensed copy", true);
+    }
+    public int Allowed() { var st = _lic.ProductState("signage"); return st.State == "licensed" && st.Qty > 0 ? st.Qty : st.State is "licensed" or "trial" ? int.MaxValue : 0; }
+
+    // ---------- reports ----------
+    public object PlayReport(DateTime fromLocal, DateTime toLocal)
+    {
+        var items = new Dictionary<string, (string name, string kind, int plays, long secs)>();
+        var perPlayer = new Dictionary<string, (int plays, long secs)>();
+        var perDay = new SortedDictionary<string, int>();
+        for (var d = fromLocal.Date; d <= toLocal.Date; d = d.AddDays(1))
+        {
+            // Files are named by UTC day; a local day can touch two of them.
+            foreach (var day in new[] { d.AddDays(-1), d, d.AddDays(1) }.Distinct())
+            {
+                var f = Path.Combine(Dir, $"plays-{day:yyyy-MM-dd}.jsonl"); if (!File.Exists(f)) continue;
+                foreach (var line in SafeLines(f))
+                {
+                    JsonObject? o; try { o = JsonNode.Parse(line) as JsonObject; } catch { continue; }
+                    if (o == null || !DateTime.TryParse((string?)o["t"], null, System.Globalization.DateTimeStyles.RoundtripKind, out var t)) continue;
+                    var lt = t.ToLocalTime(); if (lt.Date != d) continue;
+                    var key = ((string?)o["i"] ?? "") + "|" + ((string?)o["k"] ?? "");
+                    var secs = (int?)o["s"] ?? 0;
+                    var cur = items.TryGetValue(key, out var x) ? x : ((string?)o["n"] ?? "", (string?)o["k"] ?? "", 0, 0L);
+                    items[key] = (cur.Item1, cur.Item2, cur.Item3 + 1, cur.Item4 + secs);
+                    var pid = (string?)o["p"] ?? "";
+                    var pp = perPlayer.TryGetValue(pid, out var y) ? y : (0, 0L);
+                    perPlayer[pid] = (pp.Item1 + 1, pp.Item2 + secs);
+                    perDay[lt.ToString("yyyy-MM-dd")] = perDay.GetValueOrDefault(lt.ToString("yyyy-MM-dd")) + 1;
+                }
+            }
+        }
+        var uptime = new Dictionary<string, int>();
+        for (var d = fromLocal.Date; d <= toLocal.Date; d = d.AddDays(1))
+        {
+            var f = Path.Combine(Dir, $"uptime-{d:yyyy-MM-dd}.txt"); if (!File.Exists(f)) continue;
+            foreach (var id in SafeLines(f)) uptime[id] = uptime.GetValueOrDefault(id) + 1;
+        }
+        var days = (toLocal.Date - fromLocal.Date).Days + 1;
+        return new
+        {
+            from = fromLocal.ToString("yyyy-MM-dd"), to = toLocal.ToString("yyyy-MM-dd"),
+            items = items.Select(kv => new { item = kv.Key.Split('|')[0], name = kv.Value.name, kind = kv.Value.kind, plays = kv.Value.plays, secs = kv.Value.secs }).OrderByDescending(x => x.plays).Take(500),
+            players = _store.DsPlayers.Select(p => new { p.Id, p.Name, plays = perPlayer.GetValueOrDefault(p.Id).Item1, secs = perPlayer.GetValueOrDefault(p.Id).Item2, onlineMin = uptime.GetValueOrDefault(p.Id), uptimePct = Math.Round(100.0 * uptime.GetValueOrDefault(p.Id) / (days * 1440), 1) }),
+            perDay = perDay.Select(kv => new { day = kv.Key, plays = kv.Value }),
+        };
+    }
+    static IEnumerable<string> SafeLines(string f) { try { return File.ReadAllLines(f); } catch { return Array.Empty<string>(); } }
+
+    /// <summary>Proof of play older than a year is deleted.</summary>
+    public void Clean()
+    {
+        foreach (var f in Directory.EnumerateFiles(Dir, "*-????-??-??.*"))
+            if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-400)) try { File.Delete(f); } catch { }
+    }
+
+    // ---------- ready-made layouts ----------
+    public record Template(string Id, string Name, string Shape, DsZone[] Zones);
+    static DsZone Z(string id, string name, double x, double y, double w, double h, string kind = "playlist") => new() { Id = id, Name = name, X = x, Y = y, W = w, H = h, Kind = kind };
+    public static readonly Template[] Templates =
+    {
+        new("full", "Full screen", "landscape", new[] { Z("main", "Main", 0, 0, 100, 100) }),
+        new("main-ticker", "Main with a ticker", "landscape", new[] { Z("main", "Main", 0, 0, 100, 90), Z("ticker", "Ticker", 0, 90, 100, 10, "ticker") }),
+        new("split", "Two halves", "landscape", new[] { Z("left", "Left", 0, 0, 50, 100), Z("right", "Right", 50, 0, 50, 100) }),
+        new("main-side", "Main and side", "landscape", new[] { Z("main", "Main", 0, 0, 70, 100), Z("side", "Side", 70, 0, 30, 100) }),
+        new("lbar", "L-bar", "landscape", new[] { Z("main", "Main", 0, 0, 75, 85), Z("side", "Side", 75, 0, 25, 85), Z("clock", "Clock", 75, 85, 25, 15, "clock"), Z("ticker", "Ticker", 0, 85, 75, 15, "ticker") }),
+        new("grid4", "Four quarters", "landscape", new[] { Z("q1", "Top left", 0, 0, 50, 50), Z("q2", "Top right", 50, 0, 50, 50), Z("q3", "Bottom left", 0, 50, 50, 50), Z("q4", "Bottom right", 50, 50, 50, 50) }),
+        new("menu3", "Menu board, three columns", "landscape", new[] { Z("header", "Header", 0, 0, 100, 14, "text"), Z("c1", "Column 1", 0, 14, 33.34, 86), Z("c2", "Column 2", 33.34, 14, 33.33, 86), Z("c3", "Column 3", 66.67, 14, 33.33, 86) }),
+        new("p-full", "Portrait, full screen", "portrait", new[] { Z("main", "Main", 0, 0, 100, 100) }),
+        new("p-three", "Portrait, three parts", "portrait", new[] { Z("top", "Top", 0, 0, 100, 30), Z("middle", "Middle", 0, 30, 100, 55), Z("bottom", "Bottom", 0, 85, 100, 15) }),
+        new("p-ticker", "Portrait with a ticker", "portrait", new[] { Z("main", "Main", 0, 0, 100, 92), Z("ticker", "Ticker", 0, 92, 100, 8, "ticker") }),
+    };
+}

@@ -604,6 +604,8 @@ public class Settings
     public bool AiSpeechOn { get; set; } = true;
     public Dictionary<string, DateTime> AiFeatureUntil { get; set; } = new();
     public bool AiGuardOn { get; set; } = true;
+    /// <summary>12 Dec 2026, Digital Signage: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
+    public string DsDefault { get; set; } = "";
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -925,4 +927,131 @@ public class AiBenchResult
     public double? SpeechSec { get; set; }
     public double? VisionSec { get; set; }
     public string Notes { get; set; } = "";
+}
+
+// ---------- 12 Dec 2026: Hipersign Digital Signage ----------
+
+/// <summary>A signage screen: a player (Android, Windows or a browser) paired with a code. Its key is shown once at pairing.</summary>
+public class DsPlayer
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string KeyHash { get; set; } = "";
+    /// <summary>Groups it belongs to ("Kochi branch", "Menu boards"); schedules and alerts can target a group.</summary>
+    public List<string> Groups { get; set; } = new();
+    /// <summary>landscape, portrait (90° clockwise) or portrait-left (90° anticlockwise): the player turns what it shows.</summary>
+    public string Orientation { get; set; } = "landscape";
+    /// <summary>What plays when no schedule entry is on: "layout:ID", "playlist:ID" or "" (the default for all players).</summary>
+    public string Default { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public DateTime Paired { get; set; } = DateTime.UtcNow;
+    public DateTime? LastSeen { get; set; }
+    public string Ip { get; set; } = "";
+    public string Platform { get; set; } = "";
+    public string Version { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+}
+
+/// <summary>One item of a playlist.</summary>
+public class DsItem
+{
+    public string Id { get; set; } = "";
+    /// <summary>media (an image or video from the media library), web (a web page), text (a text slide), playlist (another playlist).</summary>
+    public string Kind { get; set; } = "media";
+    public string Src { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Bg { get; set; } = "#0f2a5c";
+    public string Fg { get; set; } = "#ffffff";
+    /// <summary>Seconds on screen; 0 for a video = to its end.</summary>
+    public int Secs { get; set; } = 10;
+    /// <summary>fade, slide or none.</summary>
+    public string Transition { get; set; } = "fade";
+    /// <summary>cover (fill, crop), contain (whole picture, bars) or stretch.</summary>
+    public string Fit { get; set; } = "cover";
+    public bool Mute { get; set; } = true;
+    /// <summary>Plays only between these dates (yyyy-MM-dd, either may be empty).</summary>
+    public string From { get; set; } = "";
+    public string Until { get; set; } = "";
+}
+
+public class DsPlaylist
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<DsItem> Items { get; set; } = new();
+    public bool Shuffle { get; set; }
+    public DateTime Updated { get; set; } = DateTime.UtcNow;
+    public string By { get; set; } = "";
+}
+
+/// <summary>A part of a layout, in percent of the screen.</summary>
+public class DsZone
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; } = 100;
+    public double H { get; set; } = 100;
+    /// <summary>playlist, ticker (scrolling text), clock or text.</summary>
+    public string Kind { get; set; } = "playlist";
+    public string Playlist { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Bg { get; set; } = "#000000";
+    public string Fg { get; set; } = "#ffffff";
+}
+
+/// <summary>A screen layout: zones, from a ready-made template (full, split, L-bar, ticker, portrait…).</summary>
+public class DsLayout
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Template { get; set; } = "full";
+    /// <summary>landscape or portrait: the shape it is designed for.</summary>
+    public string Shape { get; set; } = "landscape";
+    public string Bg { get; set; } = "#000000";
+    public List<DsZone> Zones { get; set; } = new();
+    public DateTime Updated { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A schedule entry: what plays on which screens, on which days and hours, between which dates.</summary>
+public class DsEvent
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>"layout:ID" or "playlist:ID".</summary>
+    public string Content { get; set; } = "";
+    /// <summary>Player ids and group names; both empty = every player.</summary>
+    public List<string> Players { get; set; } = new();
+    public List<string> Groups { get; set; } = new();
+    /// <summary>0 = Sunday … 6 = Saturday; empty = every day.</summary>
+    public List<int> Days { get; set; } = new();
+    /// <summary>HH:mm; both empty = all day. May cross midnight.</summary>
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    public string StartDate { get; set; } = "";
+    public string EndDate { get; set; } = "";
+    /// <summary>Higher wins when two entries overlap.</summary>
+    public int Priority { get; set; } = 1;
+    public bool On { get; set; } = true;
+    public DateTime Created { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>An alert that overrides everything on the chosen screens until it is cleared or ends.</summary>
+public class DsAlert
+{
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>emergency (red), warning (amber) or info (blue).</summary>
+    public string Style { get; set; } = "emergency";
+    /// <summary>full (the whole screen) or band (a band across the bottom, the content keeps playing).</summary>
+    public string Pos { get; set; } = "full";
+    public List<string> Groups { get; set; } = new();
+    public List<string> Players { get; set; } = new();
+    public DateTime Since { get; set; } = DateTime.UtcNow;
+    public DateTime? Until { get; set; }
+    public string By { get; set; } = "";
 }

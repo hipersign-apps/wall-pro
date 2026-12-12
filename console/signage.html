@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hipersign Digital Signage</title>
+<style>
+/* 12 Dec 2026: Hipersign Digital Signage player. Runs in any browser, and inside the Hipersign player apps. */
+html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
+#stage{position:absolute;left:0;top:0;overflow:hidden;background:#000;transform-origin:0 0}
+.zone{position:absolute;overflow:hidden}
+.layer{position:absolute;inset:0;opacity:0;transition:opacity .8s ease,transform .8s ease}
+.layer.on{opacity:1}
+.layer.slide{transform:translateX(100%);opacity:1}.layer.slide.on{transform:none}.layer.slide.off{transform:translateX(-100%)}
+.layer.none{transition:none}
+.layer img,.layer video{width:100%;height:100%;display:block}
+.layer iframe{width:100%;height:100%;border:0;background:#fff}
+.slide-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
+.slide-text h1{margin:0;font-size:1em;line-height:1.1;font-weight:700}.slide-text p{margin:0;font-size:.5em;line-height:1.35;white-space:pre-wrap;opacity:.92}
+.ticker{position:absolute;inset:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
+.ticker span{display:inline-block;padding-left:100%;animation:tick linear infinite}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+.clock{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.clock b{font-weight:700}.clock i{font-style:normal;opacity:.8;font-size:.42em}
+.ztext{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 3%;box-sizing:border-box;font-weight:700}
+#alert{position:absolute;display:none;z-index:50;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;padding:4%;font-weight:800;color:#fff}
+#alert.full{inset:0;flex-direction:column;gap:3%}#alert.band{left:0;right:0;bottom:0;height:18%}
+#alert.emergency{background:#c4131a}#alert.warning{background:#f2a20c;color:#1a1203}#alert.info{background:#0f2a5c}
+#alert.blink{animation:blink 1.2s steps(1) infinite}@keyframes blink{70%{opacity:.25}}
+#alert small{font-size:.35em;font-weight:600;opacity:.9;letter-spacing:.2em;text-transform:uppercase}
+#mark{position:absolute;right:1.2%;bottom:1.4%;z-index:60;color:#fff;background:#0009;padding:.3em .7em;border-radius:.4em;font-size:1.6vmin;display:none}
+#ident{position:absolute;inset:0;z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;background:#0f2a5ce6;color:#fff;font-size:7vmin;font-weight:800;text-align:center}
+#ident small{font-size:.35em;font-weight:500;opacity:.85}
+#pair,#idle{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;color:#fff;text-align:center;background:radial-gradient(circle at 30% 20%,#244b9a,#0a1630 70%);cursor:default}
+#pair .code{font-size:16vmin;font-weight:800;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+#pair p,#idle p{margin:0;font-size:2.6vmin;opacity:.85;max-width:70vw;line-height:1.4}
+#pair h1,#idle h1{margin:0;font-size:4vmin}
+.brand{font-weight:700;font-size:3vmin;opacity:.9;display:flex;gap:.6em;align-items:center}.brand i{width:1.4em;height:1.4em;border-radius:.3em;background:#3b82f6;display:inline-grid;place-items:center;font-style:normal;font-size:.8em}
+#status{position:fixed;left:1.2vmin;bottom:1.2vmin;z-index:80;color:#fff;background:#000a;padding:.4em .8em;border-radius:.4em;font-size:1.6vmin;display:none}
+</style></head>
+<body>
+<div id="stage"></div>
+<div id="pair"><div class="brand"><i>▶</i>Hipersign Digital Signage</div><h1>Add this screen</h1><div class="code" id="pcode">······</div>
+  <p>In the Wall Pro console, open <b>Digital Signage → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
+<div id="idle"><div class="brand"><i>▶</i>Hipersign Digital Signage</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Digital Signage → Screens).</p></div>
+<div id="status"></div>
+<script>
+'use strict';
+const VERSION = '1.0.0';
+const $ = id => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+const PREVIEW = Q.get('preview');           // the console's preview of a layout or playlist (signed-in session)
+const PLATFORM = Q.get('platform') || (/Android/i.test(navigator.userAgent) ? 'Android browser' : /Tizen/i.test(navigator.userAgent) ? 'Samsung Tizen' : /Web0S|webOS/i.test(navigator.userAgent) ? 'LG webOS' : /Windows/i.test(navigator.userAgent) ? 'Windows browser' : 'Browser');
+const LS = { get: k => { try { return localStorage.getItem('hsds.' + k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('hsds.' + k) : localStorage.setItem('hsds.' + k, v); } catch (e) { } } };
+if (Q.get('k')) LS.set('key', Q.get('k'));   // a player app hands over its key
+let KEY = LS.get('key');
+let B = null;          // the bundle
+let skew = 0;          // server clock minus this device's clock, ms
+let contentNow = null; // what is on screen ("layout:ID" / "playlist:ID")
+let zones = [];        // running zone players
+const plays = (() => { try { return JSON.parse(LS.get('plays') || '[]'); } catch (e) { return []; } })();
+let lastError = '';
+const status = (t, ms) => { const s = $('status'); s.textContent = t; s.style.display = t ? 'block' : 'none'; if (ms) setTimeout(() => { if (s.textContent === t) s.style.display = 'none'; }, ms); };
+
+// ---------- media cache (IndexedDB: works on plain http too, so media keeps playing offline) ----------
+const DB = { db: null, urls: {},
+  open() { return new Promise(res => { if (!window.indexedDB) return res(null); const r = indexedDB.open('hsds', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => res(null); }); },
+  tx(mode) { return this.db.transaction('m', mode).objectStore('m'); },
+  get(k) { return new Promise(res => { if (!this.db) return res(null); const r = this.tx('readonly').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); },
+  put(k, v) { return new Promise(res => { if (!this.db) return res(false); const r = this.tx('readwrite').put(v, k); r.onsuccess = () => res(true); r.onerror = () => res(false); }); },
+  keys() { return new Promise(res => { if (!this.db) return res([]); const r = this.tx('readonly').getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); },
+  del(k) { return new Promise(res => { if (!this.db) return res(); const r = this.tx('readwrite').delete(k); r.onsuccess = r.onerror = () => res(); }); },
+};
+let cached = 0, needed = 0, cacheBytes = 0, syncing = false;
+async function syncMedia() {
+  if (!B || syncing || PREVIEW) return; syncing = true;
+  try {
+    const want = B.media || {}; needed = Object.keys(want).length;
+    const keep = new Set(Object.entries(want).map(([id, m]) => id + '@' + m.tag));
+    for (const k of await DB.keys()) if (!keep.has(k)) { await DB.del(k); if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+    let n = 0, bytes = 0;
+    for (const [id, m] of Object.entries(want)) {
+      const k = id + '@' + m.tag;
+      if (await DB.get(k)) { n++; bytes += m.size; continue; }
+      try {
+        status(`Downloading ${m.name || 'media'} (${n + 1} of ${needed})`);
+        const r = await fetch(m.url); if (!r.ok) throw new Error('HTTP ' + r.status);
+        const blob = await r.blob();
+        if (await DB.put(k, blob)) { n++; bytes += m.size; }
+      } catch (e) { lastError = 'Download failed: ' + (m.name || id) + ' (' + e.message + ')'; }
+    }
+    cached = n; cacheBytes = bytes; status('');
+  } finally { syncing = false; }
+}
+async function mediaUrl(id) {
+  const m = B && B.media && B.media[id]; if (!m) return null;
+  const k = id + '@' + m.tag;
+  if (DB.urls[k]) return DB.urls[k];
+  const blob = await DB.get(k);
+  if (blob) return (DB.urls[k] = URL.createObjectURL(blob));
+  return m.url;   // not downloaded yet: straight from the server
+}
+
+// ---------- clock and schedule (the player decides by itself, so it works offline) ----------
+const serverNow = () => new Date(Date.now() + skew);
+function localParts() {   // the server's local time (its time zone), whatever this device's time zone is
+  const t = new Date(serverNow().getTime() + (B ? B.tz : -new Date().getTimezoneOffset()) * 60000);
+  return { day: t.getUTCDay(), min: t.getUTCHours() * 60 + t.getUTCMinutes(), date: t.toISOString().slice(0, 10) };
+}
+const hm = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+function entryOn(e, p) {
+  if (e.days && e.days.length && !e.days.includes(p.day)) {
+    // A slot crossing midnight belongs to the day it started.
+    const f = hm(e.from), t = hm(e.to);
+    if (!(f != null && t != null && f > t && p.min < t && e.days.includes((p.day + 6) % 7))) return false;
+  }
+  if (e.start && p.date < e.start) return false;
+  if (e.end && p.date > e.end) return false;
+  const f = hm(e.from), t = hm(e.to);
+  if (f == null || t == null || f === t) return true;
+  return f < t ? p.min >= f && p.min < t : p.min >= f || p.min < t;
+}
+function pickContent() {
+  if (!B) return null;
+  const p = localParts();
+  for (const e of B.entries || []) if (entryOn(e, p)) return e.content;   // sorted by priority on the server
+  return B.def || null;
+}
+const itemOn = it => { const d = localParts().date; return (!it.from || d >= it.from) && (!it.until || d <= it.until); };
+
+// ---------- drawing ----------
+function fitStage() {
+  const st = $('stage'), W = innerWidth, H = innerHeight, o = (B && B.player && B.player.orientation) || 'landscape';
+  if (o === 'landscape') { st.style.width = W + 'px'; st.style.height = H + 'px'; st.style.transform = 'none'; }
+  else {
+    st.style.width = H + 'px'; st.style.height = W + 'px';
+    st.style.transform = o === 'portrait' ? `translateX(${W}px) rotate(90deg)` : `translateY(${H}px) rotate(-90deg)`;
+  }
+}
+addEventListener('resize', () => { fitStage(); zones.forEach(z => z.resize && z.resize()); });
+
+function clearStage() { zones.forEach(z => z.stop()); zones = []; $('stage').innerHTML = ''; }
+function show(content) {
+  contentNow = content; clearStage(); fitStage();
+  $('idle').style.display = 'none';
+  const st = $('stage');
+  if (!content) { $('iname').textContent = (B && B.player && B.player.name) || ''; $('idle').style.display = 'flex'; return; }
+  let lay;
+  if (content.startsWith('layout:')) lay = B.layouts[content.slice(7)];
+  else if (content.startsWith('playlist:')) lay = { bg: '#000000', zones: [{ id: 'main', name: 'Main', x: 0, y: 0, w: 100, h: 100, kind: 'playlist', playlist: content.slice(9) }] };
+  if (!lay) { $('iname').textContent = 'This content is not on this screen yet'; $('idle').style.display = 'flex'; return; }
+  st.style.background = lay.bg || '#000';
+  for (const z of lay.zones) {
+    const el = document.createElement('div'); el.className = 'zone';
+    Object.assign(el.style, { left: z.x + '%', top: z.y + '%', width: z.w + '%', height: z.h + '%', background: z.bg || 'transparent', color: z.fg || '#fff' });
+    st.appendChild(el);
+    zones.push(z.kind === 'ticker' ? tickerZone(el, z) : z.kind === 'clock' ? clockZone(el, z) : z.kind === 'text' ? textZone(el, z) : playlistZone(el, z, content));
+  }
+  drawAlert();
+}
+const px = el => Math.min(el.clientWidth, el.clientHeight * 3);
+
+function textZone(el, z) {
+  const d = document.createElement('div'); d.className = 'ztext'; d.textContent = z.text || ''; el.appendChild(d);
+  const resize = () => d.style.fontSize = Math.max(12, Math.min(el.clientHeight * .5, el.clientWidth / Math.max(8, (z.text || '').length) * 1.7)) + 'px'; resize();
+  return { stop() { }, resize, draw(g, r) { g.fillStyle = z.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, z.text, r, z.fg, .5); } };
+}
+function tickerZone(el, z) {
+  const d = document.createElement('div'); d.className = 'ticker'; const s = document.createElement('span'); s.textContent = (z.text || '').replace(/\n+/g, '   •   '); d.appendChild(s); el.appendChild(d);
+  const resize = () => { const fs = Math.max(12, el.clientHeight * .55); d.style.fontSize = fs + 'px'; s.style.animationDuration = Math.max(8, (s.scrollWidth + el.clientWidth) / (fs * 4)) + 's'; }; resize();
+  return { stop() { }, resize, draw(g, r) { g.fillStyle = z.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, z.text, r, z.fg, .55, 'left'); } };
+}
+function clockZone(el, z) {
+  const d = document.createElement('div'); d.className = 'clock'; el.appendChild(d);
+  const tick = () => { const t = new Date(serverNow().getTime() + ((B ? B.tz : -new Date().getTimezoneOffset()) + new Date().getTimezoneOffset()) * 60000);
+    d.innerHTML = `<b>${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b><i>${t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</i>`; };
+  const resize = () => d.style.fontSize = Math.max(12, Math.min(el.clientHeight * .45, el.clientWidth / 4)) + 'px';
+  tick(); resize(); const iv = setInterval(tick, 1000);
+  return { stop() { clearInterval(iv); }, resize, draw(g, r) { g.fillStyle = z.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, d.innerText, r, z.fg, .4); } };
+}
+function playlistZone(el, z, content) {
+  const pl = B.playlists[z.playlist];
+  let i = -1, timer = null, stopped = false, cur = null, order = null, rec = null;
+  if (!pl || !pl.items.length) { const d = document.createElement('div'); d.className = 'ztext'; d.style.fontSize = '2vmin'; d.style.opacity = '.5'; d.textContent = pl ? 'This playlist is empty' : ''; el.appendChild(d); return { stop() { } }; }
+  const items = pl.items;
+  const endRec = () => { if (rec) { rec.secs = Math.round((Date.now() - rec.at) / 1000); delete rec.at; plays.push(rec); if (plays.length > 3000) plays.splice(0, plays.length - 3000); rec = null; } };
+  async function next() {
+    if (stopped) return;
+    const live = items.filter(itemOn); if (!live.length) { timer = setTimeout(next, 30000); return; }
+    if (pl.shuffle) { if (!order || !order.length) order = live.slice().sort(() => Math.random() - .5); }
+    i = (i + 1) % live.length;
+    const it = pl.shuffle ? order.shift() : live[i];
+    const layer = document.createElement('div'); layer.className = 'layer ' + (it.transition === 'slide' ? 'slide' : it.transition === 'none' ? 'none' : '');
+    let video = null, secs = it.secs || 10;
+    try {
+      if (it.kind === 'media') {
+        const m = B.media[it.src]; const url = await mediaUrl(it.src); if (!m || !url) throw new Error('missing');
+        if (m.type === 'video') {
+          video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; video.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit;
+          layer.appendChild(video);
+        } else { const img = document.createElement('img'); img.src = url; img.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit; layer.appendChild(img); }
+      } else if (it.kind === 'web') { const f = document.createElement('iframe'); f.src = it.url; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); layer.appendChild(f); }
+      else if (it.kind === 'text') {
+        const d = document.createElement('div'); d.className = 'slide-text'; d.style.background = it.bg; d.style.color = it.fg;
+        if (it.title) { const h = document.createElement('h1'); h.textContent = it.title; d.appendChild(h); }
+        if (it.text) { const p = document.createElement('p'); p.textContent = it.text; d.appendChild(p); }
+        d.style.fontSize = Math.max(14, Math.min(el.clientHeight * .14, el.clientWidth / Math.max(10, (it.title || it.text || '').length * .6))) + 'px';
+        layer.appendChild(d);
+      }
+    } catch (e) { timer = setTimeout(next, 1000); return; }
+    el.appendChild(layer);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      layer.classList.add('on');
+      if (cur) { const old = cur; old.classList.remove('on'); if (old.classList.contains('slide')) old.classList.add('off'); setTimeout(() => { old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
+      cur = layer;
+    }));
+    endRec();
+    rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
+    showing[z.id] = rec.name;
+    if (video) {
+      let done = false; const go = () => { if (!done) { done = true; next(); } };
+      video.onended = go; video.onerror = () => setTimeout(go, 2000);
+      video.play().catch(() => { video.muted = true; video.play().catch(() => setTimeout(go, 3000)); });
+      if (it.secs > 0) timer = setTimeout(go, it.secs * 1000);
+      else timer = setTimeout(go, 6 * 3600 * 1000);
+    } else timer = setTimeout(next, Math.max(2, secs) * 1000);
+  }
+  next();
+  return {
+    stop() { stopped = true; clearTimeout(timer); endRec(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; },
+    draw(g, r) {
+      const m = cur && cur.querySelector('img,video'); const t = cur && cur.querySelector('.slide-text');
+      if (m) { try { g.drawImage(m, r.x, r.y, r.w, r.h); } catch (e) { } }
+      else if (t) { g.fillStyle = t.style.background || '#0f2a5c'; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, t.innerText, r, t.style.color || '#fff', .12); }
+      else if (cur && cur.querySelector('iframe')) { g.fillStyle = '#fff'; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, 'Web page: ' + cur.querySelector('iframe').src, r, '#333', .06); }
+    }
+  };
+}
+const showing = {};
+
+// ---------- alerts, licence mark, identify ----------
+function alertsNow() {
+  const now = serverNow();
+  return ((B && B.alerts) || []).filter(a => !a.until || new Date(a.until) > now);
+}
+function drawAlert() {
+  const st = $('stage'); let el = $('alert'); if (!el) { el = document.createElement('div'); el.id = 'alert'; st.appendChild(el); }
+  const a = alertsNow()[0];
+  if (!contentNow) $('idle').style.display = a ? 'none' : 'flex';
+  if (!a) { el.style.display = 'none'; return; }
+  el.className = (a.pos === 'band' ? 'band' : 'full') + ' ' + a.style + (a.style === 'emergency' ? ' blink' : '');
+  el.style.display = 'flex';
+  const h = st.clientHeight || innerHeight, w = st.clientWidth || innerWidth;
+  el.innerHTML = '';
+  if (a.pos !== 'band') { const s = document.createElement('small'); s.textContent = a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'; el.appendChild(s); }
+  const t = document.createElement('div'); t.textContent = a.text; el.appendChild(t);
+  el.style.fontSize = Math.max(16, Math.min(a.pos === 'band' ? h * .18 * .42 : h * .12, w / Math.max(8, a.text.length * .55))) + 'px';
+}
+function drawMark() { const m = $('mark') || (() => { const d = document.createElement('div'); d.id = 'mark'; document.body.appendChild(d); return d; })(); m.textContent = (B && B.mark) || ''; m.style.display = B && B.mark ? 'block' : 'none'; }
+function identify() {
+  const d = $('ident') || (() => { const x = document.createElement('div'); x.id = 'ident'; document.body.appendChild(x); return x; })();
+  d.innerHTML = ''; const n = document.createElement('div'); n.textContent = (B && B.player.name) || 'This screen'; const s = document.createElement('small'); s.textContent = location.host + ' · ' + PLATFORM; d.append(n, s);
+  d.style.display = 'flex'; setTimeout(() => d.style.display = 'none', 10000);
+}
+
+// ---------- screenshot (what the zones show, drawn on a canvas) ----------
+function drawText(g, text, r, color, k, align) {
+  const fs = Math.max(10, Math.min(r.h * k, r.w / Math.max(6, (text || '').length * .55)));
+  g.fillStyle = color || '#fff'; g.font = `700 ${fs}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.textAlign = align || 'center';
+  g.fillText((text || '').replace(/\s+/g, ' ').slice(0, 120), align === 'left' ? r.x + fs * .5 : r.x + r.w / 2, r.y + r.h / 2, r.w * .96);
+}
+function screenshot() {
+  const st = $('stage'), W = st.clientWidth, H = st.clientHeight, k = Math.min(1, 960 / Math.max(W, H));
+  const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); const g = c.getContext('2d');
+  g.fillStyle = st.style.background || '#000'; g.fillRect(0, 0, c.width, c.height);
+  [...st.children].forEach((el, n) => { const z = zones[n]; if (!z || !z.draw) return; z.draw(g, { x: el.offsetLeft * k, y: el.offsetTop * k, w: el.clientWidth * k, h: el.clientHeight * k }); });
+  const a = alertsNow()[0];
+  if (a) { g.fillStyle = a.style === 'emergency' ? '#c4131a' : a.style === 'warning' ? '#f2a20c' : '#0f2a5c'; const r = a.pos === 'band' ? { x: 0, y: c.height * .82, w: c.width, h: c.height * .18 } : { x: 0, y: 0, w: c.width, h: c.height }; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, a.text, r, a.style === 'warning' ? '#1a1203' : '#fff', a.pos === 'band' ? .45 : .12); }
+  try { return c.toDataURL('image/jpeg', .7); } catch (e) { return ''; }
+}
+
+// ---------- talking to the server ----------
+async function loadBundle() {
+  if (PREVIEW) {
+    const r = await fetch('/api/ds/preview?content=' + encodeURIComponent(PREVIEW), { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) throw new Error('Preview not available');
+    B = await r.json(); B.tz = -new Date().getTimezoneOffset(); return true;
+  }
+  const r = await fetch('/signage/api/bundle?k=' + encodeURIComponent(KEY), { cache: 'no-store' });
+  if (r.status === 401) { LS.set('key', null); LS.set('bundle', null); KEY = null; location.reload(); return false; }
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const nb = await r.json();
+  skew = new Date(nb.now).getTime() - Date.now();
+  B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
+  return true;
+}
+let reportBusy = false, wantShot = false;
+async function report() {
+  if (PREVIEW || !KEY || reportBusy) return; reportBusy = true;
+  const sending = plays.splice(0, 500);
+  try {
+    const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), content: contentNow || '', platform: PLATFORM, version: VERSION,
+      w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
+    if (wantShot) { body.shot = screenshot(); wantShot = false; }
+    const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    if (r.status === 401) { LS.set('key', null); location.reload(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const res = await r.json(); lastError = '';
+    if (res.v && B && res.v !== B.v) await refresh();
+    for (const c of res.cmds || []) {
+      if (c === 'reload') { LS.set('plays', JSON.stringify(plays)); location.reload(); }
+      else if (c === 'shot') { wantShot = true; setTimeout(report, 1500); }
+      else if (c === 'identify') identify();
+    }
+  } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; }
+  finally { LS.set('plays', JSON.stringify(plays.slice(-3000))); reportBusy = false; }
+}
+async function checkVersion() {   // every 5 s: a change or an alert arrives within seconds
+  if (!KEY || !B) return;
+  try { const r = await fetch('/signage/api/v?k=' + encodeURIComponent(KEY), { cache: 'no-store' }); if (r.status === 401) { LS.set('key', null); location.reload(); return; } const j = await r.json(); if (j.v && j.v !== B.v) await refresh(); } catch (e) { }
+}
+async function refresh() {
+  try { await loadBundle(); } catch (e) { lastError = e.message; return; }
+  drawMark(); syncMedia().then(() => {}); const c = pickContent();
+  if (c !== contentNow || PREVIEW) show(c);
+  drawAlert();
+}
+
+// ---------- pairing ----------
+async function pair() {
+  $('pair').style.display = 'flex'; $('phost').textContent = 'Server: ' + location.host;
+  let id = null;
+  for (;;) {
+    try {
+      if (!id) { const r = await fetch('/signage/api/pair', { method: 'POST' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); id = j.id; $('pcode').textContent = j.code.replace(/(\d{3})(\d{3})/, '$1 $2'); }
+      const r = await fetch('/signage/api/pair/' + id, { cache: 'no-store' });
+      if (r.status === 404) { id = null; continue; }
+      const j = await r.json();
+      if (j.state === 'paired') { LS.set('key', j.key); KEY = j.key; if (window.HipersignPlayer && HipersignPlayer.paired) try { HipersignPlayer.paired(j.key); } catch (e) { } $('pair').style.display = 'none'; return start(); }
+    } catch (e) { $('phost').textContent = 'Cannot reach ' + location.host + ' (' + e.message + '). Retrying…'; id = null; }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
+
+// ---------- start ----------
+async function start() {
+  await DB.open();
+  if (!PREVIEW) {
+    const saved = LS.get('bundle');
+    if (saved) { try { B = JSON.parse(saved); skew = +(LS.get('skew') || 0); } catch (e) { } }
+  }
+  if (B) { drawMark(); show(pickContent()); drawAlert(); }
+  await refresh();
+  if (!B) { status('Waiting for the server…'); setTimeout(start, 10000); return; }
+  setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
+  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); }
+}
+if (!PREVIEW && !KEY) pair(); else start();
+</script>
+</body></html>

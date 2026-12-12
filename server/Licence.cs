@@ -146,9 +146,8 @@ public class Licence
         var ended = TrialKeys().FirstOrDefault(k => LinesOf(k).ContainsKey(id));
         if (ended != null) { var u = LinesOf(ended)[id].Until; return new(id, "trial-ended", $"The 90-day trial ended on {(u != null ? DateTime.Parse(u).ToString("d MMM yyyy") : "")}", Until: u, DaysLeft: 0); }
         // No key at all: the first 30 days are a trial of everything (as since 0.8).
-        if (_store.Settings.LicenceKey is not { Length: > 0 } && Current() is { State: "trial" } st && id != "signage")
+        if (_store.Settings.LicenceKey is not { Length: > 0 } && Current() is { State: "trial" } st)
             return new(id, "trial", $"Trial: {st.DaysLeft} days left", "pro", 0, null, st.DaysLeft, CanTry: true);
-        if (id == "signage") return new(id, "soon", "Coming in a later version");
         // No key and the first 30 days are over: everything keeps working with the "Unlicensed copy" mark, as since 0.8.
         if (_store.Settings.LicenceKey is not { Length: > 0 }) return new(id, "unlicensed", "The trial has ended: ask Hipersign for a licence", CanTry: true);
         return new(id, "off", null, CanTry: true);
@@ -214,7 +213,7 @@ public class Licence
     /// <summary>Starts this PC's 90-day trial of a product on Hipersign's licence server (once per PC and product).</summary>
     public async Task<string?> StartTrial(string product)
     {
-        if (!ProductIds.Contains(product) || product == "signage") return "There is no trial of that product yet.";
+        if (!ProductIds.Contains(product)) return "There is no trial of that product yet.";   // 12 Dec 2026: Digital Signage too
         var (j, err) = await Call("/v1/trial", new { machine = MachineId(), product, name = Environment.MachineName, version = Version });
         if (err != null) return err;
         return Apply(Str(j, "key") ?? "");

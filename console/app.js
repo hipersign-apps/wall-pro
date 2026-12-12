@@ -49,7 +49,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Meeting AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
-  ['signage', 'Digital Signage', 0, 'signage'],
+  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'],
   ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
@@ -60,7 +60,7 @@ const PRODUCTS = [
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Video Wall.
   { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
   { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
-  { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen (coming soon)', nav: ['signage'] }];
+  { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -255,6 +255,7 @@ function connectWs() {
     if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
     if (m.type === 'changed' && (m.what === 'spaces' || m.what === 'panels') && U.page === 'booking') { rbSoon(); return; }
+    if (m.type === 'changed' && m.what === 'signage') { if (U.page === 'signage') dgSoon(); return; }
     // 1.5: display nodes report often: only the Display nodes list refreshes, never the whole page.
     if (m.type === 'changed' && (m.what === 'nodes' || m.what === 'nodeview')) { if ($('#nodeBox')) loadNodes(); return; }
     if (m.type === 'changed') { clearTimeout(t); const w = m.what; t = setTimeout(() => reload(w).catch(() => { }), w === 'logs' || w === 'sourcestate' ? 600 : 120); }
@@ -374,7 +375,7 @@ function go(p) {
   }
   const pr = prodOf(p); if (pr) { U.product = pr; try { localStorage.setItem('wp.product', pr); } catch (e) { } }
   const base = p.includes(':') ? p.split(':')[1] : p, page = base.split('/')[0];
-  U.nav = p; U.roomSec = page === 'room' ? (base.split('/')[1] || 'overview') : null; U.bkSec = page === 'booking' ? (base.split('/')[1] || 'rooms') : null;
+  U.nav = p; U.roomSec = page === 'room' ? (base.split('/')[1] || 'overview') : null; U.bkSec = page === 'booking' ? (base.split('/')[1] || 'rooms') : null; U.dgSec = page === 'signage' ? (base.split('/')[1] || 'screens') : null;
   U.page = page; U.sel = null; U.sgDirty = false; $('#app').dataset.page = page;
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
@@ -499,7 +500,7 @@ function render() {
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view');
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignageSoon, media: renderMedia, features: renderFeatures }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, media: renderMedia, features: renderFeatures }[U.page] || renderWall)(v);
 }
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
@@ -4061,6 +4062,327 @@ function closeKvm() {
   window.removeEventListener('keydown', KVM.key, true); window.removeEventListener('keyup', KVM.key, true);
   if (KVM.url) URL.revokeObjectURL(KVM.url);
 }
+
+// ---------- 12 Dec 2026: Hipersign Digital Signage (phase 1) ----------
+// Screens, playlists, layouts, schedule, reports and alerts. Everything shows the real screen: thumbnails from the
+// players, and live previews of what a layout or playlist will play (the player page itself, in preview mode).
+let DG = null, dgTimer = null, dgSoonT = null, dgGroup = '';
+const DG_SEC = { screens: ['Screens', 'Every screen, what it is showing now, and what plays when nothing is scheduled'], playlists: ['Playlists', 'Pictures, videos, web pages and text slides, in the order they play'],
+  layouts: ['Layouts', 'How a screen is divided: one picture, or a main part with a ticker, a side column, a clock'], schedule: ['Schedule', 'What plays on which screens, on which days and hours'],
+  reports: ['Reports', 'Proof of play and how long each screen was online'] };
+const DG_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function dgSoon() { clearTimeout(dgSoonT); dgSoonT = setTimeout(() => dgLoad(), 400); }
+async function dgLoad() {
+  try { DG = await api('GET', '/api/ds'); } catch (e) { if ($('#dgBody')) $('#dgBody').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  if (U.page === 'signage' && !$('#modalRoot').innerHTML) dgDraw();
+}
+function renderSignage(v) {
+  const sec = U.dgSec || 'screens', T = DG_SEC[sec] || DG_SEC.screens;
+  v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p>${esc(T[1])}</p></div>
+    <div class="row">${can(1) ? '<button class="btn dan" data-dg="alert">Alert</button>' : ''}${sec === 'screens' && can(2) ? '<button class="btn pri" data-dg="pair">Add screen</button>' : sec === 'playlists' && can(2) ? '<button class="btn pri" data-dg="newpl">New playlist</button>' : sec === 'layouts' && can(2) ? '<button class="btn pri" data-dg="newly">New layout</button>' : sec === 'schedule' && can(2) ? '<button class="btn pri" data-dg="newev">Schedule content</button>' : ''}</div></div>
+    <div id="dgBody">${DG ? '' : '<div class="panel card muted">Loading…</div>'}</div>`;
+  v.onclick = dgClick;
+  if (DG) dgDraw();
+  dgLoad();
+  clearInterval(dgTimer); dgTimer = setInterval(() => { if (U.page !== 'signage') return clearInterval(dgTimer); if (U.dgSec === 'screens' && !$('#modalRoot').innerHTML) dgLoad(); }, 15000);
+}
+const dgContent = c => { if (!c || !DG) return ''; if (c.startsWith('layout:')) { const l = DG.layouts.find(x => x.id === c.slice(7)); return l ? 'Layout: ' + l.name : '(deleted)'; } const p = DG.playlists.find(x => x.id === c.slice(9)); return p ? 'Playlist: ' + p.name : '(deleted)'; };
+const dgContentOpts = (cur, none) => `<option value="">${esc(none)}</option>${DG.layouts.length ? `<optgroup label="Layouts">${DG.layouts.map(l => `<option value="layout:${esc(l.id)}"${cur === 'layout:' + l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${DG.playlists.length ? `<optgroup label="Playlists (full screen)">${DG.playlists.map(p => `<option value="playlist:${esc(p.id)}"${cur === 'playlist:' + p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}`;
+const dgAgo = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : fmtTime(iso); };
+function dgDraw() {
+  const b = $('#dgBody'); if (!b || !DG) return;
+  const sec = U.dgSec || 'screens';
+  const alerts = DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
+    <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
+  b.innerHTML = alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)();
+  if (sec === 'reports') dgReport();
+}
+
+// Screens
+function dgStart() {
+  const step = (n, done, t, d, act) => `<div class="dgstep${done ? ' done' : ''}"><b>${done ? '✓' : n}</b><div><h3>${t}</h3><p class="muted">${d}</p>${act && !done ? act : ''}</div></div>`;
+  const s1 = DG.players.length > 0, s2 = DG.playlists.some(p => p.items.length), s3 = DG.def || DG.events.length || DG.players.some(p => p.default);
+  if (s1 && s2 && s3) return '';
+  return `<div class="panel card dgstart"><h2 style="margin:0 0 6px">Your first screen in three steps</h2><div class="dgsteps">
+    ${step(1, s1, 'Add a screen', `On the screen, open <code>${esc(location.protocol + '//' + location.host)}/signage</code> in its browser, or start the Hipersign player app. It shows a 6-digit code.`, can(2) ? '<button class="btn pri sm" data-dg="pair">Add screen</button>' : '')}
+    ${step(2, s2, 'Add content', 'Make a playlist from pictures, videos, web pages and text slides. Upload files to the media library first.', can(2) ? '<a class="btn sm" href="#signage/playlists">Playlists</a>' : '')}
+    ${step(3, s3, 'Publish', 'Choose what every screen plays when nothing is scheduled (below), or schedule content by day and hour.', '')}</div></div>`;
+}
+function dgScreens() {
+  const groups = DG.groups, list = DG.players.filter(p => !dgGroup || p.groups.includes(dgGroup));
+  const on = DG.players.filter(p => p.online).length;
+  return dgStart() + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
+      <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
+    ${groups.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px"><button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
+    <div class="dggrid">${list.map(p => `<article class="panel dgcard">
+      <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Press Screenshot to see it' : 'No screenshot yet'}</span>`}</div>
+      <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span></div>
+      <div class="muted small">${p.online ? (p.showing ? 'Showing ' + esc(p.showing) : 'Waiting') + (p.content ? ' · ' + esc(dgContent(p.content)) : '') : 'Last seen ' + esc(dgAgo(p.lastSeen))}</div>
+      ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
+      <div class="muted small">${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
+      ${p.default ? `<div class="small">Plays when nothing is scheduled: ${esc(dgContent(p.default))}</div>` : ''}
+      ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
+      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
+        ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="reload" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Reload</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
+    ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
+}
+
+// Playlists
+const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
+const dgItemName = it => it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
+function dgPlaylists() {
+  if (!DG.playlists.length) return `<div class="panel card"><p style="margin:0">No playlists yet. A playlist is pictures, videos, web pages and text slides that play in turn. ${can(2) ? '<button class="btn pri sm" data-dg="newpl">New playlist</button>' : ''}</p></div>`;
+  return `<div class="dggrid">${DG.playlists.map(p => { const first = p.items.find(i => i.kind === 'media');
+    return `<article class="panel dgcard"><div class="dgth">${first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
+    <b>${esc(p.name)}</b><div class="muted small">${p.items.length} item${p.items.length === 1 ? '' : 's'} · about ${Math.round(dgPlSecs(p) / 60 * 10) / 10 || '<1'} min${p.shuffle ? ' · shuffled' : ''} · ${esc(p.by)} ${esc(dgAgo(p.updated))}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>` : ''}</div></article>`; }).join('')}</div>`;
+}
+function dgPlEditor(p) {
+  p = p ? JSON.parse(JSON.stringify(p)) : { id: '', name: '', items: [], shuffle: false };
+  const row = (it, n) => `<div class="dgitem" draggable="true" data-n="${n}"><span class="dgdrag" title="Drag to reorder">⋮⋮</span>
+    <div class="dgith">${it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
+    <div class="dgimeta"><b>${esc(dgItemName(it)).slice(0, 80)}</b><div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <label>${it.kind === 'media' && (DG.media.find(x => x.id === it.src) || {}).type === 'video' ? 'Seconds (0 = whole video)' : 'Seconds'} <input type="number" min="0" max="86400" value="${it.secs}" data-f="secs" style="width:70px"></label>
+      <label>Change <select data-f="transition">${['fade', 'slide', 'none'].map(t => `<option${it.transition === t ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${it.kind === 'media' ? `<label>Fit <select data-f="fit">${[['cover', 'fill'], ['contain', 'whole'], ['stretch', 'stretch']].map(([k, l]) => `<option value="${k}"${it.fit === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+      <label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label></div></div>
+    <div class="row" style="gap:4px">${it.kind === 'text' ? `<button type="button" class="btn sm" data-it="edit">Edit</button>` : ''}<button type="button" class="btn sm" data-it="up">↑</button><button type="button" class="btn sm" data-it="down">↓</button><button type="button" class="btn sm dan" data-it="rm">✕</button></div></div>`;
+  modal(p.id ? 'Edit playlist' : 'New playlist', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="plN" maxlength="80" value="${esc(p.name)}" placeholder="Weekend offers"></label>
+      <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle</label></div>
+    <div id="plItems" class="dgitems"></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px"><button type="button" class="btn sm pri" data-add="media">+ Pictures and videos</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}<span class="muted small" id="plTot"></span></div>`,
+    async () => {
+      sync(); if (!$('#plN').value.trim()) throw new Error('Name the playlist.');
+      await api('PUT', '/api/ds/playlists', { ...p, name: $('#plN').value, shuffle: $('#plS').checked }); toast('Playlist saved'); dgLoad();
+    }, 'Save');
+  $('#mform').classList.add('wide');
+  const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => it[f.dataset.f] = f.type === 'number' ? +f.value : f.value); });
+  const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: add pictures, videos, text slides or web pages.</p>'; $('#plTot').textContent = p.items.length ? `${p.items.length} items · ${Math.round(dgPlSecs(p))} s` : ''; wire(); };
+  let dragN = null;
+  const wire = () => $$('#plItems .dgitem').forEach(el => {
+    const n = +el.dataset.n;
+    el.querySelectorAll('[data-it]').forEach(bt => bt.onclick = () => { sync(); const a = bt.dataset.it;
+      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return textItem(p.items[n], draw);
+      draw(); });
+    el.ondragstart = () => { sync(); dragN = n; }; el.ondragover = e => e.preventDefault();
+    el.ondrop = e => { e.preventDefault(); if (dragN == null || dragN === n) return; p.items.splice(n, 0, p.items.splice(dragN, 1)[0]); dragN = null; draw(); };
+  });
+  $$('[data-add]').forEach(bt => bt.onclick = () => { sync(); const k = bt.dataset.add;
+    if (k === 'media') return mediaPick(ids => { ids.forEach(id => { const m = DG.media.find(x => x.id === id); p.items.push({ id: '', kind: 'media', src: id, secs: m.type === 'video' ? 0 : 10, transition: 'fade', fit: 'cover', mute: true }); }); draw(); });
+    if (k === 'text') return textItem(null, it => { p.items.push(it); draw(); });
+    if (k === 'web') return overlay('Web page', `<label class="f"><span>Address</span><input type="url" id="wbU" placeholder="https://…"></label><label class="f"><span>Seconds</span><input type="number" id="wbS" min="5" max="86400" value="30"></label>`, ov => {
+      const u = ov.querySelector('#wbU').value.trim(); if (!/^https?:\/\/\S+$/.test(u)) { toast('Type the whole address, starting with https://', 'err'); return false; }
+      p.items.push({ id: '', kind: 'web', url: u, secs: +ov.querySelector('#wbS').value || 30, transition: 'fade' }); draw(); });
+    if (k === 'playlist') return overlay('Another playlist', `<label class="f"><span>Playlist</span><select id="opP">${DG.playlists.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><p class="muted small">Its items play here, in its order.</p>`, ov => {
+      p.items.push({ id: '', kind: 'playlist', src: ov.querySelector('#opP').value, secs: 0, transition: 'fade' }); draw(); });
+  });
+  draw();
+  // Small dialogs on top of the playlist editor, which stays open beneath them.
+  function overlay(title, body, ok, okLabel = 'Add') {
+    const ov = document.createElement('div'); ov.className = 'mask dgover';
+    ov.innerHTML = `<div class="modal"><h2>${esc(title)}</h2>${body}<div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" data-ok>${esc(okLabel)}</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('[data-close]').onclick = () => ov.remove();
+    ov.querySelector('[data-ok]').onclick = () => { if (ok(ov) !== false) ov.remove(); };
+    const f = ov.querySelector('input,select,textarea'); f && f.focus();
+    return ov;
+  }
+  function mediaPick(done) {
+    const ov = overlay('Pictures and videos', DG.media.length ? `<div class="dgpick">${DG.media.map(m => `<label class="dgpk"><input type="checkbox" value="${esc(m.id)}"><div class="dgth">${dgThumb(m.id)}</div><span class="small">${esc(m.name)}</span></label>`).join('')}</div>` : '<p class="muted">The media library is empty. Upload pictures and videos under Media library first.</p>',
+      o => done([...o.querySelectorAll('.dgpk input:checked')].map(x => x.value)));
+    ov.querySelector('.modal').classList.add('wide');
+  }
+  function textItem(it, done) {
+    const t = it || { id: '', kind: 'text', title: '', text: '', bg: '#0f2a5c', fg: '#ffffff', secs: 10, transition: 'fade' };
+    const ov = overlay('Text slide', `<label class="f"><span>Title</span><input type="text" id="tsT" maxlength="120" value="${esc(t.title)}" placeholder="Biryani 20% off"></label>
+      <label class="f"><span>Text</span><textarea id="tsX" rows="3" maxlength="600" placeholder="This weekend only">${esc(t.text)}</textarea></label>
+      <div class="g2"><label class="f"><span>Background</span><input type="color" id="tsB" value="${esc(t.bg)}"></label><label class="f"><span>Text colour</span><input type="color" id="tsF" value="${esc(t.fg)}"></label></div>
+      <div class="dgts" id="tsP"></div>`, o => {
+      t.title = o.querySelector('#tsT').value; t.text = o.querySelector('#tsX').value; t.bg = o.querySelector('#tsB').value; t.fg = o.querySelector('#tsF').value;
+      if (!t.title && !t.text) { toast('Type a title or text', 'err'); return false; }
+      done(t); }, it ? 'Done' : 'Add');
+    const pv = () => { const d = ov.querySelector('#tsP'); d.style.background = ov.querySelector('#tsB').value; d.style.color = ov.querySelector('#tsF').value; d.innerHTML = `<b>${esc(ov.querySelector('#tsT').value)}</b><span>${esc(ov.querySelector('#tsX').value)}</span>`; };
+    ov.querySelectorAll('input,textarea').forEach(x => x.oninput = pv); pv();
+  }
+}
+
+// Layouts
+const dgZoneBoxes = (zones, shape) => `<div class="dglay ${shape === 'portrait' ? 'por' : ''}">${zones.map(z => `<i style="left:${z.x}%;top:${z.y}%;width:${z.w}%;height:${z.h}%" class="k-${esc(z.kind)}"><span>${esc(z.name)}</span></i>`).join('')}</div>`;
+function dgLayouts() {
+  return DG.layouts.length ? `<div class="dggrid">${DG.layouts.map(l => `<article class="panel dgcard">${dgZoneBoxes(l.zones, l.shape)}<b>${esc(l.name)}</b>
+      <div class="muted small">${l.zones.map(z => esc(z.name) + ': ' + (z.kind === 'playlist' ? esc((DG.playlists.find(p => p.id === z.playlist) || {}).name || 'nothing') : z.kind === 'ticker' ? 'ticker' : z.kind === 'clock' ? 'clock' : 'text')).join(' · ')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="layout:${esc(l.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editly" data-id="${esc(l.id)}">Edit</button><button class="btn sm dan" data-dg="delly" data-id="${esc(l.id)}">Delete</button>` : ''}</div></article>`).join('')}</div>`
+    : `<div class="panel card"><p style="margin:0">No layouts yet. A playlist plays full screen by itself; a layout divides the screen into parts: a main playlist with a ticker, a side column, a clock or a menu board. ${can(2) ? '<button class="btn pri sm" data-dg="newly">New layout</button>' : ''}</p></div>`;
+}
+function dgLyEditor(l) {
+  if (!l) {
+    modal('New layout: choose a starting point', `<div class="dgtpls">${DG.templates.map(t => `<button type="button" class="dgtpl" data-t="${esc(t.id)}">${dgZoneBoxes(t.zones, t.shape)}<span>${esc(t.name)}</span></button>`).join('')}</div>`, null);
+    $('#mform').classList.add('wide');
+    $$('.dgtpl').forEach(b => b.onclick = () => { const t = DG.templates.find(x => x.id === b.dataset.t); dgLyEditor({ id: '', name: t.name, template: t.id, shape: t.shape, bg: '#000000', zones: t.zones.map(z => ({ ...z, playlist: '', text: z.kind === 'ticker' ? 'Welcome' : z.kind === 'text' ? 'Today\'s menu' : '', bg: z.kind === 'ticker' ? '#0f2a5c' : z.kind === 'text' ? '#111111' : '#000000', fg: '#ffffff' })) }); });
+    return;
+  }
+  l = JSON.parse(JSON.stringify(l));
+  modal(l.id ? 'Edit layout' : 'New layout', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="lyN" maxlength="80" value="${esc(l.name)}"></label><label class="f"><span>Background</span><input type="color" id="lyB" value="${esc(l.bg)}"></label></div>
+    ${dgZoneBoxes(l.zones, l.shape)}
+    ${l.zones.map((z, n) => `<div class="dgzone" data-n="${n}"><b>${esc(z.name)}</b>
+      ${z.kind === 'playlist' ? `<label class="f"><span>Plays</span><select data-z="playlist"><option value="">Nothing</option>${DG.playlists.map(p => `<option value="${esc(p.id)}"${z.playlist === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`
+        : z.kind === 'clock' ? '<span class="muted small">Clock and date</span>' : `<label class="f"><span>${z.kind === 'ticker' ? 'Scrolling text (one line per message)' : 'Text'}</span><textarea data-z="text" rows="2" maxlength="1000">${esc(z.text)}</textarea></label>`}
+      <label class="f"><span>Colours</span><span class="row" style="gap:6px"><input type="color" data-z="bg" value="${esc(z.bg)}"><input type="color" data-z="fg" value="${esc(z.fg)}"></span></label></div>`).join('')}
+    ${DG.playlists.length ? '' : '<p class="muted small">Make a playlist first (Playlists), then choose it for the main part.</p>'}`,
+    async () => {
+      $$('.dgzone').forEach(el => { const z = l.zones[+el.dataset.n]; el.querySelectorAll('[data-z]').forEach(f => z[f.dataset.z] = f.value); });
+      await api('PUT', '/api/ds/layouts', { ...l, name: $('#lyN').value, bg: $('#lyB').value }); toast('Layout saved'); dgLoad();
+    }, 'Save');
+  $('#mform').classList.add('wide');
+}
+
+// Schedule
+function dgEvWhen(e) {
+  const d = !e.days.length || e.days.length === 7 ? 'Every day' : e.days.map(x => DG_DAYS[x]).join(', ');
+  const t = e.from && e.to && e.from !== e.to ? `${e.from}–${e.to}` : 'all day';
+  const dt = e.startDate || e.endDate ? ` · ${e.startDate || '…'} to ${e.endDate || '…'}` : '';
+  return `${d}, ${t}${dt}`;
+}
+const dgEvWhere = e => !e.players.length && !e.groups.length ? 'Every screen' : [...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || '(removed)')].join(', ');
+function dgSchedule() {
+  const week = DG.events.length ? dgWeek() : '';
+  return `${week}${DG.events.length ? `<div class="panel card"><table class="stack"><thead><tr><th>Plays</th><th>When</th><th>Where</th><th>Priority</th><th></th></tr></thead><tbody>${DG.events.map(e => `<tr${e.on ? '' : ' class="muted"'}><td data-l="Plays"><b>${esc(e.name)}</b><div class="muted small">${esc(dgContent(e.content))}</div></td><td data-l="When">${esc(dgEvWhen(e))}</td><td data-l="Where">${esc(dgEvWhere(e))}</td><td data-l="Priority">${e.priority}${e.on ? '' : ' · off'}</td>
+      <td class="acts"><button class="btn sm" data-dg="prev" data-id="${esc(e.content)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editev" data-id="${esc(e.id)}">Edit</button><button class="btn sm dan" data-dg="delev" data-id="${esc(e.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>
+      <p class="muted small" style="margin:8px 0 0">When two entries overlap, the higher priority plays. Outside every entry, a screen plays its own default (Screens → Edit) or the default for all screens${DG.def ? ': ' + esc(dgContent(DG.def)) : ' (none set)'}.</p></div>`
+    : `<div class="panel card"><p style="margin:0">Nothing is scheduled. Without a schedule each screen plays its default. Schedule content to play on chosen days and hours, between dates, for example breakfast and lunch menus or a weekend offer. ${can(2) ? '<button class="btn pri sm" data-dg="newev">Schedule content</button>' : ''}</p></div>`}`;
+}
+// A week at a glance for one screen or group: which entry plays at each hour.
+let dgWeekFor = '';
+function dgWeek() {
+  const opts = [...DG.players.map(p => ['p:' + p.id, p.name]), ...DG.groups.map(g => ['g:' + g, 'Group ' + g])];
+  if (!opts.length) return '';
+  if (!opts.some(o => o[0] === dgWeekFor)) dgWeekFor = opts[0][0];
+  const P = dgWeekFor.startsWith('p:') ? DG.players.find(p => p.id === dgWeekFor.slice(2)) : { id: '', groups: [dgWeekFor.slice(2)], default: '' };
+  const hits = e => (!e.players.length && !e.groups.length) || e.players.includes(P.id) || e.groups.some(g => P.groups.includes(g));
+  const evs = DG.events.filter(e => e.on && hits(e)).sort((a, b) => b.priority - a.priority);
+  const hm = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const at = (day, min) => evs.find(e => { const f = hm(e.from), t = hm(e.to); const allDay = f == null || t == null || f === t;
+    const dayOk = !e.days.length || e.days.includes(day) || (!allDay && f > t && min < t && e.days.includes((day + 6) % 7));
+    return dayOk && (allDay || (f < t ? min >= f && min < t : min >= f || min < t)); });
+  const colors = {}; let ci = 0; const pal = ['#3b6fd8', '#2f9e6f', '#c9761a', '#8a4fc9', '#c0405a', '#2a8fb0'];
+  const col = e => e ? (colors[e.id] ||= pal[ci++ % pal.length]) : 'transparent';
+  const cells = DG_DAYS.map((d, day) => `<div class="dgwk-d"><span>${d}</span>${Array.from({ length: 24 }, (_, h) => { const e = at(day, h * 60 + 30); return `<i style="background:${col(e)}" title="${esc(d + ' ' + String(h).padStart(2, '0') + ':00 · ' + (e ? e.name : 'default'))}"></i>`; }).join('')}</div>`).join('');
+  return `<div class="panel card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">The week on <select data-dgweek>${opts.map(o => `<option value="${esc(o[0])}"${o[0] === dgWeekFor ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></h3>
+    <div class="row small" style="gap:10px;flex-wrap:wrap">${evs.filter(e => colors[e.id]).map(e => `<span><i class="dgkey" style="background:${colors[e.id]}"></i>${esc(e.name)}</span>`).join('')}<span><i class="dgkey" style="border:1px solid var(--line)"></i>Default</span></div></div>
+    <div class="dgwk"><div class="dgwk-h"><span></span>${Array.from({ length: 24 }, (_, h) => `<b>${h % 3 ? '' : String(h).padStart(2, '0')}</b>`).join('')}</div>${cells}</div></div>`;
+}
+function dgEvEditor(e) {
+  e = e ? JSON.parse(JSON.stringify(e)) : { id: '', name: '', content: '', players: [], groups: [], days: [], from: '', to: '', startDate: '', endDate: '', priority: 1, on: true };
+  modal(e.id ? 'Edit schedule entry' : 'Schedule content', `<label class="f"><span>Play</span><select id="evC">${dgContentOpts(e.content, 'Choose a layout or playlist')}</select></label>
+    <label class="f"><span>Name (optional)</span><input type="text" id="evN" maxlength="80" value="${esc(e.name)}" placeholder="Lunch menu"></label>
+    <div class="f"><span>On</span><div class="row" style="flex-wrap:wrap;gap:6px"><label class="ck"><input type="radio" name="evW" value="all"${!e.players.length && !e.groups.length ? ' checked' : ''}> Every screen</label><label class="ck"><input type="radio" name="evW" value="some"${e.players.length || e.groups.length ? ' checked' : ''}> Chosen screens and groups</label></div>
+      <div id="evSome" class="dgpicklist">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="evG" value="${esc(g)}"${e.groups.includes(g) ? ' checked' : ''}> Group ${esc(g)}</label>`).join('')}${DG.players.map(p => `<label class="ck small"><input type="checkbox" class="evP" value="${esc(p.id)}"${e.players.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
+    <div class="f"><span>Days (none ticked = every day)</span><div class="row" style="gap:4px;flex-wrap:wrap">${DG_DAYS.map((d, i) => `<label class="ck small"><input type="checkbox" class="evD" value="${i}"${e.days.includes(i) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
+    <div class="g2"><label class="f"><span>From (empty = all day)</span><input type="time" id="evF" value="${esc(e.from)}"></label><label class="f"><span>To</span><input type="time" id="evT" value="${esc(e.to)}"></label>
+      <label class="f"><span>First day (optional)</span><input type="date" id="evS" value="${esc(e.startDate)}"></label><label class="f"><span>Last day (optional)</span><input type="date" id="evE" value="${esc(e.endDate)}"></label>
+      <label class="f"><span>Priority (higher wins)</span><select id="evPr">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option${e.priority === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="ck" style="align-self:end"><input type="checkbox" id="evOn"${e.on ? ' checked' : ''}> On</label></div>`,
+    async () => {
+      const some = $$('[name=evW]').find(r => r.checked).value === 'some';
+      const body = { ...e, content: $('#evC').value, name: $('#evN').value, players: some ? $$('.evP').filter(x => x.checked).map(x => x.value) : [], groups: some ? $$('.evG').filter(x => x.checked).map(x => x.value) : [],
+        days: $$('.evD').filter(x => x.checked).map(x => +x.value), from: $('#evF').value, to: $('#evT').value, startDate: $('#evS').value, endDate: $('#evE').value, priority: +$('#evPr').value, on: $('#evOn').checked };
+      if (!body.content) throw new Error('Choose what to play.');
+      if (some && !body.players.length && !body.groups.length) throw new Error('Tick at least one screen or group.');
+      if (!!body.from !== !!body.to) throw new Error('Set both times, or neither for all day.');
+      await api('PUT', '/api/ds/schedule', body); toast('Scheduled'); dgLoad();
+    }, 'Save');
+  const tog = () => $('#evSome').style.display = $$('[name=evW]').find(r => r.checked).value === 'some' ? '' : 'none';
+  $$('[name=evW]').forEach(r => r.onchange = tog); tog();
+}
+
+// Reports
+let dgRepDays = 7;
+async function dgReport() {
+  const to = new Date(), from = new Date(Date.now() - (dgRepDays - 1) * 864e5), d = x => x.toISOString().slice(0, 10);
+  let R; try { R = await api('GET', `/api/ds/reports?from=${d(from)}&to=${d(to)}`); } catch (e) { $('#dgRep').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  const hm = s => s >= 3600 ? Math.round(s / 360) / 10 + ' h' : Math.round(s / 60) + ' min';
+  const max = Math.max(1, ...R.perDay.map(x => x.plays));
+  $('#dgRep').innerHTML = `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap"><div>${R.from} to ${R.to}</div><div class="row" style="gap:6px">${[1, 7, 30, 90].map(n => `<button class="chip${dgRepDays === n ? ' on' : ''}" data-dg="days" data-id="${n}">${n === 1 ? 'Today' : 'Last ' + n + ' days'}</button>`).join('')}<a class="btn sm" id="dgCsv">Download CSV</a></div></div>
+    ${R.perDay.length ? `<div class="panel card"><h3>Plays per day</h3><div class="dgbars">${R.perDay.map(x => `<div title="${x.day}: ${x.plays}"><i style="height:${Math.max(2, x.plays / max * 100)}%"></i><span>${x.day.slice(5)}</span></div>`).join('')}</div></div>` : ''}
+    <div class="panel card"><h3>What played</h3>${R.items.length ? `<table class="stack"><thead><tr><th>Content</th><th>Kind</th><th>Plays</th><th>On screen</th></tr></thead><tbody>${R.items.map(x => `<tr><td data-l="Content">${esc(x.name || x.item)}</td><td data-l="Kind">${esc(x.kind)}</td><td data-l="Plays">${x.plays}</td><td data-l="On screen">${hm(x.secs)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing played in this period.</p>'}</div>
+    <div class="panel card"><h3>Screens</h3><table class="stack"><thead><tr><th>Screen</th><th>Plays</th><th>Online</th></tr></thead><tbody>${R.players.map(x => `<tr><td data-l="Screen">${esc(x.name)}</td><td data-l="Plays">${x.plays}</td><td data-l="Online">${x.uptimePct}% (${hm(x.onlineMin * 60)})</td></tr>`).join('')}</tbody></table></div>`;
+  const csv = [['Content', 'Kind', 'Plays', 'Seconds'], ...R.items.map(x => [x.name || x.item, x.kind, x.plays, x.secs]), [], ['Screen', 'Plays', 'Online minutes', 'Online %'], ...R.players.map(x => [x.name, x.plays, x.onlineMin, x.uptimePct])]
+    .map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = $('#dgCsv'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `proof-of-play-${R.from}-to-${R.to}.csv`;
+}
+
+// Actions
+function dgPreview(c) {
+  modal('Preview: ' + dgContent(c), `<div class="dgprev"><iframe src="/signage?preview=${encodeURIComponent(c)}" title="Preview"></iframe></div><p class="muted small" style="margin:6px 0 0">This is the player itself, playing ${esc(dgContent(c))} as a 1920×1080 screen would.</p>`, null);
+  $('#mform').classList.add('wide');
+  const fit = () => { const box = $('.dgprev'); const f = box && box.querySelector('iframe'); if (f) f.style.transform = `scale(${box.clientWidth / 1920})`; }; requestAnimationFrame(fit);
+}
+function dgAlert() {
+  modal('Alert on the screens', `<p class="muted" style="margin:0">Shown over everything on the chosen screens within 5 seconds, until you clear it.</p>
+    <label class="f"><span>Message</span><textarea id="alT" rows="2" maxlength="300" placeholder="Fire drill. Please leave by the nearest exit."></textarea></label>
+    <div class="g2"><label class="f"><span>Kind</span><select id="alS"><option value="emergency">Emergency (red, blinking)</option><option value="warning">Warning (amber)</option><option value="info">Notice (blue)</option></select></label>
+      <label class="f"><span>Where on the screen</span><select id="alP"><option value="full">The whole screen</option><option value="band">A band at the bottom (content keeps playing)</option></select></label>
+      <label class="f"><span>Take it down after, minutes (0 = when cleared)</span><input type="number" id="alM" min="0" max="10080" value="0"></label></div>
+    <div class="f"><span>Screens</span><div class="row" style="gap:6px;flex-wrap:wrap"><label class="ck"><input type="radio" name="alW" value="all" checked> Every screen</label><label class="ck"><input type="radio" name="alW" value="some"> Chosen</label></div>
+      <div id="alSome" class="dgpicklist" style="display:none">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="alG" value="${esc(g)}"> Group ${esc(g)}</label>`).join('')}${DG.players.map(p => `<label class="ck small"><input type="checkbox" class="alPl" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join('')}</div></div>`,
+    async () => {
+      const some = $$('[name=alW]').find(r => r.checked).value === 'some';
+      const body = { text: $('#alT').value, style: $('#alS').value, pos: $('#alP').value, minutes: +$('#alM').value || 0, groups: some ? $$('.alG').filter(x => x.checked).map(x => x.value) : [], players: some ? $$('.alPl').filter(x => x.checked).map(x => x.value) : [] };
+      if (some && !body.groups.length && !body.players.length) throw new Error('Tick at least one screen or group.');
+      await api('POST', '/api/ds/alerts', body); toast('Alert sent'); dgLoad();
+    }, 'Send alert');
+  $$('[name=alW]').forEach(r => r.onchange = () => { $('#alSome').style.display = $$('[name=alW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
+}
+function dgPair() {
+  modal('Add a screen', `<p class="muted" style="margin:0">On the screen, open <code>${esc(location.protocol + '//' + location.host)}/signage</code> in its browser, or start the Hipersign player app and point it at this server. It shows a 6-digit code.</p>
+    <label class="f"><span>Code on the screen</span><input type="text" id="pcC" inputmode="numeric" maxlength="7" placeholder="123 456" style="font-size:22px;letter-spacing:.15em"></label>
+    <label class="f"><span>Name</span><input type="text" id="pcN" maxlength="60" placeholder="Reception, Kochi"></label>
+    <label class="f"><span>Groups (comma-separated, optional)</span><input type="text" id="pcG" maxlength="200" placeholder="Kochi, Menu boards" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+    <label class="f"><span>Screen mounted</span><select id="pcO"><option value="landscape">Landscape</option><option value="portrait">Portrait (turned clockwise)</option><option value="portrait-left">Portrait (turned anticlockwise)</option></select></label>`,
+    async () => { const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); dgLoad(); }, 'Add screen');
+}
+function dgEdit(p) {
+  modal('Screen: ' + p.name, `<label class="f"><span>Name</span><input type="text" id="peN" maxlength="60" value="${esc(p.name)}"></label>
+    <label class="f"><span>Groups (comma-separated)</span><input type="text" id="peG" maxlength="200" value="${esc(p.groups.join(', '))}" list="dgGroups"></label><datalist id="dgGroups">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+    <label class="f"><span>Screen mounted</span><select id="peO">${[['landscape', 'Landscape'], ['portrait', 'Portrait (turned clockwise)'], ['portrait-left', 'Portrait (turned anticlockwise)']].map(([k, l]) => `<option value="${k}"${p.orientation === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>When nothing is scheduled, play</span><select id="peD">${dgContentOpts(p.default, 'the default for all screens')}</select></label>
+    <label class="f"><span>Notes</span><input type="text" id="peNo" maxlength="300" value="${esc(p.notes)}" placeholder="Above the counter, HS-Media Box"></label>
+    <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
+    async () => { await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value }); toast('Saved'); dgLoad(); }, 'Save');
+}
+async function dgClick(ev) {
+  const b = ev.target.closest('[data-dg]'); if (!b) return;
+  const id = b.dataset.id, a = b.dataset.dg;
+  try {
+    if (a === 'pair') return dgPair();
+    if (a === 'alert') return dgAlert();
+    if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
+    if (a === 'grp') { dgGroup = id; return dgDraw(); }
+    if (a === 'days') { dgRepDays = +id; return dgDraw(); }
+    if (a === 'edit') return dgEdit(DG.players.find(p => p.id === id));
+    if (a === 'shot') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'shot' }); toast('Asking the screen for a screenshot…'); setTimeout(dgLoad, 4000); setTimeout(dgLoad, 9000); return; }
+    if (a === 'ident') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'identify' }); return toast('The screen shows its name for 10 seconds'); }
+    if (a === 'reload') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'reload' }); return toast('The screen restarts its player'); }
+    if (a === 'rm') { const p = DG.players.find(x => x.id === id); if (!confirm(`Remove ${p.name}? It stops playing and shows a new code to pair again.`)) return; await api('DELETE', '/api/ds/players/' + id); toast('Removed'); return dgLoad(); }
+    if (a === 'newpl') return dgPlEditor(null);
+    if (a === 'editpl') return dgPlEditor(DG.playlists.find(p => p.id === id));
+    if (a === 'copypl') { const p = DG.playlists.find(x => x.id === id); return dgPlEditor({ ...JSON.parse(JSON.stringify(p)), id: '', name: p.name + ' (copy)', items: p.items.map(i => ({ ...i, id: '' })) }); }
+    if (a === 'delpl') { if (!confirm('Delete this playlist?')) return; await api('DELETE', '/api/ds/playlists/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'newly') return dgLyEditor(null);
+    if (a === 'editly') return dgLyEditor(DG.layouts.find(l => l.id === id));
+    if (a === 'delly') { if (!confirm('Delete this layout?')) return; await api('DELETE', '/api/ds/layouts/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'newev') { if (!DG.layouts.length && !DG.playlists.length) return toast('Make a playlist or layout first', 'err'); return dgEvEditor(null); }
+    if (a === 'editev') return dgEvEditor(DG.events.find(e => e.id === id));
+    if (a === 'delev') { if (!confirm('Delete this schedule entry?')) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'prev') return dgPreview(id);
+  } catch (e) { fail(e); }
+}
+document.addEventListener('change', async ev => {
+  const t = ev.target;
+  if (t.matches('[data-dgdef]')) { try { await api('PUT', '/api/ds/default', { content: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
+  if (t.matches('[data-dgweek]')) { dgWeekFor = t.value; dgDraw(); }
+});
 
 // ---------- start ----------
 addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall'; if (D && p !== U.nav) go(p); });

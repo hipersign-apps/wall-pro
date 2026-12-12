@@ -88,6 +88,7 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
+builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Digital Signage
 builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meeting Rooms trial
 builder.Services.AddSingleton<AiFeatures>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFeatures>());   // AI features panel, load guard
 builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
@@ -300,7 +301,9 @@ string? LockedProduct(string path, string method)
     if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meeting Rooms" : null;
     if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Room Booking" : null;
     if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meeting Rooms and Room Booking" : null;
-    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") ? "Hipersign" : null;
+    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") ? "Hipersign" : null;
+    // 12 Dec 2026: Digital Signage; an emergency alert still goes out on a locked product (safety first).
+    if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Digital Signage" : null;
     return null;
 }
 app.Use(async (ctx, next) =>
@@ -2474,6 +2477,8 @@ object RoomBookApp()
 }
 app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignRoomBook.apk") : Results.NotFound("RoomBook Panel is not installed with this server."));
 app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
+// 12 Dec 2026: the Digital Signage player page (any browser; also inside the Hipersign player apps).
+app.MapGet("/signage", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "signage.html"), "text/html"); });
 app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "door.html"), "text/html"); });
 
 // Door panels: everything goes through the panel's own key (X-Panel-Key) and acts on its own room only.
@@ -2673,6 +2678,246 @@ app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath),
 app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")
     : Results.NotFound());
+
+// ---------- 12 Dec 2026: Hipersign Digital Signage ----------
+// Players: no sign-in; each has its own key (pairing), sent as ?k= or the X-Player-Key header.
+var ds = app.Services.GetRequiredService<DigitalSignage>();
+string? PKey(HttpContext c) => c.Request.Headers["X-Player-Key"].FirstOrDefault() ?? c.Request.Query["k"].FirstOrDefault();
+app.MapPost("/signage/api/pair", (HttpContext c) =>
+{
+    var r = ds.PairStart(c.Connection.RemoteIpAddress?.ToString() ?? "");
+    return r is { } x ? Results.Ok(new { x.id, x.code }) : Results.Json(new { error = "Too many screens are waiting to be paired. Try again in a few minutes." }, statusCode: 429);
+});
+app.MapGet("/signage/api/pair/{id}", (HttpContext c, string id) => { c.Response.Headers.CacheControl = "no-store"; return ds.PairPoll(id) is { } r ? Results.Ok(r) : Results.NotFound(); });
+app.MapGet("/signage/api/bundle", (HttpContext c) =>
+{
+    var k = PKey(c); var p = ds.ByKey(k); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Json(ds.Bundle(p, k!), Json.Opts);
+});
+// Checked every 5 s, so an alert or a change reaches the screens within seconds (the full report is every 30 s).
+app.MapGet("/signage/api/v", (HttpContext c) =>
+{
+    var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { v = ds.Version(p) });
+});
+app.MapPost("/signage/api/report", (HttpContext c, JsonObject b) =>
+{
+    var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
+    return Results.Ok(ds.Report(p, b, c.Connection.RemoteIpAddress?.ToString() ?? ""));
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(6_000_000));
+app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
+{
+    var p = ds.ByKey(PKey(c)); if (p == null) return Results.NotFound();
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null || ds.MediaFile(s) is not string path) return Results.NotFound();
+    var ext = Path.GetExtension(path).ToLowerInvariant();
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    c.Response.Headers.CacheControl = "private, max-age=604800";
+    return Results.File(path, type, enableRangeProcessing: true);
+});
+
+// The console. Viewing: everyone signed in; content and schedules: editors (2); pairing and removing screens: 2 and 3.
+object DsView(Actor a) => new
+{
+    players = store.DsPlayers.OrderBy(p => p.Name).Select(p =>
+    {
+        var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
+        return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
+            online = l?.Online ?? false, showing = l?.Showing, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark };
+    }),
+    groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g),
+    playlists = store.DsPlaylists.OrderBy(p => p.Name),
+    layouts = store.DsLayouts.OrderBy(l => l.Name),
+    events = store.DsEvents.OrderByDescending(e => e.Priority).ThenBy(e => e.Name),
+    alerts = store.DsAlerts.Where(x => x.Until == null || x.Until > DateTime.UtcNow),
+    templates = DigitalSignage.Templates,
+    def = store.Settings.DsDefault,
+    allowed = ds.Allowed() is var n && n == int.MaxValue ? -1 : n,
+    media = store.Sources.Where(s => s.Type is SourceTypes.Image or SourceTypes.Media && a.CanSource(s.Id)).Select(s => new { s.Id, s.Name, type = s.Type == SourceTypes.Media ? "video" : "image", s.Fmt }),
+};
+app.MapGet("/api/ds", (HttpContext c) => Who(c) is { Level: >= 0 } a ? Results.Json(DsView(a), Json.Opts) : Deny(Who(c)));
+List<string> DsGroups(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList() ?? new();
+List<string> DsIds(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 40)).Where(x => x.Length > 0).Distinct().Take(500).ToList() ?? new();
+bool DsContentOk(string c) => c.Length == 0 || (c.StartsWith("layout:") && store.DsLayouts.Any(l => l.Id == c[7..])) || (c.StartsWith("playlist:") && store.DsPlaylists.Any(p => p.Id == c[9..]));
+app.MapPost("/api/ds/players/pair", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var p = ds.PairApprove((string?)b["code"] ?? "", Clean((string?)b["name"], 60), DsGroups(b["groups"]), (string?)b["orientation"] ?? "", a);
+    return p == null ? Bad("No screen is showing that code. Check the 6 digits on the screen (codes last 30 minutes).") : Results.Json(p, Json.Opts);
+});
+app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    if (b["name"] != null) { var n = Clean((string?)b["name"], 60); if (n.Length == 0) return Bad("Name the screen."); p.Name = n; }
+    if (b["groups"] != null) p.Groups = DsGroups(b["groups"]);
+    if (b["orientation"] != null) p.Orientation = DigitalSignage.Orient((string?)b["orientation"]);
+    if (b["default"] != null) { var d = (string?)b["default"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists."); p.Default = d; }
+    if (b["notes"] != null) p.Notes = Clean((string?)b["notes"], 300);
+    store.SaveDs(p); store.Log(a, "Signage", $"Changed screen {p.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapDelete("/api/ds/players/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    store.DeleteDs("dsplayer", id); store.Log(a, "Signage", $"Removed screen {p.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    var cmd = (string?)b["cmd"] ?? "";
+    if (cmd is not ("reload" or "shot" or "identify")) return Bad("Unknown command.");
+    if (cmd == "reload" && a.Level < 2) return Deny(a);
+    ds.Command(id, cmd);
+    if (cmd == "reload") store.Log(a, "Signage", $"Reloaded screen {p.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/ds/players/{id}/shot", (HttpContext c, string id) =>
+{
+    if (Who(c) is not { Level: >= 0 }) return Deny(Who(c));
+    c.Response.Headers.CacheControl = "no-store";
+    return ds.ShotPath(id) is string f ? Results.File(f, "image/jpeg") : Results.NotFound();
+});
+static string DsColor(string? s, string d) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$") ? s! : d;
+static string DsDate(string? s) => DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _) ? s! : "";
+static string DsTime(string? s) => TimeSpan.TryParseExact(s ?? "", "hh\\:mm", null, out _) ? s! : "";
+app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var name = Clean(b.Name, 80); if (name.Length == 0) return Bad("Name the playlist.");
+    var old = string.IsNullOrEmpty(b.Id) ? null : store.DsPlaylists.FirstOrDefault(x => x.Id == b.Id);
+    if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
+    var items = new List<DsItem>();
+    foreach (var i in (b.Items ?? new()).Take(500))
+    {
+        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" ? i.Kind : "media",
+            Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
+            Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "cover" or "contain" or "stretch" ? i.Fit : "cover",
+            Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
+        if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media)) return Bad("A picture or video in the playlist is no longer in the media library.");
+        if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");
+        if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
+        if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
+        if (it.Kind != "media" && it.Secs == 0) it.Secs = 10;
+        items.Add(it);
+    }
+    var pl = old ?? new DsPlaylist { Id = Store.NewId("pl") };
+    pl.Name = name; pl.Items = items; pl.Shuffle = b.Shuffle; pl.Updated = DateTime.UtcNow; pl.By = a.Name;
+    store.SaveDs(pl); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} playlist {pl.Name} ({items.Count} items)");
+    return Results.Json(pl, Json.Opts);
+});
+app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var name = Clean(b.Name, 80); if (name.Length == 0) return Bad("Name the layout.");
+    var old = string.IsNullOrEmpty(b.Id) ? null : store.DsLayouts.FirstOrDefault(x => x.Id == b.Id);
+    if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
+    var zones = new List<DsZone>();
+    foreach (var z in (b.Zones ?? new()).Take(12))
+    {
+        var zz = new DsZone { Id = string.IsNullOrEmpty(z.Id) ? Store.NewId("z") : Clean(z.Id, 20), Name = Clean(z.Name, 40), Kind = z.Kind is "playlist" or "ticker" or "clock" or "text" ? z.Kind : "playlist",
+            X = Math.Clamp(z.X, 0, 100), Y = Math.Clamp(z.Y, 0, 100), Playlist = Clean(z.Playlist, 40), Text = Clean(z.Text, 1000), Bg = DsColor(z.Bg, "#000000"), Fg = DsColor(z.Fg, "#ffffff") };
+        zz.W = Math.Clamp(z.W, 1, 100 - zz.X); zz.H = Math.Clamp(z.H, 1, 100 - zz.Y);
+        if (zz.Kind == "playlist" && zz.Playlist.Length > 0 && !store.DsPlaylists.Any(p => p.Id == zz.Playlist)) return Bad($"The playlist chosen for {zz.Name} no longer exists.");
+        zones.Add(zz);
+    }
+    if (zones.Count == 0) return Bad("A layout needs at least one part.");
+    var l = old ?? new DsLayout { Id = Store.NewId("ly") };
+    l.Name = name; l.Template = Clean(b.Template, 30); l.Shape = b.Shape == "portrait" ? "portrait" : "landscape"; l.Bg = DsColor(b.Bg, "#000000"); l.Zones = zones; l.Updated = DateTime.UtcNow;
+    store.SaveDs(l); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} layout {l.Name}");
+    return Results.Json(l, Json.Opts);
+});
+app.MapPut("/api/ds/schedule", (HttpContext c, DsEvent b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (!DsContentOk(b.Content) || b.Content.Length == 0) return Bad("Choose a layout or playlist to play.");
+    var old = string.IsNullOrEmpty(b.Id) ? null : store.DsEvents.FirstOrDefault(x => x.Id == b.Id);
+    if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
+    var e = old ?? new DsEvent { Id = Store.NewId("ev") };
+    e.Name = Clean(b.Name, 80); e.Content = b.Content;
+    e.Players = (b.Players ?? new()).Where(id => store.DsPlayers.Any(p => p.Id == id)).Distinct().ToList();
+    e.Groups = (b.Groups ?? new()).Select(g => Clean(g, 60)).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    e.Days = (b.Days ?? new()).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList();
+    e.From = DsTime(b.From); e.To = DsTime(b.To); e.StartDate = DsDate(b.StartDate); e.EndDate = DsDate(b.EndDate);
+    if (e.StartDate.Length > 0 && e.EndDate.Length > 0 && string.CompareOrdinal(e.EndDate, e.StartDate) < 0) return Bad("The last day is before the first day.");
+    e.Priority = Math.Clamp(b.Priority, 1, 10); e.On = b.On;
+    if (e.Name.Length == 0) e.Name = (e.Content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == e.Content[7..]).Name : store.DsPlaylists.First(p => p.Id == e.Content[9..]).Name);
+    store.SaveDs(e); store.Log(a, "Signage", $"{(old == null ? "Scheduled" : "Changed the schedule of")} {e.Name}");
+    return Results.Json(e, Json.Opts);
+});
+app.MapDelete("/api/ds/{kind}/{id}", (HttpContext c, string kind, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var k = kind switch { "playlists" => "dsplaylist", "layouts" => "dslayout", "schedule" => "dsevent", _ => "" };
+    if (k.Length == 0) return Results.NotFound();
+    // Something still using it: say where, rather than leaving holes.
+    if (k == "dsplaylist")
+    {
+        var users = store.DsLayouts.Where(l => l.Zones.Any(z => z.Playlist == id)).Select(l => "layout " + l.Name)
+            .Concat(store.DsPlaylists.Where(p => p.Items.Any(i => i.Kind == "playlist" && i.Src == id)).Select(p => "playlist " + p.Name))
+            .Concat(store.DsEvents.Where(e => e.Content == "playlist:" + id).Select(e => "the schedule entry " + e.Name)).ToList();
+        if (users.Count > 0) return Bad("It is still used by " + string.Join(", ", users.Take(4)) + ".");
+    }
+    if (k == "dslayout" && store.DsEvents.Where(e => e.Content == "layout:" + id).Select(e => e.Name).ToList() is { Count: > 0 } ev) return Bad("It is still scheduled: " + string.Join(", ", ev.Take(4)) + ".");
+    var cref = k == "dsplaylist" ? "playlist:" + id : "layout:" + id;
+    if (k != "dsevent")
+    {
+        foreach (var p in store.DsPlayers.Where(p => p.Default == cref)) { p.Default = ""; store.SaveDs(p); }
+        if (store.Settings.DsDefault == cref) { var s = store.Settings; s.DsDefault = ""; store.SaveSettings(s); }
+    }
+    store.DeleteDs(k, id); store.Log(a, "Signage", $"Deleted {kind.TrimEnd('s')} {id}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPut("/api/ds/default", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var d = (string?)b["content"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists.");
+    var s = store.Settings; s.DsDefault = d; store.SaveSettings(s); store.Touch("signage"); store.Log(a, "Signage", "Changed what plays when nothing is scheduled");
+    return Results.Ok(new { ok = true });
+});
+// Alerts: operators may send them (an emergency should not wait for an administrator).
+app.MapPost("/api/ds/alerts", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var text = Clean((string?)b["text"], 300); if (text.Length == 0) return Bad("Type the alert.");
+    var mins = (int?)b["minutes"] ?? 0;
+    var al = new DsAlert { Id = Store.NewId("al"), Text = text, Style = (string?)b["style"] is "warning" or "info" ? (string)b["style"]! : "emergency", Pos = (string?)b["pos"] == "band" ? "band" : "full",
+        Groups = DsGroups(b["groups"]), Players = DsIds(b["players"]), By = a.Name, Until = mins > 0 ? DateTime.UtcNow.AddMinutes(Math.Min(mins, 7 * 1440)) : null };
+    store.SaveDs(al);
+    var where = al.Groups.Count == 0 && al.Players.Count == 0 ? "every screen" : string.Join(", ", al.Groups.Concat(al.Players.Select(id => store.DsPlayers.FirstOrDefault(p => p.Id == id)?.Name ?? id)));
+    store.Log(a, "Signage", $"{(al.Style == "emergency" ? "Emergency alert" : al.Style == "warning" ? "Warning" : "Notice")} on {where}: \"{text}\"", al.Style == "emergency" ? "Warning" : "OK");
+    return Results.Json(al, Json.Opts);
+});
+app.MapDelete("/api/ds/alerts/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var al = store.DsAlerts.FirstOrDefault(x => x.Id == id); if (al == null) return Results.NotFound();
+    store.DeleteDs("dsalert", id); store.Log(a, "Signage", $"Cleared the alert \"{al.Text}\"");
+    return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/ds/reports", (HttpContext c, string? from, string? to) =>
+{
+    if (Who(c) is not { Level: >= 0 }) return Deny(Who(c));
+    var t = DateTime.TryParse(to, out var tt) ? tt : DateTime.Now; var f = DateTime.TryParse(from, out var ff) ? ff : t.AddDays(-6);
+    if (f > t || (t - f).TotalDays > 400) return Bad("Choose up to a year.");
+    return Results.Ok(ds.PlayReport(f, t));
+});
+// A preview of a layout or playlist in the console: the player page with the signed-in user's session.
+app.MapGet("/api/ds/preview", (HttpContext c, string content) =>
+{
+    var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);
+    if (!DsContentOk(content) || content.Length == 0) return Results.NotFound();
+    var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape" };
+    var json = JsonNode.Parse(JsonSerializer.Serialize(ds.Bundle(fake, ""), Json.Opts))!.AsObject();
+    json["entries"] = new JsonArray(); json["def"] = content; json["alerts"] = new JsonArray(); json["mark"] = null;
+    if (json["media"] is JsonObject m) foreach (var kv in m.ToList()) if (kv.Value is JsonObject mo) mo["url"] = $"/api/media/{kv.Key}/file";
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(json);
+});
 
 // ---------- soft KVM ----------
 // Live thumbnails in the source list start sources that are not on a wall; at most this many at a time,

@@ -94,7 +94,18 @@ public static class LicenceFeatures
                     }) included.Add(new(fid, name, Inc(), det));
                     break;
                 case "signage":
-                    included.Add(new("players", "Players, playlists, schedules and content", "locked", "Android players and Windows PCs. Coming in a later version."));
+                    // 12 Dec 2026: phase 1 of Hipersign Digital Signage.
+                    amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} screen{(p.Qty == 1 ? "" : "s")}" : "Any number of screens") : p.State == "trial" ? "Any number of screens during the trial" : null;
+                    foreach (var (fid, name, det) in new[]
+                    {
+                        ("screens", "Screens", "Pair Android, Windows and browser players with a code; groups, live status, screenshots"),
+                        ("playlists", "Playlists", "Pictures, videos, web pages and text slides, with transitions and play dates"),
+                        ("layouts", "Layouts", "Ready-made layouts: full screen, ticker, split, L-bar, menu board, portrait"),
+                        ("schedule", "Schedule", "By day, hour and date, per screen or group, with priorities"),
+                        ("alerts", "Alerts", "Emergency, warning and notice messages over everything, within seconds"),
+                        ("offline", "Offline playback", "Screens keep playing from their own storage when the network is down"),
+                        ("reports", "Proof of play", "What played where and how long, and screen uptime, with CSV export"),
+                    }) included.Add(new(fid, name, Inc(), det));
                     break;
             }
             list.Add(new(id, id switch { "videowall" => "Video Wall", "rooms" => "Meeting Rooms", "booking" => "Room Booking", _ => "Digital Signage" },
