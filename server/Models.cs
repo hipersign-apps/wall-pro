@@ -606,6 +606,7 @@ public class Settings
     public bool AiGuardOn { get; set; } = true;
     /// <summary>12 Dec 2026, Sign Pro: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
     public string DsDefault { get; set; } = "";
+    public DsBrand DsBrand { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -975,6 +976,55 @@ public class DsItem
     /// <summary>Plays only between these dates (yyyy-MM-dd, either may be empty).</summary>
     public string From { get; set; } = "";
     public string Until { get; set; } = "";
+    /// <summary>12 Dec 2026: a slide made in the designer (kind "design").</summary>
+    public DsDesign? Design { get; set; }
+}
+
+/// <summary>12 Dec 2026: a slide from the Sign Pro designer. Positions in percent of the slide; sizes of text and corners
+/// in percent of its height.</summary>
+public class DsDesign
+{
+    public string Name { get; set; } = "";
+    public int W { get; set; } = 1920;
+    public int H { get; set; } = 1080;
+    public string Bg { get; set; } = "#0f2a5c";
+    public string BgSrc { get; set; } = "";
+    public int BgDim { get; set; }
+    public List<DsEl> Els { get; set; } = new();
+}
+public class DsEl
+{
+    public string Id { get; set; } = "";
+    /// <summary>text, prices, image, logo, qr, shape.</summary>
+    public string Type { get; set; } = "text";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; } = 20;
+    public double H { get; set; } = 10;
+    public string Text { get; set; } = "";
+    public string Src { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Color { get; set; } = "#ffffff";
+    public string Fill { get; set; } = "";
+    public string Accent { get; set; } = "";
+    public double Size { get; set; } = 6;
+    public string Align { get; set; } = "left";
+    public string Valign { get; set; } = "middle";
+    public int Weight { get; set; } = 600;
+    public string Font { get; set; } = "brand";
+    public string Fit { get; set; } = "cover";
+    public double Radius { get; set; }
+    public double Opacity { get; set; } = 100;
+    public bool Shadow { get; set; }
+    public List<DsPrice> Rows { get; set; } = new();
+}
+public class DsPrice { public string Name { get; set; } = ""; public string Price { get; set; } = ""; public string Note { get; set; } = ""; }
+/// <summary>12 Dec 2026: the brand kit used by designer templates and logo blocks.</summary>
+public class DsBrand
+{
+    public string Logo { get; set; } = "";
+    public string Font { get; set; } = "poppins";
+    public List<string> Colors { get; set; } = new() { "#0f2a5c", "#1f6feb", "#f2a20c", "#111827", "#ffffff" };
 }
 
 public class DsPlaylist

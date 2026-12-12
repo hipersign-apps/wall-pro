@@ -4146,7 +4146,7 @@ async function dgLoad() {
 function renderSignage(v) {
   const sec = U.dgSec || 'screens', T = DG_SEC[sec] || DG_SEC.screens;
   v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p>${esc(T[1])}</p></div>
-    <div class="row">${can(1) ? '<button class="btn dgalertbtn" data-dg="alert" title="Show an urgent message on screens">⚠ Alert…</button>' : ''}${sec === 'screens' && can(2) ? '<button class="btn pri" data-dg="pair">Add screen</button>' : sec === 'playlists' && can(2) ? '<button class="btn pri" data-dg="newpl">New playlist</button>' : sec === 'layouts' && can(2) ? '<button class="btn pri" data-dg="newly">New layout</button>' : sec === 'schedule' && can(2) ? '<button class="btn pri" data-dg="newev">Schedule content</button>' : ''}</div></div>
+    <div class="row">${can(1) ? '<button class="btn dgalertbtn" data-dg="alert" title="Show an urgent message on screens">⚠ Alert…</button>' : ''}${sec === 'screens' && can(2) ? '<button class="btn pri" data-dg="pair">Add screen</button>' : sec === 'playlists' && can(2) ? '<button class="btn" data-dg="brand">Brand kit</button><button class="btn pri" data-dg="newpl">New playlist</button>' : sec === 'layouts' && can(2) ? '<button class="btn pri" data-dg="newly">New layout</button>' : sec === 'schedule' && can(2) ? '<button class="btn pri" data-dg="newev">Schedule content</button>' : ''}</div></div>
     <div id="dgBody">${DG ? '' : '<div class="panel card muted">Loading…</div>'}</div>`;
   v.onclick = dgClick;
   // 12 Dec 2026 (first impressions): drop a picture, video or PDF on a screen card to play it there straight away.
@@ -4169,6 +4169,7 @@ function dgDraw() {
     <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
   if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
+  dgHydrate(b);
 }
 
 // Screens
@@ -4207,7 +4208,7 @@ function dgScreens() {
 function dgNowThumb(p) {
   const it = (p.now || '').split(',').filter(Boolean).map(x => { const [pl, id] = x.split(':'); return ((DG.playlists.find(q => q.id === pl) || {}).items || []).find(i => i.id === id); }).find(Boolean);
   if (!it) return '';
-  return it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgnowtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}"><b>${esc(it.title || '')}</b>${esc(it.text || '')}</span>`
+  return it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgnowtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}"><b>${esc(it.title || '')}</b>${esc(it.text || '')}</span>`
     : `<span class="dgnowtxt"><b>${it.kind === 'web' ? 'Web page' : 'Playlist'}</b>${esc(dgItemName(it))}</span>`;
 }
 // A layout drawn for one screen shape on a screen of the other shape gets squeezed: say so on the card.
@@ -4220,7 +4221,7 @@ function dgShapeWarn(p) {
 }
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
-const dgItemName = it => it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgItemName = it => it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
 const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
 // Where a playlist or layout is used, so nobody wonders why a change shows (or does not) on a screen.
 function dgUsedBy(c, plId) {
@@ -4234,8 +4235,8 @@ function dgUsedBy(c, plId) {
 }
 function dgPlaylists() {
   if (!DG.playlists.length) return `<div class="panel card"><p style="margin:0">No playlists yet. A playlist is pictures, videos, web pages and text slides that play in turn. ${can(2) ? '<button class="btn pri sm" data-dg="newpl">New playlist</button>' : ''}</p></div>`;
-  return `<div class="dggrid">${DG.playlists.map(p => { const first = p.items.find(i => i.kind === 'media');
-    return `<article class="panel dgcard"><div class="dgth">${first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
+  return `<div class="dggrid">${DG.playlists.map(p => { const first = p.items.find(i => i.kind === 'media' || i.kind === 'design');
+    return `<article class="panel dgcard"><div class="dgth">${first?.kind === 'design' ? dgDesThumb(first.design) : first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
     <b>${esc(p.name)}</b><div class="muted small">${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${dgDur(dgPlSecs(p))}${p.shuffle ? ' · shuffled' : ''} · ${esc(p.by)} ${esc(dgAgo(p.updated))}</div>
     <div class="muted small">${esc(dgUsedBy('playlist:' + p.id, p.id))}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="playlist:${esc(p.id)}">Play now</button><button class="btn sm" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>` : ''}</div></article>`; }).join('')}</div>`;
@@ -4246,10 +4247,10 @@ function dgPlEditor(p) {
   const dates = it => it.from || it.until ? `${it.from || '…'} to ${it.until || '…'}` : 'Always';
   const row = (it, n) => { const t = it.kind === 'media' ? mType(it.src) : it.kind;
     return `<div class="dgitem" draggable="true" data-n="${n}"><span class="dgdrag" title="Drag to reorder">⋮⋮</span>
-    <div class="dgith">${it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
+    <div class="dgith">${it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
     <div class="dgimeta"><b title="${esc(dgItemName(it))}">${esc(dgItemName(it))}</b>
       <div class="dgictl">
-        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist' }[t] || t}</span>
+        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist', design: 'Designed slide' }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
@@ -4257,12 +4258,12 @@ function dgPlEditor(p) {
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
       </div>
       <div class="dgdrow" hidden><label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label><span class="muted small">Empty = always</span></div></div>
-    <div class="row" style="gap:4px">${it.kind === 'text' ? `<button type="button" class="btn sm" data-it="edit">Edit</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
+    <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
   modal(p.id ? 'Edit playlist' : 'New playlist', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="plN" maxlength="80" value="${esc(p.name)}" placeholder="Weekend offers"></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle (random order)</label></div>
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
-    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf" multiple hidden>
+    <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf" multiple hidden>
       <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>`,
@@ -4275,14 +4276,14 @@ function dgPlEditor(p) {
   $('#plPrev').onclick = async () => { try { await save(); await dgLoad(); dgPreview('playlist:' + p.id); } catch (e) { $('#merr').textContent = e.message; } };
   const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
   const total = () => { const s = dgPlSecs(p), v = p.items.filter(i => i.kind === 'media' && mType(i.src) === 'video' && !i.secs).length; return p.items.length ? `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${s >= 60 ? Math.floor(s / 60) + ' min ' : ''}${s % 60} s${v ? ` + ${v} whole video${v === 1 ? '' : 's'}` : ''}` : ''; };
-  const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: upload files, or add from the media library, a text slide or a web page.</p>'; $('#plTot').textContent = total(); wire(); };
+  const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: upload files, or add from the media library, a text slide or a web page.</p>'; $('#plTot').textContent = total(); dgHydrate($('#plItems')); wire(); };
   let dragN = null;
   const wire = () => $$('#plItems .dgitem').forEach(el => {
     const n = +el.dataset.n;
     el.querySelectorAll('[data-f]').forEach(f => f.onchange = () => { sync(); $('#plTot').textContent = total(); });
     el.querySelectorAll('[data-it]').forEach(bt => bt.onclick = () => { sync(); const a = bt.dataset.it;
       if (a === 'dates') { const d = el.querySelector('.dgdrow'); d.hidden = !d.hidden; return; }
-      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return textItem(p.items[n], draw);
+      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
       draw(); });
     el.ondragstart = e => { if (e.target.closest('input,select,button')) { e.preventDefault(); return; } sync(); dragN = n; e.dataTransfer.setData('text/plain', 'item'); };
     el.ondragover = e => e.preventDefault();
@@ -4303,6 +4304,7 @@ function dgPlEditor(p) {
   $$('[data-add]').forEach(bt => bt.onclick = () => { sync(); const k = bt.dataset.add;
     if (k === 'media') return mediaPick(ids => { ids.forEach(id => addMedia({ id, ...DG.media.find(x => x.id === id), type: { video: 'media', pdf: 'document', image: 'image' }[mType(id)] })); draw(); });
     if (k === 'text') return textItem(null, it => { p.items.push(it); draw(); });
+    if (k === 'design') return dgTemplatePick(t => dgDesigner(t, dd => { p.items.push({ id: '', kind: 'design', design: dd, title: dd.name, secs: 10, transition: 'fade' }); draw(); }));
     if (k === 'web') return overlay('Web page', `<label class="f"><span>Address</span><input type="url" id="wbU" placeholder="https://…"></label><label class="f"><span>Seconds</span><input type="number" id="wbS" min="5" max="86400" value="30"></label><p class="muted small" style="margin:0">Some sites refuse to be shown inside another page; dashboards and your own pages usually work.</p>`, ov => {
       const u = ov.querySelector('#wbU').value.trim(); if (!/^https?:\/\/\S+$/.test(u)) { toast('Type the whole address, starting with https://', 'err'); return false; }
       p.items.push({ id: '', kind: 'web', url: u, secs: +ov.querySelector('#wbS').value || 30, transition: 'fade' }); draw(); });
@@ -4599,6 +4601,7 @@ async function dgClick(ev) {
   try {
     if (a === 'pair') return dgPair();
     if (a === 'alert') return dgAlert();
+    if (a === 'brand') return dgBrandKit();
     if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
     if (a === 'grp') { dgGroup = id; return dgDraw(); }
     if (a === 'days') { dgRepDays = +id; return dgDraw(); }
@@ -4637,6 +4640,170 @@ function dgLiveTick() {
   DG.players.filter(p => p.online).forEach(p => api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'shot' }).catch(() => { }));
   setTimeout(dgLoad, 5000);
   dgLiveT = setTimeout(dgLiveTick, 30000);
+}
+
+// ---------- 12 Dec 2026: Sign Pro slide designer (phase 2b) ----------
+// Draws with HSDesign (design.js, the same code the screens use); this part is only the editing around it.
+function dgOverlay(html, cls = '') {
+  const ov = document.createElement('div'); ov.className = 'mask dgover ' + cls; ov.innerHTML = html; document.body.appendChild(ov); return ov;
+}
+// Pictures from the media library, with upload; cb(id) with the chosen one.
+function dgPickImage(cb, title = 'Choose a picture') {
+  const imgs = () => DG.media.filter(m => m.type === 'image');
+  const ov = dgOverlay(`<div class="modal wide"><h2>${esc(title)}</h2><div class="row" style="gap:8px;align-items:center"><input type="search" id="piQ" placeholder="Search" style="flex:1"><label class="btn sm pri" for="piUp">⬆ Upload a picture</label><input type="file" id="piUp" accept="image/*" hidden></div><div id="piUpl"></div>
+    <div class="dgpick" id="piG"></div><div class="acts"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
+  const draw = () => { const q = ov.querySelector('#piQ').value.toLowerCase(), l = imgs().filter(m => !q || m.name.toLowerCase().includes(q));
+    ov.querySelector('#piG').innerHTML = l.length ? l.map(m => `<button type="button" class="dgpk dgpkb" data-id="${esc(m.id)}"><span class="dgth"><img src="/api/media/${esc(m.id)}/file" alt="" loading="lazy"></span><span class="small">${esc(m.name)}</span></button>`).join('') : '<p class="muted">No pictures yet: upload one.</p>';
+    ov.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { ov.remove(); cb(b.dataset.id); }); };
+  ov.querySelector('[data-close]').onclick = () => ov.remove();
+  ov.querySelector('#piQ').oninput = draw;
+  ov.querySelector('#piUp').onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
+    try { const s0 = await uploadWithProgress('/api/media', fd, ov.querySelector('#piUpl'), 'Uploading ' + f.name); DG.media.push({ id: s0.id, name: s0.name, type: 'image' }); ov.remove(); cb(s0.id); } catch (er) { fail(er); } };
+  draw();
+}
+function dgBrandKit(done) {
+  const b = JSON.parse(JSON.stringify(DG.brand || HSDesign.BRAND0)), names = ['Main colour', 'Second colour', 'Highlight', 'Dark', 'Light'];
+  const ov = dgOverlay(`<div class="modal"><h2>Brand kit</h2><p class="muted small" style="margin:0">Templates are made in these colours and font, and every Logo block shows this logo.</p>
+    <div class="row" style="gap:14px;align-items:center;margin:10px 0"><div class="dgbklogo" id="bkL"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" id="bkLc">Choose logo…</button><button type="button" class="btn sm" id="bkLx">No logo</button></div></div>
+    <div class="dgbkcols">${b.colors.map((c, i) => `<label><input type="color" data-bk="${i}" value="${esc(c)}"><span class="small">${names[i]}</span></label>`).join('')}</div>
+    <label class="f"><span>Font</span><select id="bkF">${Object.entries(HSDesign.FONTS).map(([k, f]) => `<option value="${k}"${b.font === k ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+    <p class="muted small" style="margin:0">Malayalam, Tamil, Hindi and Arabic text is shown with matching Noto fonts, stored on this controller.</p>
+    <p class="err" id="bkE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="bkS">Save brand kit</button></div></div>`);
+  const logo = () => ov.querySelector('#bkL').innerHTML = b.logo ? `<img src="/api/media/${esc(b.logo)}/file" alt="">` : '<span class="muted small">No logo</span>';
+  logo();
+  ov.querySelector('#bkLc').onclick = () => dgPickImage(id => { b.logo = id; logo(); }, 'Choose the logo');
+  ov.querySelector('#bkLx').onclick = () => { b.logo = ''; logo(); };
+  ov.querySelector('[data-close]').onclick = () => ov.remove();
+  ov.querySelector('#bkS').onclick = async () => { ov.querySelectorAll('[data-bk]').forEach(x => b.colors[+x.dataset.bk] = x.value); b.font = ov.querySelector('#bkF').value;
+    try { DG.brand = await api('PUT', '/api/ds/brand', b); toast('Brand kit saved'); ov.remove(); done && done(DG.brand); } catch (e) { ov.querySelector('#bkE').textContent = e.message; } };
+}
+// Pick a ready-made slide; cb(design).
+function dgTemplatePick(cb) {
+  const T = HSDesign.templates(DG.brand);
+  const ov = dgOverlay(`<div class="modal wide"><h2>New slide: choose a starting point</h2><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><span class="muted small">Made in your brand kit's colours and font. Everything can be changed.</span><button type="button" class="btn sm" id="tpBk">Brand kit…</button></div>
+    <div class="dgtpgrid">${T.map((t, i) => `<button type="button" class="dgtpc" data-i="${i}"><span class="dgtpth" style="aspect-ratio:${t.d.w}/${t.d.h}"></span><span class="small">${esc(t.name)}</span></button>`).join('')}</div>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
+  ov.querySelectorAll('.dgtpc').forEach(b => { const t = T[+b.dataset.i]; HSDesign.render(b.querySelector('.dgtpth'), t.d, { brand: DG.brand, edit: true });
+    b.onclick = () => { ov.remove(); cb(Object.assign(JSON.parse(JSON.stringify(t.d)), { name: t.name })); }; });
+  ov.querySelector('[data-close]').onclick = () => ov.remove();
+  ov.querySelector('#tpBk').onclick = () => dgBrandKit(() => { ov.remove(); dgTemplatePick(cb); });
+}
+function dgDesigner(design, done) {
+  const d = JSON.parse(JSON.stringify(design)); d.els = d.els || [];
+  let sel = d.els.length ? null : null, hist = [], fut = [];
+  const KIND = { text: 'Text', prices: 'Price list', image: 'Picture', logo: 'Logo', qr: 'QR code', shape: 'Shape' };
+  const brandCols = () => (DG.brand || HSDesign.BRAND0).colors;
+  const ov = dgOverlay(`<div class="dgdes">
+    <div class="dgdtop"><input type="text" id="dsN" maxlength="120" value="${esc(d.name || '')}" placeholder="Slide name" style="width:220px">
+      <select id="dsSz">${[['1920x1080', 'Landscape 16:9'], ['1080x1920', 'Portrait 9:16'], ['3840x1080', 'Wide 32:9'], ['1080x1080', 'Square']].map(([k, l]) => `<option value="${k}"${`${d.w}x${d.h}` === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="small row" style="gap:4px;align-items:center">Background <input type="color" id="dsBg" value="${esc(d.bg)}"></label>
+      <button type="button" class="btn sm" id="dsBgP">Background picture…</button><span id="dsBgX"></span>
+      <span class="sp"></span><button type="button" class="btn sm" id="dsUndo" title="Undo (Ctrl+Z)">↶</button><button type="button" class="btn sm" id="dsRedo" title="Redo">↷</button>
+      <button type="button" class="btn sm" id="dsBk">Brand kit…</button><button type="button" class="btn" id="dsCancel">Cancel</button><button type="button" class="btn pri" id="dsDone">Done</button></div>
+    <div class="dgdmain"><div class="dgdtools">${[['text', 'T', 'Text'], ['heading', 'H', 'Heading'], ['prices', '₹', 'Price list'], ['image', '🖼', 'Picture'], ['logo', '★', 'Logo'], ['qr', '▦', 'QR code'], ['shape', '■', 'Shape']].map(([k, i, l]) => `<button type="button" class="dgdtool" data-add="${k}"><b>${i}</b><span>${l}</span></button>`).join('')}</div>
+      <div class="dgdstage" id="dsStage"><div class="dgdcanvas" id="dsC"></div></div>
+      <div class="dgdprops" id="dsP"></div></div></div>`, 'dgdesov');
+  const C = ov.querySelector('#dsC'), P = ov.querySelector('#dsP'), $o = s => ov.querySelector(s), $$o = s => [...ov.querySelectorAll(s)];
+  const snap = () => { hist.push(JSON.stringify(d)); if (hist.length > 60) hist.shift(); fut = []; };
+  const cur = () => d.els.find(e => e.id === sel);
+  const sizeC = () => { const st = $o('#dsStage'), k = Math.min((st.clientWidth - 30) / d.w, (st.clientHeight - 30) / d.h); C.style.width = d.w * k + 'px'; C.style.height = d.h * k + 'px'; };
+  let R = null;
+  const draw = () => { sizeC(); if (R) R.stop(); C.innerHTML = ''; R = HSDesign.render(C, d, { brand: DG.brand, edit: true });
+    const hdl = document.createElement('div'); hdl.className = 'dgdhandles'; C.appendChild(hdl);
+    hdl.innerHTML = d.els.map(e => `<div class="dgdh${e.id === sel ? ' sel' : ''}" data-id="${esc(e.id)}" style="left:${e.x}%;top:${e.y}%;width:${e.w}%;height:${e.h}%">${e.id === sel ? '<i class="dgdr" data-r="se"></i><i class="dgdr" data-r="e"></i><i class="dgdr" data-r="s"></i>' : ''}</div>`).join('');
+    hdl.querySelectorAll('.dgdh').forEach(h => h.onpointerdown = ev => drag(ev, h));
+    hdl.onpointerdown = ev => { if (ev.target === hdl) { sel = null; draw(); props(); } };
+    $o('#dsBgX').innerHTML = d.bgSrc ? `<label class="small row" style="gap:4px;align-items:center">darken <input type="range" min="0" max="80" value="${d.bgDim || 0}" id="dsDim" style="width:80px"></label> <button type="button" class="btn sm" id="dsBgR">✕</button>` : '';
+    if ($o('#dsDim')) { $o('#dsDim').onchange = e => { snap(); d.bgDim = +e.target.value; draw(); }; $o('#dsBgR').onclick = () => { snap(); d.bgSrc = ''; d.bgDim = 0; draw(); }; }
+  };
+  const drag = (ev, h) => {
+    const e = d.els.find(x => x.id === h.dataset.id); if (!e) return;
+    if (sel !== e.id) { sel = e.id; draw(); props(); const nh = C.querySelector(`.dgdh[data-id="${CSS.escape(e.id)}"]`); return nh && drag(ev, nh); }
+    ev.preventDefault(); const r = C.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, s = { ...e }, mode = ev.target.dataset.r || 'move'; let moved = false;
+    h.setPointerCapture(ev.pointerId);
+    const g = v => Math.round(v * 4) / 4;
+    h.onpointermove = m => { const dx = (m.clientX - x0) / r.width * 100, dy = (m.clientY - y0) / r.height * 100; if (!moved && Math.abs(dx) + Math.abs(dy) < .3) return; if (!moved) { snap(); moved = true; }
+      if (mode === 'move') { e.x = g(s.x + dx); e.y = g(s.y + dy); }
+      if (mode === 'se' || mode === 'e') e.w = Math.max(1, g(s.w + dx));
+      if (mode === 'se' || mode === 's') e.h = Math.max(1, g(s.h + dy));
+      Object.assign(h.style, { left: e.x + '%', top: e.y + '%', width: e.w + '%', height: e.h + '%' });
+      const el = C.querySelector(`.hsd-el[data-id="${CSS.escape(e.id)}"]`); if (el) { Object.assign(el.style, { left: e.x + '%', top: e.y + '%', width: e.w + '%', height: e.h + '%' }); el._fit && el._fit(); } };
+    h.onpointerup = () => { h.onpointermove = h.onpointerup = null; if (moved) { draw(); props(); } };
+  };
+  const colorField = (k, label, v, allowNone) => `<div class="dgdcf"><span class="small">${label}</span><div class="row" style="gap:3px;align-items:center;flex-wrap:wrap">${allowNone ? `<button type="button" class="dgsw0${!v ? ' on' : ''}" data-cnone="${k}" title="None">∅</button>` : ''}${brandCols().map(c => `<button type="button" class="dgsw1" style="background:${esc(c)}" data-cset="${k}" data-c="${esc(c)}" title="${esc(c)}"></button>`).join('')}<input type="color" data-p="${k}" value="${esc(v || '#ffffff')}"></div></div>`;
+  const props = () => {
+    const e = cur();
+    if (!e) { P.innerHTML = `<h3>Slide</h3><p class="muted small">Click a block to change it, drag it to move it, drag its corner to resize it. Add blocks with the buttons on the left.</p>
+      <p class="muted small">Text gets smaller by itself when it does not fit its box.</p><div class="dgdlayers">${d.els.slice().reverse().map(x => `<button type="button" class="dgdly" data-sel="${esc(x.id)}">${esc(KIND[x.type])}: ${esc((x.text || (x.rows || []).map(r => r.name).join(', ') || x.url || '').slice(0, 30))}</button>`).join('')}</div>`;
+      P.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { sel = b.dataset.sel; draw(); props(); }); return; }
+    const fontSel = `<label class="f"><span>Font</span><select data-p="font">${[['brand', 'Brand kit font'], ...Object.entries(HSDesign.FONTS).map(([k, f]) => [k, f.name])].map(([k, l]) => `<option value="${k}"${e.font === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const sizeF = `<label class="f"><span>Text size</span><input type="range" min="1" max="${e.type === 'prices' ? 15 : 40}" step=".1" data-p="size" value="${e.size}"></label>`;
+    const weightF = `<label class="f"><span>Weight</span><select data-p="weight">${[[400, 'Regular'], [600, 'Semi-bold'], [700, 'Bold'], [800, 'Extra bold']].map(([k, l]) => `<option value="${k}"${+e.weight === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    let body = '';
+    if (e.type === 'text') body = `<label class="f"><span>Text</span><textarea data-p="text" rows="4">${esc(e.text)}</textarea></label>${fontSel}${sizeF}<div class="g2">${weightF}
+        <label class="f"><span>Align</span><select data-p="align">${['left', 'center', 'right'].map(k => `<option${e.align === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
+        <label class="f"><span>Up / down in its box</span><select data-p="valign">${['top', 'middle', 'bottom'].map(k => `<option${(e.valign || 'middle') === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+        ${colorField('color', 'Colour', e.color)}${colorField('fill', 'Box colour', e.fill, true)}<label class="ck small"><input type="checkbox" data-p="shadow"${e.shadow ? ' checked' : ''}> Shadow (for text on pictures)</label>`;
+    else if (e.type === 'prices') body = `<div class="dgdrows">${(e.rows || []).map((r, i) => `<div class="dgdrow2"><input type="text" data-row="${i}" data-rk="name" value="${esc(r.name)}" placeholder="Item"><input type="text" data-row="${i}" data-rk="price" value="${esc(r.price)}" placeholder="₹" style="width:70px"><button type="button" class="btn sm" data-rowrm="${i}">✕</button><input type="text" data-row="${i}" data-rk="note" value="${esc(r.note)}" placeholder="Note (optional)" class="dgdnote"></div>`).join('')}</div>
+        <button type="button" class="btn sm" id="dsRowAdd">+ Add a line</button>${fontSel}${sizeF}${weightF}${colorField('color', 'Text colour', e.color)}${colorField('accent', 'Price colour', e.accent)}${colorField('fill', 'Box colour', e.fill, true)}`;
+    else if (e.type === 'image') body = `<div class="row" style="gap:6px"><button type="button" class="btn sm pri" id="dsPic">${e.src ? 'Change picture…' : 'Choose picture…'}</button></div>
+        <label class="f"><span>Fit</span><select data-p="fit"><option value="cover"${e.fit !== 'contain' ? ' selected' : ''}>Fill the box (crop)</option><option value="contain"${e.fit === 'contain' ? ' selected' : ''}>Whole picture</option></select></label>`;
+    else if (e.type === 'logo') body = `<p class="muted small">Shows the brand kit's logo${DG.brand?.logo ? '' : ' (none chosen yet)'}.</p><button type="button" class="btn sm" id="dsBk2">Brand kit…</button>`;
+    else if (e.type === 'qr') body = `<label class="f"><span>Link or text in the code</span><input type="text" data-p="url" value="${esc(e.url)}" placeholder="https://…"></label>${colorField('color', 'Code colour', e.color || '#000000')}${colorField('fill', 'Background', e.fill || '#ffffff')}`;
+    else if (e.type === 'shape') body = colorField('fill', 'Colour', e.fill || e.color);
+    P.innerHTML = `<h3>${esc(KIND[e.type])}</h3>${body}
+      ${e.type !== 'qr' ? `<label class="f"><span>Rounded corners</span><input type="range" min="0" max="20" step=".5" data-p="radius" value="${e.radius || 0}"></label>` : ''}
+      <label class="f"><span>Opacity</span><input type="range" min="10" max="100" data-p="opacity" value="${e.opacity ?? 100}"></label>
+      <div class="dgxywh">${[['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']].map(([k, t]) => `<label>${t} %<input type="number" step=".5" data-p="${k}" value="${e[k]}"></label>`).join('')}</div>
+      <div class="row" style="gap:4px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="front">To front</button><button type="button" class="btn sm" data-act="back">To back</button><button type="button" class="btn sm" data-act="dup">Duplicate</button><button type="button" class="btn sm" data-act="center">Centre</button><button type="button" class="btn sm dan" data-act="rm">Delete</button></div>`;
+    P.querySelectorAll('[data-p]').forEach(f => { const k = f.dataset.p; f.onfocus = () => snap();
+      f.oninput = f.onchange = () => { e[k] = f.type === 'checkbox' ? f.checked : f.type === 'number' || f.type === 'range' || k === 'weight' ? +f.value : f.value; draw(); }; });
+    P.querySelectorAll('[data-cset]').forEach(b => b.onclick = () => { snap(); e[b.dataset.cset] = b.dataset.c; draw(); props(); });
+    P.querySelectorAll('[data-cnone]').forEach(b => b.onclick = () => { snap(); e[b.dataset.cnone] = ''; draw(); props(); });
+    P.querySelectorAll('[data-row]').forEach(f => { f.onfocus = () => snap(); f.oninput = () => { e.rows[+f.dataset.row][f.dataset.rk] = f.value; draw(); }; });
+    P.querySelectorAll('[data-rowrm]').forEach(b => b.onclick = () => { snap(); e.rows.splice(+b.dataset.rowrm, 1); draw(); props(); });
+    if ($o('#dsRowAdd')) $o('#dsRowAdd').onclick = () => { snap(); e.rows.push({ name: 'New item', price: '₹0', note: '' }); draw(); props(); };
+    if ($o('#dsPic')) $o('#dsPic').onclick = () => dgPickImage(id => { snap(); e.src = id; draw(); props(); });
+    if ($o('#dsBk2')) $o('#dsBk2').onclick = () => dgBrandKit(() => { draw(); props(); });
+    P.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { snap(); const a = b.dataset.act, i = d.els.indexOf(e);
+      if (a === 'rm') { d.els.splice(i, 1); sel = null; }
+      else if (a === 'front') d.els.push(d.els.splice(i, 1)[0]);
+      else if (a === 'back') d.els.unshift(d.els.splice(i, 1)[0]);
+      else if (a === 'dup') { const c = { ...JSON.parse(JSON.stringify(e)), id: HSDesign.newId(), x: e.x + 2, y: e.y + 2 }; d.els.push(c); sel = c.id; }
+      else if (a === 'center') e.x = Math.round((100 - e.w) / 2 * 4) / 4;
+      draw(); props(); });
+  };
+  $$o('[data-add]').forEach(b => b.onclick = () => { snap(); const k = b.dataset.add, [P0, S0, A0, K0, L0] = brandCols(), dark = /^#(0|1|2)/.test(d.bg);
+    const fg = dark ? L0 : K0, port = d.h > d.w, id = HSDesign.newId();
+    const base = { id, x: 10, y: 10, w: 40, h: 12, radius: 0, opacity: 100, font: 'brand' };
+    const e = { text: { ...base, type: 'text', text: 'Your text here', size: 5, weight: 400, color: fg, align: 'left' }, heading: { ...base, type: 'text', text: 'Heading', w: 60, h: 14, size: 10, weight: 800, color: fg },
+      prices: { ...base, type: 'prices', w: 45, h: 40, size: 4.5, weight: 600, color: fg, accent: A0, rows: [{ name: 'Item one', price: '₹100', note: '' }, { name: 'Item two', price: '₹150', note: '' }] },
+      image: { ...base, type: 'image', w: port ? 60 : 30, h: port ? 25 : 40, fit: 'cover' }, logo: { ...base, type: 'logo', w: port ? 25 : 14, h: port ? 8 : 14 },
+      qr: { ...base, type: 'qr', w: port ? 20 : 12, h: (port ? 20 : 12) * d.w / d.h, url: 'https://', color: '#000000', fill: '#ffffff' }, shape: { ...base, type: 'shape', w: 30, h: 20, fill: P0 } }[k];
+    d.els.push(e); sel = id; draw(); props(); });
+  $o('#dsSz').onchange = e => { snap(); [d.w, d.h] = e.target.value.split('x').map(Number); draw(); };
+  $o('#dsBg').oninput = e => { d.bg = e.target.value; draw(); }; $o('#dsBg').onfocus = snap;
+  $o('#dsBgP').onclick = () => dgPickImage(id => { snap(); d.bgSrc = id; draw(); }, 'Background picture');
+  $o('#dsBk').onclick = () => dgBrandKit(() => { draw(); props(); });
+  const undo = () => { if (!hist.length) return; fut.push(JSON.stringify(d)); Object.assign(d, JSON.parse(hist.pop())); if (!d.els.some(e => e.id === sel)) sel = null; draw(); props(); };
+  const redo = () => { if (!fut.length) return; hist.push(JSON.stringify(d)); Object.assign(d, JSON.parse(fut.pop())); draw(); props(); };
+  $o('#dsUndo').onclick = undo; $o('#dsRedo').onclick = redo;
+  const close = () => { document.removeEventListener('keydown', key); removeEventListener('resize', draw); if (R) R.stop(); ov.remove(); };
+  const key = ev => { if (!document.body.contains(ov) || document.querySelector('.dgover:not(.dgdesov)')) return; const typing = ev.target.closest('input,textarea,select');
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
+    const e = cur(); if (!e || typing) return;
+    if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); snap(); d.els = d.els.filter(x => x !== e); sel = null; draw(); props(); return; }
+    const st = ev.shiftKey ? 2 : .5, mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[ev.key];
+    if (mv) { ev.preventDefault(); snap(); e.x += mv[0]; e.y += mv[1]; draw(); props(); } };
+  document.addEventListener('keydown', key); addEventListener('resize', draw);
+  $o('#dsCancel').onclick = () => { if (hist.length && !confirm('Close the designer without keeping the changes?')) return; close(); };
+  $o('#dsDone').onclick = () => { d.name = $o('#dsN').value.trim() || d.name || 'Designed slide'; close(); done(d); };
+  requestAnimationFrame(() => { draw(); props(); });
+}
+// Designed slides drawn small inside the console (thumbnails).
+function dgDesThumb(design) { return `<span class="dgdesth" data-design="${esc(JSON.stringify(design))}" style="aspect-ratio:${design.w || 1920}/${design.h || 1080}"></span>`; }
+function dgHydrate(root = document) {
+  root.querySelectorAll('.dgdesth[data-design]').forEach(el => { if (el.querySelector('.hsd-root')) return; try { HSDesign.render(el, JSON.parse(el.dataset.design), { brand: DG && DG.brand }); } catch (e) { } });
 }
 
 // ---------- 12 Dec 2026: LED processors (NovaStar) ----------

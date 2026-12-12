@@ -44,6 +44,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
   <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
 <div id="status"></div>
+<script src="/vendor/qrcode/qrcode.js"></script>
+<script src="/design.js"></script>
 <script>
 'use strict';
 const VERSION = '1.0.0';
@@ -231,6 +233,8 @@ function playlistZone(el, z, content) {
         d.style.fontSize = Math.max(14, Math.min(el.clientHeight * .14, el.clientWidth / Math.max(10, (it.title || it.text || '').length * .6))) + 'px';
         layer.appendChild(d);
       }
+      // 12 Dec 2026: a slide made in the designer, drawn the same way as in the console.
+      else if (it.kind === 'design' && it.design && window.HSDesign) HSDesign.render(layer, it.design, { media: id => B.media[id] ? mediaUrl(id) : null, brand: B.brand });
     } catch (e) { timer = setTimeout(next, 1000); return; }
     el.appendChild(layer);
     requestAnimationFrame(() => requestAnimationFrame(() => {

@@ -2774,6 +2774,7 @@ object DsView(Actor a) => new
     alerts = store.DsAlerts.Where(x => x.Until == null || x.Until > DateTime.UtcNow),
     templates = DigitalSignage.Templates,
     def = store.Settings.DsDefault,
+    brand = store.Settings.DsBrand,
     // 12 Dec 2026: this server's addresses on the network, for the Add screen dialog (a console opened as localhost
     // would otherwise show an address the screens cannot reach).
     addrs = Room.LanAddresses().Select(ip => $"{ip}:{EngineLink.HttpPort}").ToList(),
@@ -2899,6 +2900,26 @@ app.MapGet("/api/ds/players/{id}/shot", (HttpContext c, string id) =>
     c.Response.Headers.CacheControl = "no-store";
     return ds.ShotPath(id) is string f ? Results.File(f, "image/jpeg") : Results.NotFound();
 });
+// 12 Dec 2026: a designer slide as it may be stored: numbers in range, colours as #rrggbb, pictures that exist.
+DsDesign? DsCleanDesign(DsDesign? d)
+{
+    if (d == null) return null;
+    bool Pic(string? id) => !string.IsNullOrEmpty(id) && store.Sources.Any(s => s.Id == id && s.Type == SourceTypes.Image);
+    double P(double v, double lo, double hi) => double.IsFinite(v) ? Math.Round(Math.Clamp(v, lo, hi), 2) : lo;
+    string Col(string? c, string def) => string.IsNullOrEmpty(c) ? def : DsColor(c, def);
+    var o = new DsDesign { Name = Clean(d.Name, 120), W = Math.Clamp(d.W, 320, 15360), H = Math.Clamp(d.H, 180, 15360), Bg = DsColor(d.Bg, "#0f2a5c"), BgSrc = Pic(d.BgSrc) ? d.BgSrc : "", BgDim = Math.Clamp(d.BgDim, 0, 85) };
+    foreach (var e in (d.Els ?? new()).Take(60))
+    {
+        if (e.Type is not ("text" or "prices" or "image" or "logo" or "qr" or "shape")) continue;
+        o.Els.Add(new DsEl { Id = Clean(e.Id, 20) is { Length: > 0 } eid ? eid : Store.NewId("e"), Type = e.Type, X = P(e.X, -50, 150), Y = P(e.Y, -50, 150), W = P(e.W, 0.5, 200), H = P(e.H, 0.5, 200),
+            Text = Clean(e.Text, 2000), Src = Pic(e.Src) ? e.Src : "", Url = Clean(e.Url, 500), Color = Col(e.Color, "#ffffff"), Fill = Col(e.Fill, ""), Accent = Col(e.Accent, ""),
+            Size = P(e.Size, 0.5, 60), Align = e.Align is "left" or "center" or "right" ? e.Align : "left", Valign = e.Valign is "top" or "middle" or "bottom" ? e.Valign : "middle",
+            Weight = e.Weight is 400 or 600 or 700 or 800 ? e.Weight : 600, Font = e.Font is "brand" or "poppins" or "noto" or "playfair" or "bebas" ? e.Font : "brand", Fit = e.Fit is "contain" ? "contain" : "cover",
+            Radius = P(e.Radius, 0, 50), Opacity = P(e.Opacity, 5, 100), Shadow = e.Shadow,
+            Rows = (e.Rows ?? new()).Take(30).Select(r => new DsPrice { Name = Clean(r.Name, 120), Price = Clean(r.Price, 40), Note = Clean(r.Note, 160) }).ToList() });
+    }
+    return o;
+}
 static string DsColor(string? s, string d) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$") ? s! : d;
 static string DsDate(string? s) => DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _) ? s! : "";
 static string DsTime(string? s) => TimeSpan.TryParseExact(s ?? "", "hh\\:mm", null, out _) ? s! : "";
@@ -2911,7 +2932,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     var items = new List<DsItem>();
     foreach (var i in (b.Items ?? new()).Take(500))
     {
-        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" ? i.Kind : "media",
+        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" ? i.Kind : "media",
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
             Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
@@ -2919,6 +2940,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
         if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");
         if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
+        if (it.Kind == "design") { if (DsCleanDesign(i.Design) is not { } dd) return Bad("A designed slide is empty or damaged."); it.Design = dd; it.Title = dd.Name; }
         if (it.Kind != "media" && it.Secs == 0) it.Secs = 10;
         items.Add(it);
     }
@@ -2995,6 +3017,16 @@ app.MapPut("/api/ds/default", (HttpContext c, JsonObject b) =>
     var d = (string?)b["content"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists.");
     var s = store.Settings; s.DsDefault = d; store.SaveSettings(s); store.Touch("signage"); store.Log(a, "Signage", "Changed what plays when nothing is scheduled");
     return Results.Ok(new { ok = true });
+});
+// 12 Dec 2026: the brand kit (logo, colours, font) for designer slides.
+app.MapPut("/api/ds/brand", (HttpContext c, DsBrand b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var logo = string.IsNullOrEmpty(b.Logo) ? "" : store.Sources.Any(s => s.Id == b.Logo && s.Type == SourceTypes.Image) ? b.Logo : null;
+    if (logo == null) return Bad("The logo is no longer in the media library.");
+    var cols = (b.Colors ?? new()).Take(5).Select(x => DsColor(x, "#000000")).ToList(); var d0 = new DsBrand().Colors; while (cols.Count < 5) cols.Add(d0[cols.Count]);
+    var s = store.Settings; s.DsBrand = new DsBrand { Logo = logo, Font = b.Font is "poppins" or "noto" or "playfair" or "bebas" ? b.Font : "poppins", Colors = cols }; store.SaveSettings(s); store.Touch("signage");
+    store.Log(a, "Signage", "Changed the brand kit"); return Results.Ok(s.DsBrand);
 });
 // Alerts: operators may send them (an emergency should not wait for an administrator).
 app.MapPost("/api/ds/alerts", (HttpContext c, JsonObject b) =>

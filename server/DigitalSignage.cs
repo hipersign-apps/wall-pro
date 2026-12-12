@@ -130,13 +130,14 @@ public class DigitalSignage
         var contents = events.Select(e => e.Content).Append(def).Where(c => c.Length > 0).Distinct().ToList();
         var layouts = new Dictionary<string, object>(); var playlists = new Dictionary<string, object>(); var media = new Dictionary<string, object>();
         foreach (var c in contents) AddContent(c, layouts, playlists, media, key);
+        if (_store.Settings.DsBrand.Logo is { Length: > 0 } logo) AddMedia(logo, media, key);
         var (mark, locked) = Mark(p);
         var bundle = new Dictionary<string, object?>
         {
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["brand"] = _store.Settings.DsBrand,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };
@@ -169,12 +170,22 @@ public class DigitalSignage
         if (playlists.ContainsKey(id) || _store.DsPlaylists.FirstOrDefault(x => x.Id == id) is not DsPlaylist pl) return;
         var items = Flatten(pl, 0).ToList();
         playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
-        foreach (var i in items.Where(i => i.Kind == "media"))
-            if (_store.Sources.FirstOrDefault(s => s.Id == i.Src) is Source s && MediaFile(s) is string f)
-            {
-                var fi = new FileInfo(f);
-                media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
-            }
+        foreach (var i in items.Where(i => i.Kind == "media")) AddMedia(i.Src, media, key);
+        // 12 Dec 2026: pictures used on designer slides travel with the playlist too.
+        foreach (var i in items.Where(i => i.Kind == "design" && i.Design != null))
+        {
+            AddMedia(i.Design!.BgSrc, media, key);
+            foreach (var e in i.Design.Els) AddMedia(e.Src, media, key);
+        }
+    }
+    void AddMedia(string id, Dictionary<string, object> media, string key)
+    {
+        if (string.IsNullOrEmpty(id) || media.ContainsKey(id)) return;
+        if (_store.Sources.FirstOrDefault(s => s.Id == id) is Source s && MediaFile(s) is string f)
+        {
+            var fi = new FileInfo(f);
+            media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
+        }
     }
 
     /// <summary>A playlist's items with nested playlists opened up (3 levels at most, no loops).</summary>

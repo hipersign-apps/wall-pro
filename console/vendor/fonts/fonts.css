@@ -1,0 +1,17 @@
+/* 12 Dec 2026: fonts for Sign Pro slides, served by Wall Pro itself so screens work offline. SIL Open Font License (OFL-LICENSE.txt). */
+@font-face{font-family:'HS Poppins';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/poppins-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Poppins';font-style:normal;font-weight:600;font-display:swap;src:url(/vendor/fonts/poppins-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Poppins';font-style:normal;font-weight:800;font-display:swap;src:url(/vendor/fonts/poppins-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Playfair';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/playfair-display-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Playfair';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/playfair-display-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Bebas';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/bebas-neue-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Noto';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Noto';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Malayalam';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-malayalam-malayalam-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Malayalam';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-malayalam-malayalam-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Tamil';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-tamil-tamil-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Tamil';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-tamil-tamil-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Arabic';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Arabic';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Devanagari';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-devanagari-devanagari-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Devanagari';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-devanagari-devanagari-700-normal.woff2) format('woff2')}

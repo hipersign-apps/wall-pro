@@ -66,6 +66,21 @@ s, x = r('DELETE', '/api/ds/playlists/' + p1['id']); ok(s == 400 and 'Shop' in x
 s, x = r('DELETE', '/api/ds/schedule/' + e1['id']); s, x = r('DELETE', '/api/ds/playlists/' + p2['id']); ok(s == 200, 'once unscheduled it can')
 # Preview for the console.
 s, pv = r('GET', '/api/ds/preview?content=layout:' + ly['id']); ok(s == 200 and pv['def'] == 'layout:' + ly['id'] and pv['media'][src['id']]['url'].startswith('/api/media/'), 'console preview of a layout', pv.get('def'))
+# 12 Dec 2026 (phase 2b): designer slides and the brand kit.
+s, br = r('PUT', '/api/ds/brand', {'logo': src['id'], 'font': 'bebas', 'colors': ['#112233', 'nope']}); ok(s == 200 and br['logo'] == src['id'] and br['font'] == 'bebas' and len(br['colors']) == 5 and br['colors'][1] == '#000000', 'brand kit saved; wrong colours made safe, missing ones filled', br)
+s, x = r('PUT', '/api/ds/brand', {'logo': 'nothere'}); ok(s == 400, 'a logo that is not in the media library is refused', x)
+des = {'name': 'Menu', 'w': 1920, 'h': 1080, 'bg': '#101010', 'bgSrc': src['id'], 'els': [
+    {'type': 'text', 'text': 'ഇന്നത്തെ സ്പെഷ്യൽ\nToday', 'x': 5, 'y': 5, 'w': 60, 'h': 15, 'size': 999, 'color': '#ffffff'},
+    {'type': 'prices', 'x': 5, 'y': 30, 'w': 40, 'h': 40, 'rows': [{'name': 'Dosa', 'price': '₹70', 'note': ''}]},
+    {'type': 'image', 'src': 'missing', 'x': 50, 'y': 30, 'w': 40, 'h': 40}, {'type': 'logo', 'x': 80, 'y': 5, 'w': 10, 'h': 10},
+    {'type': 'script', 'text': '<b>'}, {'type': 'qr', 'url': 'https://example.com', 'x': 1, 'y': 80, 'w': 10, 'h': 15}]}
+s, dpl = r('PUT', '/api/ds/playlists', {'name': 'Designed', 'items': [{'kind': 'design', 'design': des, 'secs': 12}]})
+e = dpl['items'][0]['design']['els'] if s == 200 else []
+ok(s == 200 and dpl['items'][0]['title'] == 'Menu' and len(e) == 5 and e[0]['size'] == 60 and e[2]['src'] == '' and '\n' in e[0]['text'], 'a designed slide is saved: sizes kept in range, unknown blocks and missing pictures dropped, line breaks kept', e)
+s, x = r('PUT', '/api/ds/playlists', {'name': 'Empty design', 'items': [{'kind': 'design', 'secs': 10}]}); ok(s == 400, 'a designed slide without a design is refused', x)
+s, xx = r('PUT', '/api/ds/default', {'content': 'playlist:' + dpl['id']})
+s, b6 = r('GET', '/signage/api/bundle?k=' + K, jar=False)
+ok(s == 200 and b6['brand']['font'] == 'bebas' and src['id'] in b6['media'] and b6['playlists'][dpl['id']]['items'][0]['design']['bgSrc'] == src['id'], 'the screen gets the slide, its pictures and the brand kit', (b6.get('brand'), list(b6.get('media', {}).keys())))
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
