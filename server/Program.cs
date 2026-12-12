@@ -2511,11 +2511,11 @@ object? DoorSign(Panel p) => p.Display == "booking" || store.Settings.DoorSignIt
 app.MapGet("/api/media/{id}/file", (HttpContext c, string id) =>
 {
     var a = Who(c); if (a == null) return Deny(null);
-    var src = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media);
+    var src = store.Sources.FirstOrDefault(x => x.Id == id && x.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document);
     if (src == null || !a.CanSource(id)) return Results.NotFound();
     var path = Path.Combine(store.MediaDir, Path.GetFileName(src.Addr)); if (!File.Exists(path)) return Results.NotFound();
     var ext = Path.GetExtension(path).ToLowerInvariant();
-    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", ".pdf" => "application/pdf", _ => "application/octet-stream" };
     c.Response.Headers.CacheControl = "private, max-age=3600";
     return Results.File(path, type, enableRangeProcessing: true);
 });
@@ -2719,7 +2719,7 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.NotFound();
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null || ds.MediaFile(s) is not string path) return Results.NotFound();
     var ext = Path.GetExtension(path).ToLowerInvariant();
-    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", _ => "application/octet-stream" };
+    var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", ".pdf" => "application/pdf", _ => "application/octet-stream" };
     c.Response.Headers.CacheControl = "private, max-age=604800";
     return Results.File(path, type, enableRangeProcessing: true);
 });
@@ -2776,9 +2776,25 @@ object DsView(Actor a) => new
     // would otherwise show an address the screens cannot reach).
     addrs = Room.LanAddresses().Select(ip => $"{ip}:{EngineLink.HttpPort}").ToList(),
     allowed = ds.Allowed() is var n && n == int.MaxValue ? -1 : n,
-    media = store.Sources.Where(s => s.Type is SourceTypes.Image or SourceTypes.Media && a.CanSource(s.Id)).Select(s => new { s.Id, s.Name, type = s.Type == SourceTypes.Media ? "video" : "image", s.Fmt }),
+    media = store.Sources.Where(s => s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document && a.CanSource(s.Id)).Select(s => new { s.Id, s.Name, type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", s.Fmt }),
 };
-app.MapGet("/api/ds", (HttpContext c) => Who(c) is { Level: >= 0 } a ? Results.Json(DsView(a), Json.Opts) : Deny(Who(c)));
+app.MapGet("/api/ds", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));
+    foreach (var e in store.DsEvents.Where(e => e.Until != null && e.Until < DateTime.UtcNow.AddHours(-1)).ToList()) store.DeleteDs("dsevent", e.Id);   // "Play now" that ended
+    return Results.Json(DsView(a), Json.Opts);
+});
+// 12 Dec 2026: "Play now" on chosen screens for a while, over the schedule.
+app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var content = (string?)b["content"] ?? ""; if (content.Length == 0 || !DsContentOk(content)) return Bad("Choose a layout or playlist.");
+    var mins = Math.Clamp((int?)b["minutes"] ?? 60, 1, 7 * 1440);
+    var e = new DsEvent { Id = Store.NewId("ev"), Content = content, Players = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList(), Groups = DsGroups(b["groups"]), Priority = 11, On = true, Until = DateTime.UtcNow.AddMinutes(mins) };
+    e.Name = "Play now: " + (content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == content[7..]).Name : store.DsPlaylists.First(p => p.Id == content[9..]).Name);
+    store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} for {mins} min");
+    return Results.Json(e, Json.Opts);
+});
 List<string> DsGroups(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList() ?? new();
 List<string> DsIds(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 40)).Where(x => x.Length > 0).Distinct().Take(500).ToList() ?? new();
 bool DsContentOk(string c) => c.Length == 0 || (c.StartsWith("layout:") && store.DsLayouts.Any(l => l.Id == c[7..])) || (c.StartsWith("playlist:") && store.DsPlaylists.Any(p => p.Id == c[9..]));
@@ -2840,7 +2856,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
             Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "cover" or "contain" or "stretch" ? i.Fit : "cover",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
-        if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media)) return Bad("A picture or video in the playlist is no longer in the media library.");
+        if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return Bad("A picture, video or PDF in the playlist is no longer in the media library.");
         if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");
         if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
@@ -2953,7 +2969,7 @@ app.MapGet("/api/ds/preview", (HttpContext c, string content) =>
 {
     var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);
     if (!DsContentOk(content) || content.Length == 0) return Results.NotFound();
-    var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape" };
+    var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape", Default = content };
     var json = JsonNode.Parse(JsonSerializer.Serialize(ds.Bundle(fake, ""), Json.Opts))!.AsObject();
     json["entries"] = new JsonArray(); json["def"] = content; json["alerts"] = new JsonArray(); json["mark"] = null;
     if (json["media"] is JsonObject m) foreach (var kv in m.ToList()) if (kv.Value is JsonObject mo) mo["url"] = $"/api/media/{kv.Key}/file";

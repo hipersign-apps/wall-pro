@@ -107,6 +107,7 @@ function localParts() {   // the server's local time (its time zone), whatever t
 }
 const hm = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
 function entryOn(e, p) {
+  if (e.until && serverNow() >= new Date(e.until)) return false;   // "Play now" that has ended
   if (e.days && e.days.length && !e.days.includes(p.day)) {
     // A slot crossing midnight belongs to the day it started.
     const f = hm(e.from), t = hm(e.to);
@@ -189,11 +190,15 @@ function playlistZone(el, z, content) {
     i = (i + 1) % live.length;
     const it = pl.shuffle ? order.shift() : live[i];
     const layer = document.createElement('div'); layer.className = 'layer ' + (it.transition === 'slide' ? 'slide' : it.transition === 'none' ? 'none' : '');
-    let video = null, secs = it.secs || 10;
+    let video = null, secs = it.secs || 10, pdfShow = null;
     try {
       if (it.kind === 'media') {
         const m = B.media[it.src]; const url = await mediaUrl(it.src); if (!m || !url) throw new Error('missing');
-        if (m.type === 'video') {
+        if (m.type === 'pdf') {
+          // A PDF: each page for the item's seconds, then the next item.
+          const cv = document.createElement('canvas'); cv.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'; layer.appendChild(cv);
+          pdfShow = { cv, url, secs: Math.max(3, it.secs || 10) };
+        } else if (m.type === 'video') {
           video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; video.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit;
           layer.appendChild(video);
         } else { const img = document.createElement('img'); img.src = url; img.style.objectFit = it.fit === 'stretch' ? 'fill' : it.fit; layer.appendChild(img); }
@@ -215,7 +220,22 @@ function playlistZone(el, z, content) {
     endRec();
     rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
     showing[z.id] = rec.name;
-    if (video) {
+    if (pdfShow) {
+      try {
+        const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+        const doc = await pdfjs.getDocument(pdfShow.url).promise; let pg = 1;
+        const draw = async () => {
+          if (stopped || !layer.isConnected) return;
+          const page = await doc.getPage(pg), v1 = page.getViewport({ scale: 1 });
+          const k = Math.min(el.clientWidth / v1.width, el.clientHeight / v1.height) * (devicePixelRatio || 1), vp = page.getViewport({ scale: k });
+          pdfShow.cv.width = vp.width; pdfShow.cv.height = vp.height;
+          await page.render({ canvasContext: pdfShow.cv.getContext('2d'), viewport: vp }).promise;
+          if (rec) rec.name = ((B.media[it.src] || {}).name || 'PDF') + (doc.numPages > 1 ? ` (page ${pg} of ${doc.numPages})` : '');
+          timer = setTimeout(() => { if (pg < doc.numPages) { pg++; draw(); } else next(); }, pdfShow.secs * 1000);
+        };
+        draw();
+      } catch (e) { lastError = 'PDF could not be shown: ' + e.message; timer = setTimeout(next, 3000); }
+    } else if (video) {
       let done = false; const go = () => { if (!done) { done = true; next(); } };
       video.onended = go; video.onerror = () => setTimeout(go, 2000);
       video.play().catch(() => { video.muted = true; video.play().catch(() => setTimeout(go, 3000)); });
@@ -227,7 +247,7 @@ function playlistZone(el, z, content) {
   return {
     stop() { stopped = true; clearTimeout(timer); endRec(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; },
     draw(g, r) {
-      const m = cur && cur.querySelector('img,video'); const t = cur && cur.querySelector('.slide-text');
+      const m = cur && cur.querySelector('img,video,canvas'); const t = cur && cur.querySelector('.slide-text');
       if (m) { try { g.drawImage(m, r.x, r.y, r.w, r.h); } catch (e) { } }
       else if (t) { g.fillStyle = t.style.background || '#0f2a5c'; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, t.innerText, r, t.style.color || '#fff', .12); }
       else if (cur && cur.querySelector('iframe')) { g.fillStyle = '#fff'; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, 'Web page: ' + cur.querySelector('iframe').src, r, '#333', .06); }

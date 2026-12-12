@@ -125,7 +125,7 @@ public class DigitalSignage
 
     object BundleCore(DsPlayer p, string key, bool withVersion)
     {
-        var events = _store.DsEvents.Where(e => e.On && Targets(e.Players, e.Groups, p)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
+        var events = _store.DsEvents.Where(e => e.On && (e.Until == null || e.Until > DateTime.UtcNow) && Targets(e.Players, e.Groups, p)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
         var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
         var contents = events.Select(e => e.Content).Append(def).Where(c => c.Length > 0).Distinct().ToList();
         var layouts = new Dictionary<string, object>(); var playlists = new Dictionary<string, object>(); var media = new Dictionary<string, object>();
@@ -134,7 +134,7 @@ public class DigitalSignage
         var bundle = new Dictionary<string, object?>
         {
             ["player"] = new { p.Id, p.Name, p.Orientation },
-            ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority }),
+            ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
             ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
@@ -173,7 +173,7 @@ public class DigitalSignage
             if (_store.Sources.FirstOrDefault(s => s.Id == i.Src) is Source s && MediaFile(s) is string f)
             {
                 var fi = new FileInfo(f);
-                media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
+                media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
             }
     }
 
@@ -193,7 +193,7 @@ public class DigitalSignage
 
     public string? MediaFile(Source s)
     {
-        if (s.Type is not (SourceTypes.Image or SourceTypes.Media)) return null;
+        if (s.Type is not (SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return null;   // 12 Dec 2026: PDFs too (page by page)
         var path = Path.Combine(_store.MediaDir, Path.GetFileName(s.Addr));
         return File.Exists(path) ? path : null;
     }

@@ -1038,6 +1038,8 @@ public class DsEvent
     public int Priority { get; set; } = 1;
     public bool On { get; set; } = true;
     public DateTime Created { get; set; } = DateTime.UtcNow;
+    /// <summary>12 Dec 2026, "Play now": plays until this time, over everything else scheduled; removed an hour after.</summary>
+    public DateTime? Until { get; set; }
 }
 
 /// <summary>An alert that overrides everything on the chosen screens until it is cleared or ends.</summary>
