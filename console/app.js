@@ -55,12 +55,12 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
 // not run are offered under "More Hipersign products".
 const PRODUCTS = [
-  { id: 'videowall', name: 'Video Wall', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'wallai', 'recordings', 'sites'] },
-  // 10 Dec 2026: Meeting Rooms sold on its own has everything it needs for the room's screens (the controller's main
-  // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Video Wall.
-  { id: 'rooms', name: 'Meeting Rooms', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
-  { id: 'booking', name: 'Room Booking', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
-  { id: 'signage', name: 'Digital Signage', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports'] }];
+  { id: 'videowall', name: 'Wall Pro', long: 'Advanced video wall controller with private AI', nav: ['wall', 'routing', 'sources', 'layouts', 'displays', 'audio', 'alarms', 'wallai', 'recordings', 'sites'] },
+  // 10 Dec 2026: Meet Pro sold on its own has everything it needs for the room's screens (the controller's main
+  // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Wall Pro.
+  { id: 'rooms', name: 'Meet Pro', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
+  { id: 'booking', name: 'Book Pro', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
+  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -103,15 +103,15 @@ const src = id => (D.allSources || D.sources).find(s => s.id === id);
 // Sources shown only because a layout uses them (limited rights) are kept for drawing, not offered for use.
 const ROOM_TYPES = ['share', 'welcome', 'airplay', 'miracast'];
 const roomsHere = () => prodOn('rooms');
-// 10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons (none in Standard, Pro or the trial;
-// wireless share also comes with Meeting Rooms).
+// 10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons (none in Standard, Plus or the trial;
+// wireless share also comes with Meet Pro).
 const addonOn = k => { const a = D && D.addons; if (!a) return true; return k === 'share' ? !!a.share : a[k] > 0; };
 const shareHere = () => addonOn('share');
 const ADDON_NAME = { operatorPcs: 'Operator PCs', displayNodes: 'Display nodes', share: 'Wireless share' };
-const addonNote = k => addonOn(k) ? '' : `<p class="addonlock"><span class="pill addon">🔒 Add-on</span> ${ADDON_NAME[k]} ${k === 'share' ? 'is an add-on to Video Wall (it comes with Meeting Rooms)' : 'are an add-on to Video Wall'}, not included in Standard, Pro or the trial. Ask Hipersign to add ${k === 'share' ? 'it' : 'them'} to your licence.</p>`;
+const addonNote = k => addonOn(k) ? '' : `<p class="addonlock"><span class="pill addon">🔒 Add-on</span> ${ADDON_NAME[k]} ${k === 'share' ? 'is an add-on to Wall Pro (it comes with Meet Pro)' : 'are an add-on to Wall Pro'}, not included in Standard, Plus or the trial. Ask Hipersign to add ${k === 'share' ? 'it' : 'them'} to your licence.</p>`;
 const prep = d => {
   // 10 Dec 2026: the meeting room's own inputs (wireless shares, AirPlay, Miracast, welcome screen) appear only when
-  // the Meeting Rooms product runs on this controller.
+  // the Meet Pro product runs on this controller.
   if (d && d.sources) { d.allSources = d.allSources || d.sources; const rm = ((d.products || []).find(p => p.id === 'rooms') || { state: 'licensed' }).state; const sh = d.addons ? d.addons.share : ['licensed', 'trial'].includes(rm); d.sources = d.allSources.filter(s => !s.locked && (sh || !ROOM_TYPES.includes(s.type))); }
   // 0.8 several walls: the console works on one wall at a time (the switcher in the top bar).
   if (d && d.layouts) {
@@ -302,20 +302,20 @@ function renderTop() {
   const lc = D.licence;
   if (lc && lc.state !== 'licensed' && (lc.state !== 'trial' || lc.daysLeft <= 7))
     $('#stats').innerHTML += `<span class="stat ${lc.state === 'trial' ? 'warn' : 'bad'}" title="${esc(lc.message)}"><i></i>${lc.state === 'trial' ? `Trial: ${lc.daysLeft} days left` : 'Not licensed'}</span>`;
-  const si = D.addons?.shareInfo;   // 12 Dec 2026: wireless share resting on the Meeting Rooms trial
+  const si = D.addons?.shareInfo;   // 12 Dec 2026: wireless share resting on the Meet Pro trial
   if (si && ((si.from === 'rooms-trial' && si.daysLeft <= 7) || si.from === 'trial-ended'))
     $('#stats').innerHTML += `<a class="stat ${si.from === 'trial-ended' ? 'bad' : 'warn'}" href="#system" title="${esc(si.note)}"><i></i>${si.from === 'trial-ended' ? 'Wireless share stopped: trial ended' : `Wireless share: trial ends in ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'}`}</a>`;
 }
-// 12 Dec 2026: wireless share says where it comes from, so a Meeting Rooms trial is never taken for part of Video Wall.
+// 12 Dec 2026: wireless share says where it comes from, so a Meet Pro trial is never taken for part of Wall Pro.
 function shareRow(si, on) {
   si = si || { on, from: on ? 'addon' : '' };
-  const pill = si.from === 'addon' ? ['ok', 'On · add-on'] : si.from === 'rooms' ? ['ok', 'On · with Meeting Rooms'] : si.from === 'rooms-trial' ? ['warn', `Trial · ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'} left`]
+  const pill = si.from === 'addon' ? ['ok', 'On · add-on'] : si.from === 'rooms' ? ['ok', 'On · with Meet Pro'] : si.from === 'rooms-trial' ? ['warn', `Trial · ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'} left`]
     : si.from === 'test' ? ['ok', 'On'] : si.from === 'trial-ended' ? ['bad', '🔒 Trial ended'] : ['off', '🔒 Add-on'];
   return `<div class="lprod"><b>Wireless share</b><span class="pill ${pill[0]}">${pill[1]}</span>${['rooms-trial', 'trial-ended'].includes(si.from) ? `<div class="muted small" style="grid-column:1/-1">${esc(si.note)}</div>` : ''}</div>`;
 }
-// 1.4: Standard licence: the Pro features say so where they are used.
+// 1.4: Standard licence: the Plus features say so where they are used.
 const proOff = () => D.licence && D.licence.pro === false;
-const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).</div>` : '';
+const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Plus (System → Licence).</div>` : '';
 function renderNav() {
   const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page;
   const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}${prodLocked(prodOf(id) || '') && !SHARED.includes(id) ? ' lk' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
@@ -380,9 +380,9 @@ function go(p) {
   if (location.hash.slice(1) !== p) location.hash = p;
   renderTop(); renderNav(); render();
 }
-// 10 Dec 2026 (note 19): Digital Signage, the fourth product, is still to come; what is here today is pointed to.
+// 10 Dec 2026 (note 19): Sign Pro, the fourth product, is still to come; what is here today is pointed to.
 // 10 Dec 2026: the Media library: pictures, videos and PDFs uploaded once and used everywhere (the video wall and
-// meeting room as sources, the idle screen and the door panels' signage, and Digital Signage later).
+// meeting room as sources, the idle screen and the door panels' signage, and Sign Pro later).
 function renderMedia(v) {
   const ed = can(2), items = D.sources.filter(x => ['image', 'media', 'document'].includes(x.type));
   const kind = x => x.type === 'image' ? 'Picture' : x.type === 'media' ? 'Video' : 'PDF';
@@ -447,7 +447,7 @@ function lockContact(id) {
 // (purchased, a trial, or not purchased), from the licence itself. Everyone may read it; "Request a quote" goes to the
 // partner who supplied the products (never Hipersign's own contact). Print gives a record for the handover.
 let FEAT = null;
-const FST = { included: ['ok', '✓ Included'], purchased: ['ok', '✓ Purchased'], 'with-rooms': ['ok', '✓ With Meeting Rooms'], trial: ['warn', 'Trial'], not: ['off', 'Not purchased'], ended: ['bad', 'Ended'], locked: ['off', '🔒 Not active'] };
+const FST = { included: ['ok', '✓ Included'], purchased: ['ok', '✓ Purchased'], 'with-rooms': ['ok', '✓ With Meet Pro'], trial: ['warn', 'Trial'], not: ['off', 'Not purchased'], ended: ['bad', 'Ended'], locked: ['off', '🔒 Not active'] };
 async function renderFeatures(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Licence &amp; features</h1><p>What this PC's licence includes, what was purchased, and the add-ons. Read from the licence itself.</p></div>
     <div class="row noprint"><button class="btn" id="ftPrint">Print / PDF</button></div></div><div id="ftBody"><div class="panel card muted">Loading…</div></div>`;
@@ -463,9 +463,9 @@ async function renderFeatures(v) {
       return `<section class="panel card ftsec"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap"><div><h2 style="margin:0">Hipersign ${esc(sec.name)}</h2>
         <div class="muted">${esc(sec.stateText)}${sec.tier ? ' · ' + esc(sec.tier) : ''}${sec.amount ? ' · ' + esc(sec.amount) : ''}</div></div><div class="row"><span class="pill ${pc}">${pl}</span>${sec.quote && sec.state !== 'soon' ? `<button class="btn sm pri noprint" data-quote="${esc(sec.id)}|${sec.state === 'trial' ? 'Licence after the trial' : sec.state === 'expired' ? 'Renewal' : 'Licence'}">Request a quote</button>` : ''}</div></div>
         <h3>Included${sec.tier ? ' in ' + esc(sec.tier) : ''}</h3><table class="stack fttab"><tbody>${sec.included.map(it => row(sec, it)).join('')}</tbody></table>
-        ${sec.pro.length ? `<h3>Pro tier</h3><table class="stack fttab"><tbody>${sec.pro.map(it => row(sec, it)).join('')}</tbody></table>` : ''}
+        ${sec.pro.length ? `<h3>Plus tier</h3><table class="stack fttab"><tbody>${sec.pro.map(it => row(sec, it)).join('')}</tbody></table>` : ''}
         ${sec.addons.length ? `<h3>Add-ons (sold separately)</h3><table class="stack fttab"><tbody>${sec.addons.map(it => row(sec, it)).join('')}</tbody></table>` : ''}</section>`; }).join('')}
-    <p class="muted small">Trials include the Pro tier but none of the add-ons except what comes with a product (wireless sharing with Meeting Rooms) and trying the AI. Anything marked Trial stops when its trial ends unless it is purchased.</p>`;
+    <p class="muted small">Trials include the Plus tier but none of the add-ons except what comes with a product (wireless sharing with Meet Pro) and trying the AI. Anything marked Trial stops when its trial ends unless it is purchased.</p>`;
   $$('[data-quote]').forEach(b => b.onclick = () => { const [id, what] = b.dataset.quote.split('|'); quoteDialog(id, what); });
 }
 function quoteDialog(id, what) {
@@ -491,8 +491,8 @@ function quoteDialog(id, what) {
   $('#qtCopy').onclick = async () => { upd(); try { await navigator.clipboard.writeText($('#qtT').value); } catch (e) { $('#qtT').select(); document.execCommand('copy'); } $('#qtMsg').textContent = 'Copied'; };
 }
 function renderSignageSoon(v) {
-  v.innerHTML = `<div class="pghead"><div><h1>Digital Signage</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
-  <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Digital Signage will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
+  v.innerHTML = `<div class="pghead"><div><h1>Sign Pro</h1><p>Players, playlists, schedules and content for every screen</p></div></div>
+  <div class="panel card soon"><h3>Coming in a later version</h3><p style="margin:0">Hipersign Sign Pro will run screens anywhere (Android players and Windows PCs) with playlists, zones, schedules, templates, approvals and proof of play, managed from this console.</p>
   <p style="margin:0" class="muted">Already here today: the meeting room's <a href="#room/idle">idle screen</a>, and media, web pages and tickers as sources on the video wall.</p></div>`;
 }
 function render() {
@@ -1520,7 +1520,7 @@ const ACT = {
       <ul class="hcl">${r.items.map(i => `<li class="${i.result}"><b class="ic">${ic[i.result]}</b><div><b>${esc(i.area)}</b> <span>${esc(i.detail)}</span>${i.fix ? `<div class="muted small">${esc(i.fix)}</div>` : ''}</div></li>`).join('')}</ul>
       <div class="row"><button type="button" class="btn" id="hcDl">Download report</button></div></div>`;
     $('#hcDl').onclick = () => {
-      const txt = `Hipersign Wall Pro hardware check\n${r.machine} · ${r.os}\n${new Date(r.at).toLocaleString()}\n\n${r.summary}\n\n` +
+      const txt = `Hipersign Pro Suite hardware check\n${r.machine} · ${r.os}\n${new Date(r.at).toLocaleString()}\n\n${r.summary}\n\n` +
         r.items.map(i => `[${i.result.toUpperCase()}] ${i.area}: ${i.detail}${i.fix ? '\n        ' + i.fix : ''}`).join('\n') + '\n';
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `wallpro-hardware-check-${r.machine}.txt`; a.click();
     };
@@ -2151,7 +2151,7 @@ async function renderRoom(v) {
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
   <div class="panel card" id="calCard" data-sec="calendar"><h3>Room calendar</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
-  ${can(3) ? '<div class="panel card" id="aiCard" data-sec="ai"><h3>Meeting Room Private AI</h3><p class="muted small" style="margin:0 0 8px">Runs only on this PC: no internet, no cloud. A yearly add-on to Meeting Rooms. The control room AI is under Video Wall → Private AI.</p><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
+  ${can(3) ? '<div class="panel card" id="aiCard" data-sec="ai"><h3>Meeting Room Private AI</h3><p class="muted small" style="margin:0 0 8px">Runs only on this PC: no internet, no cloud. A yearly add-on to Meet Pro. The control room AI is under Wall Pro → Private AI.</p><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
   <div class="panel card" id="byomCard" data-sec="byom"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
   <div class="panel card" id="sgCard" data-sec="idle"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || []; U.roomR = R;
@@ -2495,7 +2495,7 @@ function roomButtonsTable(bs) {
 async function loadPanels() {
   const t = $('#panelsT'); if (!t) return;
   try {
-    // 10 Dec 2026: door panels of other bookable rooms are managed under Room Booking, not here.
+    // 10 Dec 2026: door panels of other bookable rooms are managed under Book Pro, not here.
     const ps = (await api('GET', '/api/panels')).filter(p => !p.space);
     const ago = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 6 ? 'online' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(d).toLocaleDateString(); };
     t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b><br><span class="muted small">${p.mode === 'door' ? 'Door panel' : 'Room control'}</span></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-mode="${esc(p.mode)}">Edit</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
@@ -2822,7 +2822,7 @@ const PQ = { videowall: 'displays', rooms: 'rooms', booking: 'door panels', sign
 const PSTATE = { unlicensed: ['Not licensed', 'bad'], licensed: ['Licensed', 'ok'], trial: ['Trial', 'warn'], expired: ['Ended', 'bad'], 'trial-ended': ['Trial ended', 'bad'], off: ['Not on this licence', 'off'], soon: ['Coming soon', 'off'] };
 function licProducts(ps) {
   return `<div class="f"><span class="muted" style="font-size:12.5px">Hipersign products on this PC</span><div class="lprods">${ps.map(p => { const P = PRODUCTS.find(x => x.id === p.id), st = PSTATE[p.state] || [p.state, ''];
-    return `<div class="lprod"><b>${esc(P?.name || p.id)}</b><span class="pill ${st[1]}">${st[0]}</span><span class="muted small">${[p.tier && p.state !== 'off' ? { standard: 'Standard', pro: 'Pro', workplace: 'Workplace' }[p.tier] : '', p.state === 'licensed' || p.state === 'trial' ? (p.qty ? p.qty + ' ' + PQ[p.id] : 'any number of ' + PQ[p.id]) : '', p.until ? (p.state === 'licensed' ? 'until ' : 'ends ') + new Date(p.until).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : p.state === 'licensed' ? 'permanent' : '', p.daysLeft != null && p.daysLeft > 0 && p.state === 'trial' ? p.daysLeft + ' days left' : '', p.ai && p.state === 'licensed' ? 'AI until ' + new Date(p.ai).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '', p.note && !['trial'].includes(p.state) ? p.note : ''].filter(Boolean).map(esc).join(' · ')}</span>
+    return `<div class="lprod"><b>${esc(P?.name || p.id)}</b><span class="pill ${st[1]}">${st[0]}</span><span class="muted small">${[p.tier && p.state !== 'off' ? { standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise', workplace: 'Workplace' }[p.tier] : '', p.state === 'licensed' || p.state === 'trial' ? (p.qty ? p.qty + ' ' + PQ[p.id] : 'any number of ' + PQ[p.id]) : '', p.until ? (p.state === 'licensed' ? 'until ' : 'ends ') + new Date(p.until).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : p.state === 'licensed' ? 'permanent' : '', p.daysLeft != null && p.daysLeft > 0 && p.state === 'trial' ? p.daysLeft + ' days left' : '', p.ai && p.state === 'licensed' ? 'AI until ' + new Date(p.ai).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '', p.note && !['trial'].includes(p.state) ? p.note : ''].filter(Boolean).map(esc).join(' · ')}</span>
       ${p.canTry && (p.state === 'off' || p.state === 'unlicensed') && can(3) ? `<button type="button" class="btn sm pri" data-trial90="${esc(p.id)}">Try free for 90 days</button>` : ''}</div>`; }).join('')}</div></div>`;
 }
 async function startTrial(id) {
@@ -2837,11 +2837,11 @@ function licCard() {
   return `<h3>Licence <span class="pill ${p[1]}">${p[0]}</span></h3><p style="margin:0">${esc(l.message || '')}</p>
   <div class="f"><span class="muted" style="font-size:12.5px">Machine ID</span><div class="row">${LIC ? `<code class="k nowrap">${esc(LIC.machine)}</code> <button type="button" class="btn sm" data-act="copy" data-txt="${esc(LIC.machine)}">Copy</button>` : '…'}</div></div><dl class="kv">${LIC?.customer ? `<dt>Licensed to</dt><dd>${esc(LIC.customer)}</dd>` : ''}${LIC?.id ? `<dt>Licence number</dt><dd>${esc(LIC.id)}</dd>` : ''}</dl>
   ${LIC?.online ? `<p class="muted" style="margin:0;font-size:12.5px">Activated online${LIC.code ? ` with code <code class="k">${esc(LIC.code)}</code>` : ''}. Checks in with Hipersign once a day${LIC.checked ? ` (last ${fAgo(LIC.checked)})` : ''}: renewals and upgrades arrive by themselves. <a href="#" data-act="licchk">Check now</a></p>` : ''}
-  ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Pro features below are off' : 'Pro licence: includes') : 'During the trial everything is on, including the Pro features'}</span>
+  ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Plus features below are off' : 'Plus licence: includes') : 'During the trial everything is on, including the Plus features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   ${LIC?.products ? licProducts(LIC.products) : ''}
   ${LIC?.products?.some(p => p.ai && ['licensed', 'trial'].includes(p.state)) && LIC.aiNeeds ? `<div class="note" style="margin-top:8px"><b>Private AI is on this licence.</b> Phase 1 runs on most controllers (an 8 GB NVIDIA card and 32 GB of memory recommended). ${esc(LIC.aiNeeds)}</div>` : ''}
-  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Video Wall add-ons (not included in Standard, Pro or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}${shareRow(LIC.seats.shareInfo, LIC.seats.share)}</div></div>` : ''}
+  ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Wall Pro add-ons (not included in Standard, Plus or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}${shareRow(LIC.seats.shareInfo, LIC.seats.share)}</div></div>` : ''}
   <p class="small" style="margin:6px 0 0"><a href="#features">Licence &amp; features: everything included, purchased and available →</a></p>
   <div class="row">
     <button type="button" class="btn${l.state === 'licensed' ? '' : ' pri'}" data-act="licact">${l.state === 'licensed' ? 'Activate another code' : 'Activate online'}</button>
@@ -2934,7 +2934,7 @@ async function runApi(cmd) {
 }
 function renderTerm() { const t = $('#term'); if (!t) return; t.innerHTML = U.apiOut.slice(-300).map(o => `<div class="${o.k}">${esc(o.t)}</div>`).join(''); t.scrollTop = t.scrollHeight; }
 function renderApi(v) {
-  if (!U.apiOut.length) U.apiOut.push({ k: '', t: 'Hipersign Wall Pro command console. Type HELP.' });
+  if (!U.apiOut.length) U.apiOut.push({ k: '', t: 'Hipersign Pro Suite command console. Type HELP.' });
   const host = location.hostname, tp = D.settings.telnetPort, key = can(3) ? D.settings.apiKey : '<API key from the System page>';
   const REF = [
     ['Recall a layout', `curl -X POST http://${location.host}/api/recall -H "X-Api-Key: ${key}" -H "Content-Type: application/json" -d "{\\"layout\\":\\"${lay(D.onWall)?.name || 'Operations'}\\"}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || 'Operations'}"`, `LAYOUT RECALL "${lay(D.onWall)?.name || ''}"`],
@@ -3051,7 +3051,7 @@ const rbTime = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', mi
 function rbSoon() { clearTimeout(rbT); rbT = setTimeout(() => { if (U.page === 'booking' && !$('#modalRoot .mask')) rbLoad(); }, 600); }
 async function rbLoad() { try { RB = await api('GET', '/api/spaces'); } catch (e) { $('#rbBody') && ($('#rbBody').innerHTML = `<p class="muted">${esc(e.message)}</p>`); return; } if (U.page === 'booking') rbDraw(); }
 function renderBooking(v) {
-  // 10 Dec 2026: Room Booking's own pages: rooms and door panels, calendars, signage on panels, reports.
+  // 10 Dec 2026: Book Pro's own pages: rooms and door panels, calendars, signage on panels, reports.
   const sec = U.bkSec || 'rooms', T = { rooms: ['Room booking', ''], calendars: ['Calendars', 'Where each room\'s meetings come from: Microsoft 365, Google, a published calendar or Wall Pro\'s own'], signage: ['Signage on door panels', 'Pictures, videos, web pages and text the door panels show when idle or beside the booking view'], reports: ['Reports', 'How the rooms were booked and used'] }[sec] || ['Room booking', ''];
   v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p id="rbSub">${esc(T[1] || 'Hipersign RoomBook: door panels for every meeting room, including rooms without a Wall Pro PC.')}</p></div>
     <div class="row">${sec === 'rooms' ? `<button class="btn" data-rb="pair">Pair a door panel</button><button class="btn pri" data-rb="add">Add a room</button>` : sec === 'calendars' && can(3) ? '<button class="btn pri" data-rb="accounts">Calendar accounts</button>' : ''}</div></div>
@@ -3085,7 +3085,7 @@ function rbDraw() {
     $('#rbSub').textContent = 'Where each room\'s meetings come from. Microsoft 365 and Google use the accounts under Calendar accounts; change a room\'s calendar with Edit.';
     b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Calendar</th><th>Mailbox or calendar</th><th>Status</th><th></th></tr></thead><tbody>${sp.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(RB_SRC[s.source] || s.source)}</td><td class="muted">${esc(s.source === 'ms365' ? s.mailbox || '' : s.source === 'google' ? s.googleId || '' : s.source === 'ics' ? 'Published calendar' : 'Bookings kept by Wall Pro')}</td>
       <td>${s.error ? `<span class="pill bad">${esc(s.error)}</span>` : '<span class="pill">OK</span>'}</td><td class="acts"><button class="btn sm" data-rb="test" data-id="${esc(s.id)}">Check calendar</button> <button class="btn sm" data-rb="edit" data-id="${esc(s.id)}">Edit</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No rooms yet: add them under Rooms & door panels.</td></tr>'}</tbody></table></div>
-      <p class="muted small">This controller's own meeting room has its calendar under Meeting Rooms → Calendar.</p>`;
+      <p class="muted small">This controller's own meeting room has its calendar under Meet Pro → Calendar.</p>`;
     return;
   }
   b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Where</th><th>Seats</th><th>Calendar</th><th>Now</th><th>Door panels</th><th></th></tr></thead><tbody>${sp.map(s => {
@@ -3674,14 +3674,14 @@ function aiwVisionWire() {
         await api('PUT', '/api/ai', body); aiwLoad(); });
   };
 }
-// 12 Dec 2026: the private AI's settings on its own page (Video Wall), not under Meeting Rooms: on or off, the models,
-// the graphics, shift report times, and the models and AI pack themselves. The meeting-room parts stay under Meeting Rooms.
+// 12 Dec 2026: the private AI's settings on its own page (Wall Pro), not under Meet Pro: on or off, the models,
+// the graphics, shift report times, and the models and AI pack themselves. The meeting-room parts stay under Meet Pro.
 let AIWSetDirty = false;
 function aiwSettings(a) {
   AI = a.cfg; const H = AI.hardware || {};
   const opt = kind => `<option value="">None</option>` + AI.models.filter(m => m.kind === kind).map(m => `<option value="${m.id}"${(kind === 'speech' ? AI.speechModel : AI.textModel) === m.id ? ' selected' : ''}>${esc(m.name)}${m.installed ? '' : ' (download it below)'}${AI.recommended[kind] === m.id ? ' · recommended' : ''}</option>`).join('');
   return `<section class="panel card aiwsec" id="aiwSet"><h2>Settings</h2>
-    <p class="muted small">The same private AI serves Video Wall and Meeting Rooms; captions, meeting notes and the room's voice commands are set under Meeting Rooms → Private AI.</p>
+    <p class="muted small">The same private AI serves Wall Pro and Meet Pro; captions, meeting notes and the room's voice commands are set under Meet Pro → Private AI.</p>
     <div class="muted small">This PC: graphics <b>${esc(H.graphics || '')}</b>${H.kind === 'card' ? ` (${H.gpuMemGb} GB)` : ''}, memory <b>${H.memGb ?? '?'} GB</b>.</div>
     <form id="aiwSetF" style="display:grid;gap:10px">
       <label class="ck"><input type="checkbox" id="awOn"${AI.on ? ' checked' : ''}${AI.licence?.allowed || AI.on ? '' : ' disabled'}> Private AI on</label>
@@ -3756,7 +3756,7 @@ function aiwDraw() {
       ${(a.sops || []).length ? `<table class="stack"><tbody>${a.sops.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc([p.match, ...(p.alarms || []).map(id => (D.alarmRules || []).find(r => r.id === id)?.name).filter(Boolean)].filter(Boolean).join(', ') || '—')}</td><td>${p.steps.length} steps</td><td class="acts">${can(2) ? `<button class="btn sm" data-sope="${esc(p.id)}">Edit</button> <button class="btn sm" data-sopd="${esc(p.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">No procedures yet.</p>'}
       ${can(2) ? '<button class="btn" id="sopAdd" style="margin-top:8px">Add a procedure</button>' : ''}</div>
     <div class="panel card"><h3>Done recently</h3>${(a.recent || []).length ? `<table class="stack"><thead><tr><th>When</th><th>Command</th><th>What was done</th><th>By</th></tr></thead><tbody>${a.recent.map(r => `<tr><td>${esc(fmtTime(r.at))}</td><td dir="auto">${esc(r.said)}</td><td>${esc(r.summary)}</td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}
-      <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under Meeting Rooms → Private AI, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>
+      <p class="muted small" style="margin:10px 0 0">Placed sources go into a copy called “AI view”, so your saved layouts never change; “go back” returns to the layout before. By voice: switch on Voice commands under Meet Pro → Private AI, then say “Wall Pro, show cameras 1 to 4 on the left”, and “Wall Pro, confirm”.${a.textReady ? '' : ' Free wording needs the AI text model; the usual commands in English and Arabic work without it.'}</p></div>
     ${can(3) && a.cfg ? aiwSettings(a) : ''}`;
   aiwSettingsWire(a);
   $('#aiwF').onsubmit = async e => { e.preventDefault(); const t = $('#aiwIn').value.trim(); if (!t) return;
@@ -4106,7 +4106,7 @@ function closeKvm() {
   if (KVM.url) URL.revokeObjectURL(KVM.url);
 }
 
-// ---------- 12 Dec 2026: Hipersign Digital Signage (phase 1) ----------
+// ---------- 12 Dec 2026: Hipersign Sign Pro (phase 1) ----------
 // Screens, playlists, layouts, schedule, reports and alerts. Everything shows the real screen: thumbnails from the
 // players, and live previews of what a layout or playlist will play (the player page itself, in preview mode).
 let DG = null, dgTimer = null, dgSoonT = null, dgGroup = '';

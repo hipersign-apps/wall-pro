@@ -15,7 +15,7 @@ Licence key v2 (10 Dec 2026): one key for every Hipersign product the customer b
                                         ops = operator PCs, nodes = display nodes (-1 = any), share = wireless share
     rooms      standard|pro             QTY = rooms
     booking    standard|pro|workplace   QTY = door panels
-    signage    standard|pro             QTY = players
+    signage    standard|pro|enterprise  QTY = players   ("pro" is shown as Plus)
   The old fields (edition, tier, displays, expires, ai, doors) are filled in from the products for older controllers.
 
 A 90-day trial key of one product for a site without internet (normally the licence server gives these):
@@ -36,7 +36,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 PUBLIC = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw=="
 
-TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro"]}
+TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro", "enterprise"]}
 
 def b64u(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
 def unb64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))

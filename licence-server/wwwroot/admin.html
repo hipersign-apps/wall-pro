@@ -20,7 +20,7 @@
 <body>
 <div id="login" class="card" hidden><h2>Hipersign licences</h2><input type="password" id="pw" placeholder="Admin password" autofocus><div class="row" style="margin-top:12px"><button id="go">Sign in</button></div><div id="lerr" style="color:#b91c1c;margin-top:8px"></div></div>
 <div id="app" hidden>
-  <header><b>Hipersign licences</b><span class="muted" style="color:#94a3b8">Licences for Video Wall, Meeting Rooms, Room Booking and Digital Signage: activation codes, trials and the PCs using them</span><span class="sp"></span><input id="q" placeholder="Search customer or code" style="max-width:260px"><button class="g" id="out">Sign out</button></header>
+  <header><b>Hipersign licences</b><span class="muted" style="color:#94a3b8">Licences for Wall Pro, Meet Pro, Book Pro and Sign Pro: activation codes, trials and the PCs using them</span><span class="sp"></span><input id="q" placeholder="Search customer or code" style="max-width:260px"><button class="g" id="out">Sign out</button></header>
   <main>
     <div class="card"><h2>New order</h2>
       <div class="grid">
@@ -41,7 +41,7 @@
     <div class="card" id="rqCard" hidden><h2>Renewal and licence requests</h2><p class="muted" style="margin-top:-6px">Sent from a controller when a product's licence or trial has ended (the product's pages are locked until a new key arrives). Find the customer's order, renew or extend it, then mark the request done.</p>
       <table><thead><tr><th>When</th><th>Customer / PC</th><th>Machine ID</th><th>Product</th><th>State</th><th>Contact</th><th>Note</th><th></th></tr></thead><tbody id="rql"></tbody></table></div>
     <div class="card" id="trialCard" hidden><h2>90-day trials</h2><p class="muted" style="margin-top:-6px">Started from a controller's product switcher (Try free for 90 days), once per PC and product. For a site without internet, make the trial key here and send it; it goes into System → Licence → Add licence key.</p>
-      <div class="grid"><label>Machine ID<input id="tM" placeholder="ABCDE-FGHIJ-KLMNO-PQRST"></label><label>Product<select id="tP"><option value="videowall">Video Wall</option><option value="rooms">Meeting Rooms</option><option value="booking">Room Booking</option><option value="signage">Digital Signage</option></select></label><label>Days<input id="tD" type="number" min="1" max="365" value="90"></label><label>Note<input id="tN" placeholder="customer, reason"></label></div>
+      <div class="grid"><label>Machine ID<input id="tM" placeholder="ABCDE-FGHIJ-KLMNO-PQRST"></label><label>Product<select id="tP"><option value="videowall">Wall Pro</option><option value="rooms">Meet Pro</option><option value="booking">Book Pro</option><option value="signage">Sign Pro</option></select></label><label>Days<input id="tD" type="number" min="1" max="365" value="90"></label><label>Note<input id="tN" placeholder="customer, reason"></label></div>
       <div class="row" style="margin-top:12px"><button id="tGo">Make a trial key</button><span id="tMsg" class="muted"></span></div><textarea id="tKey" readonly hidden style="margin-top:10px;height:80px;font:12px Consolas,monospace"></textarea>
       <table style="margin-top:14px"><thead><tr><th>Machine ID</th><th>Product</th><th>Started</th><th>Until</th><th>How</th><th>Note</th></tr></thead><tbody id="tl"></tbody></table></div>
     <div class="card" id="orderCard"><h2>Orders</h2><table><thead><tr><th>Customer</th><th>Activation code</th><th>Licence</th><th>PCs</th><th>Ends</th><th>Created</th></tr></thead><tbody id="ol"></tbody></table></div>
@@ -55,8 +55,8 @@ async function api(m, u, b) { const r = await fetch(u, { method: m, headers: b ?
 const paOf = o => { try { return (typeof o.partner === 'string' ? JSON.parse(o.partner) : o.partner) || {}; } catch (e) { return {}; } };
 const d = s => s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const ago = s => { if (!s) return ''; const m = (Date.now() - new Date(s)) / 60000; return m < 60 ? Math.round(m) + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
-const PRODS = [['videowall', 'Video Wall', 'Displays', ['standard', 'pro']], ['rooms', 'Meeting Rooms', 'Rooms', ['standard', 'pro']], ['booking', 'Room Booking', 'Door panels', ['standard', 'pro', 'workplace']], ['signage', 'Digital Signage', 'Players', ['standard', 'pro']]];
-const TN = { standard: 'Standard', pro: 'Pro', workplace: 'Workplace' };
+const PRODS = [['videowall', 'Wall Pro', 'Displays', ['standard', 'pro']], ['rooms', 'Meet Pro', 'Rooms', ['standard', 'pro']], ['booking', 'Book Pro', 'Door panels', ['standard', 'pro', 'workplace']], ['signage', 'Sign Pro', 'Players', ['standard', 'pro', 'enterprise']]];
+const TN = { standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise', workplace: 'Workplace' };   // 12 Dec 2026: the "pro" tier is called Plus
 // An order from before licence key v2 shown as product lines (as the controller reads it).
 const linesOf = o => (o.products && o.products.length) ? o.products : [...(o.edition === 'room' ? [] : [{ p: 'videowall', tier: o.tier, qty: o.displays, until: o.expires, ai: o.ai }]), { p: 'rooms', tier: o.tier, qty: 1, until: o.expires, ai: o.ai }, ...(o.doors ? [{ p: 'booking', tier: 'pro', qty: o.doors, until: o.expires }] : [])];
 function lineEditor(el, lines) {

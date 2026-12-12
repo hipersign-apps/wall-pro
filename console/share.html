@@ -43,7 +43,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
 .row2{display:flex;gap:10px}.row2 button{flex:1}
 </style></head>
 <body><main>
-<div class="brand"><i>▶</i>Hipersign Wall Pro</div>
+<div class="brand"><i>▶</i>Hipersign Meet Pro</div>
 
 <section class="card" id="join">
   <h1>Share to the screen</h1>
@@ -86,7 +86,7 @@ if (!canScreen) {  // phones and tablets: their browsers cannot share the screen
   $('mScreen').hidden = true;
   $('hint').textContent = 'Phone or tablet: share your camera, photos, videos or a PDF. Browsers on phones cannot share the whole screen.';
 }
-// 12 Dec 2026: sharing on this screen is a trial (it comes with the Meeting Rooms trial).
+// 12 Dec 2026: sharing on this screen is a trial (it comes with the Meet Pro trial).
 fetch('/share/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(i => {
   if (!i || i.trial == null) return;
   $('trialtag').hidden = false; $('trialtag').textContent = `Trial · wireless sharing here ends in ${i.trial} day${i.trial === 1 ? '' : 's'}`;

@@ -10,7 +10,8 @@
 ; (see the "partner" input of the workflow). Internal names (service, data folder, firewall rules) stay the same, so
 ; updates and support work the same for every brand.
 #ifndef AppName
-  #define AppName "Hipersign Wall Pro"
+  ; 12 Dec 2026: the suite (Wall Pro, Meet Pro, Book Pro, Sign Pro); folders, service and AppId unchanged
+  #define AppName "Hipersign Pro Suite"
 #endif
 #ifndef ShortName
   #define ShortName "Wall Pro"
@@ -101,7 +102,7 @@ Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{app}\node"; Flags: ignorever
 Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\{#ShortName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
+Name: "{group}\{#AppName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
 Name: "{group}\Start {#ShortName}"; Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"
 Name: "{group}\Uninstall {#ShortName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#ShortName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"; Tasks: desktopicon

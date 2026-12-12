@@ -50,7 +50,7 @@ string B64u(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-'
 // (Video Wall and Meeting Rooms) the last day of the yearly AI add-on. The key carries them as "products", plus the old
 // fields worked out from them, so a controller from before v2 still understands the key.
 string[] ProductIds = { "videowall", "rooms", "booking", "signage" };
-Dictionary<string, string[]> Tiers = new() { ["videowall"] = new[] { "standard", "pro" }, ["rooms"] = new[] { "standard", "pro" }, ["booking"] = new[] { "standard", "pro", "workplace" }, ["signage"] = new[] { "standard", "pro" } };
+Dictionary<string, string[]> Tiers = new() { ["videowall"] = new[] { "standard", "pro" }, ["rooms"] = new[] { "standard", "pro" }, ["booking"] = new[] { "standard", "pro", "workplace" }, ["signage"] = new[] { "standard", "pro", "enterprise" } };   // 12 Dec 2026: "pro" is shown as Plus; Sign Pro also has Enterprise
 List<Line> Lines(Order o)
 {
     if (string.IsNullOrEmpty(o.Products)) return new();

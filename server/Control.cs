@@ -78,9 +78,9 @@ public class Commands
         else if (w0 == "WALL" && t.Count > 1 && t[1].ToUpperInvariant() == "CLEAR") { w0 = "CLEAR"; t.RemoveAt(0); }
         else if (w0 == "ENGINE" && t.Count > 1 && t[1].ToUpperInvariant() == "RESTART") { w0 = "RESTART"; t.RemoveAt(0); }
         else if (w0 == "AUDIO" && t.Count > 1) { w0 = "AUDIO_" + t[1].ToUpperInvariant(); t.RemoveAt(0); }
-        // 11 Dec 2026: once Video Wall and Meeting Rooms have both ended, control systems can only ask, not change.
+        // 11 Dec 2026: once Wall Pro and Meet Pro have both ended, control systems can only ask, not change.
         if (!t[0].EndsWith('?') && w0 is not ("LAYOUTS" or "SOURCES" or "HELP" or "STATUS" or "HEALTH") && _sp.GetService<Licence>() is { } lic && lic.Locked("videowall") && lic.Locked("rooms"))
-            return "ERROR " + Licence.LockedMessage("Video Wall");
+            return "ERROR " + Licence.LockedMessage("Wall Pro");
         var args = t.Skip(1).ToList();
 
         switch (w0)
@@ -538,7 +538,7 @@ public class TelnetServer : BackgroundService
         var r = new StreamReader(s, Encoding.ASCII); var w = new StreamWriter(s, Encoding.ASCII) { AutoFlush = true, NewLine = "\r\n" };
         var pass = _store.Settings.TelnetPassword;
         var ok = string.IsNullOrEmpty(pass);
-        await w.WriteLineAsync("Hipersign Wall Pro ready" + (ok ? ". Type HELP." : ". Send LOGIN <password>."));
+        await w.WriteLineAsync("Hipersign Pro Suite ready" + (ok ? ". Type HELP." : ". Send LOGIN <password>."));
         var who = new Actor("telnet", "Telnet " + ip, Roles.Api);
         try
         {

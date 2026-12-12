@@ -86,8 +86,8 @@ public static class HwCheck
             verdict,
             summary = verdict switch
             {
-                "ok" => "This PC runs Hipersign Wall Pro well.",
-                "warn" => "This PC runs Hipersign Wall Pro; see the notes below for the best results.",
+                "ok" => "This PC runs Hipersign Pro Suite well.",
+                "warn" => "This PC runs Hipersign Pro Suite; see the notes below for the best results.",
                 _ => "Something needs fixing before this PC can drive a wall."
             },
             machine = h.Machine, os = h.Os, at = DateTime.UtcNow.ToString("o"), items

@@ -88,8 +88,8 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
-builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Digital Signage
-builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meeting Rooms trial
+builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
+builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meet Pro trial
 builder.Services.AddSingleton<AiFeatures>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiFeatures>());   // AI features panel, load guard
 builder.Services.AddSingleton<AiVision>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiVision>());   // phase 2: vision
 builder.Services.AddSingleton<AiIncidents>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<AiIncidents>());   // and incident reports     // 12 Dec 2026: control-room AI, ask the control room   // 12 Dec 2026: control-room AI, wall commands
@@ -286,7 +286,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 // 11 Dec 2026: an ended product is locked at once. Its changes are refused here (console, API, apps alike); reading stays
-// open so the wall keeps its last layout and the door panels their schedule. The wall pages serve Video Wall and Meeting
+// open so the wall keeps its last layout and the door panels their schedule. The wall pages serve Wall Pro and Meeting
 // Rooms alike, so they lock only when both have ended. Users, logs, system, licence and updates always stay open.
 string? LockedProduct(string path, string method)
 {
@@ -294,16 +294,16 @@ string? LockedProduct(string path, string method)
     bool L(string id) => licence.Locked(id);
     bool Seg(params string[] ps) => ps.Any(x => path == x || path.StartsWith(x + "/"));
     if (!write) return null;   // operator PCs and display nodes are refused by their own seat check, with the reason
-    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops", "/api/ai/vision")) return L("videowall") ? "Video Wall" : null;
+    if (Seg("/api/operators", "/api/nodes", "/api/route", "/api/walls", "/api/ai/wall", "/api/ai/sops", "/api/ai/vision")) return L("videowall") ? "Wall Pro" : null;
     if (Seg("/api/layouts", "/api/sources", "/api/displays", "/api/wall", "/api/recall", "/api/schedules", "/api/tour", "/api/groups",
             "/api/folders", "/api/recordings", "/api/edid", "/api/screens", "/api/command", "/api/message", "/api/onvif", "/api/audio", "/api/alarms"))
-        return L("videowall") && L("rooms") ? "Video Wall" : null;
-    if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meeting Rooms" : null;
-    if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Room Booking" : null;
-    if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meeting Rooms and Room Booking" : null;
+        return L("videowall") && L("rooms") ? "Wall Pro" : null;
+    if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meet Pro" : null;
+    if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Book Pro" : null;
+    if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meet Pro and Book Pro" : null;
     if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") ? "Hipersign" : null;
-    // 12 Dec 2026: Digital Signage; an emergency alert still goes out on a locked product (safety first).
-    if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Digital Signage" : null;
+    // 12 Dec 2026: Sign Pro; an emergency alert still goes out on a locked product (safety first).
+    if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Sign Pro" : null;
     return null;
 }
 app.Use(async (ctx, next) =>
@@ -1771,7 +1771,7 @@ object RoomView(bool full, bool edit = false) => new
     wired = room.Wired, approve = store.Settings.RoomApprove, hdmi = full ? store.Settings.RoomHdmi : null,
     screens = full ? store.Settings.RoomScreens : (bool?)null, sleepMin = full ? store.Settings.RoomSleepMin : (int?)null,
     auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null,
-    shareTrial = licence.ShareTrialDays(),   // 12 Dec 2026: days left when sharing rests on the Meeting Rooms trial
+    shareTrial = licence.ShareTrialDays(),   // 12 Dec 2026: days left when sharing rests on the Meet Pro trial
     airplay = store.Settings.RoomAirplay && airplay.Installed, airplayCode = store.Settings.RoomAirplayCode,
     airplayOn = full ? store.Settings.RoomAirplay : (bool?)null, airplayInstalled = airplay.Installed,
     airplayStatus = full ? airplay.Status() : null,
@@ -2249,7 +2249,7 @@ app.Map("/ws/share", async (HttpContext c) =>
 {
     if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
     var q = c.Request.Query;
-    // 10 Dec 2026: wireless share is part of Meeting Rooms and an add-on to Video Wall.
+    // 10 Dec 2026: wireless share is part of Meet Pro and an add-on to Wall Pro.
     if (q["role"] != "recv" && Licence.Instance?.ShareOn() == false) { c.Response.StatusCode = 403; await c.Response.WriteAsync(Licence.Instance?.ShareOffText() ?? Licence.ShareOffMessage); return; }
     if (q["role"] == "recv")
     {
@@ -2484,7 +2484,7 @@ object RoomBookApp()
 }
 app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignRoomBook.apk") : Results.NotFound("RoomBook Panel is not installed with this server."));
 app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
-// 12 Dec 2026: the Digital Signage player page (any browser; also inside the Hipersign player apps).
+// 12 Dec 2026: the Sign Pro player page (any browser; also inside the Hipersign player apps).
 app.MapGet("/signage", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "signage.html"), "text/html"); });
 app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "door.html"), "text/html"); });
 
@@ -2530,7 +2530,7 @@ app.MapGet("/door/media/{id}", (HttpContext c, string id, string? k) =>
     c.Response.Headers.CacheControl = "public, max-age=86400";
     return Results.File(path, type, enableRangeProcessing: true);
 });
-// 10 Dec 2026: Room Booking reports, from the event log: per room, how often it was booked at the door, checked in,
+// 10 Dec 2026: Book Pro reports, from the event log: per room, how often it was booked at the door, checked in,
 // extended, ended early and given back because nobody checked in, over the last N days.
 app.MapGet("/api/booking/report", (HttpContext c, int? days) =>
 {
@@ -2565,9 +2565,9 @@ app.MapPut("/api/booking/signage", (HttpContext c, JsonElement b) =>
     store.Touch("spaces");
     return Results.Ok(new { items = store.Settings.DoorSignItems });
 });
-// 11 Dec 2026: a door panel of another room belongs to Room Booking, the room's own door panel to Meeting Rooms. Once that
+// 11 Dec 2026: a door panel of another room belongs to Book Pro, the room's own door panel to Meet Pro. Once that
 // licence ends, the panel keeps showing the schedule but cannot book.
-string? DoorLocked(Panel p, Licence lic) => string.IsNullOrEmpty(p.Space) ? (lic.Locked("rooms") && lic.Locked("booking") ? "Meeting Rooms" : null) : (lic.Locked("booking") ? "Room Booking" : null);
+string? DoorLocked(Panel p, Licence lic) => string.IsNullOrEmpty(p.Space) ? (lic.Locked("rooms") && lic.Locked("booking") ? "Meet Pro" : null) : (lic.Locked("booking") ? "Book Pro" : null);
 object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
 {
     var sp = string.IsNullOrEmpty(p.Space) ? null : store.Spaces.FirstOrDefault(x => x.Id == p.Space);
@@ -2686,7 +2686,7 @@ app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")
     : Results.NotFound());
 
-// ---------- 12 Dec 2026: Hipersign Digital Signage ----------
+// ---------- 12 Dec 2026: Hipersign Sign Pro ----------
 // Players: no sign-in; each has its own key (pairing), sent as ?k= or the X-Player-Key header.
 var ds = app.Services.GetRequiredService<DigitalSignage>();
 string? PKey(HttpContext c) => c.Request.Headers["X-Player-Key"].FirstOrDefault() ?? c.Request.Query["k"].FirstOrDefault();

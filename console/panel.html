@@ -184,7 +184,7 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
 
 <!-- pairing -->
 <div id="pair" hidden><div class="box">
-  <div class="brand">Hipersign Wall Pro</div>
+  <div class="brand">Hipersign Meet Pro</div>
   <h1>Pair this touch panel</h1>
   <div id="pairCode" aria-label="Pairing code"></div>
   <ol><li>On a computer, open the web console at <b id="pairHost"></b></li>
@@ -314,8 +314,8 @@ function render(force) {
   const sig = JSON.stringify([R.locked, page, R.code, R.byom && R.byom.laptop, R.presenters, R.waiting, R.wired, R.layout, R.urls, R.airplay, R.miracast, R.miracastName, R.screenCount, R.cameraInfo, R.buttons, R.camera, R.cameraOn, R.meetingSince, R.byom && R.byom.camOff, R.captions, R.people]);
   if (!force && sig === lastSig) { if (page === 'sound') syncVol(); return; }
   lastSig = sig;
-  // 11 Dec 2026: the Meeting Rooms licence has ended: no controls until it is renewed.
-  if (R.locked) { $('main').innerHTML = '<div style="display:grid;place-items:center;min-height:60vh;text-align:center;padding:24px"><div><div style="font-size:48px">🔒</div><h2 style="margin:8px 0">Licence ended</h2><p style="opacity:.8;max-width:520px;margin:0 auto">The room controls are paused because the Meeting Rooms licence has ended. Please contact your administrator.</p></div></div>'; return; }
+  // 11 Dec 2026: the Meet Pro licence has ended: no controls until it is renewed.
+  if (R.locked) { $('main').innerHTML = '<div style="display:grid;place-items:center;min-height:60vh;text-align:center;padding:24px"><div><div style="font-size:48px">🔒</div><h2 style="margin:8px 0">Licence ended</h2><p style="opacity:.8;max-width:520px;margin:0 auto">The room controls are paused because the Meet Pro licence has ended. Please contact your administrator.</p></div></div>'; return; }
   ({ home: pHome, layout: pLayout, draw: pDraw, camera: pCamera, room: pRoom, sound: pSound }[page] || pHome)($('main'));
 }
 async function poll() {

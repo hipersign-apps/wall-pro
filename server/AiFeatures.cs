@@ -220,7 +220,7 @@ public class AiFeatures : BackgroundService
         var off = running[0];
         SetOn(s, off, false); s.AiFeatureUntil.Remove(off); _store.SaveSettings(s); _ai.Kick();
         _lastAction = now; _since.Clear();
-        Warn($"{List.First(x => x.id == off).name} switched off to protect the wall: {why}. Switch it on again under Video Wall → Private AI → AI features when the load allows.");
+        Warn($"{List.First(x => x.id == off).name} switched off to protect the wall: {why}. Switch it on again under Wall Pro → Private AI → AI features when the load allows.");
     }
 
     void Warn(string text)

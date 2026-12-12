@@ -163,7 +163,7 @@ public class Alerts : BackgroundService
             try
             {
                 var text = new StringBuilder();
-                text.AppendLine($"Hipersign Wall Pro on {host}:");
+                text.AppendLine($"Hipersign Pro Suite on {host}:");
                 text.AppendLine();
                 foreach (var e in batch) text.AppendLine($"{e.At.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {(e.Ok ? "OK     " : "PROBLEM")}  {e.Name}: {e.Detail}");
                 text.AppendLine();

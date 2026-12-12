@@ -20,6 +20,6 @@ Or a separate Hipersign AI computer on the same network (recommended for more th
 card already drives a large wall):
 - NVIDIA RTX 4060 Ti 16 GB or better (RTX 4070 Ti Super, RTX A4000), an 8-core processor, 32 GB of memory,
   a 1 TB NVMe disk, gigabit Ethernet. Set it up with the Hipersign AI computer kit (ask Hipersign), then give its
-  address under Video Wall > Private AI > Vision > Set up.
+  address under Wall Pro > Private AI > Vision > Set up.
 
 You can install now and add the AI later; these needs are shown again when the AI add-on is activated.

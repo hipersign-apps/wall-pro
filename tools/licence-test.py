@@ -50,7 +50,7 @@ s, _ = ls("POST", "/admin/api/login", {"password": A.ls_password}); ok(s == 200,
 # ---- no key: the 30-day trial covers every product ----
 p = prods()
 if p["videowall"]["state"] == "trial":
-    ok(all(p[x]["state"] == "trial" for x in ("videowall", "rooms", "booking")) and p["signage"]["state"] == "soon", "no key: every product in the 30-day trial, Signage coming soon")
+    ok(all(p[x]["state"] == "trial" for x in ("videowall", "rooms", "booking", "signage")), "no key: every product in the 30-day trial, Sign Pro too")
     s, l = wp("GET", "/api/licence"); ok(l["seats"]["operatorPcs"]["allowed"] == 0 and l["seats"]["displayNodes"]["allowed"] == 0, "the trial includes no operator PCs or display nodes (paid add-ons)", l["seats"])
 
 # ---- an old key (Controller edition, 5 door panels) maps to products ----
@@ -111,7 +111,7 @@ s, r = add(key("--customer", "New Co", "--product", f"videowall:standard:16:{day
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 200 and r["state"] == "trial" and 88 <= r["daysLeft"] <= 90, "Meeting Rooms 90-day trial started", r)
 p = prods(); ok(p["rooms"]["state"] == "trial" and p["videowall"]["state"] == "licensed", "the trial sits beside the licence key")
 s, l = wp("GET", "/api/licence"); ok(l["seats"]["share"] is True, "wireless share comes with the Meeting Rooms trial", l["seats"])
-si = l["seats"]["shareInfo"]; ok(si["from"] == "rooms-trial" and "not part of Video Wall" in si["note"], "wireless share says it rests on the Meeting Rooms trial, not Video Wall", si)
+si = l["seats"]["shareInfo"]; ok(si["from"] == "rooms-trial" and "not part of Wall Pro" in si["note"], "wireless share says it rests on the Meeting Rooms trial, not Video Wall", si)
 s, si2 = wp("GET", "/share/info"); ok(s == 200 and isinstance(si2.get("trial"), int), "the sharing page is told it is a trial", si2)
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 400, "a second trial of the same product is refused here", r)
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "trial", "the AI can be tried during the Meeting Rooms trial", l["ai"])
@@ -157,7 +157,7 @@ s, r = add(key("--customer", "Late Co", "--product", f"videowall:pro:4:{day(-3)}
 s, l = wp("GET", "/api/licence"); ok(l["state"] == "expired" and l["watermark"], "an ended Video Wall line: the wall shows Licence expired", l["state"])
 p = prods(); ok(p["videowall"]["state"] == "expired" and p["booking"]["state"] == "licensed", "the other products keep their own dates")
 # 11 Dec 2026: an ended product is locked at once (its changes refused), the others keep working.
-s, r = wp("POST", "/api/route", {}); ok(s == 403 and r.get("locked") == "Video Wall", "ended Video Wall: routing changes are refused (locked)", (s, r))
+s, r = wp("POST", "/api/route", {}); ok(s == 403 and r.get("locked") == "Wall Pro", "ended Video Wall: routing changes are refused (locked)", (s, r))
 s, r = wp("POST", "/api/operators/x/kick", {}); ok(s == 403 and r.get("locked"), "ended Video Wall: operator PC changes are refused", (s, r))
 s, r = wp("GET", "/api/state"); ok(s == 200 and "layouts" in r, "ended Video Wall: reading still works")
 s, r = wp("PUT", "/api/booking/signage", {"items": []}); ok(s == 200, "Room Booking, still licensed, keeps working", (s, r))

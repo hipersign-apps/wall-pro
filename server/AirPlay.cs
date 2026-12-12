@@ -49,7 +49,7 @@ public class AirPlay : BackgroundService
         var s = _store.Settings;
         var a = new List<string>
         {
-            // 12 Dec 2026: "(Trial)" after the name while sharing rests on the Meeting Rooms trial.
+            // 12 Dec 2026: "(Trial)" after the name while sharing rests on the Meet Pro trial.
             "-n", (s.RoomName.Trim().Length > 0 ? s.RoomName.Trim() : "Wall Pro") + (Licence.Instance?.ShareTrialDays() != null ? " (Trial)" : ""), "-nh",
             "-p",                                     // fixed ports: TCP 7000 7001 7100, UDP 6000 6001 7011
             "-s", "1920x1080@60", "-fps", "60",

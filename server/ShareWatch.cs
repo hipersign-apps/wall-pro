@@ -1,8 +1,8 @@
 namespace WallPro;
 
 /// <summary>
-/// 12 Dec 2026: wireless share that is on only because of the Meeting Rooms trial must not look like part of Video Wall.
-/// Hourly, this gives a warning (event log and alerts) 7, 3 and 1 days before the Meeting Rooms trial ends while share
+/// 12 Dec 2026: wireless share that is on only because of the Meet Pro trial must not look like part of Wall Pro.
+/// Hourly, this gives a warning (event log and alerts) 7, 3 and 1 days before the Meet Pro trial ends while share
 /// rests on it, and when share stops because the trial ended. Each notice is given once (Settings.ShareNotice).
 /// </summary>
 public class ShareWatch : BackgroundService
@@ -28,7 +28,7 @@ public class ShareWatch : BackgroundService
         {
             var step = d <= 1 ? 1 : d <= 3 ? 3 : 7;
             key = $"trial-{s.Until}-{step}";
-            text = $"Wireless share stops in {d} day{(d == 1 ? "" : "s")}: it is on only because of the Meeting Rooms trial. It is not part of Video Wall; to keep it, buy Meeting Rooms or the Wireless share add-on.";
+            text = $"Wireless share stops in {d} day{(d == 1 ? "" : "s")}: it is on only because of the Meet Pro trial. It is not part of Wall Pro; to keep it, buy Meet Pro or the Wireless share add-on.";
         }
         else if (s.From == "trial-ended") { key = $"ended-{s.Until}"; text = s.Note; }
         if (key == null || st.ShareNotice == key) return;

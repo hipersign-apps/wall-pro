@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace WallPro;
 
 /// <summary>
-/// 12 Dec 2026: Hipersign Digital Signage, phase 1. Players (Android, Windows, any browser) pair with a 6-digit code and
+/// 12 Dec 2026: Hipersign Sign Pro, phase 1. Players (Android, Windows, any browser) pair with a 6-digit code and
 /// get their own key. Each player downloads a bundle — its schedule, the layouts and playlists in it and the media they
 /// use — keeps the media in its own storage and works out what to play from its schedule by itself, so it keeps playing
 /// when the network or this server is down. It reports every 30 s: what it is showing, its screen, proof of play, and a

@@ -11,7 +11,7 @@ public static class LicenceFeatures
     public record Section(string Id, string Name, string State, string StateText, string? Tier, string? Amount, string? Until, int? DaysLeft,
         List<Item> Included, List<Item> Pro, List<Item> Addons, bool Quote);
 
-    static string TierName(string? t) => t switch { "standard" => "Standard", "workplace" => "Workplace", null => "", _ => "Pro" };
+    static string TierName(string? t) => t switch { "standard" => "Standard", "workplace" => "Workplace", "enterprise" => "Enterprise", null => "", _ => "Plus" };
     static string Date(string? d) => d != null && DateTime.TryParse(d, out var x) ? x.ToString("d MMM yyyy") : "";
 
     public static object View(Licence lic, Store store)
@@ -50,7 +50,7 @@ public static class LicenceFeatures
                         ("control", "Control systems and API", "Telnet / RS-232 commands, the HTTP API and the web console"),
                     }) included.Add(new(fid, name, Inc(), det));
                     foreach (var (fid, name) in Licence.ProFeatures)
-                        proList.Add(new(fid, name, !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Pro tier", on && !pro));
+                        proList.Add(new(fid, name, !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Plus tier", on && !pro));
                     var ops = lic.Seats("operator").Allowed; var nodes = lic.Seats("nodes").Allowed;
                     addons.Add(Count("operatorPcs", "Operator PCs", "Operator node and operator connect (Hipersign Operator app)", ops, "connected at once"));
                     addons.Add(Count("displayNodes", "Display nodes", "Windows and Android Display Node apps", nodes, ""));
@@ -61,7 +61,7 @@ public static class LicenceFeatures
                     }, sh.From switch
                     {
                         "addon" => "Browser sharing, AirPlay, Miracast and laptop cable sources",
-                        "rooms" => "Comes with Meeting Rooms; not part of Video Wall",
+                        "rooms" => "Comes with Meet Pro; not part of Wall Pro",
                         "" => "Browser sharing, AirPlay, Miracast and laptop cable sources",
                         _ => sh.Note,
                     }, sh.From is "" or "trial-ended" or "rooms-trial"));
@@ -72,14 +72,14 @@ public static class LicenceFeatures
                     foreach (var (fid, name, det) in new[]
                     {
                         ("room", "Room control", "Room overview, screen control, sources, layouts, displays and audio for the room's screens"),
-                        ("share", "Wireless sharing", "Browser sharing, AirPlay, Miracast and laptop cable: included in Meeting Rooms"),
+                        ("share", "Wireless sharing", "Browser sharing, AirPlay, Miracast and laptop cable: included in Meet Pro"),
                         ("panels", "Touch panels and controls", "Room touch panel, custom buttons, PIN"),
                         ("calendar", "Calendar", "The room's meetings from Microsoft 365 or Google"),
                         ("byom", "Bring your own meeting", "The laptop's meeting on the room screens, camera and microphone"),
                         ("idle", "Welcome and idle screens", "Welcome screen with the sharing QR code, idle signage, sleep"),
-                        ("door", "The room's own door panel", "One door panel for this room (others are Room Booking)"),
+                        ("door", "The room's own door panel", "One door panel for this room (others are Book Pro)"),
                     }) included.Add(new(fid, name, Inc(), det));
-                    proList.Add(new("recording", "Recording the room's screens", !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Pro tier", on && !pro));
+                    proList.Add(new("recording", "Recording the room's screens", !on ? "locked" : pro ? (p.State == "trial" ? "trial" : "included") : "not", pro ? "" : "In the Plus tier", on && !pro));
                     addons.Add(AiItem("ai", "Meeting-room AI", "Live captions, meeting notes and summaries, voice commands, people count (private, on this PC)", p));
                     break;
                 case "booking":
@@ -94,7 +94,7 @@ public static class LicenceFeatures
                     }) included.Add(new(fid, name, Inc(), det));
                     break;
                 case "signage":
-                    // 12 Dec 2026: phase 1 of Hipersign Digital Signage.
+                    // 12 Dec 2026: phase 1 of Hipersign Sign Pro.
                     amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} screen{(p.Qty == 1 ? "" : "s")}" : "Any number of screens") : p.State == "trial" ? "Any number of screens during the trial" : null;
                     foreach (var (fid, name, det) in new[]
                     {
@@ -108,7 +108,7 @@ public static class LicenceFeatures
                     }) included.Add(new(fid, name, Inc(), det));
                     break;
             }
-            list.Add(new(id, id switch { "videowall" => "Video Wall", "rooms" => "Meeting Rooms", "booking" => "Room Booking", _ => "Digital Signage" },
+            list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" },
                 p.State, stateText, on || p.State is "expired" ? TierName(p.Tier) : null, amount, p.Until, p.DaysLeft, included, proList, addons,
                 p.State is not ("licensed" or "soon")));
         }
@@ -116,7 +116,7 @@ public static class LicenceFeatures
         return new { products = list, partner = lic.Supplier(), customer = key.Customer, machine = key.Machine, keyId = key.Id, at = DateTime.UtcNow.ToString("o") };
 
         static Item Count(string id, string name, string what, int n, string unit) =>
-            n == 0 ? new(id, name, "not", what + ". Not included in Standard, Pro or the trial.", true)
+            n == 0 ? new(id, name, "not", what + ". Not included in Standard, Plus or the trial.", true)
                    : new(id, name, "purchased", what + (n > 100000 ? ". Any number." : $". {n}{(unit.Length > 0 ? " " + unit : "")}."));
     }
 

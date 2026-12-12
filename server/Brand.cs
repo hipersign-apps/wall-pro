@@ -23,7 +23,7 @@ public class Brand
     {
         _store = store; _lic = lic;
         try { if (File.Exists(PathOf)) Load(File.ReadAllBytes(PathOf), out _); } catch { }
-        Licence.Product = () => Active?.Product ?? "Hipersign Wall Pro";
+        Licence.Product = () => Active?.Product ?? "Hipersign Pro Suite";
     }
 
     /// <summary>The package's brand while the licence allows it; otherwise null (Hipersign's own look).</summary>

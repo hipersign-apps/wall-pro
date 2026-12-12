@@ -44,7 +44,7 @@ public class Store
     public List<Rollout> Rollouts { get; private set; } = new();
     public List<DisplayNode> Nodes { get; private set; } = new();
     public List<Space> Spaces { get; private set; } = new();
-    // 12 Dec 2026: Hipersign Digital Signage.
+    // 12 Dec 2026: Hipersign Sign Pro.
     public List<DsPlayer> DsPlayers { get; private set; } = new();
     public List<DsPlaylist> DsPlaylists { get; private set; } = new();
     public List<DsLayout> DsLayouts { get; private set; } = new();
@@ -277,7 +277,7 @@ public class Store
     public void DeleteBooking(string id) { string sp; lock (_lock) { sp = Bookings.FirstOrDefault(x => x.Id == id)?.Space ?? ""; Bookings.RemoveAll(x => x.Id == id); Del("booking", id); } Done(sp == "" ? "room" : "spaces"); }
     public void SaveSpace(Space s) { lock (_lock) { Upsert(Spaces, s, x => x.Id); Put("space", s.Id, s); } Done("spaces"); }
     public void DeleteSpace(string id) { lock (_lock) { Spaces.RemoveAll(x => x.Id == id); Del("space", id); foreach (var b in Bookings.Where(b => b.Space == id).ToList()) { Bookings.Remove(b); Del("booking", b.Id); } } Done("spaces"); }
-    // 12 Dec 2026: Digital Signage. "signage" is what consoles and players hear about.
+    // 12 Dec 2026: Sign Pro. "signage" is what consoles and players hear about.
     public void SaveDs(DsPlayer x) { lock (_lock) { Upsert(DsPlayers, x, y => y.Id); Put("dsplayer", x.Id, x); } Done("signage"); }
     public void SaveDs(DsPlaylist x) { lock (_lock) { Upsert(DsPlaylists, x, y => y.Id); Put("dsplaylist", x.Id, x); } Done("signage"); }
     public void SaveDs(DsLayout x) { lock (_lock) { Upsert(DsLayouts, x, y => y.Id); Put("dslayout", x.Id, x); } Done("signage"); }

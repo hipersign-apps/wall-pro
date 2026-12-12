@@ -604,7 +604,7 @@ public class Settings
     public bool AiSpeechOn { get; set; } = true;
     public Dictionary<string, DateTime> AiFeatureUntil { get; set; } = new();
     public bool AiGuardOn { get; set; } = true;
-    /// <summary>12 Dec 2026, Digital Signage: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
+    /// <summary>12 Dec 2026, Sign Pro: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
     public string DsDefault { get; set; } = "";
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
@@ -929,7 +929,7 @@ public class AiBenchResult
     public string Notes { get; set; } = "";
 }
 
-// ---------- 12 Dec 2026: Hipersign Digital Signage ----------
+// ---------- 12 Dec 2026: Hipersign Sign Pro ----------
 
 /// <summary>A signage screen: a player (Android, Windows or a browser) paired with a code. Its key is shown once at pairing.</summary>
 public class DsPlayer

@@ -29,15 +29,15 @@ public class Licence
     /// <summary>11 Dec 2026: the partner who supplied the products to this customer, offered for renewals (never Hipersign's own contact).</summary>
     public record Partner(string Name, string Phone, string Email);
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
-    /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Video Wall line
-    /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Pro, and trials do not include them.</summary>
+    /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Wall Pro line
+    /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Plus, and trials do not include them.</summary>
     public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false);
-    /// <summary>Tier: "standard" or "pro". Pro: whether the Pro features are on (always during the trial, and while the wall
+    /// <summary>Tier: "standard" or "pro". Pro: whether the Plus features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
         string? Expires, int? DaysLeft, string Machine, string? Id, string Tier = "pro", bool Pro = true);
 
-    /// <summary>1.4: what the Pro tier adds to the Standard tier.</summary>
+    /// <summary>1.4: what the Plus tier adds to the Standard tier.</summary>
     public static readonly (string Id, string Name)[] ProFeatures =
     {
         ("ownership", "Wall ownership (take control, hand over)"),
@@ -47,7 +47,7 @@ public class Licence
     };
     public static Licence? Instance;
     /// <summary>The product name shown on the wall's licence marks (a partner's name while its branding is in use).</summary>
-    public static Func<string> Product = () => "Hipersign Wall Pro";
+    public static Func<string> Product = () => "Hipersign Pro Suite";
     /// <summary>True when Hipersign (the master or the online key) signed this data.</summary>
     public static bool SignedByHipersign(byte[] data, byte[] sig)
     {
@@ -63,7 +63,7 @@ public class Licence
     {
         var i = Current(); if (i.Pro) return null;
         var name = ProFeatures.FirstOrDefault(f => f.Id == feature).Name ?? feature;
-        return $"{name} is in the Pro tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Pro (System → Licence).";
+        return $"{name} is in the Plus tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Plus (System → Licence).";
     }
 
     /// <summary>1.6: the meeting-room AI is a yearly add-on. A key carries "ai": the add-on's last day.
@@ -71,7 +71,7 @@ public class Licence
     public record AiInfo(bool Allowed, string State, string Message, string? Until, int? DaysLeft);
     public AiInfo Ai()
     {
-        // 10 Dec 2026: the AI add-on of the Video Wall or Meeting Rooms line (licence key v2 or an old key); otherwise a
+        // 10 Dec 2026: the AI add-on of the Wall Pro or Meet Pro line (licence key v2 or an old key); otherwise a
         // running product trial lets it be tried.
         var w = ProductState("videowall"); var r = ProductState("rooms");
         var ai = new[] { w, r }.Where(x => x.State == "licensed").Select(x => x.Ai).Where(x => x != null && DateTime.TryParse(x, out _)).OrderByDescending(x => x).FirstOrDefault();
@@ -90,12 +90,12 @@ public class Licence
     /// During the trial any number may be used; past the number (or without a valid key) the extra panels show a small mark.</summary>
     public (bool Ok, int Allowed, string Message) Doors()
     {
-        // 10 Dec 2026: from the Room Booking product (licence key v2, old "doors" keys, or its 90-day trial).
+        // 10 Dec 2026: from the Book Pro product (licence key v2, old "doors" keys, or its 90-day trial).
         var p = ProductState("booking");
         if (p.State == "trial") return (true, p.Qty > 0 ? p.Qty : int.MaxValue, $"RoomBook trial: any number of door panels for {p.DaysLeft} more days.");
         if (p.State == "licensed") return p.Qty > 0 ? (true, p.Qty, $"RoomBook for {p.Qty} door panel{(p.Qty == 1 ? "" : "s")}.") : (true, int.MaxValue, "RoomBook for any number of door panels.");
-        if (p.State == "expired") return (false, 0, "The Room Booking licence has ended. Ask Hipersign to renew it.");
-        return (false, 0, "Door panels for other rooms need Room Booking on this server's licence. Ask Hipersign, or try it free for 90 days.");
+        if (p.State == "expired") return (false, 0, "The Book Pro licence has ended. Ask Hipersign to renew it.");
+        return (false, 0, "Door panels for other rooms need Book Pro on this server's licence. Ask Hipersign, or try it free for 90 days.");
     }
 
     // ---------- 10 Dec 2026: licence key v2, one key for every Hipersign product, and 90-day product trials ----------
@@ -115,7 +115,7 @@ public class Licence
         return d;
     }
     /// <summary>The products a key licenses. Keys from before v2: the Controller edition is the video wall and the meeting
-    /// room; the Room edition the meeting room; door panels Room Booking.</summary>
+    /// room; the Room edition the meeting room; door panels Book Pro.</summary>
     public static Dictionary<string, Line> LinesOf(Key k)
     {
         if (k.Prods != null) return k.Prods;
@@ -165,44 +165,44 @@ public class Licence
     public static string LockedMessage(string name) => $"The {name} licence has ended, so changes are locked. Renew it under System → Licence, or ask Hipersign.";
 
     /// <summary>10 Dec 2026: how many operator PCs ("operator") or display nodes ("nodes") may be used at once. They are
-    /// add-ons bought on the Video Wall line (a number, or -1 for any); Standard and Pro include none, nor do trials.</summary>
+    /// add-ons bought on the Wall Pro line (a number, or -1 for any); Standard and Pro include none, nor do trials.</summary>
     public (int Allowed, string Message) Seats(string kind)
     {
         var name = kind == "operator" ? "operator PC" : "display node";
         if (TestAddons()) return (int.MaxValue, $"Any number of {name}s (build test).");
-        if (Locked("videowall")) return (0, LockedMessage("Video Wall"));
+        if (Locked("videowall")) return (0, LockedMessage("Wall Pro"));
         var line = VideoWallLine();
         var n = line == null ? 0 : (kind == "operator" ? line.Ops : line.Nodes) ?? 0;
         if (n < 0) return (int.MaxValue, $"Any number of {name}s.");
-        if (n == 0) return (0, $"{char.ToUpper(name[0]) + name[1..]}s are an add-on to Video Wall, not included in Standard, Pro or the trial. Ask Hipersign.");
+        if (n == 0) return (0, $"{char.ToUpper(name[0]) + name[1..]}s are an add-on to Wall Pro, not included in Standard, Plus or the trial. Ask Hipersign.");
         return (n, $"This licence allows {n} {name}{(n == 1 ? "" : "s")}. Ask Hipersign for more.");
     }
-    /// <summary>The bought Video Wall line (an ended one too: nothing stops when a licence ends).</summary>
-    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only during a Video Wall trial.</summary>
+    /// <summary>The bought Wall Pro line (an ended one too: nothing stops when a licence ends).</summary>
+    /// <summary>For the automated build tests only: WALLPRO_TEST_ADDONS=1 opens the add-ons, and only during a Wall Pro trial.</summary>
     bool TestAddons() => Environment.GetEnvironmentVariable("WALLPRO_TEST_ADDONS") == "1" && ProductState("videowall").State == "trial";
     Line? VideoWallLine() => MainKey() is { } key && LinesOf(key).TryGetValue("videowall", out var l) ? l : null;
-    /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meeting Rooms, and an
-    /// add-on to Video Wall.</summary>
+    /// <summary>10 Dec 2026: wireless share (browser, AirPlay, Miracast, laptop cable) is part of Meet Pro, and an
+    /// add-on to Wall Pro.</summary>
     public bool ShareOn() => !Locked("rooms") || (VideoWallLine()?.Share == true && !Locked("videowall")) || TestAddons();
-    public const string ShareOffMessage = "Wireless share is an add-on to Video Wall (or comes with Meeting Rooms). Ask your supplier.";
+    public const string ShareOffMessage = "Wireless share is an add-on to Wall Pro (or comes with Meet Pro). Ask your supplier.";
 
-    /// <summary>12 Dec 2026: where wireless share comes from, so nobody takes it for part of Video Wall. "addon" (bought
-    /// on the Video Wall line), "rooms" (a Meeting Rooms licence), "rooms-trial" (only the Meeting Rooms trial: it stops
-    /// when that ends), "test", or "" when off ("trial-ended" when it stopped because the Meeting Rooms trial ended).</summary>
+    /// <summary>12 Dec 2026: where wireless share comes from, so nobody takes it for part of Wall Pro. "addon" (bought
+    /// on the Wall Pro line), "rooms" (a Meet Pro licence), "rooms-trial" (only the Meet Pro trial: it stops
+    /// when that ends), "test", or "" when off ("trial-ended" when it stopped because the Meet Pro trial ended).</summary>
     public record ShareInfo(bool On, string From, string? Until, int? DaysLeft, string Note);
     public ShareInfo Share()
     {
         var rooms = ProductState("rooms");
-        if (VideoWallLine()?.Share == true && !Locked("videowall")) return new(true, "addon", null, null, "Wireless share add-on on the Video Wall licence.");
-        if (rooms.State == "licensed") return new(true, "rooms", rooms.Until, null, "Comes with the Meeting Rooms licence.");
+        if (VideoWallLine()?.Share == true && !Locked("videowall")) return new(true, "addon", null, null, "Wireless share add-on on the Wall Pro licence.");
+        if (rooms.State == "licensed") return new(true, "rooms", rooms.Until, null, "Comes with the Meet Pro licence.");
         if (rooms.State == "trial") return new(true, "rooms-trial", rooms.Until, rooms.DaysLeft,
-            $"On only because of the Meeting Rooms trial ({rooms.DaysLeft} day{(rooms.DaysLeft == 1 ? "" : "s")} left). It is not part of Video Wall: it stops when the trial ends, unless Meeting Rooms or the Wireless share add-on is bought.");
+            $"On only because of the Meet Pro trial ({rooms.DaysLeft} day{(rooms.DaysLeft == 1 ? "" : "s")} left). It is not part of Wall Pro: it stops when the trial ends, unless Meet Pro or the Wireless share add-on is bought.");
         if (TestAddons()) return new(true, "test", null, null, "Test build.");
-        if (rooms.State == "trial-ended") return new(false, "trial-ended", rooms.Until, 0, "Wireless share stopped: it came with the Meeting Rooms trial, which has ended. It is an add-on to Video Wall, or comes with Meeting Rooms. Ask your supplier.");
+        if (rooms.State == "trial-ended") return new(false, "trial-ended", rooms.Until, 0, "Wireless share stopped: it came with the Meet Pro trial, which has ended. It is an add-on to Wall Pro, or comes with Meet Pro. Ask your supplier.");
         return new(false, "", null, null, ShareOffMessage);
     }
     public string ShareOffText() => Share().Note;
-    /// <summary>Days left when wireless share rests only on the Meeting Rooms trial (null otherwise): the sharing page, the
+    /// <summary>Days left when wireless share rests only on the Meet Pro trial (null otherwise): the sharing page, the
     /// room screen and the AirPlay name then say "Trial", so the people sharing see it too.</summary>
     public int? ShareTrialDays() => Share() is { From: "rooms-trial" } s ? s.DaysLeft ?? 0 : null;
 
@@ -213,7 +213,7 @@ public class Licence
     /// <summary>Starts this PC's 90-day trial of a product on Hipersign's licence server (once per PC and product).</summary>
     public async Task<string?> StartTrial(string product)
     {
-        if (!ProductIds.Contains(product)) return "There is no trial of that product yet.";   // 12 Dec 2026: Digital Signage too
+        if (!ProductIds.Contains(product)) return "There is no trial of that product yet.";   // 12 Dec 2026: Sign Pro too
         var (j, err) = await Call("/v1/trial", new { machine = MachineId(), product, name = Environment.MachineName, version = Version });
         if (err != null) return err;
         return Apply(Str(j, "key") ?? "");
@@ -326,15 +326,15 @@ public class Licence
         {
             var start = TrialStart();
             var left = TrialDays - (int)Math.Floor(Math.Max(0, (DateTime.UtcNow - start).TotalDays));
-            // 10 Dec 2026: after the first 30 days, a running 90-day trial of Video Wall or Meeting Rooms keeps the wall unmarked.
+            // 10 Dec 2026: after the first 30 days, a running 90-day trial of Wall Pro or Meet Pro keeps the wall unmarked.
             if (left <= 0 && (TrialLine("videowall") ?? TrialLine("rooms")) is { } pt)
-                return new Info("trial", $"{(pt.Id == "videowall" ? "Video Wall" : "Meeting Rooms")} trial: {pt.DaysLeft} day{(pt.DaysLeft == 1 ? "" : "s")} left. Ask Hipersign for a licence.", null, "trial", null, 0, pt.Until, pt.DaysLeft, machine, null);
+                return new Info("trial", $"{(pt.Id == "videowall" ? "Wall Pro" : "Meet Pro")} trial: {pt.DaysLeft} day{(pt.DaysLeft == 1 ? "" : "s")} left. Ask Hipersign for a licence.", null, "trial", null, 0, pt.Until, pt.DaysLeft, machine, null);
             return left > 0
                 ? new Info("trial", $"Trial: {left} day{(left == 1 ? "" : "s")} left. Send the Machine ID to Hipersign for a licence key.", null, "trial", null, 0, null, left, machine, null)
                 : new Info("unlicensed", "The trial has ended. Send the Machine ID to Hipersign for a licence key; until then the wall shows \"Unlicensed copy\".",
                     $"Unlicensed copy · {Product()}", "none", null, 0, null, 0, machine, null);
         }
-        var edition = (key.Edition == "room" ? "Room edition" : "Controller edition") + (key.Tier == "standard" ? " Standard" : " Pro");
+        var edition = (key.Edition == "room" ? "Room edition" : "Controller edition") + (key.Tier == "standard" ? " Standard" : " Plus");
         if (key.Machine != "*" && !string.Equals(key.Machine, machine, StringComparison.OrdinalIgnoreCase))
             return new Info("wrong-machine", $"This licence is for another PC ({key.Machine}). This PC is {machine}.", $"Licence is for another PC · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, null, machine, key.Id);
         int? days = null;
@@ -344,13 +344,13 @@ public class Licence
             if (days <= 0) return new Info("expired", $"The licence ended on {exp:d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, 0, machine, key.Id);
         }
         if (key.Prods != null && key.Prods.TryGetValue("videowall", out var vw) && DaysTo(vw.Until) is <= 0 && TrialLine("videowall") == null)
-            return new Info("expired", $"Video Wall ended on {DateTime.Parse(vw.Until!):d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, vw.Until, 0, machine, key.Id);
+            return new Info("expired", $"Wall Pro ended on {DateTime.Parse(vw.Until!):d MMM yyyy}. Ask Hipersign to renew it.", $"Licence expired · {Product()}", key.Edition, key.Customer, key.Displays, vw.Until, 0, machine, key.Id);
         if (key.Displays > 0 && displays > key.Displays)
             return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         if (key.Prods != null)
         {   // licence key v2: the products, each with its own quantity and date
-            static string Nm(string id) => id switch { "videowall" => "Video Wall", "rooms" => "Meeting Rooms", "booking" => "Room Booking", _ => "Digital Signage" };
-            var parts = key.Prods.Select(p => $"{Nm(p.Key)} {(p.Value.Tier == "standard" ? "Standard" : p.Value.Tier == "workplace" ? "Workplace" : "Pro")}{(p.Value.Until != null && DateTime.TryParse(p.Value.Until, out var pu) ? $" until {pu:d MMM yyyy}" : "")}");
+            static string Nm(string id) => id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" };
+            var parts = key.Prods.Select(p => $"{Nm(p.Key)} {(p.Value.Tier == "standard" ? "Standard" : p.Value.Tier == "workplace" ? "Workplace" : p.Value.Tier == "enterprise" ? "Enterprise" : "Plus")}{(p.Value.Until != null && DateTime.TryParse(p.Value.Until, out var pu) ? $" until {pu:d MMM yyyy}" : "")}");
             return new Info("licensed", $"Licence for {key.Customer}: {string.Join(", ", parts)}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         }
         var until = days != null ? $", until {DateTime.Parse(key.Expires!):d MMM yyyy}" : ", permanent";

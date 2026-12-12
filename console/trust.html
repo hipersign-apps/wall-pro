@@ -2,7 +2,7 @@
 <!-- 4 Dec 2026: "Not secure" in the browser. Explains it in plain words and lets a PC trust this controller's own
      security certificate once, so the console on https opens without a warning. Served at /trust (no sign-in). -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trust this controller · Hipersign Wall Pro</title>
+<title>Trust this controller · Hipersign Pro Suite</title>
 <script src="/i18n.js"></script>
 <style>
 :root{--bg:#f4f6fa;--p:#fff;--line:#dde2ec;--t:#1b2230;--m:#5d6879;--acc:#3b6cf6;--ok:#1d8a4e;--warn:#b86e00}
@@ -18,7 +18,7 @@ ol{margin:6px 0 0;padding-left:22px}li{margin:4px 0}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.tabs button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;font:inherit;cursor:pointer}.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 </style></head>
 <body><main>
-<div><h1>Remove the "Not secure" warning</h1><p class="muted" style="margin:4px 0 0" id="who">Hipersign Wall Pro</p></div>
+<div><h1>Remove the "Not secure" warning</h1><p class="muted" style="margin:4px 0 0" id="who">Hipersign Pro Suite</p></div>
 
 <div class="card"><h2>What the warning means</h2>
 <p style="margin:0">"Not secure" means the connection is <b>not encrypted</b>, not that anything is wrong with the controller. On the plain address (<code>http://…:8080</code>) nothing is encrypted. On the secure address (<code>https://…:8443</code>) everything is encrypted, but the browser warns because the controller made its own certificate instead of buying one. Once this PC trusts the controller's certificate, the secure address opens with no warning.</p>
@@ -65,7 +65,7 @@ document.querySelectorAll('#tabs2 button').forEach(b => b.onclick = () => { docu
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('[data-p]').forEach(p => p.hidden = p.dataset.p !== b.dataset.t); });
 fetch('/trust/info').then(r => r.json()).then(j => {
   const i = j.info || {};
-  if (j.name) $('who').textContent = 'Hipersign Wall Pro · ' + j.name;
+  if (j.name) $('who').textContent = 'Hipersign Pro Suite · ' + j.name;
   const link = j.https ? `<a href="${esc(j.https)}"><code>${esc(j.https)}</code></a>` : '<span class="warn">HTTPS is not running on this controller.</span>';
   ['addr1', 'addr2', 'addr3'].forEach(id => $(id).innerHTML = link);
   $('addr4').innerHTML = j.https ? `<code>${esc(j.https)}</code>` : '';

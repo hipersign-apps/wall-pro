@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hipersign Wall Pro · API reference</title>
+<title>Hipersign Pro Suite · API reference</title>
 <link rel="icon" href="favicon.ico">
 <style>
   :root { --bg: #0f141d; --panel: #161d29; --line: #263042; --text: #e7ecf3; --muted: #93a0b4; --acc: #4c8dff; color-scheme: dark; }
@@ -76,7 +76,7 @@ function example(m, p, o) {
   const byTag = {};
   for (const [p, ops] of Object.entries(spec.paths)) for (const [m, o] of Object.entries(ops)) (byTag[o.tags[0]] ||= []).push([m.toUpperCase(), p, o]);
   const order = spec.tags.map(t => t.name);
-  document.getElementById('nav').innerHTML = `<h1>Hipersign Wall Pro API</h1><div class="v">Version ${esc(spec.info.version)} · <a href="/api/openapi.json" download="wallpro-openapi.json">OpenAPI file</a></div>
+  document.getElementById('nav').innerHTML = `<h1>Hipersign Pro Suite API</h1><div class="v">Version ${esc(spec.info.version)} · <a href="/api/openapi.json" download="wallpro-openapi.json">OpenAPI file</a></div>
     <a href="#intro">Getting started</a><a href="#sdk">Client libraries</a>` +
     order.map(t => `<h4>${esc(t)}</h4>` + (byTag[t] || []).map(([m, p, o]) => `<a href="#${slug(m, p)}" title="${esc(m + ' ' + p)}">${esc(o.summary)}</a>`).join('')).join('') + '<h4>Data</h4>' +
     Object.keys(spec.components.schemas).filter(k => !['Ok', 'Error'].includes(k)).map(k => `<a href="#schema-${k}">${k}</a>`).join('');
