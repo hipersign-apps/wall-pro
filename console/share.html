@@ -39,6 +39,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
 .thumbs .tb{position:relative;flex:none}
 .thumbs .rm{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:#e5484d;color:#fff;font-size:15px;line-height:21px;text-align:center;cursor:pointer;box-shadow:0 1px 3px #0006;z-index:2}
 .thumbs button.add{display:grid;place-items:center;background:var(--panel2);border:1px dashed var(--line);color:var(--ink);font-size:28px;font-weight:400}
+.trialtag{justify-self:start;font-size:12.5px;font-weight:600;color:#b26a00;background:#f5a62322;border:1px solid #f5a62366;border-radius:99px;padding:3px 10px}
 .row2{display:flex;gap:10px}.row2 button{flex:1}
 </style></head>
 <body><main>
@@ -46,6 +47,7 @@ button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--i
 
 <section class="card" id="join">
   <h1>Share to the screen</h1>
+  <div class="trialtag" id="trialtag" hidden></div>
   <p>Type the code shown on the room screen. Nothing to install.</p>
   <label>Room code<input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="0000"></label>
   <label>Your name<input id="name" autocomplete="name" maxlength="40" placeholder="So others know who is sharing"></label>
@@ -84,6 +86,11 @@ if (!canScreen) {  // phones and tablets: their browsers cannot share the screen
   $('mScreen').hidden = true;
   $('hint').textContent = 'Phone or tablet: share your camera, photos, videos or a PDF. Browsers on phones cannot share the whole screen.';
 }
+// 12 Dec 2026: sharing on this screen is a trial (it comes with the Meeting Rooms trial).
+fetch('/share/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(i => {
+  if (!i || i.trial == null) return;
+  $('trialtag').hidden = false; $('trialtag').textContent = `Trial · wireless sharing here ends in ${i.trial} day${i.trial === 1 ? '' : 's'}`;
+}).catch(() => {});
 // Android: the Hipersign Share app shares the whole screen. The controller serves the app itself; the link opens it
 // if it is installed, or downloads it (the phone asks to allow installing apps from the browser).
 if (/Android/i.test(navigator.userAgent)) {

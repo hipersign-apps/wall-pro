@@ -110,6 +110,7 @@ s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 200 and r
 p = prods(); ok(p["rooms"]["state"] == "trial" and p["videowall"]["state"] == "licensed", "the trial sits beside the licence key")
 s, l = wp("GET", "/api/licence"); ok(l["seats"]["share"] is True, "wireless share comes with the Meeting Rooms trial", l["seats"])
 si = l["seats"]["shareInfo"]; ok(si["from"] == "rooms-trial" and "not part of Video Wall" in si["note"], "wireless share says it rests on the Meeting Rooms trial, not Video Wall", si)
+s, si2 = wp("GET", "/share/info"); ok(s == 200 and isinstance(si2.get("trial"), int), "the sharing page is told it is a trial", si2)
 s, r = wp("POST", "/api/licence/trial", {"product": "rooms"}); ok(s == 400, "a second trial of the same product is refused here", r)
 s, l = wp("GET", "/api/licence"); ok(l["ai"]["state"] == "trial", "the AI can be tried during the Meeting Rooms trial", l["ai"])
 s, t = ls("GET", "/admin/api/trials"); ok(any(x["product"] == "rooms" for x in t["trials"]), "the licence server recorded the trial")

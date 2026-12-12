@@ -1758,6 +1758,7 @@ object RoomView(bool full, bool edit = false) => new
     wired = room.Wired, approve = store.Settings.RoomApprove, hdmi = full ? store.Settings.RoomHdmi : null,
     screens = full ? store.Settings.RoomScreens : (bool?)null, sleepMin = full ? store.Settings.RoomSleepMin : (int?)null,
     auto = store.Settings.RoomAuto, layout = store.Settings.RoomLayout, camera = full ? store.Settings.RoomCamera : null,
+    shareTrial = licence.ShareTrialDays(),   // 12 Dec 2026: days left when sharing rests on the Meeting Rooms trial
     airplay = store.Settings.RoomAirplay && airplay.Installed, airplayCode = store.Settings.RoomAirplayCode,
     airplayOn = full ? store.Settings.RoomAirplay : (bool?)null, airplayInstalled = airplay.Installed,
     airplayStatus = full ? airplay.Status() : null,
@@ -2663,6 +2664,8 @@ var apkPath = app.Configuration["SharePath"] ?? Path.GetFullPath(Path.Combine(Ap
 var connectSetup = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignRoomConnect-Setup.exe"));
 app.MapGet("/app/room-connect.exe", () => File.Exists(connectSetup) ? Results.File(connectSetup, "application/octet-stream", "HipersignRoomConnect-Setup.exe") : Results.NotFound());
 app.MapGet("/app/room-connect/info", () => Results.Ok(new { available = File.Exists(connectSetup), size = File.Exists(connectSetup) ? new FileInfo(connectSetup).Length : 0 }));
+// 12 Dec 2026: the sharing page says when sharing is a trial (no sign-in: the page is for guests).
+app.MapGet("/share/info", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { trial = licence.ShareTrialDays() }); });
 app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath), size = File.Exists(apkPath) ? new FileInfo(apkPath).Length : 0 }));
 app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")

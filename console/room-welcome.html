@@ -17,6 +17,7 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 .mtg b{display:block;font-size:3.6vh;color:#eef1f6;line-height:1.2}.mtg span{font-size:2.4vh;color:#9aa6bd}
 .wifi{margin-top:5vh;font-size:2.4vh;color:#9aa6bd}.wifi b{color:#eef1f6}
 .share{background:#ffffff0f;border:1px solid #ffffff1f;border-radius:3vh;padding:4.5vh;display:grid;gap:2.6vh;justify-items:center;text-align:center;backdrop-filter:blur(6px)}
+.share .trial{font-size:2vh;color:#f5b041;border:1px solid #f5b04166;border-radius:99px;padding:.6vh 1.8vh}
 .share .lbl{font-size:2.3vh;color:#9aa6bd;text-transform:uppercase;letter-spacing:.14em}
 .code{font-size:13vh;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;line-height:1}
 .url{font-size:2.5vh;color:#cfd7e6;word-break:break-all}
@@ -48,7 +49,7 @@ h1{margin:0;font-size:10vh;line-height:1.02;font-weight:700;letter-spacing:-.02e
 <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
 <div class="wrap">
   <div><h1 id="name">Meeting room</h1><div class="msg" id="msg"></div><div class="mtg" id="mtg" hidden><b></b><span></span></div><div class="wifi" id="wifi" hidden></div></div>
-  <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div><div class="ap" id="ap" hidden></div><div class="ap" id="mc" hidden></div></div>
+  <div class="share"><div class="lbl">Share to this screen</div><div id="qr"></div><div class="url" id="url">Starting…</div><div class="lbl">Code</div><div class="code" id="code">----</div><div class="ap" id="ap" hidden></div><div class="ap" id="mc" hidden></div><div class="trial" id="trial" hidden></div></div>
 </div>
 <div class="who" id="who"></div>
 <div id="sg"><div class="sl" id="sgA"></div><div class="sl" id="sgB"></div></div>
@@ -80,7 +81,9 @@ async function load() {
       $('ap').hidden = !i.airplay;
       $('mc').hidden = !i.miracast;
       if (i.miracast) { $('mc').innerHTML = 'Android or Windows laptop: <b>Cast / Smart View</b> → <b></b>'; $('mc').querySelectorAll('b')[1].textContent = i.miracastName || ''; }
-      if (i.airplay) { $('ap').innerHTML = 'iPhone, iPad or Mac: <b>Screen Mirroring</b> → <b></b>'; $('ap').querySelectorAll('b')[1].textContent = i.name || 'Meeting room'; }
+      if (i.airplay) { $('ap').innerHTML = 'iPhone, iPad or Mac: <b>Screen Mirroring</b> → <b></b>'; $('ap').querySelectorAll('b')[1].textContent = (i.name || 'Meeting room') + (i.shareTrial != null ? ' (Trial)' : ''); }
+      $('trial').hidden = i.shareTrial == null;   // 12 Dec 2026: sharing on this screen is a trial
+      if (i.shareTrial != null) $('trial').textContent = `Wireless sharing trial · ${i.shareTrial} day${i.shareTrial === 1 ? '' : 's'} left`;
       const url = (i.urls && i.urls[0]) || '';
       $('url').textContent = url ? url.replace(/^https:\/\//, '') : 'Sharing needs the HTTPS port';
       const full = url ? `${url}?code=${i.code}` : '';

@@ -203,6 +203,9 @@ public class Licence
         return new(false, "", null, null, ShareOffMessage);
     }
     public string ShareOffText() => Share().Note;
+    /// <summary>Days left when wireless share rests only on the Meeting Rooms trial (null otherwise): the sharing page, the
+    /// room screen and the AirPlay name then say "Trial", so the people sharing see it too.</summary>
+    public int? ShareTrialDays() => Share() is { From: "rooms-trial" } s ? s.DaysLeft ?? 0 : null;
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
     public List<SuiteProduct> Products(bool bookingOnly) =>
