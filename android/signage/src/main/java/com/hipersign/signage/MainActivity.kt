@@ -2,6 +2,15 @@ package com.hipersign.signage
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.pm.PackageInstaller
+import android.media.AudioManager
+import android.os.StatFs
+import android.os.SystemClock
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
@@ -153,11 +162,71 @@ class MainActivity : Activity() {
             main.post { loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl(playerUrl()) }
         }
         @JavascriptInterface fun back() { if (server != null) main.post { web.loadUrl(playerUrl()) } }
-        @JavascriptInterface fun info(): String = JSONObject()
-            .put("app", try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
-            .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-            .put("os", "Android ${Build.VERSION.RELEASE}").toString()
+        @JavascriptInterface fun info(): String {
+            // 13 Dec 2026: what the console shows about the box: storage, temperature, memory, how long it has run.
+            val st = try { StatFs(filesDir.path) } catch (_: Exception) { null }
+            val mem = android.app.ActivityManager.MemoryInfo().also { (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }
+            return JSONObject()
+                .put("app", try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                .put("os", "Android ${Build.VERSION.RELEASE}")
+                .put("freeMb", st?.let { it.availableBytes / 1048576 } ?: -1)
+                .put("totalMb", st?.let { it.totalBytes / 1048576 } ?: -1)
+                .put("ramFreeMb", mem.availMem / 1048576).put("ramMb", mem.totalMem / 1048576)
+                .put("tempC", temperature())
+                .put("upMin", SystemClock.elapsedRealtime() / 60000).toString()
+        }
+        /** Screen hours: black and dimmed outside them (a TV on HDMI stays on but shows black). */
+        @JavascriptInterface fun sleep(on: Boolean) { main.post { val lp = window.attributes; lp.screenBrightness = if (on) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; window.attributes = lp } }
+        @JavascriptInterface fun setVolume(pct: Int) {
+            try { val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager; val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, (mx * pct.coerceIn(0, 100) + 50) / 100, 0) } catch (_: Exception) { }
+        }
+        /** Restarts the app (a fresh start of the player, as after a power cut). */
+        @JavascriptInterface fun restart() {
+            val i = PendingIntent.getActivity(this@MainActivity, 1, Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+            (getSystemService(Context.ALARM_SERVICE) as AlarmManager).set(AlarmManager.RTC, System.currentTimeMillis() + 1500, i)
+            main.postDelayed({ finishAffinity(); Runtime.getRuntime().exit(0) }, 300)
+        }
+        /** Downloads the player app from the controller and installs it: silently on a box set up as kiosk (device owner),
+         *  otherwise Android asks once on the screen. */
+        @JavascriptInterface fun update(url: String) {
+            val srv = server ?: return; if (!url.startsWith(srv)) return
+            Thread {
+                try {
+                    val pi = packageManager.packageInstaller
+                    val sid = pi.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+                    pi.openSession(sid).use { s ->
+                        val c = URL(url).openConnection() as HttpURLConnection; c.connectTimeout = 15000; c.readTimeout = 60000
+                        c.inputStream.use { inp -> s.openWrite("player.apk", 0, -1).use { out -> inp.copyTo(out); s.fsync(out) } }
+                        val pend = PendingIntent.getBroadcast(this@MainActivity, sid, Intent(this@MainActivity, InstallReceiver::class.java),
+                            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
+                        s.commit(pend.intentSender)
+                    }
+                } catch (e: Exception) { main.post { web.evaluateJavascript("window.plog && plog('App update failed: ' + ${JSONObject.quote(e.message ?: "error")})", null) } }
+            }.start()
+        }
         @JavascriptInterface fun paired(key: String) { prefs.edit().putString("key", key).apply() }
+    }
+}
+
+/** The temperature of the box: the warmest thermal zone (many TV boxes), or the battery sensor; -1 when unknown. */
+fun temperature(): Double {
+    var best = -1.0
+    try { File("/sys/class/thermal").listFiles()?.filter { it.name.startsWith("thermal_zone") }?.forEach { z ->
+        val v = File(z, "temp").readText().trim().toDoubleOrNull() ?: return@forEach; val c = if (v > 1000) v / 1000 else v; if (c in 1.0..150.0 && c > best) best = c } } catch (_: Exception) { }
+    return Math.round(best * 10) / 10.0
+}
+
+/** Android's answer to an app update: asks on screen when it must, starts the player again when done. */
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { try { context.startActivity(it) } catch (_: Exception) { } }
+            }
+        }
     }
 }
 

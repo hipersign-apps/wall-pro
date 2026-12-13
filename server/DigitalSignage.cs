@@ -67,7 +67,9 @@ public class DigitalSignage
     }
 
     // ---------- live state (memory) ----------
-    public class Live { public DateTime Seen; public string Showing = ""; public string Now = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb; }
+    public class Live { public DateTime Seen; public string Showing = ""; public string Now = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb;
+        // 13 Dec 2026: what the box says about itself, whether it is in its off hours, and its last log.
+        public JsonObject? Dev; public bool Asleep; public string[] Log = Array.Empty<string>(); public DateTime? LogAt; }
     readonly ConcurrentDictionary<string, Live> _live = new();
     readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _cmds = new();
     public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
@@ -82,6 +84,10 @@ public class DigitalSignage
         var wasOnline = l.Online;
         l.Seen = now; l.Showing = Str(b, "showing", 200); l.Now = Str(b, "now", 400); l.Content = Str(b, "content", 80); l.Error = Str(b, "error", 300);
         l.Cached = (int?)b["cached"] ?? 0; l.Needed = (int?)b["needed"] ?? 0; l.CacheMb = (long?)b["cacheMb"] ?? 0;
+        var wasAsleep = l.Asleep; l.Asleep = b["asleep"] is JsonValue av && av.TryGetValue<bool>(out var ab) && ab;
+        if (b["dev"] is JsonObject dv && dv.ToJsonString().Length < 2000) l.Dev = JsonNode.Parse(dv.ToJsonString()) as JsonObject;
+        if (b["log"] is JsonArray lg) { l.Log = lg.Take(300).Select(x => x is JsonValue xv && xv.TryGetValue<string>(out var xs) ? (xs.Length > 300 ? xs[..300] : xs) : "").ToArray(); l.LogAt = now; _store.Touch("signage"); }
+        if (wasAsleep != l.Asleep) _store.Touch("signage");
         var changed = p.Ip != ip || p.Platform != Str(b, "platform", 80) || p.Version != Str(b, "version", 40) || p.Width != ((int?)b["w"] ?? 0) || p.Height != ((int?)b["h"] ?? 0);
         p.Ip = ip; p.Platform = Str(b, "platform", 80); p.Version = Str(b, "version", 40); p.Width = (int?)b["w"] ?? 0; p.Height = (int?)b["h"] ?? 0;
         if (changed || p.LastSeen == null || now - p.LastSeen > TimeSpan.FromMinutes(5)) { p.LastSeen = now; _store.SaveDsQuiet(p); }
@@ -137,7 +143,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };

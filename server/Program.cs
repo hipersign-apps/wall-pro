@@ -2781,8 +2781,11 @@ object DsView(Actor a) => new
     {
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
-            online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark };
+            online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
+            p.Hours, p.Volume, p.RestartAt, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
     }),
+    // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
+    playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
     groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
@@ -2890,6 +2893,19 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["orientation"] != null) p.Orientation = DigitalSignage.Orient((string?)b["orientation"]);
     if (b["default"] != null) { var d = (string?)b["default"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists."); p.Default = d; }
     if (b["notes"] != null) p.Notes = Clean((string?)b["notes"], 300);
+    if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
+    if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
+    if (b["hours"] is JsonArray hs)
+    {
+        var list = new List<DsHours>();
+        foreach (var h in hs.OfType<JsonObject>().Take(14))
+        {
+            string On = (string?)h["on"] ?? "", Off = (string?)h["off"] ?? "";
+            if (!TimeSpan.TryParseExact(On, @"hh\:mm", null, out _) || !TimeSpan.TryParseExact(Off, @"hh\:mm", null, out _) || On == Off) return Bad("Each screen-hours line needs an on and an off time, for example 08:00 to 22:00.");
+            list.Add(new DsHours { On = On, Off = Off, Days = (h["days"] as JsonArray ?? new()).Select(x => { try { return (int?)x ?? -1; } catch { return -1; } }).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList() });
+        }
+        p.Hours = list;
+    }
     store.SaveDs(p); store.Log(a, "Signage", $"Changed screen {p.Name}");
     return Results.Ok(new { ok = true });
 });
@@ -2905,11 +2921,17 @@ app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b)
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     var cmd = (string?)b["cmd"] ?? "";
-    if (cmd is not ("reload" or "shot" or "identify")) return Bad("Unknown command.");
-    if (cmd == "reload" && a.Level < 2) return Deny(a);
+    if (cmd is not ("reload" or "shot" or "identify" or "restart" or "log" or "update" or "wake")) return Bad("Unknown command.");
+    if (cmd is "reload" or "restart" or "update" && a.Level < 2) return Deny(a);
+    if (cmd == "update" && !File.Exists(signApk)) return Bad("The player app is not on this controller.");
     ds.Command(id, cmd);
-    if (cmd == "reload") store.Log(a, "Signage", $"Reloaded screen {p.Name}");
+    if (cmd is "reload" or "restart" or "update") store.Log(a, "Signage", cmd switch { "reload" => "Reloaded", "restart" => "Restarted the player on", _ => "Sent the player app update to" } + $" screen {p.Name}");
     return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/ds/players/{id}/log", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var l = ds.LiveOf(id); return Results.Ok(new { at = l?.LogAt?.ToString("o"), lines = l?.Log ?? Array.Empty<string>() });
 });
 app.MapGet("/api/ds/players/{id}/shot", (HttpContext c, string id) =>
 {

@@ -4241,14 +4241,16 @@ function dgScreens() {
     <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
-      <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span></div>
+      <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span></div>
       <div class="muted small">${p.online ? (p.showing ? 'Showing ' + esc(p.showing) : 'Waiting') + (p.content ? ' · ' + esc(dgContent(p.content)) : '') : 'Last seen ' + esc(dgAgo(p.lastSeen))}</div>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
       <div class="muted small">${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
+      ${dgDevLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
-        ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="reload" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Reload</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
+        ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button><button class="btn sm" data-dg="restart" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Restart player</button>` : ''}<button class="btn sm" data-dg="log" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Log</button>
+        ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && DG.playerApp && p.dev && p.dev.app && p.dev.app !== DG.playerApp ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This box has ${esc(p.dev.app)}">Update app to ${esc(DG.playerApp)}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
 }
 
@@ -4768,8 +4770,37 @@ function dgEdit(p) {
     <label class="f"><span>Screen mounted</span><select id="peO">${[['landscape', 'Landscape'], ['portrait', 'Portrait (turned clockwise)'], ['portrait-left', 'Portrait (turned anticlockwise)']].map(([k, l]) => `<option value="${k}"${p.orientation === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="f"><span>When nothing is scheduled, play</span><select id="peD">${dgContentOpts(p.default, 'the default for all screens')}</select></label>
     <label class="f"><span>Notes</span><input type="text" id="peNo" maxlength="300" value="${esc(p.notes)}" placeholder="Above the counter, HS-Media Box"></label>
+    <div class="f"><span>Screen hours (outside them the screen goes black; none = always on)</span><div id="peH"></div><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="peHa">+ Add hours</button><button type="button" class="btn sm" data-hp="08:00|22:00|">Every day 08–22</button><button type="button" class="btn sm" data-hp="09:00|18:00|1,2,3,4,5">Office hours</button></div></div>
+    <div class="g2"><label class="f"><span>Sound <b id="peVv">${p.volume}%</b></span><input type="range" id="peV" min="0" max="100" value="${p.volume}"></label>
+      <label class="f"><span>Restart the player every day at (optional)</span><input type="time" id="peR" value="${esc(p.restartAt || '')}"></label></div>
+    <p class="muted small" style="margin:0">On HDMI a TV stays switched on during off hours and shows black; use the TV's own timer to switch it off.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
-    async () => { await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value }); toast('Saved'); dgLoad(); }, 'Save');
+    async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
+      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value }); toast('Saved'); dgLoad(); }, 'Save');
+  const H = JSON.parse(JSON.stringify(p.hours || []));
+  const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
+  const drawH = () => { $('#peH').innerHTML = H.map((h, i) => `<div class="row peh" style="gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0"><input type="time" data-h="on" value="${esc(h.on)}"> to <input type="time" data-h="off" value="${esc(h.off)}">
+      <span class="row" style="gap:2px">${DG_DAYS.map((d, k) => `<label class="ck small" title="${d}"><input type="checkbox" data-h="d" value="${k}"${h.days.includes(k) ? ' checked' : ''}>${d[0]}</label>`).join('')}</span><button type="button" class="btn sm" data-hrm="${i}">✕</button></div>`).join('') || '<span class="muted small">Always on</span>';
+    $$('#peH [data-hrm]').forEach(b => b.onclick = () => { syncH(); H.splice(+b.dataset.hrm, 1); drawH(); }); };
+  drawH();
+  $('#peHa').onclick = () => { syncH(); H.push({ on: '08:00', off: '22:00', days: [] }); drawH(); };
+  $$('[data-hp]').forEach(b => b.onclick = () => { syncH(); const [on, off, d] = b.dataset.hp.split('|'); H.push({ on, off, days: d ? d.split(',').map(Number) : [] }); drawH(); });
+  $('#peV').oninput = () => $('#peVv').textContent = $('#peV').value + '%';
+}
+// 13 Dec 2026: what the box says about itself.
+function dgDevLine(p) {
+  const d = p.dev; if (!d || !p.online) return '';
+  const bits = [d.device, d.app ? 'app ' + d.app : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
+    d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
+  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75;
+  return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}</div>`;
+}
+async function dgShowLog(p) {
+  modal('Log: ' + p.name, '<div id="plogB" class="muted">Asking the screen…</div>', null); $('#mform').classList.add('wide');
+  const before = p.logAt || ''; await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'log' });
+  for (let i = 0; i < 16; i++) { await new Promise(r => setTimeout(r, 1000)); const r = await api('GET', `/api/ds/players/${p.id}/log`); if (r.at && r.at !== before) {
+    const b = $('#plogB'); if (b) b.outerHTML = `<pre class="dglog">${esc(r.lines.slice().reverse().join('\n')) || 'Nothing logged yet.'}</pre><p class="muted small" style="margin:4px 0 0">Newest first · ${esc(fmtTime(r.at))}</p>`; return; } }
+  const b = $('#plogB'); if (b) b.textContent = 'The screen did not answer. It reports every 30 seconds; try again in a moment.';
 }
 async function dgClick(ev) {
   const b = ev.target.closest('[data-dg]'); if (!b) return;
@@ -4787,6 +4818,10 @@ async function dgClick(ev) {
     if (a === 'shot') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'shot' }); toast('Asking the screen for a screenshot…'); setTimeout(dgLoad, 4000); setTimeout(dgLoad, 9000); return; }
     if (a === 'ident') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'identify' }); return toast('The screen shows its name for 10 seconds'); }
     if (a === 'reload') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'reload' }); return toast('The screen restarts its player'); }
+    if (a === 'restart') { if (!confirm('Restart the player on this screen? It is black for a few seconds.')) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
+    if (a === 'wake') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'wake' }); return toast('The screen plays for the next hour'); }
+    if (a === 'log') return dgShowLog(DG.players.find(p => p.id === id));
+    if (a === 'appupd') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'update' }); return toast('The box downloads the new app; a box not set up as kiosk asks once on its screen to install it'); }
     if (a === 'rm') { const p = DG.players.find(x => x.id === id); if (!confirm(`Remove ${p.name}? It stops playing and shows a new code to pair again.`)) return; await api('DELETE', '/api/ds/players/' + id); toast('Removed'); return dgLoad(); }
     if (a === 'newpl') return dgPlEditor(null);
     if (a === 'editpl') return dgPlEditor(DG.playlists.find(p => p.id === id));

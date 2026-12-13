@@ -15,6 +15,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .layer{overflow:hidden}.layer .fg{position:absolute;inset:0;width:100%;height:100%}
 .layer .bgb{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
 .layer iframe{width:100%;height:100%;border:0;background:#fff}
+#sleep{position:fixed;inset:0;background:#000;z-index:50;display:none;cursor:none}
 .wdg{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3em;padding:5em;box-sizing:border-box;font-family:'HS Poppins','HS Malayalam','HS Tamil','HS Devanagari','HS Arabic',system-ui,sans-serif;text-align:center;overflow:hidden}
 .wt{font-size:6em;font-weight:700;line-height:1.1}.wmsg{font-size:4.5em;opacity:.8}.wcap{font-size:4.5em;opacity:.9}
 .wclock{display:grid;gap:1.5em}.wclock b{font-size:22em;font-weight:700;line-height:1}.wclock span{font-size:6em;opacity:.9}.wclock i{font-style:normal;font-size:4.5em;opacity:.75}
@@ -55,6 +56,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 <div id="pair"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1>Add this screen</h1><div class="code" id="pcode">······</div>
   <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
+<div id="sleep"></div>
 <div id="status"></div>
 <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <script src="/vendor/qrcode/qrcode.js"></script>
@@ -232,10 +234,49 @@ function renderWidget(layer, w, el) {
   }
   return () => { tm.forEach(clearInterval); if (ro) ro.disconnect(); };
 }
+// ---------- 13 Dec 2026 (phase 2c): screen control ----------
+// A short log the console can ask for (what happened on this screen, newest last).
+const PLOG = (() => { try { return JSON.parse(LS.get('log') || '[]'); } catch (e) { return []; } })();
+function plog(m) { const t = new Date(), z = n => String(n).padStart(2, '0'); PLOG.push(`${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
+window.plog = plog;
+const BR = window.HipersignPlayer || null;
+let asleep = false, wakeUntil = 0, wantLog = false;
+const t0 = Date.now();
+const hmOf = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+// Screen hours: within any line (days, on, off; may cross midnight) the screen plays; none = always.
+function inHours(t) {
+  const H = (B && B.screen && B.screen.hours) || []; if (!H.length) return true;
+  const day = t.getDay(), min = t.getHours() * 60 + t.getMinutes();
+  return H.some(h => { const on = hmOf(h.on), off = hmOf(h.off), ok = d => !h.days || !h.days.length || h.days.includes(d); if (on == null || off == null) return true;
+    return on < off ? ok(day) && min >= on && min < off : (ok(day) && min >= on) || (ok((day + 6) % 7) && min < off); });
+}
+function screenTick() {
+  if (PREVIEW || !B) return;
+  const t = wLocal(), want = !inHours(t) && Date.now() > wakeUntil;
+  if (want !== asleep) {
+    asleep = want; $('sleep').style.display = asleep ? 'block' : 'none';
+    if (BR && BR.sleep) try { BR.sleep(asleep); } catch (e) { }
+    plog(asleep ? 'Off hours: screen black' : 'Screen hours: playing again');
+    if (asleep) { clearStage(); contentNow = null; } else show(pickContent());
+    setTimeout(report, 500);
+  }
+  // A fresh start every day at the chosen time (not in the first 10 minutes after one).
+  const ra = B.screen && B.screen.restartAt, hm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  if (ra && hm === ra && Date.now() - t0 > 10 * 60000) { plog('Daily restart'); restartPlayer(); }
+}
+function restartPlayer() { LS.set('plays', JSON.stringify(plays)); if (BR && BR.restart) try { BR.restart(); return; } catch (e) { } location.reload(); }
+function applyVolume() { const v = B && B.screen ? B.screen.volume : 80; if (BR && BR.setVolume) try { BR.setVolume(v); } catch (e) { } document.querySelectorAll('video').forEach(x => { if (!x.muted) x.volume = Math.max(0, Math.min(1, v / 100)); }); }
+async function devInfo() {
+  if (BR && BR.info) try { return JSON.parse(BR.info()); } catch (e) { }
+  const d = {}; try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
+  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); return d;
+}
 let rpT = null;
 function show(content) {
+  if (asleep) return;
   // 12 Dec 2026: tell the console soon after a change, so the screen card doesn't say Waiting for up to 30 s.
   if (!PREVIEW) { clearTimeout(rpT); rpT = setTimeout(report, 2500); }
+  if (content !== contentNow && !PREVIEW) { const nm = !content ? 'nothing' : content.startsWith('layout:') ? 'layout ' + ((B.layouts[content.slice(7)] || {}).name || '') : 'playlist ' + ((B.playlists[content.slice(9)] || {}).name || ''); plog('Now playing ' + nm); }
   contentNow = content; clearStage(); fitStage();
   $('idle').style.display = 'none';
   const st = $('stage');
@@ -295,7 +336,8 @@ function playlistZone(el, z, content) {
           const cv = document.createElement('canvas'); cv.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'; layer.appendChild(cv);
           pdfShow = { cv, url, secs: Math.max(3, it.secs || 10) };
         } else if (m.type === 'video') {
-          video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true;
+          video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; if (!video.muted && B && B.screen) video.volume = Math.max(0, Math.min(1, B.screen.volume / 100));
+          video.onerror = () => plog('Video could not play: ' + (it.title || it.src));
           fitInto(layer, video, it.fit, el);
         } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, it.fit, el); }
       } else if (it.kind === 'web') { const f = document.createElement('iframe'); f.src = it.url; webOpts(layer, f, it, el); f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); layer.appendChild(f); }
@@ -419,6 +461,7 @@ async function report() {
     const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
       w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
     if (wantShot) { body.shot = screenshot(); wantShot = false; }
+    body.asleep = asleep; body.dev = await devInfo(); if (wantLog) { body.log = PLOG.slice(-300); wantLog = false; }
     const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
     if (r.status === 401) { LS.set('key', null); location.reload(); return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -428,6 +471,10 @@ async function report() {
       if (c === 'reload') { LS.set('plays', JSON.stringify(plays)); location.reload(); }
       else if (c === 'shot') { wantShot = true; setTimeout(report, 1500); }
       else if (c === 'identify') identify();
+      else if (c === 'log') { wantLog = true; setTimeout(report, 300); }
+      else if (c === 'restart') { plog('Restart from the console'); restartPlayer(); }
+      else if (c === 'wake') { wakeUntil = Date.now() + 3600e3; plog('Woken from the console for an hour'); screenTick(); }
+      else if (c === 'update') { plog('App update from the console'); if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk'); else plog('App update: this player is not the Android app'); }
     }
   } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; }
   finally { LS.set('plays', JSON.stringify(plays.slice(-3000))); reportBusy = false; }
@@ -448,8 +495,8 @@ function contentSig(b, c) {
 }
 async function refresh() {
   const before = contentSig(B, contentNow);
-  try { await loadBundle(); } catch (e) { lastError = e.message; return; }
-  drawMark(); syncMedia().then(() => {}); const c = pickContent();
+  try { await loadBundle(); } catch (e) { if (lastError !== e.message) plog('Server: ' + e.message); lastError = e.message; return; }
+  drawMark(); syncMedia().then(() => {}); applyVolume(); screenTick(); const c = pickContent();
   if (c !== contentNow || PREVIEW || contentSig(B, c) !== before) show(c);
   drawAlert();
 }
@@ -481,7 +528,7 @@ async function start() {
   await refresh();
   if (!B) { status('Waiting for the server…'); setTimeout(start, 10000); return; }
   setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
-  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); }
+  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ' ' + VERSION + ')'); }
 }
 if (!PREVIEW && !KEY) pair(); else start();
 </script>

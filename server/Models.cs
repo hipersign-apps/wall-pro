@@ -962,6 +962,18 @@ public class DsPlayer
     public string Version { get; set; } = "";
     public int Width { get; set; }
     public int Height { get; set; }
+    /// <summary>13 Dec 2026 (screen control): when the screen shows content (outside: black and dimmed); none = always.</summary>
+    public List<DsHours> Hours { get; set; } = new();
+    /// <summary>Sound level 0–100 for items that are not muted.</summary>
+    public int Volume { get; set; } = 80;
+    /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>
+    public string RestartAt { get; set; } = "";
+}
+public class DsHours
+{
+    public List<int> Days { get; set; } = new();
+    public string On { get; set; } = "08:00";
+    public string Off { get; set; } = "22:00";
 }
 
 /// <summary>One item of a playlist.</summary>

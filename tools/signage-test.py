@@ -107,6 +107,26 @@ try:
     else: ok(s == 400 and 'LibreOffice' in dk['error'], 'without LibreOffice, a PowerPoint upload says how to help', dk)
 except ImportError:
     print('skip PowerPoint upload (python-pptx is not installed)')
+# 13 Dec 2026 (phase 2c): screen control: hours, sound, daily restart, what the box reports, its log.
+pid0 = [x for x in r('GET', '/api/ds')[1]['players']][0]['id']
+s, x = r('PUT', f'/api/ds/players/{pid0}', {'hours': [{'on': '08:00', 'off': '22:00', 'days': [1, 2, 3, 9]}, {'on': '22:00', 'off': '02:00'}], 'volume': 140, 'restartAt': '04:30'})
+pl0 = [x for x in r('GET', '/api/ds')[1]['players'] if x['id'] == pid0][0]
+ok(s == 200 and pl0['hours'][0]['days'] == [1, 2, 3] and pl0['hours'][1]['off'] == '02:00' and pl0['volume'] == 100 and pl0['restartAt'] == '04:30', 'screen hours (also past midnight), sound and a daily restart saved; wrong days dropped, sound kept to 100', pl0)
+s, x = r('PUT', f'/api/ds/players/{pid0}', {'hours': [{'on': '08:00', 'off': '08:00'}]}); ok(s == 400, 'screen hours with the same on and off time are refused', x)
+s, x = r('PUT', f'/api/ds/players/{pid0}', {'restartAt': '25:00'}); ok(s == 400, 'a wrong restart time is refused', x)
+s, b9 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(b9['screen']['restartAt'] == '04:30' and len(b9['screen']['hours']) == 2 and b9['screen']['volume'] == 100, 'the screen gets its hours, sound and restart time', b9.get('screen'))
+s, x = r('POST', '/signage/api/report?k=' + K, {'showing': 'x', 'asleep': True, 'dev': {'app': '1.0.1', 'freeMb': 512, 'totalMb': 8000, 'tempC': 81.5}}, jar=False)
+pl0 = [x for x in r('GET', '/api/ds')[1]['players'] if x['id'] == pid0][0]
+ok(pl0['asleep'] and pl0['dev']['freeMb'] == 512 and pl0['dev']['tempC'] == 81.5, 'the console sees off hours, free storage and temperature', pl0.get('dev'))
+s, x = r('POST', f'/api/ds/players/{pid0}/cmd', {'cmd': 'log'}); s, rep0 = r('POST', '/signage/api/report?k=' + K, {'showing': 'x'}, jar=False)
+ok('log' in rep0['cmds'], 'the screen is asked for its log', rep0)
+s, x = r('POST', '/signage/api/report?k=' + K, {'showing': 'x', 'log': ['2026-12-13 10:00:00 Player started', '2026-12-13 10:00:05 Now playing playlist Offers']}, jar=False)
+s, lg = r('GET', f'/api/ds/players/{pid0}/log'); ok(s == 200 and len(lg['lines']) == 2 and 'Offers' in lg['lines'][1] and lg['at'], 'the log arrives in the console', lg)
+for cm in ('restart', 'wake'):
+    s, x = r('POST', f'/api/ds/players/{pid0}/cmd', {'cmd': cm}); ok(s == 200, f'{cm} sent', x)
+s, rep1 = r('POST', '/signage/api/report?k=' + K, {'showing': 'x'}, jar=False); ok('restart' in rep1['cmds'] and 'wake' in rep1['cmds'], 'restart and wake reach the screen', rep1)
+s, x = r('POST', f'/api/ds/players/{pid0}/cmd', {'cmd': 'format-disk'}); ok(s == 400, 'an unknown command is refused', x)
+r('PUT', f'/api/ds/players/{pid0}', {'hours': [], 'restartAt': ''})
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
