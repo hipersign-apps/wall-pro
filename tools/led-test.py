@@ -76,6 +76,13 @@ try:
     ok(s == 200 and not d['online'] and d['error'], 'an unreachable processor shows offline, with the reason', d)
     s, x = r('POST', f"/api/led/{d['id']}/brightness", {'pct': 20}); ok(s == 400 and x['error'], 'a command to it says why it failed', x)
     s, x = r('DELETE', f"/api/led/{d['id']}"); s, v = r('GET', '/api/led'); ok(s == 200 and all(x['id'] != d['id'] for x in v['procs']), 'processor removed')
+    # 13 Dec 2026: the processor like one of our walls: named inputs and presets, layers and what they show.
+    s, p = r('PUT', f'/api/led/{pid}/names', {'inputs': ['Laptop', '', 'Stage camera'], 'presets': ['', 'Service', 'Concert']})
+    ok(s == 200 and p['inputNames'][0] == 'Laptop' and p['presetNames'][2] == 'Concert' and p['layerCount'] == 2, 'inputs and presets named', p)
+    n = len(lines); s, p = r('POST', f'/api/led/{pid}/input', {'layer': 2, 'input': 'Stage camera'}); ok(s == 200 and p['layerInputs'] == [0, 3] and wrote('13020042', '020000', n), 'layer 2 shows the input called Stage camera (DVI 1)', (p.get('layerInputs'), lines[n:]))
+    n = len(lines); s, p = r('POST', f'/api/led/{pid}/input', {'layer': 1, 'input': 'hdmi2'}); ok(s == 200 and p['layerInputs'] == [2, 3] and wrote('13020012', '010000', n), 'layer 1 by port name (hdmi2)', p.get('layerInputs'))
+    s, p = r('POST', f'/api/led/{pid}/preset', {'n': 3}); ok(s == 200 and p['preset'] == 3 and p['layerInputs'] == [0, 0], 'a preset: what the layers show is not known any more', p)
+    n = len(lines); s, x = r('POST', '/api/command', {'cmd': 'LED "Lobby LED" INPUT 1 Laptop'}); ok(s == 200 and 'OK' in json.dumps(x) and wrote('13020012', '000000', n), 'control command (Telnet / schedules): an input by its name', x)
     s, lg = r('GET', '/api/logs?limit=200')
     txt = json.dumps(lg)
     ok('Lobby LED: brightness 50%' in txt and 'Lobby LED: blackout' in txt, 'who changed the LED is in the event log', txt[:300])

@@ -2908,7 +2908,7 @@ object DsView(Actor a) => new
 var leds = app.Services.GetRequiredService<LedProcessors>();
 object LedView(LedProc p) { var st = leds.Of(p.Id); var info = Nova.Info(p.Model);
     return new { p.Id, p.Name, p.Model, modelName = info.Name, p.Host, port = p.Port > 0 ? p.Port : info.Port, p.Wall, p.ScheduleOn, p.Schedule, p.Notes,
-        inputs = info.Inputs, presets = info.Presets, layers = info.Layers, online = st.Online, seen = st.ModelSeen, brightness = st.Brightness, display = st.Display, error = st.Error,
+        inputs = info.Inputs, presets = info.Presets, layers = info.Layers, layerCount = LedProcessors.Layers(p), p.InputNames, p.PresetNames, layerInputs = st.LayerInputs.Skip(1), preset = st.Preset, online = st.Online, seen = st.ModelSeen, brightness = st.Brightness, display = st.Display, error = st.Error,
         lastSeen = st.Seen?.ToString("o"), stepNow = p.ScheduleOn ? LedProcessors.StepNow(p, DateTime.Now) : null }; }
 app.MapGet("/api/led", (HttpContext c) => Who(c) is not { Level: >= 1 } a ? Deny(Who(c)) :
     Results.Ok(new { procs = store.LedProcs.OrderBy(x => x.Name).Select(LedView), models = Nova.Models.Select(m => new { m.Id, m.Name, m.Port }), canEdit = a.Level >= 3 }));
@@ -2927,7 +2927,8 @@ app.MapPut("/api/led", async (HttpContext c, LedProc b) =>
         steps.Add(new LedStep { At = t.ToString(@"hh\:mm"), Pct = Math.Clamp(s0.Pct, 0, 100), Days = (s0.Days ?? new()).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList() });
     }
     var p = new LedProc { Id = old?.Id ?? Store.NewId("led"), Name = Clean(b.Name, 60) is { Length: > 0 } n ? n : host, Model = b.Model, Host = host, Port = b.Port is > 0 and < 65536 ? b.Port : 0,
-        Wall = Clean(b.Wall, 40), ScheduleOn = b.ScheduleOn && steps.Count > 0, Schedule = steps.OrderBy(x => x.At).ToList(), Notes = Clean(b.Notes, 500) };
+        Wall = Clean(b.Wall, 40), ScheduleOn = b.ScheduleOn && steps.Count > 0, Schedule = steps.OrderBy(x => x.At).ToList(), Notes = Clean(b.Notes, 500),
+        InputNames = (b.InputNames ?? old?.InputNames ?? new()).Take(16).Select(x => Clean(x, 30)).ToList(), PresetNames = (b.PresetNames ?? old?.PresetNames ?? new()).Take(64).Select(x => Clean(x, 30)).ToList() };
     store.SaveLed(p); store.Log(a, "LED", (old == null ? "Added LED processor " : "Changed LED processor ") + p.Name);
     if (old == null || old.Host != p.Host || old.Port != p.Port || old.Model != p.Model) _ = leds.Check(p);
     if (old != null && System.Text.Json.JsonSerializer.Serialize(old.Schedule) != System.Text.Json.JsonSerializer.Serialize(p.Schedule)) leds.Of(p.Id).LastStep = "";
@@ -2938,6 +2939,16 @@ app.MapDelete("/api/led/{id}", (HttpContext c, string id) =>
     if (Who(c) is not { Level: >= 3 } a) return Deny(Who(c));
     var p = store.LedProcs.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     store.DeleteLed(id); store.Log(a, "LED", "Removed LED processor " + p.Name); return Results.Ok();
+});
+// 13 Dec 2026: names for a processor's inputs and presets (operators may rename; the rest of the settings stay admin).
+app.MapPut("/api/led/{id}/names", (HttpContext c, string id, JsonObject b) =>
+{
+    if (Who(c) is not { Level: >= 2 } a) return Deny(Who(c));
+    var p = store.LedProcs.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    if (b["inputs"] is JsonArray ia) p.InputNames = ia.Take(16).Select(x => Clean((string?)x, 30)).ToList();
+    if (b["presets"] is JsonArray pa) p.PresetNames = pa.Take(64).Select(x => Clean((string?)x, 30)).ToList();
+    store.SaveLed(p); store.Log(a, "LED", "Named the inputs and presets of " + p.Name);
+    return Results.Ok(LedView(p));
 });
 app.MapPost("/api/led/{id}/check", async (HttpContext c, string id) =>
 {
@@ -2955,7 +2966,7 @@ app.MapPost("/api/led/{id}/{what}", async (HttpContext c, string id, string what
         "brightness" => I("pct") is var v and >= 0 and <= 100 ? await leds.SetBrightness(a, p, v) : "Brightness is 0 to 100.",
         "display" => (string?)b["mode"] is "normal" or "freeze" or "black" ? await leds.SetDisplay(a, p, (string)b["mode"]!) : "Mode is normal, freeze or black.",
         "preset" => await leds.LoadPreset(a, p, I("n")),
-        "input" => await leds.SetInput(a, p, I("layer") < 1 ? 1 : I("layer"), I("input")),
+        "input" => await leds.SetInput(a, p, I("layer") < 1 ? 1 : I("layer"), I("input") > 0 ? I("input") : LedProcessors.FindInput(p, (string?)b["input"] ?? "")),
         _ => "unknown"
     };
     return err == "unknown" ? Results.NotFound() : err != null ? Bad(err) : Results.Ok(LedView(p));

@@ -19,6 +19,10 @@ public class LedProc
     public bool ScheduleOn { get; set; }
     public List<LedStep> Schedule { get; set; } = new();
     public string Notes { get; set; } = "";
+    /// <summary>13 Dec 2026: names for the processor's inputs and presets as people know them ("Laptop", "Camera",
+    /// "Service layout"); empty = the port or number. Shown in Routing, on the operator tablet and in Telnet.</summary>
+    public List<string> InputNames { get; set; } = new();
+    public List<string> PresetNames { get; set; } = new();
 }
 /// <summary>A brightness step: at this time (on these days; none = every day) the LED goes to this brightness.</summary>
 public class LedStep
@@ -131,7 +135,8 @@ public class LedProcessors : BackgroundService
 {
     readonly Store _store; readonly ILogger<LedProcessors> _log;
     public LedProcessors(Store store, ILogger<LedProcessors> log) { _store = store; _log = log; }
-    public class State { public bool Online; public string ModelSeen = ""; public int? Brightness; public string Display = ""; public string Error = ""; public DateTime? Seen; public string LastStep = ""; }
+    /// <summary>LayerInputs and Preset: what Wall Pro last set (the registers used cannot be read back), 0 = not known.</summary>
+    public class State { public bool Online; public string ModelSeen = ""; public int? Brightness; public string Display = ""; public string Error = ""; public DateTime? Seen; public string LastStep = ""; public int[] LayerInputs = new int[3]; public int Preset; }
     readonly ConcurrentDictionary<string, State> _state = new();
     readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
     int _serial;
@@ -182,9 +187,24 @@ public class LedProcessors : BackgroundService
 
     public Task<string?> SetBrightness(Actor who, LedProc p, int pct) => Command(who, p, $"brightness {Math.Clamp(pct, 0, 100)}%", Nova.Brightness(pct), s => s.Brightness = Math.Clamp(pct, 0, 100));
     public Task<string?> SetDisplay(Actor who, LedProc p, string mode) => Command(who, p, mode switch { "black" => "blackout", "freeze" => "freeze", _ => "normal picture" }, Nova.Display(p.Model, mode), s => s.Display = mode);
-    public Task<string?> LoadPreset(Actor who, LedProc p, int n) => Command(who, p, $"preset {n}", Nova.Preset(p.Model, n));
+    public Task<string?> LoadPreset(Actor who, LedProc p, int n) => Command(who, p, $"preset {PresetName(p, n)}", Nova.Preset(p.Model, n), s => { s.Preset = n; s.LayerInputs = new int[3]; });
     public Task<string?> SetInput(Actor who, LedProc p, int layer, int input) => Command(who, p,
-        $"layer {layer} input {(input >= 1 && input <= Nova.Info(p.Model).Inputs.Length ? Nova.Info(p.Model).Inputs[input - 1] : input.ToString())}", Nova.Input(p.Model, layer, input));
+        $"layer {layer} input {InputName(p, input)}", Nova.Input(p.Model, layer, input), s => { if (layer is >= 1 and <= 2) s.LayerInputs[layer] = input; });
+    public static int Layers(LedProc p) => p.Model is "vxpro" or "vx" ? 2 : p.Model == "vx4s" ? 1 : 0;
+    public static string InputName(LedProc p, int n)
+    {
+        var ports = Nova.Info(p.Model).Inputs; if (n < 1 || n > ports.Length) return n.ToString();
+        return p.InputNames.ElementAtOrDefault(n - 1) is { Length: > 0 } nm ? $"{nm} ({ports[n - 1]})" : ports[n - 1];
+    }
+    public static string PresetName(LedProc p, int n) => p.PresetNames.ElementAtOrDefault(n - 1) is { Length: > 0 } nm ? $"{n} {nm}" : n.ToString();
+    /// <summary>An input by number, port ("HDMI 1", "hdmi1") or the name given to it ("Laptop").</summary>
+    public static int FindInput(LedProc p, string what)
+    {
+        if (int.TryParse(what, out var n)) return n;
+        var ports = Nova.Info(p.Model).Inputs; string K(string x) => new string(x.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        for (var i = 0; i < ports.Length; i++) if (K(ports[i]) == K(what) || (p.InputNames.ElementAtOrDefault(i) is { Length: > 0 } nm && K(nm) == K(what))) return i + 1;
+        return -1;
+    }
 
     /// <summary>The step that applies now (the last one passed today or, before the first, yesterday's last).</summary>
     public static LedStep? StepNow(LedProc p, DateTime local)

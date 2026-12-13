@@ -118,7 +118,9 @@ public class Commands
                     "BRIGHTNESS" => N(2) is >= 0 and <= 100 ? leds.SetBrightness(who, lp, N(2)).GetAwaiter().GetResult() : "Usage: LED <name> BRIGHTNESS <0-100>",
                     "NORMAL" or "FREEZE" or "BLACK" => leds.SetDisplay(who, lp, verb.ToLowerInvariant()).GetAwaiter().GetResult(),
                     "PRESET" => leds.LoadPreset(who, lp, N(2)).GetAwaiter().GetResult(),
-                    "INPUT" => args.Count > 3 ? leds.SetInput(who, lp, N(2), N(3)).GetAwaiter().GetResult() : leds.SetInput(who, lp, 1, N(2)).GetAwaiter().GetResult(),
+                    // INPUT [<layer>] <input>: the input by number, port (HDMI1) or the name given to it (Laptop).
+                    "INPUT" => args.Count > 3 ? leds.SetInput(who, lp, N(2), LedProcessors.FindInput(lp, string.Join(' ', args.Skip(3)))).GetAwaiter().GetResult()
+                        : leds.SetInput(who, lp, 1, LedProcessors.FindInput(lp, args.Count > 2 ? args[2] : "")).GetAwaiter().GetResult(),
                     _ => "Usage: LED <name> BRIGHTNESS <0-100> | NORMAL | FREEZE | BLACK | PRESET <n> | INPUT [<layer>] <n>"
                 };
                 return err == null ? $"OK LED {lp.Name} {string.Join(' ', args.Skip(1)).ToUpperInvariant()}" : "ERR " + err;

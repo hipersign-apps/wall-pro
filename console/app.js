@@ -3326,9 +3326,40 @@ function renderSites(v) {
 // ROUTE does); a dot shows what is in each window. Click a cell to route, or click a window number and then a source.
 const readingOrder = l => [...(l?.wins || [])].sort((a, b) => Math.round(a.y / 10) - Math.round(b.y / 10) || a.x - b.x || a.z - b.z);
 const rtToggle = () => `<div class="seg2" role="tablist"><button class="${(U.rtView || 'wall') === 'wall' ? 'on' : ''}" data-rtview="wall">Wall view</button><button class="${U.rtView === 'matrix' ? 'on' : ''}" data-rtview="matrix">Matrix</button></div>`;
+// 13 Dec 2026: LED processors (NovaStar) in Routing like our own walls: the processor's layers are the windows, its
+// inputs the sources, its presets the layouts; brightness, freeze and blackout beside them.
+let LEDR = null, LEDRat = 0, LEDRbusy = false;
+function ledRouting(v) {
+  if (!LEDRbusy && Date.now() - LEDRat > 4000) {
+    LEDRbusy = true;
+    api('GET', '/api/led').then(r => { LEDR = r; LEDRat = Date.now(); LEDRbusy = false; if (U.page === 'routing' && (U.rtView || 'wall') === 'wall' && !document.activeElement?.closest?.('.rtled')) renderRouting(v); })
+      .catch(() => { LEDRbusy = false; LEDRat = Date.now(); });
+  }
+  return (LEDR && LEDR.procs) || [];
+}
+const ledIn = (p, n) => (p.inputNames && p.inputNames[n - 1]) || p.inputs[n - 1] || ('Input ' + n);
+const ledPr = (p, n) => (p.presetNames && p.presetNames[n - 1]) || ('Preset ' + n);
+function ledRtHTML(p, sel) {
+  const lay = n => { const k = `led|${p.id}|${n}`, cur = p.layerInputs[n - 1] || 0;
+    const box = n === 1 ? 'left:0;top:0;width:100%;height:100%' : 'left:56%;top:52%;width:40%;height:42%';
+    return `<button type="button" class="rtwbox${sel === k ? ' sel' : ''}" data-rtdest="${esc(k)}" ${p.online ? '' : 'disabled'} style="${box};z-index:${n};--tc:#7c3aed"><span class="n">L${n}</span><span class="sn">${cur ? esc(ledIn(p, cur)) : 'Layer ' + n + ': choose an input'}</span></button>`; };
+  const layers = Array.from({ length: p.layerCount }, (_, i) => lay(i + 1)).join('');
+  return `<section class="rtw panel rtled"><header><b>💡 ${esc(p.name)}</b><span class="muted small">${esc(p.seen || p.modelName)}</span><span class="pill ${p.online ? 'ok' : 'bad'}">${p.online ? 'online' : 'offline'}</span>${p.display && p.display !== 'normal' ? `<span class="pill warn">${p.display === 'black' ? 'BLACKOUT' : 'FROZEN'}</span>` : ''}${can(2) ? `<button type="button" class="btn sm" data-ledname="${esc(p.id)}" style="margin-left:auto">Names…</button>` : ''}</header>
+    ${p.layerCount ? `<div class="rtmap" style="aspect-ratio:16/9;background:#0b1020">${layers}</div><p class="muted small" style="margin:4px 0 0">${p.layerCount > 1 ? 'Layer positions and sizes are as set on the processor.' : 'The processor\'s main layer.'} ${p.layerInputs.some(x => x) ? '' : 'The input shown is the last one chosen here.'}</p>` : '<p class="muted small">This sending box has no inputs to switch.</p>'}
+    ${p.presets ? `<div class="rtledp"><span class="muted small">Presets</span>${Array.from({ length: p.presets }, (_, i) => `<button type="button" class="chip${p.preset === i + 1 ? ' on' : ''}" data-ledp="${esc(p.id)}|${i + 1}" ${p.online ? '' : 'disabled'}>${esc(ledPr(p, i + 1))}</button>`).join('')}</div>` : ''}
+    <div class="rtledc"><label class="small">☀ <input type="range" min="0" max="100" step="5" value="${p.brightness ?? 50}" data-ledb="${esc(p.id)}" ${p.online ? '' : 'disabled'}> <b>${p.brightness ?? '?'}%</b></label>
+      <span class="seg2">${[['normal', 'Picture'], ['freeze', 'Freeze'], ['black', 'Black']].map(([m, l]) => `<button type="button" class="${(p.display || 'normal') === m ? 'on' : ''}" data-ledd="${esc(p.id)}|${m}" ${p.online ? '' : 'disabled'}>${l}</button>`).join('')}</span></div></section>`;
+}
+function ledNames(p) {
+  modal('Names for ' + p.name, `<p class="muted" style="margin-top:0">Call the inputs and presets what people know them as; operators then pick "Stage camera", not "SDI".</p>
+    <div class="g2"><div><h4 style="margin:4px 0">Inputs</h4>${p.inputs.map((x, i) => `<label class="f"><span>${esc(x)}</span><input type="text" class="lnI" maxlength="30" value="${esc((p.inputNames || [])[i] || '')}" placeholder="${esc(x)}"></label>`).join('')}</div>
+    <div><h4 style="margin:4px 0">Presets</h4>${Array.from({ length: p.presets }, (_, i) => `<label class="f"><span>Preset ${i + 1}</span><input type="text" class="lnP" maxlength="30" value="${esc((p.presetNames || [])[i] || '')}" placeholder="Preset ${i + 1}"></label>`).join('')}</div></div>`,
+    async () => { await api('PUT', `/api/led/${p.id}/names`, { inputs: $$('.lnI').map(x => x.value.trim()), presets: $$('.lnP').map(x => x.value.trim()) }); LEDRat = 0; toast('Saved'); renderRouting($('#view')); }, 'Save');
+}
 function renderRoutingWall(v, cols, list, total) {
   const sel = U.rtDest, [sw, swin] = (sel || '').split('|');
   const selC = cols.find(c => c.w.id === sw), selW = selC?.wins.find(o => o.x.id === swin);
+  const LP = ledRouting(v), selL = sel && sel.startsWith('led|') ? LP.find(p => p.id === sel.split('|')[1]) : null, selLn = selL ? +sel.split('|')[2] : 0;
   const wallHTML = c => { const W = c.w.cols * c.w.dw, H = c.w.rows * c.w.dh; let g = '';
     for (let i = 1; i < c.w.cols; i++) g += `<i class="rg" style="left:${i / c.w.cols * 100}%;top:0;bottom:0;width:1px"></i>`;
     for (let i = 1; i < c.w.rows; i++) g += `<i class="rg" style="top:${i / c.w.rows * 100}%;left:0;right:0;height:1px"></i>`;
@@ -3336,19 +3367,31 @@ function renderRoutingWall(v, cols, list, total) {
     <div class="rtmap" style="aspect-ratio:${W}/${H}">${g}${c.wins.map(({ x, n }) => { const key = `${c.w.id}|${x.id}`, sname = src(x.src)?.name || 'Empty', ty = src(x.src)?.type;
       return `<button type="button" class="rtwbox${sel === key ? ' sel' : ''}${x.locked ? ' lk' : ''}" data-rtdest="${esc(key)}" ${x.locked || c.blocked ? 'disabled' : ''} style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || n};--tc:${TCOL[ty] || '#475569'}"><span class="n">${n}</span><span class="sn">${esc(sname)}</span>${x.locked ? '<span class="lkk">🔒</span>' : ''}</button>`; }).join('')}</div></section>`; };
   const groups = {}; for (const s0 of list) (groups[s0.folder || s0.typeLabel || 'Other'] ||= []).push(s0);
-  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources</p></div><div class="row">${rtToggle()}</div></div>${proNote('Routing')}
-  ${total ? `<div class="rtgrid"><div class="rtwalls">${cols.map(wallHTML).join('')}</div>
-  <aside class="rtsrcs panel"><div class="rtstep">${selW ? `<span class="stepn">2</span><div><b>Choose the source for window ${selW.n}</b><span class="muted small">on ${esc(selC.w.name)} · now ${esc(src(selW.x.src)?.name || 'empty')}</span></div><button class="btn sm" id="rtX">Cancel</button>` : '<span class="stepn">1</span><div><b>Choose a window on the wall</b><span class="muted small">then the source to show in it</span></div>'}</div>
+  const aside = selL ? `<div class="rtstep"><span class="stepn">2</span><div><b>Choose the input for layer ${selLn}</b><span class="muted small">on ${esc(selL.name)} · now ${esc(selL.layerInputs[selLn - 1] ? ledIn(selL, selL.layerInputs[selLn - 1]) : 'not known')}</span></div><button class="btn sm" id="rtX">Cancel</button></div>
+    <div class="rtlist"><div class="rtg"><h4>${esc(selL.name)} inputs</h4><div class="rttiles">${selL.inputs.map((x, i) => `<button type="button" class="rtt${selL.layerInputs[selLn - 1] === i + 1 ? ' cur' : ''}" data-ledin="${i + 1}"><span class="tile" style="background:#7c3aed"><b>${esc(x.replace(/\s+/g, '').slice(0, 5))}</b></span><span class="tn">${esc(ledIn(selL, i + 1))}</span></button>`).join('')}</div></div>
+    <p class="muted small">The processor's own inputs: what is plugged into it. To show this controller's windows on the LED, feed one of our outputs into one of these inputs.</p></div>`
+    : `<div class="rtstep">${selW ? `<span class="stepn">2</span><div><b>Choose the source for window ${selW.n}</b><span class="muted small">on ${esc(selC.w.name)} · now ${esc(src(selW.x.src)?.name || 'empty')}</span></div><button class="btn sm" id="rtX">Cancel</button>` : '<span class="stepn">1</span><div><b>Choose a window on a wall, or a layer on an LED processor</b><span class="muted small">then the source or input to show in it</span></div>'}</div>
     <input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}">
-    <div class="rtlist">${Object.entries(groups).map(([g, xs]) => `<div class="rtg"><h4>${esc(g)}</h4><div class="rttiles">${xs.map(s0 => `<button type="button" class="rtt${selW && selW.x.src === s0.id ? ' cur' : ''}" data-rtsrc="${esc(s0.id)}" ${selW ? '' : 'aria-disabled="true"'}><span class="tile" style="background:${TCOL[s0.type]}"><b>${TSHORT[s0.type]}</b></span><span class="tn">${isFav(s0.id) ? '★ ' : ''}${esc(s0.name)}</span></button>`).join('')}</div></div>`).join('') || '<p class="muted">No sources match.</p>'}</div></aside></div>`
+    <div class="rtlist">${Object.entries(groups).map(([g, xs]) => `<div class="rtg"><h4>${esc(g)}</h4><div class="rttiles">${xs.map(s0 => `<button type="button" class="rtt${selW && selW.x.src === s0.id ? ' cur' : ''}" data-rtsrc="${esc(s0.id)}" ${selW ? '' : 'aria-disabled="true"'}><span class="tile" style="background:${TCOL[s0.type]}"><b>${TSHORT[s0.type]}</b></span><span class="tn">${isFav(s0.id) ? '★ ' : ''}${esc(s0.name)}</span></button>`).join('')}</div></div>`).join('') || '<p class="muted">No sources match.</p>'}</div>`;
+  v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources${LP.length ? ` · ${LP.length} LED processor${LP.length === 1 ? '' : 's'}` : ''}</p></div><div class="row">${rtToggle()}</div></div>${proNote('Routing')}
+  ${total || LP.length ? `<div class="rtgrid"><div class="rtwalls">${cols.map(wallHTML).join('')}${LP.map(p => ledRtHTML(p, sel)).join('')}</div>
+  <aside class="rtsrcs panel">${aside}</aside></div>`
   : '<p class="muted">Recall a layout with windows on a wall first: its windows become the destinations here.</p>'}`;
   wireRt(v);
   const qi = $('#rtQ'); if (qi) qi.oninput = () => { U.rtQ = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderRouting(v); const n = $('#rtQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
   if ($('#rtX')) $('#rtX').onclick = () => { U.rtDest = null; renderRouting(v); };
+  const ledDo = async (id, what, body, msg) => { try { const r = await api('POST', `/api/led/${id}/${what}`, body); const i = LEDR.procs.findIndex(x => x.id === id); if (i >= 0) LEDR.procs[i] = r; LEDRat = Date.now(); if (msg) toast(msg); renderRouting(v); } catch (err) { fail(err); } };
+  v.querySelectorAll('[data-ledb]').forEach(r => { r.oninput = () => r.nextElementSibling.textContent = r.value + '%'; r.onchange = () => ledDo(r.dataset.ledb, 'brightness', { pct: +r.value }, `Brightness ${r.value}%`); });
   v.querySelector('.rtgrid')?.addEventListener('click', async e => {
+    const nm = e.target.closest('[data-ledname]'); if (nm) return ledNames(LP.find(p => p.id === nm.dataset.ledname));
+    const lp = e.target.closest('[data-ledp]'); if (lp) { const [id, n] = lp.dataset.ledp.split('|'), p = LP.find(x => x.id === id); return ledDo(id, 'preset', { n: +n }, `${p.name}: ${ledPr(p, +n)}`); }
+    const ld = e.target.closest('[data-ledd]'); if (ld) { const [id, m] = ld.dataset.ledd.split('|'), p = LP.find(x => x.id === id);
+      if (m === 'black' && p.display !== 'black' && !confirm(`Black out ${p.name}? The LED shows nothing until you press Picture.`)) return;
+      return ledDo(id, 'display', { mode: m }, `${p.name}: ${m === 'black' ? 'blackout' : m === 'freeze' ? 'frozen' : 'picture'}`); }
+    const li = e.target.closest('[data-ledin]'); if (li && selL) { U.rtDest = null; return ledDo(selL.id, 'input', { layer: selLn, input: +li.dataset.ledin }, `${ledIn(selL, +li.dataset.ledin)} → ${selL.name} layer ${selLn}`); }
     const d = e.target.closest('[data-rtdest]'); if (d) { U.rtDest = U.rtDest === d.dataset.rtdest ? null : d.dataset.rtdest; return renderRouting(v); }
     const r = e.target.closest('[data-rtsrc]'); if (!r) return;
-    if (!U.rtDest) { toast('Choose a window on the wall first'); return; }
+    if (!U.rtDest || selL) { toast('Choose a window on the wall first'); return; }
     const [wall, win] = U.rtDest.split('|'), l = (D.allLayouts || D.layouts).find(x => x.id === (D.walls.find(w => w.id === wall) || {}).onWall), w = l?.wins.find(x => x.id === win);
     if (w && w.src === r.dataset.rtsrc) { U.rtDest = null; return renderRouting(v); }
     try { await api('POST', '/api/route', { wall, window: win, source: r.dataset.rtsrc }); if (w) w.src = r.dataset.rtsrc; toast(`${src(r.dataset.rtsrc)?.name || 'Source'} → window ${readingOrder(l).indexOf(w) + 1}`); U.rtDest = null; renderRouting(v); } catch (err) { fail(err); }
