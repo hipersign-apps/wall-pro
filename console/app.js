@@ -4210,13 +4210,14 @@ const dgContent = c => { if (!c || !DG) return ''; if (c.startsWith('layout:')) 
 const dgContentOpts = (cur, none) => `<option value="">${esc(none)}</option>${DG.layouts.length ? `<optgroup label="Layouts">${DG.layouts.map(l => `<option value="layout:${esc(l.id)}"${cur === 'layout:' + l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${DG.playlists.length ? `<optgroup label="Playlists (full screen)">${DG.playlists.map(p => `<option value="playlist:${esc(p.id)}"${cur === 'playlist:' + p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}`;
 const dgAgo = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : fmtTime(iso); };
 function dgDraw() {
-  const b = $('#dgBody'); if (!b || !DG) return;
+  const b = $('#dgBody'); if (!b || !DG || DGC.drag) return;
   const sec = U.dgSec || 'screens';
   const alerts = DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
     <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
   if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
   dgHydrate(b);
+  if (sec === 'schedule') dgCalWire(b);
 }
 
 // Screens
@@ -4492,40 +4493,167 @@ function dgEvWhen(e) {
   return `${d}, ${t}${dt}`;
 }
 const dgEvWhere = e => !e.players.length && !e.groups.length ? 'Every screen' : [...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || '(removed)')].join(', ');
+// 13 Dec 2026 (Sign Pro phase 2c): the schedule as a calendar. Week: drag on empty space to schedule, drag an entry to
+// move it (also to another day), drag its bottom edge to change when it ends, click it to edit. Month: every day's
+// entries. Shown for every screen, or for one screen or group, where what really plays (the winner) is marked and
+// entries hidden behind a higher priority are faded. Entries repeat, so moving one moves it on every day it repeats.
+const DGC = { view: 'week', for: '', anchor: null, drag: null };
+const DG_PARTS = [['Breakfast', '07:00', '11:00'], ['Lunch', '12:00', '15:00'], ['Evening', '17:00', '20:00'], ['Dinner', '19:00', '23:00'], ['Night', '23:00', '06:00'], ['All day', '', '']];
+const dgHm = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const dgFmtHm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const dgYmd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function dgCalTarget() {
+  const f = DGC.for; if (!f) return null;
+  return f.startsWith('p:') ? DG.players.find(p => p.id === f.slice(2)) || null : { id: '', groups: [f.slice(2)] };
+}
+const dgHits = (e, P) => !P || (!e.players.length && !e.groups.length) || e.players.includes(P.id) || e.groups.some(g => (P.groups || []).includes(g));
+// Pieces of one entry on one date: [{from, to}] in minutes (an evening entry crossing midnight gives a piece the next morning).
+function dgPieces(e, date) {
+  const ymd = dgYmd(date), day = date.getDay(), f = dgHm(e.from), t = dgHm(e.to), allDay = f == null || t == null || f === t;
+  if (e.until) { const s = new Date(e.created || Date.now()), u = new Date(e.until), d0 = new Date(date); d0.setHours(0, 0, 0, 0); const d1 = new Date(d0.getTime() + 864e5);
+    if (u <= d0 || s >= d1) return []; return [{ from: Math.max(0, Math.round((s - d0) / 6e4)), to: Math.min(1440, Math.round((u - d0) / 6e4)), now: true }]; }
+  const inRange = d => (!e.startDate || d >= e.startDate) && (!e.endDate || d <= e.endDate);
+  const dayOk = (d, wd) => inRange(d) && (!e.days.length || e.days.includes(wd));
+  if (allDay) return dayOk(ymd, day) ? [{ from: 0, to: 1440, all: true }] : [];
+  const out = [];
+  if (f < t) { if (dayOk(ymd, day)) out.push({ from: f, to: t }); }
+  else { if (dayOk(ymd, day)) out.push({ from: f, to: 1440 }); const y = new Date(date.getTime() - 864e5); if (dayOk(dgYmd(y), y.getDay())) out.push({ from: 0, to: t, tail: true }); }
+  return out;
+}
+// Who wins at a minute of a date for the chosen screen: Play now first, then the highest priority, then the newest.
+function dgWinner(list, date, min) {
+  return list.filter(x => x.e.on && x.p.some(p => min >= p.from && min < p.to))
+    .sort((a, b) => (b.e.until ? 1 : 0) - (a.e.until ? 1 : 0) || b.e.priority - a.e.priority || String(b.e.created || '').localeCompare(String(a.e.created || '')))[0];
+}
+function dgCalColor(e) { const pal = ['#3b6fd8', '#2f9e6f', '#c9761a', '#8a4fc9', '#c0405a', '#2a8fb0', '#6b7a1a', '#b0447e']; if (e.until) return '#d03a2f'; let h = 0; for (const c of e.id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return pal[h % pal.length]; }
 function dgSchedule() {
-  const week = DG.events.length ? dgWeek() : '';
-  return `${week}${DG.events.length ? `<div class="panel card"><table class="stack"><thead><tr><th>Plays</th><th>When</th><th>Where</th><th>Priority</th><th></th></tr></thead><tbody>${DG.events.map(e => `<tr${e.on ? '' : ' class="muted"'}><td data-l="Plays"><b>${esc(e.name)}</b><div class="muted small">${esc(dgContent(e.content))}</div></td><td data-l="When">${e.until ? `<span class="pill warn">Play now</span> until ${esc(new Date(e.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}${new Date(e.until) < new Date() ? ' (ended)' : ''}` : esc(dgEvWhen(e))}</td><td data-l="Where">${esc(dgEvWhere(e))}</td><td data-l="Priority">${e.priority}${e.on ? '' : ' · off'}</td>
-      <td class="acts"><button class="btn sm" data-dg="prev" data-id="${esc(e.content)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editev" data-id="${esc(e.id)}">Edit</button><button class="btn sm dan" data-dg="delev" data-id="${esc(e.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>
-      <p class="muted small" style="margin:8px 0 0">When two entries overlap, the higher priority plays. Outside every entry, a screen plays its own default (Screens → Edit) or the default for all screens${DG.def ? ': ' + esc(dgContent(DG.def)) : ' (none set)'}.</p></div>`
-    : `<div class="panel card"><p style="margin:0">Nothing is scheduled. Without a schedule each screen plays its default. Schedule content to play on chosen days and hours, between dates, for example breakfast and lunch menus or a weekend offer. ${can(2) ? '<button class="btn pri sm" data-dg="newev">Schedule content</button>' : ''}</p></div>`}`;
+  if (!DGC.anchor) DGC.anchor = new Date();
+  const opts = [['', 'Every screen'], ...DG.groups.map(g => ['g:' + g, 'Group ' + g]), ...DG.players.map(p => ['p:' + p.id, p.name])];
+  if (!opts.some(o => o[0] === DGC.for)) DGC.for = '';
+  const P = dgCalTarget(), evs = DG.events.filter(e => dgHits(e, P));
+  const head = `<div class="panel card dgcalbar"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+      <button class="chip${DGC.view === 'week' ? ' on' : ''}" data-dgc="week">Week</button><button class="chip${DGC.view === 'month' ? ' on' : ''}" data-dgc="month">Month</button><button class="chip${DGC.view === 'list' ? ' on' : ''}" data-dgc="list">List</button>
+      ${DGC.view !== 'list' ? `<span class="sp1"></span><button class="btn sm" data-dgc="prev" aria-label="Earlier">‹</button><button class="btn sm" data-dgc="today">Today</button><button class="btn sm" data-dgc="next" aria-label="Later">›</button><b class="dgcalt">${esc(dgCalTitle())}</b>` : ''}</div>
+    <label class="row small" style="gap:6px;align-items:center">Show for <select data-dgcfor>${opts.map(o => `<option value="${esc(o[0])}"${o[0] === DGC.for ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label></div>`;
+  if (!DG.events.length && DGC.view === 'list') DGC.view = 'week';
+  const body = DGC.view === 'month' ? dgMonth(evs, P) : DGC.view === 'list' ? dgSchedList() : dgWeekCal(evs, P);
+  return head + body + dgConflicts(evs, P) + `<p class="muted small" style="margin:4px 2px">${can(2) ? 'Drag on an empty part of a day to schedule something there; drag an entry to move it, its bottom edge to change when it ends; click it to change the rest. Entries repeat, so moving one moves it on every day it repeats. ' : ''}When entries overlap, the higher priority plays (then the newest). Outside every entry a screen plays its own default or the default for all screens${DG.def ? ': ' + esc(dgContent(DG.def)) : ' (none set)'}.</p>`;
 }
-// A week at a glance for one screen or group: which entry plays at each hour.
-let dgWeekFor = '';
-function dgWeek() {
-  const opts = [...DG.players.map(p => ['p:' + p.id, p.name]), ...DG.groups.map(g => ['g:' + g, 'Group ' + g])];
-  if (!opts.length) return '';
-  if (!opts.some(o => o[0] === dgWeekFor)) dgWeekFor = opts[0][0];
-  const P = dgWeekFor.startsWith('p:') ? DG.players.find(p => p.id === dgWeekFor.slice(2)) : { id: '', groups: [dgWeekFor.slice(2)], default: '' };
-  const hits = e => (!e.players.length && !e.groups.length) || e.players.includes(P.id) || e.groups.some(g => P.groups.includes(g));
-  const evs = DG.events.filter(e => e.on && hits(e)).sort((a, b) => b.priority - a.priority);
-  const hm = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  const at = (day, min) => evs.find(e => { const f = hm(e.from), t = hm(e.to); const allDay = f == null || t == null || f === t;
-    const dayOk = !e.days.length || e.days.includes(day) || (!allDay && f > t && min < t && e.days.includes((day + 6) % 7));
-    return dayOk && (allDay || (f < t ? min >= f && min < t : min >= f || min < t)); });
-  const colors = {}; let ci = 0; const pal = ['#3b6fd8', '#2f9e6f', '#c9761a', '#8a4fc9', '#c0405a', '#2a8fb0'];
-  const col = e => e ? (colors[e.id] ||= pal[ci++ % pal.length]) : 'transparent';
-  const cells = DG_DAYS.map((d, day) => `<div class="dgwk-d"><span>${d}</span>${Array.from({ length: 24 }, (_, h) => { const e = at(day, h * 60 + 30); return `<i style="background:${col(e)}" title="${esc(d + ' ' + String(h).padStart(2, '0') + ':00 · ' + (e ? e.name : 'default'))}"></i>`; }).join('')}</div>`).join('');
-  return `<div class="panel card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">The week on <select data-dgweek>${opts.map(o => `<option value="${esc(o[0])}"${o[0] === dgWeekFor ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></h3>
-    <div class="row small" style="gap:10px;flex-wrap:wrap">${evs.filter(e => colors[e.id]).map(e => `<span><i class="dgkey" style="background:${colors[e.id]}"></i>${esc(e.name)}</span>`).join('')}<span><i class="dgkey" style="border:1px solid var(--line)"></i>Default</span></div></div>
-    <div class="dgwk"><div class="dgwk-h"><span></span>${Array.from({ length: 24 }, (_, h) => `<b>${h % 3 ? '' : String(h).padStart(2, '0')}</b>`).join('')}</div>${cells}</div></div>`;
+function dgCalTitle() {
+  const a = DGC.anchor;
+  if (DGC.view === 'month') return a.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  const s = dgWeekStart(a), e = new Date(s.getTime() + 6 * 864e5);
+  return `${s.toLocaleDateString([], { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`;
 }
-function dgEvEditor(e) {
-  e = e ? JSON.parse(JSON.stringify(e)) : { id: '', name: '', content: '', players: [], groups: [], days: [], from: '', to: '', startDate: '', endDate: '', priority: 1, on: true };
+// Weeks start on Monday.
+function dgWeekStart(d) { const s = new Date(d); s.setHours(0, 0, 0, 0); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); return s; }
+function dgWeekCal(evs, P) {
+  const s = dgWeekStart(DGC.anchor), days = Array.from({ length: 7 }, (_, i) => new Date(s.getTime() + i * 864e5 + 3600e3 * 12)).map(d => { d.setHours(0, 0, 0, 0); return d; });
+  const today = dgYmd(new Date()), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  const col = day => {
+    const list = evs.map(e => ({ e, p: dgPieces(e, day) })).filter(x => x.p.length);
+    const allDay = list.filter(x => x.p.some(p => p.all)), timed = list.filter(x => x.p.some(p => !p.all));
+    // Side by side when they overlap: each piece gets a lane.
+    const pcs = timed.flatMap(x => x.p.filter(p => !p.all).map(p => ({ x, p }))).sort((a, b) => a.p.from - b.p.from || b.p.to - a.p.to), lanes = [];
+    pcs.forEach(o => { let l = lanes.findIndex(end => end <= o.p.from); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = o.p.to; o.lane = l; });
+    pcs.forEach(o => { o.n = Math.max(1, ...pcs.filter(q => q.p.from < o.p.to && q.p.to > o.p.from).map(q => q.lane + 1)); });
+    const win = o => { if (!P) return true; const w = dgWinner(list, day, Math.max(o.p.from, Math.min(o.p.to - 1, Math.floor((o.p.from + o.p.to) / 2)))); return w && w.e.id === o.x.e.id; };
+    return { allDay, pcs, win, list };
+  };
+  const cols = days.map(col);
+  const hours = Array.from({ length: 24 }, (_, h) => `<div class="dgch"><span>${String(h).padStart(2, '0')}:00</span></div>`).join('');
+  return `<div class="panel card dgcal">
+    <div class="dgcgrid dgchead"><div></div>${days.map(d => `<div class="dgcdh${dgYmd(d) === today ? ' today' : ''}"><b>${DG_DAYS[d.getDay()]}</b> ${d.getDate()}</div>`).join('')}</div>
+    <div class="dgcgrid dgcall"><div class="muted small">All day</div>${cols.map((c, i) => `<div class="dgcad">${c.allDay.map(x => `<button type="button" class="dgcev all${x.e.on ? '' : ' off'}${P && dgWinner(c.list, days[i], 720)?.e.id !== x.e.id ? ' under' : ''}" style="--c:${dgCalColor(x.e)}" data-ev="${esc(x.e.id)}" title="${esc(x.e.name + ' · all day · priority ' + x.e.priority)}">${esc(x.e.name)}</button>`).join('')}</div>`).join('')}</div>
+    <div class="dgcscroll" id="dgCalScroll"><div class="dgcgrid dgcbody"><div class="dgchours">${hours}</div>
+      ${cols.map((c, i) => `<div class="dgcday${dgYmd(days[i]) === today ? ' today' : ''}" data-date="${dgYmd(days[i])}" data-wd="${days[i].getDay()}">
+        ${dgYmd(days[i]) === today ? `<div class="dgcnow" style="top:${nowMin / 14.4}%"></div>` : ''}
+        ${c.pcs.map(o => { const e = o.x.e, short = o.p.to - o.p.from < 50;
+          return `<div class="dgcev${e.on ? '' : ' off'}${c.win(o) ? '' : ' under'}${o.p.now ? ' now' : ''}${short ? ' short' : ''}" style="--c:${dgCalColor(e)};top:${o.p.from / 14.4}%;height:${(o.p.to - o.p.from) / 14.4}%;left:calc(${o.lane / o.n * 100}% + 2px);width:calc(${100 / o.n}% - 4px)" data-ev="${esc(e.id)}" data-from="${o.p.from}" data-to="${o.p.to}"${o.p.tail ? ' data-tail="1"' : ''}
+            title="${esc(`${e.name} · ${e.until ? 'Play now' : dgFmtHm(o.p.from) + '–' + dgFmtHm(o.p.to % 1440)} · priority ${e.priority}${e.on ? '' : ' · off'}${c.win(o) ? '' : ' · hidden here by a higher priority'}`)}">
+            <b>${esc(e.name)}</b>${short ? '' : `<span>${e.until ? 'Play now' : dgFmtHm(o.p.from) + '–' + dgFmtHm(o.p.to % 1440)}</span><span class="muted">${esc(dgContent(e.content))}</span>`}${can(2) && !e.until && !o.p.tail ? '<i class="dgcrs"></i>' : ''}</div>`; }).join('')}</div>`).join('')}</div></div></div>`;
+}
+function dgMonth(evs, P) {
+  const a = DGC.anchor, first = new Date(a.getFullYear(), a.getMonth(), 1), start = dgWeekStart(first), today = dgYmd(new Date());
+  const cells = Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
+  return `<div class="panel card"><div class="dgmon">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dgmh">${d}</div>`).join('')}
+    ${cells.map(d => { const list = evs.map(e => ({ e, p: dgPieces(e, d).filter(p => !p.tail) })).filter(x => x.p.length).sort((x, y) => x.p[0].from - y.p[0].from);
+      return `<div class="dgmd${d.getMonth() !== a.getMonth() ? ' out' : ''}${dgYmd(d) === today ? ' today' : ''}" data-day="${dgYmd(d)}"><span class="dgmn">${d.getDate()}</span>
+        ${list.slice(0, 4).map(x => `<button type="button" class="dgmev${x.e.on ? '' : ' off'}" style="--c:${dgCalColor(x.e)}" data-ev="${esc(x.e.id)}" title="${esc(x.e.name)}">${x.p[0].all ? '' : `<b>${dgFmtHm(x.p[0].from)}</b> `}${esc(x.e.name)}</button>`).join('')}${list.length > 4 ? `<span class="muted small">+${list.length - 4} more</span>` : ''}</div>`; }).join('')}</div></div>`;
+}
+// Entries of the same priority overlapping on the same screen: say which one plays.
+function dgConflicts(evs, P) {
+  const on = evs.filter(e => e.on && !e.until), out = [];
+  for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) {
+    const a = on[i], b = on[j]; if (a.priority !== b.priority) continue;
+    const share = (!a.players.length && !a.groups.length) || (!b.players.length && !b.groups.length) || a.players.some(x => b.players.includes(x)) || a.groups.some(x => b.groups.includes(x))
+      || DG.players.some(p => dgHits(a, p) && dgHits(b, p)); if (!share) continue;
+    const s = dgWeekStart(new Date()); let hit = null;
+    for (let d = 0; d < 7 && !hit; d++) { const day = new Date(s.getTime() + d * 864e5); const pa = dgPieces(a, day), pb = dgPieces(b, day);
+      const o = pa.flatMap(x => pb.filter(y => x.from < y.to && y.from < x.to).map(y => [Math.max(x.from, y.from), Math.min(x.to, y.to)]))[0]; if (o) hit = [day, o]; }
+    if (hit) { const newer = String(a.created || '') > String(b.created || '') ? a : b; out.push(`<li><b>${esc(a.name)}</b> and <b>${esc(b.name)}</b> both have priority ${a.priority} on ${DG_DAYS[hit[0].getDay()]} ${dgFmtHm(hit[1][0])}–${dgFmtHm(hit[1][1] % 1440)}: <b>${esc(newer.name)}</b> plays (the newer one). Change a priority to decide.</li>`); }
+  }
+  return out.length ? `<div class="panel card dgconf"><b>⚠ Overlaps with the same priority</b><ul>${out.slice(0, 8).join('')}</ul></div>` : '';
+}
+function dgSchedList() {
+  return DG.events.length ? `<div class="panel card"><table class="stack"><thead><tr><th>Plays</th><th>When</th><th>Where</th><th>Priority</th><th></th></tr></thead><tbody>${DG.events.map(e => `<tr${e.on ? '' : ' class="muted"'}><td data-l="Plays"><b>${esc(e.name)}</b><div class="muted small">${esc(dgContent(e.content))}</div></td>
+      <td data-l="When">${esc(dgWhen(e))}</td><td data-l="Where">${e.players.length || e.groups.length ? esc([...e.groups.map(g => 'Group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'}</td><td data-l="Priority">${e.until ? 'Play now' : e.priority}</td>
+      <td class="acts"><button class="btn sm" data-dg="prev" data-id="${esc(e.content)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editev" data-id="${esc(e.id)}">Edit</button><button class="btn sm dan" data-dg="delev" data-id="${esc(e.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+}
+function dgWhen(e) {
+  if (e.until) return 'Play now, until ' + fmtTime(e.until);
+  const days = !e.days.length || e.days.length === 7 ? 'Every day' : e.days.length === 5 && [1, 2, 3, 4, 5].every(d => e.days.includes(d)) ? 'Weekdays' : e.days.length === 2 && e.days.includes(0) && e.days.includes(6) ? 'Weekends' : e.days.map(d => DG_DAYS[d]).join(' ');
+  return `${days}, ${e.from && e.to && e.from !== e.to ? e.from + '–' + e.to : 'all day'}${e.startDate || e.endDate ? `, ${e.startDate || '…'} to ${e.endDate || '…'}` : ''}`;
+}
+function dgCalWire(b) {
+  const sc = $('#dgCalScroll', b); if (sc && !sc.dataset.wired) { sc.dataset.wired = 1; sc.scrollTop = DGC.scroll ?? sc.scrollHeight * 7 / 24; sc.onscroll = () => DGC.scroll = sc.scrollTop; }
+  $$('[data-dgc]', b).forEach(x => x.onclick = () => { const a = x.dataset.dgc, d = DGC.anchor;
+    if (['week', 'month', 'list'].includes(a)) DGC.view = a;
+    else if (a === 'today') DGC.anchor = new Date();
+    else { const k = a === 'next' ? 1 : -1; DGC.anchor = DGC.view === 'month' ? new Date(d.getFullYear(), d.getMonth() + k, 1) : new Date(d.getTime() + k * 7 * 864e5); }
+    dgDraw(); });
+  const fs = $('[data-dgcfor]', b); if (fs) fs.onchange = () => { DGC.for = fs.value; dgDraw(); };
+  $$('.dgmd', b).forEach(c => c.onclick = e => { if (e.target.closest('[data-ev]')) return; DGC.anchor = new Date(c.dataset.day + 'T12:00'); DGC.view = 'week'; dgDraw(); });
+  $$('[data-ev]', b).forEach(x => { if (!x.classList.contains('dgcev') || x.classList.contains('all')) x.onclick = () => { const e = DG.events.find(y => y.id === x.dataset.ev); if (e && can(2)) dgEvEditor(e); }; });
+  if (!can(2)) return;
+  const snap = m => Math.round(m / 15) * 15;
+  $$('.dgcday', b).forEach(col => col.onpointerdown = ev => {
+    if (ev.button !== 0) return; const r = col.getBoundingClientRect(), minAt = y => Math.max(0, Math.min(1440, (y - r.top) / r.height * 1440));
+    const box = ev.target.closest('.dgcev'), resize = ev.target.classList.contains('dgcrs');
+    const e = box && DG.events.find(y => y.id === box.dataset.ev);
+    if (box && (!e || e.until || box.dataset.tail)) return box && e && (box.onclick = () => dgEvEditor(e));
+    ev.preventDefault(); col.setPointerCapture(ev.pointerId); DGC.drag = true;
+    const y0 = ev.clientY, x0 = ev.clientX, m0 = snap(minAt(ev.clientY)); let moved = false, ghost = null, target = col;
+    const cols = $$('.dgcday', b);
+    col.onpointermove = m => { if (!moved && Math.abs(m.clientY - y0) + Math.abs(m.clientX - x0) < 4) return; moved = true;
+      if (!box) { const a = Math.min(m0, snap(minAt(m.clientY))), z = Math.max(m0 + 15, snap(minAt(m.clientY)));
+        if (!ghost) { ghost = document.createElement('div'); ghost.className = 'dgcghost'; col.appendChild(ghost); }
+        Object.assign(ghost.style, { top: a / 14.4 + '%', height: (Math.max(15, z - a)) / 14.4 + '%' }); ghost.textContent = dgFmtHm(a) + '–' + dgFmtHm(z % 1440); ghost.dataset.a = a; ghost.dataset.z = z; return; }
+      const f = +box.dataset.from, t = +box.dataset.to, d = snap((m.clientY - y0) / r.height * 1440);
+      if (resize) { const nt = Math.max(f + 15, Math.min(1440, t + d)); box.style.height = (nt - f) / 14.4 + '%'; box.dataset.nf = f; box.dataset.nt = nt; }
+      else { const len = t - f, nf = Math.max(0, Math.min(1440 - len, f + d)); box.style.top = nf / 14.4 + '%'; box.dataset.nf = nf; box.dataset.nt = nf + len;
+        target = cols.find(c => { const q = c.getBoundingClientRect(); return m.clientX >= q.left && m.clientX < q.right; }) || col;
+        box.style.transform = `translateX(${target.getBoundingClientRect().left - r.left}px)`; }
+      box.classList.add('dragging'); const lab = box.querySelector('span'); if (lab) lab.textContent = dgFmtHm(+box.dataset.nf) + '–' + dgFmtHm(+box.dataset.nt % 1440); };
+    col.onpointerup = async m => { col.onpointermove = col.onpointerup = null; DGC.drag = false;
+      if (!box) { if (!moved) return; const a = +ghost.dataset.a, z = +ghost.dataset.z; ghost.remove();
+        const t = dgCalTarget(); return dgEvEditor(null, { days: [+col.dataset.wd], from: dgFmtHm(a), to: dgFmtHm(z % 1440), players: t && t.id ? [t.id] : [], groups: t && !t.id ? t.groups : [] }); }
+      if (!moved) return dgEvEditor(e);
+      const nf = +box.dataset.nf, nt = +box.dataset.nt, wd0 = +col.dataset.wd, wd1 = +target.dataset.wd, n = JSON.parse(JSON.stringify(e));
+      if (dgHm(e.from) == null) { dgDraw(); return toast('All-day entries are changed with Edit', 'err'); }
+      n.from = dgFmtHm(nf); n.to = dgFmtHm(nt % 1440);
+      if (wd1 !== wd0 && n.days.length) n.days = [...new Set(n.days.map(d => d === wd0 ? wd1 : d))].sort();
+      try { await api('PUT', '/api/ds/schedule', n); toast(`${e.name}: ${n.from}–${n.to}${wd1 !== wd0 && e.days.length ? ', ' + DG_DAYS[wd1] : ''}`); } catch (er) { fail(er); } dgLoad(); };
+  });
+}
+function dgEvEditor(e, pre) {
+  e = e ? JSON.parse(JSON.stringify(e)) : Object.assign({ id: '', name: '', content: '', players: [], groups: [], days: [], from: '', to: '', startDate: '', endDate: '', priority: 1, on: true }, pre || {});
   modal(e.id ? 'Edit schedule entry' : 'Schedule content', `<label class="f"><span>Play</span><select id="evC">${dgContentOpts(e.content, 'Choose a layout or playlist')}</select></label>
     <label class="f"><span>Name (optional)</span><input type="text" id="evN" maxlength="80" value="${esc(e.name)}" placeholder="Lunch menu"></label>
     <div class="f"><span>On</span><div class="row" style="flex-wrap:wrap;gap:6px"><label class="ck"><input type="radio" name="evW" value="all"${!e.players.length && !e.groups.length ? ' checked' : ''}> Every screen</label><label class="ck"><input type="radio" name="evW" value="some"${e.players.length || e.groups.length ? ' checked' : ''}> Chosen screens and groups</label></div>
       <div id="evSome" class="dgpicklist">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="evG" value="${esc(g)}"${e.groups.includes(g) ? ' checked' : ''}> Group ${esc(g)}</label>`).join('')}${DG.players.map(p => `<label class="ck small"><input type="checkbox" class="evP" value="${esc(p.id)}"${e.players.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
     <div class="f"><span>Days (none ticked = every day)</span><div class="row" style="gap:4px;flex-wrap:wrap">${DG_DAYS.map((d, i) => `<label class="ck small"><input type="checkbox" class="evD" value="${i}"${e.days.includes(i) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
+    <div class="row small" style="gap:4px;flex-wrap:wrap;align-items:center"><span class="muted">Quick:</span>${DG_PARTS.map(([n, f, t]) => `<button type="button" class="chip" data-part="${f}|${t}">${n}${f ? ` ${f}–${t}` : ''}</button>`).join('')}<button type="button" class="chip" data-wdays="1,2,3,4,5">Weekdays</button><button type="button" class="chip" data-wdays="0,6">Weekend</button><button type="button" class="chip" data-wdays="">Every day</button></div>
     <div class="g2"><label class="f"><span>From (empty = all day)</span><input type="time" id="evF" value="${esc(e.from)}"></label><label class="f"><span>To</span><input type="time" id="evT" value="${esc(e.to)}"></label>
       <label class="f"><span>First day (optional)</span><input type="date" id="evS" value="${esc(e.startDate)}"></label><label class="f"><span>Last day (optional)</span><input type="date" id="evE" value="${esc(e.endDate)}"></label>
       <label class="f"><span>Priority (higher wins)</span><select id="evPr">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option${e.priority === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="ck" style="align-self:end"><input type="checkbox" id="evOn"${e.on ? ' checked' : ''}> On</label></div>`,
@@ -4540,6 +4668,8 @@ function dgEvEditor(e) {
     }, 'Save');
   const tog = () => $('#evSome').style.display = $$('[name=evW]').find(r => r.checked).value === 'some' ? '' : 'none';
   $$('[name=evW]').forEach(r => r.onchange = tog); tog();
+  $$('[data-part]').forEach(b => b.onclick = () => { const [f, t] = b.dataset.part.split('|'); $('#evF').value = f; $('#evT').value = t; if (!$('#evN').value && f) $('#evN').placeholder = b.textContent.split(' ')[0]; });
+  $$('[data-wdays]').forEach(b => b.onclick = () => { const ds = b.dataset.wdays ? b.dataset.wdays.split(',').map(Number) : []; $$('.evD').forEach(c => c.checked = ds.includes(+c.value)); });
 }
 
 // Reports
@@ -4676,7 +4806,6 @@ async function dgClick(ev) {
 document.addEventListener('change', async ev => {
   const t = ev.target;
   if (t.matches('[data-dgdef]')) { try { await api('PUT', '/api/ds/default', { content: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
-  if (t.matches('[data-dgweek]')) { dgWeekFor = t.value; dgDraw(); }
   if (t.matches('[data-dgpdef]')) { try { await api('PUT', '/api/ds/players/' + t.dataset.dgpdef, { default: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
   if (t.matches('[data-dglive]')) { dgLive = t.checked; dgLiveTick(); }
 });
