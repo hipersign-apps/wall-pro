@@ -10,7 +10,8 @@ class Box(BaseHTTPRequestHandler):
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
         sys_, user = b['messages'][0]['content'], b['messages'][1]['content']
-        if 'proofread' in sys_:
+        if isinstance(user, list): ans = '2'   # a camera picture: how many people look (audience counter)
+        elif 'proofread' in sys_:
             w = 'Biriyani' if 'Biriyani' in user else user.split('\n')[0][3:].split(' ')[0]
             ans = json.dumps({'issues': [{'text': w, 'fix': 'Biryani' if w == 'Biriyani' else w + 'X', 'why': 'spelling'}, {'text': 'not on the slide', 'fix': 'x', 'why': ''}]}, ensure_ascii=False)
         elif 'Translate' in sys_:
@@ -82,5 +83,19 @@ r('PUT', '/api/ds/default', {'content': 'playlist:' + pl['id']})
 s, bd = r('GET', '/signage/api/bundle?k=' + K); its = bd['playlists'][pl['id']]['items']
 ok(its[1]['when'] == {'kind': 'temp', 'is': '', 'op': 'above', 'value': 30, 'name': '', 'from': '', 'to': '', 'days': []}, 'the screen gets the rules', its[1].get('when'))
 s, f = r('GET', '/signage/api/facts?k=' + K); ok(s == 200 and f.get('weather') is None and f.get('audience') is None, 'facts for the screen: nothing known yet', f)
+# Part 4, the audience counter (here the AI box counts; with the AI pack, the face detector on the controller).
+import base64
+jpg = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff\xe0' + b'\x00' * 400 + b'\xff\xd9').decode()
+pid = pp['id']
+s, x = r('POST', '/signage/api/look?k=' + K, {'img': jpg, 'items': its[0]['id']}); ok(s == 409 and x['stop'], 'counting is off for the screen: it is told to stop', x)
+s, x = r('PUT', '/api/ds/players/' + pid, {'audience': True}); s, bd = r('GET', '/signage/api/bundle?k=' + K); ok(bd['screen']['audience'], 'switched on: the screen is told to count', bd['screen'])
+s, x = r('POST', '/signage/api/look?k=' + K, {'img': jpg, 'items': its[0]['id'] + ',' + its[5]['id']}); ok(s == 200 and x['n'] == 2 and x['by'] == 'vision', 'a camera picture: 2 people looking', x)
+s, x = r('POST', '/signage/api/look?k=' + K, {'img': jpg, 'items': its[0]['id']}); ok(s == 200 and x['n'] == 2, 'the vision AI is asked at most every 10 s; the last number stands', x)
+s, x = r('POST', '/signage/api/look?k=' + K, {'img': 'data:image/jpeg;base64,AAAA'}); ok(s == 400, 'not a picture: refused', x)
+s, f = r('GET', '/signage/api/facts?k=' + K); ok(f.get('audience') == 2, 'the screen\'s facts: 2 watching (for audience rules)', f)
+s, v = r('GET', '/api/ds'); pv = [p for p in v['players'] if p['id'] == pid][0]; ok(pv['audience'] and pv['watching'] == 2, 'the console sees 2 watching', {k: pv.get(k) for k in ('audience', 'watching')})
+s, rp = r('GET', '/api/ds/reports'); au = rp['audience']; ai = {x['item']: x for x in au['items']}
+ok(au['views'] == 2 and ai[its[0]['id']]['views'] == 2 and ai[its[5]['id']]['views'] == 2 and ai[its[0]['id']]['peak'] == 2, 'views per item in the report', au)
+s, rp = r('GET', '/api/ds/reports?player=nobody'); ok(rp['audience']['views'] == 0, 'other screens: no views', rp['audience'])
 s, x = r('POST', '/api/ds/ai/translate', {'lang': 'fr', 'texts': ['Menu']}); ok(s == 400, 'a language not offered is refused')
 print('FAILED' if fails else 'ALL PASSED', fails); srv.shutdown(); raise SystemExit(1 if fails else 0)

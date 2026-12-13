@@ -294,6 +294,39 @@ function screenTick() {
   if (ra && hm === ra && Date.now() - t0 > 10 * 60000) { plog('Daily restart'); restartPlayer(); }
 }
 function restartPlayer() { LS.set('plays', JSON.stringify(plays)); if (BR && BR.restart) try { BR.restart(); return; } catch (e) { } location.reload(); }
+// 13 Dec 2026 (Sign Pro AI, audience counter): with "Count people watching" on, a small picture from the camera at
+// the screen goes to the controller every 3 s with what is showing; it counts the faces and drops the picture.
+// The Android app takes the picture itself (BR.cameraJpeg); a browser player uses the camera through the browser.
+let camOn = false, camVideo = null, camStream = null, camT = null, camBusy = false;
+async function audienceTick() {
+  const want = !!(B && B.screen && B.screen.audience) && !PREVIEW && !!KEY && !asleep;
+  if (!want) { if (camOn) camStop(); return; }
+  if (!camOn) { if (!(await camStart())) return; }
+  if (camBusy) return; camBusy = true;
+  try {
+    let img = '';
+    if (BR && BR.cameraJpeg) img = BR.cameraJpeg() || '';
+    else if (camVideo && camVideo.videoWidth) { const c = document.createElement('canvas'), k = 320 / camVideo.videoWidth; c.width = 320; c.height = Math.round(camVideo.videoHeight * k); c.getContext('2d').drawImage(camVideo, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .75); }
+    if (!img) return;
+    const r = await fetch('/signage/api/look?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img, items: Object.values(showingItems).join(',') }), cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { FACTS = Object.assign({}, FACTS || {}, { audience: j.n }); factsAt = Date.now(); }
+    else if (j.stop) { plog('Audience counter: ' + (j.error || 'stopped')); camStop(); B.screen.audience = false; }
+  } catch (e) { } finally { camBusy = false; }
+}
+async function camStart() {
+  try {
+    if (BR && BR.cameraStart) { const ok = BR.cameraStart(); if (!ok) { plog('Audience counter: no camera on this box'); B.screen.audience = false; return false; } camOn = true; plog('Audience counter: camera on'); return true; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { plog('Audience counter: this browser cannot use a camera here (it needs the Hipersign player app, or https)'); B.screen.audience = false; return false; }
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    camVideo = document.createElement('video'); camVideo.muted = true; camVideo.playsInline = true; camVideo.srcObject = camStream; await camVideo.play(); camOn = true; plog('Audience counter: camera on'); return true;
+  } catch (e) { plog('Audience counter: camera not available (' + e.message + ')'); B.screen.audience = false; return false; }
+}
+function camStop() {
+  camOn = false; try { if (BR && BR.cameraStop) BR.cameraStop(); } catch (e) { }
+  if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; camVideo = null; plog('Audience counter: camera off');
+}
+setInterval(audienceTick, 3000);
 function applyVolume() { const v = B && B.screen ? B.screen.volume : 80; if (BR && BR.setVolume) try { BR.setVolume(v); } catch (e) { } document.querySelectorAll('video').forEach(x => { if (!x.muted) x.volume = Math.max(0, Math.min(1, v / 100)); }); }
 async function devInfo() {
   if (BR && BR.info) try { return JSON.parse(BR.info()); } catch (e) { }
@@ -389,7 +422,7 @@ function playlistZone(el, z, content) {
     }));
     endRec();
     rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
-    showing[z.id] = rec.name; showingIds[z.id] = z.playlist + ':' + (it.id || '');
+    showing[z.id] = rec.name; showingIds[z.id] = z.playlist + ':' + (it.id || ''); showingItems[z.id] = rec.item;
     // 13 Dec 2026: an advertiser's item keeps a photo of the screen as proof, once an hour per item.
     if (it.proof && !PREVIEW) { const pk = it.id + '|' + z.id; if (Date.now() - (popAt[pk] || 0) > 3600e3) setTimeout(() => { if (cur !== layer || stopped) return; popAt[pk] = Date.now(); const img = screenshot(); if (img) { pops.push({ t: serverNow().toISOString(), item: it.id, name: rec ? rec.name : '', img }); if (pops.length > 6) pops.shift(); } }, 2500); }
     if (pdfShow) {
@@ -417,7 +450,7 @@ function playlistZone(el, z, content) {
   }
   next();
   return {
-    stop() { stopped = true; clearTimeout(timer); endRec(); if (cur && cur._stop) cur._stop(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; delete showingIds[z.id]; },
+    stop() { stopped = true; clearTimeout(timer); endRec(); if (cur && cur._stop) cur._stop(); el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); delete showing[z.id]; delete showingIds[z.id]; delete showingItems[z.id]; },
     draw(g, r) {
       const m = cur && cur.querySelector('img,video,canvas'); const t = cur && cur.querySelector('.slide-text');
       if (m) { try { g.drawImage(m, r.x, r.y, r.w, r.h); } catch (e) { } }
@@ -426,7 +459,7 @@ function playlistZone(el, z, content) {
     }
   };
 }
-const showing = {}, showingIds = {};
+const showing = {}, showingIds = {}, showingItems = {};
 
 // ---------- alerts, licence mark, identify ----------
 function alertsNow() {

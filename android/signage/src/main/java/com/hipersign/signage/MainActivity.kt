@@ -5,6 +5,15 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.media.ImageReader
+import android.os.HandlerThread
 import android.media.AudioManager
 import android.os.StatFs
 import android.os.SystemClock
@@ -110,6 +119,60 @@ class MainActivity : Activity() {
         kiosk()
     }
 
+    private val cam by lazy { Cam() }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) cam.start()
+    }
+
+    /** The camera for the audience counter: a USB (external) camera first, then the front one; 640×480 JPEG kept in
+     *  memory only (the latest picture), refreshed about once a second. */
+    inner class Cam {
+        private var dev: CameraDevice? = null; private var session: CameraCaptureSession? = null; private var reader: ImageReader? = null
+        private var thread: HandlerThread? = null; @Volatile private var last: ByteArray? = null; @Volatile private var opening = false
+        fun start(): Boolean {
+            if (dev != null || opening) return true
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { main.post { requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 7) }; return true }
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val ids = try { cm.cameraIdList.toList() } catch (_: Exception) { emptyList() }
+            if (ids.isEmpty()) return false
+            val facing = { id: String -> try { cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) } catch (_: Exception) { null } }
+            val id = ids.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_EXTERNAL } ?: ids.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_FRONT } ?: ids.first()
+            val t = HandlerThread("cam").also { it.start() }; thread = t; val h = Handler(t.looper)
+            val r = ImageReader.newInstance(640, 480, ImageFormat.JPEG, 2); reader = r
+            r.setOnImageAvailableListener({ ir -> try { ir.acquireLatestImage()?.use { img -> val b = img.planes[0].buffer; last = ByteArray(b.remaining()).also { b.get(it) } } } catch (_: Exception) { } }, h)
+            opening = true
+            try {
+                @SuppressLint("MissingPermission")
+                cm.openCamera(id, object : CameraDevice.StateCallback() {
+                    override fun onOpened(d: CameraDevice) {
+                        dev = d; opening = false
+                        @Suppress("DEPRECATION")
+                        d.createCaptureSession(listOf(r.surface), object : CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(s: CameraCaptureSession) {
+                                session = s
+                                val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(r.surface); set(CaptureRequest.JPEG_QUALITY, 75.toByte()) }.build()
+                                // A picture a second is plenty for counting people (the page sends one every 3 s).
+                                val again = object : Runnable { override fun run() { try { s.capture(req, null, h); h.postDelayed(this, 1000) } catch (_: Exception) { } } }
+                                h.post(again)
+                            }
+                            override fun onConfigureFailed(s: CameraCaptureSession) { stop() }
+                        }, h)
+                    }
+                    override fun onDisconnected(d: CameraDevice) { stop() }
+                    override fun onError(d: CameraDevice, error: Int) { stop() }
+                }, h)
+            } catch (_: Exception) { opening = false; stop(); return false }
+            return true
+        }
+        fun jpeg(): String { val b = last ?: return ""; return "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP) }
+        fun stop() {
+            opening = false
+            try { session?.close() } catch (_: Exception) { }; try { dev?.close() } catch (_: Exception) { }; try { reader?.close() } catch (_: Exception) { }
+            session = null; dev = null; reader = null; last = null; thread?.quitSafely(); thread = null
+        }
+    }
+
     private fun normal(a: String): String = (if (a.startsWith("http")) a else "http://$a").trimEnd('/')
     private fun playerUrl(): String {
         val p = URLEncoder.encode("Hipersign player (Android, ${Build.MANUFACTURER} ${Build.MODEL})", "UTF-8")
@@ -207,6 +270,12 @@ class MainActivity : Activity() {
             }.start()
         }
         @JavascriptInterface fun paired(key: String) { prefs.edit().putString("key", key).apply() }
+        // 13 Dec 2026, Sign Pro audience counter: a small picture from the camera at the screen (a USB camera, or the
+        // display's own), taken by the app because the page cannot use a camera over http. The page sends it to the
+        // controller, which counts the faces and keeps no picture.
+        @JavascriptInterface fun cameraStart(): Boolean = cam.start()
+        @JavascriptInterface fun cameraJpeg(): String = cam.jpeg()
+        @JavascriptInterface fun cameraStop() { cam.stop() }
     }
 }
 

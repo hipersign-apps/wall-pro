@@ -442,7 +442,7 @@ public class Ai : BackgroundService
         else { int port; lock (_lock) { if (!_vision.Ready) throw new InvalidOperationException("The vision model is not ready."); port = _vision.Port; } url = $"http://127.0.0.1:{port}"; key = _apiKey; }
         using var req = new HttpRequestMessage(HttpMethod.Post, url + "/v1/chat/completions")
         {
-            Content = JsonContent.Create(new
+            Content = new StringContent(JsonSerializer.Serialize(new
             {
                 messages = new object[]
                 {
@@ -450,7 +450,7 @@ public class Ai : BackgroundService
                     new { role = "user", content = new object[] { new { type = "image_url", image_url = new { url = $"data:{mime};base64," + Convert.ToBase64String(jpeg) } }, new { type = "text", text = question } } },
                 },
                 max_tokens = maxTokens, temperature = 0.1,
-            })
+            }), Encoding.UTF8, "application/json")   // with its length, not chunked (as Write)
         };
         if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var r = await Local.SendAsync(req, ct);

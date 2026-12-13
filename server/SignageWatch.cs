@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace WallPro;
 
@@ -13,7 +14,8 @@ public class SignageWatch : BackgroundService
 {
     readonly Store _store; readonly DigitalSignage _ds; readonly Alerts _alerts; readonly ILogger<SignageWatch> _log;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
-    public SignageWatch(Store store, DigitalSignage ds, Alerts alerts, ILogger<SignageWatch> log) { _store = store; _ds = ds; _alerts = alerts; _log = log; }
+    readonly SignageAudience _aud;
+    public SignageWatch(Store store, DigitalSignage ds, Alerts alerts, SignageAudience aud, ILogger<SignageWatch> log) { _store = store; _ds = ds; _alerts = alerts; _aud = aud; _log = log; }
     class St { public bool Off; public DateTime OffSince; public DateTime LowAt; public DateTime HotAt; }
     readonly ConcurrentDictionary<string, St> _st = new();
     /// <summary>The last messages, newest first (for the console).</summary>
@@ -45,9 +47,12 @@ public class SignageWatch : BackgroundService
         });
     }
 
+    DateTime _cleaned = DateTime.MinValue;
     async Task Check()
     {
         await WeeklyReport();
+        // Once a day: proof of play, audience and proof photos past their keeping time.
+        if (DateTime.UtcNow - _cleaned > TimeSpan.FromDays(1)) { _cleaned = DateTime.UtcNow; try { _ds.Clean(); } catch { } }
         var n = _store.Settings.DsNotify; if (!n.On) return;
         var now = DateTime.UtcNow; var local = DateTime.Now;
         foreach (var p in _store.DsPlayers.ToList())
@@ -92,8 +97,11 @@ public class SignageWatch : BackgroundService
         var rep = JsonSerializer.SerializeToNode(_ds.PlayReport(from, to, only, m.Q, m.Tag), Json.Opts)!;
         var items = rep["items"]!.AsArray(); var players = rep["players"]!.AsArray(); var cells = rep["cells"]!.AsArray();
         string Nm(string id) => _store.DsPlayers.FirstOrDefault(p => p.Id == id)?.Name ?? id;
-        var csv = new StringBuilder("Content,Kind,Plays,Seconds on screen\r\n");
-        foreach (var i in items) csv.Append($"\"{((string?)i!["name"] ?? "").Replace("\"", "\"\"")}\",{i["kind"]},{i["plays"]},{i["secs"]}\r\n");
+        // 13 Dec 2026: the audience counter's views and seconds looked per item (0 where screens do not count viewers).
+        var au = JsonSerializer.SerializeToNode(_aud.Report(from, to, only), Json.Opts)!;
+        var auItems = (au["items"] as JsonArray ?? new()).ToDictionary(x => (string)x!["item"]!, x => x!);
+        var csv = new StringBuilder("Content,Kind,Plays,Seconds on screen,Views,Seconds looked\r\n");
+        foreach (var i in items) { var a = auItems.GetValueOrDefault((string)i!["item"]!); csv.Append($"\"{((string?)i!["name"] ?? "").Replace("\"", "\"\"")}\",{i["kind"]},{i["plays"]},{i["secs"]},{a?["views"] ?? 0},{a?["lookSecs"] ?? 0}\r\n"); }
         csv.Append("\r\nContent,Screen,Plays,Seconds on screen\r\n");
         var names = items.ToDictionary(i => (string)i!["item"]!, i => (string?)i!["name"] ?? "");
         foreach (var c in cells) csv.Append($"\"{names.GetValueOrDefault((string)c!["item"]!, "").Replace("\"", "\"\"")}\",\"{Nm((string)c["player"]!)}\",{c["plays"]},{c["secs"]}\r\n");
@@ -103,6 +111,7 @@ public class SignageWatch : BackgroundService
         var body = new StringBuilder();
         body.AppendLine($"Proof of play, {from:d MMM} to {to:d MMM yyyy}{(m.Tag.Length > 0 ? ", campaign " + m.Tag : m.Q.Length > 0 ? ", content \"" + m.Q + "\"" : "")}{(m.Groups.Count > 0 ? ", screens in " + string.Join(", ", m.Groups) : "")}.");
         body.AppendLine(); body.AppendLine($"{total} plays, {secs / 3600.0:0.0} hours on screen, on {players.Count(p => (int)p!["plays"]! > 0)} screens.");
+        if ((int?)au["views"] is > 0) body.AppendLine($"{au["views"]} people looked at the screens ({(double)au["lookSecs"]! / 60:0} minutes in all).");
         body.AppendLine(); foreach (var i in items.Take(15)) body.AppendLine($"  {i!["name"]}: {i["plays"]} plays, {(long)i["secs"]! / 60} min");
         body.AppendLine(); body.AppendLine("The attached CSV has every item, every screen and how long each screen was online.");
         return await _alerts.Mail(m.To.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries), $"Proof of play {from:d MMM}–{to:d MMM yyyy}", body.ToString(),

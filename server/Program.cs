@@ -92,6 +92,7 @@ builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sig
 builder.Services.AddSingleton<SignageFeeds>();
 builder.Services.AddSingleton<SignageRights>();
 builder.Services.AddSingleton<SignageAi>();
+builder.Services.AddSingleton<SignageAudience>();
 builder.Services.AddSingleton<SignageWatch>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageWatch>());
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
@@ -2761,6 +2762,21 @@ app.MapPut("/api/ds/place", (HttpContext c, JsonObject b) =>
     store.Log(a, "Signage", "Screens are in " + (store.Settings.DsPlace.Name.Length > 0 ? store.Settings.DsPlace.Name : "(no place)") + " for weather rules");
     return Results.Ok(new { place = store.Settings.DsPlace });
 });
+// 13 Dec 2026, Sign Pro 2d part 4: a camera picture from a screen with the audience counter on. The faces are counted
+// and the picture is dropped; the screen learns the number (for its rules).
+app.MapPost("/signage/api/look", async (HttpContext c, JsonObject b) =>
+{
+    var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    var aud = app.Services.GetRequiredService<SignageAudience>();
+    if (aud.Blocked(p) is string bl) return Results.Json(new { error = bl, stop = true }, statusCode: 409);
+    var img = (string?)b["img"] ?? ""; var comma = img.IndexOf(','); byte[] jpg;
+    try { jpg = Convert.FromBase64String(comma >= 0 ? img[(comma + 1)..] : img); } catch { return Bad("Not a picture."); }
+    if (jpg.Length < 100 || jpg.Length > 600_000) return Bad("Not a picture.");
+    var items = ((string?)b["items"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length is > 0 and <= 40);
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted); cts.CancelAfter(TimeSpan.FromSeconds(20));
+    var n = await aud.Look(p, jpg, items, cts.Token);
+    return Results.Ok(new { n, by = aud.Counter });
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1_000_000));
 app.MapGet("/signage/api/v", (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
@@ -2802,7 +2818,9 @@ app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) =>
         "for /f \"tokens=2,*\" %%a in ('reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe\" /ve 2^>nul ^| find \"REG_\"') do set \"EDGE=%%b\"",
         "if not defined EDGE set \"EDGE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\"",
         "if not exist \"%EDGE%\" ( echo Microsoft Edge was not found on this PC. Install it, then run this again. & pause & exit /b 1 )",
-        "set \"ARGS=--kiosk %URL% --edge-kiosk-type=fullscreen --no-first-run --kiosk-idle-timeout-minutes=0 --autoplay-policy=no-user-gesture-required --user-data-dir=\"%PROFILE%\"\"",
+        // 13 Dec 2026: the audience counter uses a USB camera from the page: allowed for this controller's address only
+        // (it is http on the local network), without a question on the screen.
+        $"set \"ARGS=--kiosk %URL% --edge-kiosk-type=fullscreen --no-first-run --kiosk-idle-timeout-minutes=0 --autoplay-policy=no-user-gesture-required --unsafely-treat-insecure-origin-as-secure={c.Request.Scheme}://{host} --use-fake-ui-for-media-stream --user-data-dir=\"%PROFILE%\"\"",
         "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup')+'\\Hipersign Sign Pro player.lnk'); $s.TargetPath=$env:EDGE; $s.Arguments=$env:ARGS; $s.Save()\"",
         "rem Keep the screen and the PC awake.",
         "powercfg /change monitor-timeout-ac 0 >nul 2>&1",
@@ -2859,7 +2877,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
+            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
@@ -2974,6 +2992,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["notes"] != null) p.Notes = Clean((string?)b["notes"], 300);
     if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
     if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
+    if (b["audience"] != null) { try { p.Audience = (bool?)b["audience"] ?? false; } catch { return Bad("Audience: on or off."); } }
     if (b["hours"] is JsonArray hs)
     {
         var list = new List<DsHours>();
@@ -3331,7 +3350,10 @@ app.MapGet("/api/ds/reports", (HttpContext c, string? from, string? to, string? 
     if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));
     var t = DateTime.TryParse(to, out var tt) ? tt : DateTime.Now; var f = DateTime.TryParse(from, out var ff) ? ff : t.AddDays(-6);
     if (f > t || (t - f).TotalDays > 400) return Bad("Choose up to a year.");
-    return Results.Ok(ds.PlayReport(f, t, DsReportScope(a, player, group), q, tag));
+    var scope = DsReportScope(a, player, group);
+    var rep = JsonSerializer.SerializeToNode(ds.PlayReport(f, t, scope, q, tag), Json.Opts)!.AsObject();
+    rep["audience"] = JsonSerializer.SerializeToNode(app.Services.GetRequiredService<SignageAudience>().Report(f, t, scope), Json.Opts);
+    return Results.Ok(rep);
 });
 app.MapGet("/api/ds/pops", (HttpContext c, string? from, string? to, string? player, string? group, string? q, string? tag) =>
 {

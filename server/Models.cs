@@ -979,6 +979,8 @@ public class DsPlayer
     public int Volume { get; set; } = 80;
     /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>
     public string RestartAt { get; set; } = "";
+    /// <summary>13 Dec 2026: count the people watching with a USB camera at the screen (Private AI add-on; only numbers kept).</summary>
+    public bool Audience { get; set; }
 }
 public class DsNotify
 {
