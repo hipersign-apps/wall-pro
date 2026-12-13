@@ -62,6 +62,26 @@ try:
     s, v1 = r('GET', '/signage/api/v?k=' + K, jar=False); r('POST', '/api/ds/counter', {'name': 'Counter 1', 'step': 'next'}); s, v2 = r('GET', '/signage/api/v?k=' + K, jar=False)
     ok(v1['v'] != v2['v'], 'moving the counter on tells the screens (their quick check changes)', (v1, v2))
     s, nw = r('GET', '/signage/api/feed?u=' + urllib.parse.quote(M + '/news.xml') + '&k=' + K, jar=False); ok(s == 200 and nw['items'], 'a paired screen fetches the news with its key', nw)
+    # 13 Dec 2026: Sign Pro alerts (the server runs with WALLPRO_DSWATCH_FAST=1: checks every 2 s, minutes count as seconds).
+    s, x = r('PUT', '/api/ds/notify', {'waUrl': 'ftp://x'}); ok(s == 400, 'a WhatsApp gateway that is not a web address is refused', x)
+    s, x = r('PUT', '/api/ds/notify', {'waUrl': M + '/wa?apikey=SECRET1'}); ok(s == 400 and '{text}' in x['error'], 'a gateway without {text} is refused', x)
+    s, x = r('PUT', '/api/ds/notify', {'contacts': [{'name': 'Ravi', 'email': 'not-an-email'}]}); ok(s == 400, 'a wrong email address is refused', x)
+    s, nt = r('PUT', '/api/ds/notify', {'on': True, 'offlineMin': 2, 'back': True, 'country': '91', 'waMethod': 'GET', 'waUrl': M + '/wa?apikey=SECRET1&to={to}&text={text}',
+        'contacts': [{'name': 'Ravi', 'whatsApp': '98470 12345', 'groups': []}, {'name': 'Calicut manager', 'whatsApp': '+44 7700 900123', 'groups': ['Calicut']}]})
+    ok(s == 200 and nt['waSet'] and 'SECRET1' not in json.dumps(nt) and len(nt['contacts']) == 2, 'alerts saved; the gateway key is never shown back', nt)
+    s, t = r('POST', '/api/ds/notify/test', {'whatsApp': '9847012345'}); hw = json.loads(urllib.request.urlopen(M + '/hits').read())['wa']
+    ok(s == 200 and 'WhatsApp sent to 919847012345' in t['result'] and hw and hw[-1]['to'] == '919847012345' and 'Test from Hipersign' in hw[-1]['text'], 'a test WhatsApp goes out, the local number gets the country code', (t, hw[-1:]))
+    r('POST', '/signage/api/report?k=' + K, {'showing': 'Offers'}, jar=False); n0 = len(hw); time.sleep(8)
+    hw = json.loads(urllib.request.urlopen(M + '/hits').read())['wa']; new = hw[n0:]
+    ok(any('Queue' in w['text'] and 'offline' in w['text'] and w['to'] == '919847012345' for w in new) and not any(w['to'] == '447700900123' for w in new), 'a screen that stops reporting is reported offline, only to the people for its group', new)
+    s, x = r('POST', '/signage/api/report?k=' + K, {'showing': 'x'}, jar=False); time.sleep(5)
+    hw = json.loads(urllib.request.urlopen(M + '/hits').read())['wa']
+    ok(any('back online' in w['text'] for w in hw[n0:]), 'and back online when it reports again', hw[n0:])
+    s, x = r('POST', '/signage/api/report?k=' + K, {'showing': 'x', 'dev': {'freeMb': 300, 'tempC': 91}}, jar=False); time.sleep(5)
+    hw = json.loads(urllib.request.urlopen(M + '/hits').read())['wa']
+    ok(any('storage' in w['text'] for w in hw[n0:]) and any('running hot' in w['text'] for w in hw[n0:]), 'low storage and heat are reported', [w['text'][:60] for w in hw[n0:]])
+    s, nv = r('GET', '/api/ds/notify'); ok(s == 200 and len(nv['recent']) >= 3, 'the console lists the recent alerts', nv.get('recent', [])[:2])
+    r('PUT', '/api/ds/notify', {'on': False})
 finally:
     mock.terminate()
 print('ALL PASSED' if fails == 0 else f'FAILED {fails}', fails); sys.exit(1 if fails else 0)

@@ -90,6 +90,8 @@ builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, ala
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
 builder.Services.AddSingleton<SignageFeeds>();
+builder.Services.AddSingleton<SignageWatch>();
+if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageWatch>());
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<LedProcessors>());
 builder.Services.AddHostedService<ShareWatch>();   // warns before and when wireless share stops with the Meet Pro trial
@@ -3105,6 +3107,53 @@ app.MapGet("/api/ds/geocode", async (HttpContext c, string? q) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     if (string.IsNullOrWhiteSpace(q) || q.Length > 80) return Bad("Type a city.");
     try { return Results.Ok(await feeds.Geocode(q.Trim())); } catch (Exception e) { return Bad("Could not look up the place (is this controller on the internet?): " + e.Message); }
+});
+// 13 Dec 2026: Sign Pro alerts (offline, storage, temperature) to the people in charge, by email and WhatsApp.
+object DsNotifyView() { var n = store.Settings.DsNotify; var u = Secrets.Unprotect(n.WaUrl) ?? "";
+    return new { n.On, n.OfflineMin, n.Back, n.StorageMb, n.TempC, n.Contacts, n.WaMethod, n.WaBody, n.Country, waSet = u.Length > 0,
+        waShown = u.Length == 0 ? "" : System.Text.RegularExpressions.Regex.Replace(u, @"((?:key|token|apikey|api_key|password|secret|auth)=)[^&]+", "$1•••", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+        mail = store.Settings.SmtpHost.Length > 0, recent = SignageWatch.Recent.Take(20).Select(r => new { at = r.at.ToString("o"), r.text, r.result }) }; }
+app.MapGet("/api/ds/notify", (HttpContext c) => Who(c) is not { Level: >= 2 } a ? Deny(Who(c)) : Results.Ok(DsNotifyView()));
+app.MapPut("/api/ds/notify", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var n = store.Settings.DsNotify;
+    int I(string k, int d, int lo, int hi) { try { return Math.Clamp((int?)b[k] ?? d, lo, hi); } catch { return d; } }
+    n.On = (bool?)b["on"] ?? n.On; n.Back = (bool?)b["back"] ?? n.Back;
+    n.OfflineMin = I("offlineMin", n.OfflineMin, 2, 1440); n.StorageMb = I("storageMb", n.StorageMb, 0, 1_000_000); n.TempC = I("tempC", n.TempC, 0, 150);
+    n.Country = new string(((string?)b["country"] ?? n.Country).Where(char.IsDigit).ToArray()).Length is var cl and <= 4 ? new string(((string?)b["country"] ?? n.Country).Where(char.IsDigit).ToArray()) : n.Country;
+    n.WaMethod = (string?)b["waMethod"] == "POST" ? "POST" : "GET"; n.WaBody = Clean((string?)b["waBody"], 2000);
+    if (b["waUrl"] is not null)
+    {
+        var u = ((string?)b["waUrl"] ?? "").Trim();
+        if (u.Length > 0 && (!Uri.TryCreate(u.Replace("{to}", "x").Replace("{text}", "x"), UriKind.Absolute, out var wu) || wu.Scheme is not ("https" or "http"))) return Bad("The WhatsApp gateway address starts with https://");
+        if (u.Length > 0 && !u.Contains("{text}") && !n.WaBody.Contains("{text}")) return Bad("Put {text} where the message goes (in the address, or in the body for POST).");
+        n.WaUrl = u.Length > 0 ? Secrets.Protect(u) : null;
+    }
+    if (b["contacts"] is JsonArray cs)
+    {
+        var list = new List<DsContact>();
+        foreach (var x in cs.OfType<JsonObject>().Take(50))
+        {
+            var ct = new DsContact { Name = Clean((string?)x["name"], 60), Email = Clean((string?)x["email"], 120).Trim(), WhatsApp = Clean((string?)x["whatsApp"], 30).Trim(), Groups = DsGroups(x["groups"]) };
+            if (ct.Email.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(ct.Email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$")) return Bad($"{ct.Email} is not an email address.");
+            if (ct.WhatsApp.Length > 0 && ct.WhatsApp.Count(char.IsDigit) < 8) return Bad($"{ct.WhatsApp} is not a phone number.");
+            if (ct.Email.Length == 0 && ct.WhatsApp.Length == 0) continue;
+            list.Add(ct);
+        }
+        n.Contacts = list;
+    }
+    store.SaveSettings(store.Settings); store.Log(a, "Signage", "Changed the Sign Pro alerts");
+    return Results.Ok(DsNotifyView());
+});
+app.MapPost("/api/ds/notify/test", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var ct = new DsContact { Name = Clean((string?)b["name"], 60), Email = Clean((string?)b["email"], 120).Trim(), WhatsApp = Clean((string?)b["whatsApp"], 30).Trim() };
+    if (ct.Email.Length == 0 && ct.WhatsApp.Length == 0) return Bad("Type an email address or a WhatsApp number.");
+    var r = await app.Services.GetRequiredService<SignageWatch>().Deliver(new() { ct }, $"Test from Hipersign Sign Pro on {Environment.MachineName}: alerts about screens will reach you like this.");
+    store.Log(a, "Signage", "Sent a test alert: " + r);
+    return Results.Ok(new { result = r });
 });
 // 12 Dec 2026: the brand kit (logo, colours, font) for designer slides.
 app.MapPut("/api/ds/brand", (HttpContext c, DsBrand b) =>

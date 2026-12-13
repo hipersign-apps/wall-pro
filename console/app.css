@@ -56,7 +56,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .btn.dan{color:var(--bad)}
 .btn.sm{min-height:30px;padding:0 10px;font-size:13px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-input[type=text],input[type=search],input[type=number],input[type=password],input[type=time],input[type=url],select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:6px 10px;width:100%;font-size:14px}
+input[type=text],input[type=search],input[type=number],input[type=password],input[type=time],input[type=url],input[type=email],input[type=tel],input[type=date],input[type=datetime-local],select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:6px 10px;width:100%;font-size:14px}
 input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
 label.f{display:grid;gap:5px;font-size:13px;color:var(--muted);font-weight:500}
 label.f>span{color:var(--muted)}

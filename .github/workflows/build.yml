@@ -113,7 +113,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p /tmp/wdg-data
-          (cd server/bin/Release/net8.0 && WALLPRO_OPENMETEO=http://127.0.0.1:8099 WALLPRO_GEOCODE=http://127.0.0.1:8099 WALLPRO_DATA=/tmp/wdg-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8092 > $GITHUB_WORKSPACE/e2e-wdgserver.log 2>&1 &)
+          (cd server/bin/Release/net8.0 && WALLPRO_DSWATCH_FAST=1 WALLPRO_OPENMETEO=http://127.0.0.1:8099 WALLPRO_GEOCODE=http://127.0.0.1:8099 WALLPRO_DATA=/tmp/wdg-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8092 > $GITHUB_WORKSPACE/e2e-wdgserver.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8092/signage >/dev/null && break; sleep 1; done
           rc=0; python3 tools/widgets-test.py --base http://127.0.0.1:8092 --mock 8099 || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8092" || true

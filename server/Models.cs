@@ -617,6 +617,8 @@ public class Settings
     public DsBrand DsBrand { get; set; } = new();
     /// <summary>12 Dec 2026: "now serving" counters shown by counter widgets.</summary>
     public Dictionary<string, string> DsCounters { get; set; } = new();
+    /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
+    public DsNotify DsNotify { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -968,6 +970,29 @@ public class DsPlayer
     public int Volume { get; set; } = 80;
     /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>
     public string RestartAt { get; set; } = "";
+}
+public class DsNotify
+{
+    public bool On { get; set; }
+    public int OfflineMin { get; set; } = 10;
+    public bool Back { get; set; } = true;
+    public int StorageMb { get; set; } = 1024;
+    public int TempC { get; set; } = 80;
+    public List<DsContact> Contacts { get; set; } = new();
+    /// <summary>A WhatsApp gateway's address with {to} and {text}, kept protected (it usually holds an API key).</summary>
+    public string? WaUrl { get; set; }
+    public string WaMethod { get; set; } = "GET";
+    /// <summary>For POST: the body with {to} and {text} (JSON-escaped).</summary>
+    public string WaBody { get; set; } = "";
+    public string Country { get; set; } = "91";
+}
+public class DsContact
+{
+    public string Name { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string WhatsApp { get; set; } = "";
+    /// <summary>Screen groups this person looks after; empty = every screen.</summary>
+    public List<string> Groups { get; set; } = new();
 }
 public class DsHours
 {

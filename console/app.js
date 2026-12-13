@@ -45,6 +45,7 @@ const ICON = {
   ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   led: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M7 8h.01M11 8h.01M15 8h.01M7 12h.01M11 12h.01M15 12h.01M19 8h.01M19 12h.01" stroke-width="2.6" stroke-linecap="round"/><path d="M9 21h6M12 17v4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
@@ -53,7 +54,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Private AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
-  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'],
+  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'],
   ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
@@ -64,7 +65,7 @@ const PRODUCTS = [
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Wall Pro.
   { id: 'rooms', name: 'Meet Pro', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
   { id: 'booking', name: 'Book Pro', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
-  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports'] }];
+  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -4180,7 +4181,7 @@ function closeKvm() {
 let dgWait = null, DG = null, dgTimer = null, dgSoonT = null, dgGroup = '', dgQ = '', dgLive = false, dgLiveT = null;
 const DG_SEC = { screens: ['Screens', 'Every screen, what it is showing now, and what plays when nothing is scheduled'], playlists: ['Playlists', 'Pictures, videos, web pages and text slides, in the order they play'],
   layouts: ['Layouts', 'How a screen is divided: one picture, or a main part with a ticker, a side column, a clock'], schedule: ['Schedule', 'What plays on which screens, on which days and hours'],
-  reports: ['Reports', 'Proof of play and how long each screen was online'] };
+  reports: ['Reports', 'Proof of play and how long each screen was online'], alerts: ['Alerts', 'Who hears about it, by email and WhatsApp, when a screen goes offline, fills up or runs hot'] };
 const DG_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function dgSoon() { clearTimeout(dgSoonT); dgSoonT = setTimeout(() => dgLoad(), 400); }
 async function dgLoad() {
@@ -4211,11 +4212,13 @@ const dgContentOpts = (cur, none) => `<option value="">${esc(none)}</option>${DG
 const dgAgo = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : fmtTime(iso); };
 function dgDraw() {
   const b = $('#dgBody'); if (!b || !DG || DGC.drag) return;
+  if (U.dgSec === 'alerts' && $('#nOn', b)) return;   // a form being filled in: not redrawn under the hands
   const sec = U.dgSec || 'screens';
   const alerts = DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
     <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
-  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>' }[sec] || dgScreens)())) return;
+  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>', alerts: () => '<div class="panel card muted">Loading…</div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
+  if (sec === 'alerts') return dgNotify();
   dgHydrate(b);
   if (sec === 'schedule') dgCalWire(b);
 }
@@ -5076,6 +5079,47 @@ function dgCounters() {
   if (!names.length) return '';
   return `<div class="panel card"><b>Now serving</b><div class="dgctrs">${names.map(n => `<div class="dgctr"><span class="muted small">${esc(n)}</span><b>${esc((DG.counters || {})[n] || '–')}</b>
     <div class="row" style="gap:4px"><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="prev">−</button><button class="btn sm pri" data-dg="ctr" data-id="${esc(n)}" data-v="next">Next ›</button><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="set">Set…</button></div></div>`).join('')}</div></div>`;
+}
+
+// ---------- 13 Dec 2026: Sign Pro alerts to the people in charge ----------
+let DGN = null;
+async function dgNotify() {
+  const b = $('#dgBody'); if (!b) return;
+  try { DGN = await api('GET', '/api/ds/notify'); } catch (e) { b.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  const n = DGN, ed = can(3), C = JSON.parse(JSON.stringify(n.contacts));
+  const row = (c, i) => `<tr data-ci="${i}"><td><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Name" maxlength="60"${ed ? '' : ' disabled'}></td><td><input type="email" data-c="email" value="${esc(c.email)}" placeholder="name@company.com"${ed ? '' : ' disabled'}></td>
+    <td><input type="tel" data-c="whatsApp" value="${esc(c.whatsApp)}" placeholder="98470 12345"${ed ? '' : ' disabled'}></td><td><input type="text" data-c="groups" value="${esc((c.groups || []).join(', '))}" placeholder="every screen" list="dgGroupsN"${ed ? '' : ' disabled'}></td>
+    <td class="acts">${ed ? `<button type="button" class="btn sm" data-ntest="${i}">Test</button><button type="button" class="btn sm dan" data-nrm="${i}">✕</button>` : ''}</td></tr>`;
+  b.innerHTML = `<div class="panel card"><label class="ck"><input type="checkbox" id="nOn"${n.on ? ' checked' : ''}${ed ? '' : ' disabled'}> <b>Tell the people below when a screen needs attention</b></label>
+    <div class="g2" style="margin-top:10px"><label class="f"><span>A screen is offline for more than (minutes)</span><input type="number" id="nOff" min="2" max="1440" value="${n.offlineMin}"${ed ? '' : ' disabled'}></label>
+      <label class="ck" style="align-self:end"><input type="checkbox" id="nBack"${n.back ? ' checked' : ''}${ed ? '' : ' disabled'}> Also when it is back online</label>
+      <label class="f"><span>Storage left is below (MB)</span><input type="number" id="nSt" min="0" value="${n.storageMb}"${ed ? '' : ' disabled'}></label>
+      <label class="f"><span>The box is hotter than (°C, 0 = never)</span><input type="number" id="nT" min="0" max="150" value="${n.tempC}"${ed ? '' : ' disabled'}></label></div>
+    <p class="muted small" style="margin:4px 0 0">A screen outside its screen hours is not reported as offline. Storage and heat are reported at most twice a day per screen.</p></div>
+  <div class="panel card"><h3 style="margin-top:0">Who hears about it</h3><datalist id="dgGroupsN">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+    <table class="dgntab"><thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Screen groups (empty = all)</th><th></th></tr></thead><tbody id="nC">${C.map(row).join('')}</tbody></table>
+    ${ed ? '<button type="button" class="btn sm" id="nAdd">+ Add a person</button>' : ''}
+    <p class="muted small" style="margin:8px 0 0">${n.mail ? 'Email goes through the mail server set under System → Alerts.' : '⚠ Email needs a mail server: set it under System → Alerts.'} A branch manager can be given only the screens of their group.</p></div>
+  <div class="panel card"><h3 style="margin-top:0">WhatsApp gateway</h3><p class="muted small" style="margin:0 0 8px">Sign Pro sends WhatsApp messages through your WhatsApp provider (for example Interakt, AiSensy, Wati, Gupshup or the Meta Cloud API). Paste the send address your provider gives you, with <code>{to}</code> where the number goes and <code>{text}</code> where the message goes.</p>
+    <label class="f"><span>Send address${n.waSet ? ` (set: ${esc(n.waShown)}; leave empty to keep it)` : ''}</span><input type="text" id="nWa" placeholder="https://api.provider.com/send?apikey=YOUR_KEY&to={to}&text={text}"${ed ? '' : ' disabled'}></label>
+    <div class="g2"><label class="f"><span>Method</span><select id="nWm"${ed ? '' : ' disabled'}><option${n.waMethod === 'GET' ? ' selected' : ''}>GET</option><option${n.waMethod === 'POST' ? ' selected' : ''}>POST</option></select></label>
+      <label class="f"><span>Country code for local numbers</span><input type="text" id="nCc" maxlength="4" value="${esc(n.country)}"${ed ? '' : ' disabled'}></label></div>
+    <label class="f" id="nWbL"${n.waMethod === 'POST' ? '' : ' style="display:none"'}><span>Body for POST (JSON, with {to} and {text})</span><textarea id="nWb" rows="3"${ed ? '' : ' disabled'} placeholder='{"phone":"{to}","message":"{text}"}'>${esc(n.waBody)}</textarea></label>
+    ${n.waSet && ed ? '<label class="ck small"><input type="checkbox" id="nWaX"> Remove the WhatsApp gateway</label>' : ''}</div>
+  ${ed ? '<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn pri" id="nSave">Save alerts</button></div>' : ''}
+  <div class="panel card"><h3 style="margin-top:0">Recent alerts</h3>${n.recent.length ? `<table class="stack"><tbody>${n.recent.map(r => `<tr><td class="muted small" style="white-space:nowrap">${esc(fmtTime(r.at))}</td><td>${esc(r.text)}<div class="muted small">${esc(r.result || 'no one to tell')}</div></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">None yet.</p>'}</div>`;
+  if (!ed) return;
+  const sync = () => $$('#nC tr').forEach(tr => { const c = C[+tr.dataset.ci]; tr.querySelectorAll('[data-c]').forEach(f => c[f.dataset.c] = f.dataset.c === 'groups' ? f.value.split(',').map(x => x.trim()).filter(Boolean) : f.value.trim()); });
+  const redraw = () => { $('#nC').innerHTML = C.map(row).join(''); wire(); };
+  const wire = () => { $$('[data-nrm]').forEach(x => x.onclick = () => { sync(); C.splice(+x.dataset.nrm, 1); redraw(); });
+    $$('[data-ntest]').forEach(x => x.onclick = async () => { sync(); const c = C[+x.dataset.ntest]; x.disabled = true; try { const r = await api('POST', '/api/ds/notify/test', c); toast(r.result || 'Nothing to send'); } catch (e) { fail(e); } x.disabled = false; }); };
+  wire();
+  $('#nAdd').onclick = () => { sync(); C.push({ name: '', email: '', whatsApp: '', groups: [] }); redraw(); };
+  $('#nWm').onchange = () => $('#nWbL').style.display = $('#nWm').value === 'POST' ? '' : 'none';
+  $('#nSave').onclick = async () => { sync();
+    const body = { on: $('#nOn').checked, offlineMin: +$('#nOff').value, back: $('#nBack').checked, storageMb: +$('#nSt').value, tempC: +$('#nT').value, contacts: C, waMethod: $('#nWm').value, waBody: $('#nWb').value, country: $('#nCc').value };
+    if ($('#nWa').value.trim()) body.waUrl = $('#nWa').value.trim(); if ($('#nWaX') && $('#nWaX').checked) body.waUrl = '';
+    try { await api('PUT', '/api/ds/notify', body); toast('Alerts saved'); dgNotify(); } catch (e) { fail(e); } };
 }
 
 // ---------- 12 Dec 2026: LED processors (NovaStar) ----------
