@@ -159,7 +159,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };
@@ -209,7 +209,7 @@ public class DigitalSignage
         if (_store.Sources.FirstOrDefault(s => s.Id == id) is Source s && MediaFile(s) is string f)
         {
             var fi = new FileInfo(f);
-            media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name };
+            media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name, dur = s.Duration };
         }
     }
 

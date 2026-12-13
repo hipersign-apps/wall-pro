@@ -981,6 +981,12 @@ public class DsPlayer
     public string RestartAt { get; set; } = "";
     /// <summary>13 Dec 2026: count the people watching with a USB camera at the screen (Private AI add-on; only numbers kept).</summary>
     public bool Audience { get; set; }
+    /// <summary>13 Dec 2026, Sign Pro 3 part 1: screens with the same sync name play their content in step (each item
+    /// starts at the same moment, videos kept to the frame). With Span, this screen shows only its part of the picture:
+    /// column Col and row Row (from 1) of a Cols × Rows wall of separate screens; Bezel = the gap between two screens'
+    /// pictures, in % of a screen's width, hidden like a video wall's bezel.</summary>
+    public string Sync { get; set; } = "";
+    public DsSpan? Span { get; set; }
 }
 public class DsNotify
 {
@@ -1013,6 +1019,7 @@ public class DsWhen
     public string To { get; set; } = "";
     public List<int> Days { get; set; } = new();
 }
+public class DsSpan { public int Cols { get; set; } = 1; public int Rows { get; set; } = 1; public int Col { get; set; } = 1; public int Row { get; set; } = 1; public double Bezel { get; set; } }
 /// <summary>Where the screens are, for weather rules.</summary>
 public class DsPlace { public string Name { get; set; } = ""; public double Lat { get; set; } public double Lon { get; set; } }
 public class DsReportMail

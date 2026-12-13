@@ -4247,7 +4247,7 @@ function dgScreens() {
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
-      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button>' : ''}</div>` : ''}
+      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button>' : ''}</div>` : ''}
     <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
@@ -4889,11 +4889,15 @@ function dgEdit(p) {
     <div class="g2"><label class="f"><span>Sound <b id="peVv">${p.volume}%</b></span><input type="range" id="peV" min="0" max="100" value="${p.volume}"></label>
       <label class="f"><span>Restart the player every day at (optional)</span><input type="time" id="peR" value="${esc(p.restartAt || '')}"></label></div>
     <p class="muted small" style="margin:0">On HDMI a TV stays switched on during off hours and shows black; use the TV's own timer to switch it off.</p>
+    <div class="g2" style="margin-top:8px"><label class="f"><span>Play in step with (sync name)</span><input type="text" id="peSy" maxlength="40" list="peSyl" value="${esc(p.sync || '')}" placeholder="None"><datalist id="peSyl">${[...new Set(DG.players.map(x => x.sync).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <div class="f"><span>Part of one big picture (columns × rows, this screen's place)</span><div class="row" style="gap:4px;align-items:center;flex-wrap:wrap">${['cols', 'rows', 'col', 'row'].map((k, i) => `${i === 2 ? '<span class="muted small">at column</span>' : i === 3 ? '<span class="muted small">row</span>' : i === 1 ? '×' : ''}<input type="number" id="peS${k}" min="1" max="8" value="${(p.span || {})[k] || 1}" style="width:58px">`).join('')}</div></div></div>
+    <p class="muted small" style="margin:0">Screens with the same sync name start each item at the same moment and keep videos to the frame. For one picture across several TVs, use <b>▦ Screens in step…</b> on the Screens page.</p>
     <label class="ck" style="margin-top:8px"><input type="checkbox" id="peA"${p.audience ? ' checked' : ''}> 👀 Count people watching (Private AI)</label>
     <p class="muted small" style="margin:0 0 6px 24px">A USB camera at the screen (on the HS-Media Box, or the PC). The controller counts the faces looking at the screen and keeps only the numbers, never a picture; the reports show views and seconds looked per item, and rules can play an advert when someone watches. Put up a small notice that the screen counts viewers.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
     async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
-      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, audience: $('#peA').checked }); toast('Saved'); dgLoad(); }, 'Save');
+      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(),
+      span: { cols: +$('#peScols').value, rows: +$('#peSrows').value, col: +$('#peScol').value, row: +$('#peSrow').value, bezel: (p.span || {}).bezel || 0 } }); toast('Saved'); dgLoad(); }, 'Save');
   const H = JSON.parse(JSON.stringify(p.hours || []));
   const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
   const drawH = () => { $('#peH').innerHTML = H.map((h, i) => `<div class="row peh" style="gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0"><input type="time" data-h="on" value="${esc(h.on)}"> to <input type="time" data-h="off" value="${esc(h.off)}">
@@ -4910,6 +4914,7 @@ function dgDevLine(p) {
   const bits = [d.device, d.app ? 'app ' + d.app : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
     d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
+  if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
   const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75;
   return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}</div>`;
 }
@@ -4953,6 +4958,7 @@ async function dgClick(ev) {
     if (a === 'delev') { if (!confirm('Delete this schedule entry?')) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'prev') return dgPreview(id);
     if (a === 'playnow') return dgPlayNow(id);
+    if (a === 'dgwall') return dgSyncWall();
     if (a === 'copyly') { const l = DG.layouts.find(x => x.id === id); return dgLyEditor({ ...JSON.parse(JSON.stringify(l)), id: '', name: l.name + ' (copy)' }); }
   } catch (e) { fail(e); }
 }
@@ -5191,6 +5197,59 @@ function dgDesigner(design, done) {
   $o('#dsDone').onclick = async () => { const issues = await dgCheckDesign(d, 0); if (!issues.length) return finish(); showCheck(issues, null, finish); };
   requestAnimationFrame(() => { draw(); props(); });
 }
+// 13 Dec 2026, Sign Pro 3 part 1: screens in step. Choose separate screens, how they hang (columns × rows) and which
+// screen is where; they get one sync name and their place, and play the same content: one picture spread across them
+// (a menu wall of 3 TVs), or the same items at the same moment on each ("Each shows the whole picture").
+function dgSyncWall() {
+  const P = DG.players.slice().sort((a, b) => a.name.localeCompare(b.name));
+  if (P.length < 2) return toast('Add at least two screens first', 'err');
+  const names = [...new Set(P.map(x => x.sync).filter(Boolean))];
+  let name = names[0] || 'Wall 1', cols = 3, rows = 1, bezel = 0, spread = true, cells = {};
+  const load = nm => { const m = P.filter(x => x.sync === nm); cells = {}; spread = m.some(x => x.span); if (m.length) { const s0 = m.find(x => x.span); if (s0) { cols = s0.span.cols; rows = s0.span.rows; bezel = s0.span.bezel || 0; } else { cols = m.length; rows = 1; } m.forEach((x, i) => { const k = x.span ? `${x.span.col},${x.span.row}` : `${i % cols + 1},${Math.floor(i / cols) + 1}`; cells[k] = x.id; }); } };
+  load(name);
+  const ov = dgOverlay(`<div class="modal wide"><h2>▦ Screens in step</h2>
+    <div class="g2"><label class="f"><span>Name</span><input type="text" id="swN" maxlength="40" list="swNl" value="${esc(name)}"><datalist id="swNl">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <div class="f"><span>How they hang</span><div class="row" style="gap:6px;align-items:center"><input type="number" id="swC" min="1" max="8" style="width:64px"> columns × <input type="number" id="swR" min="1" max="8" style="width:64px"> rows</div></div></div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin:4px 0 8px"><label class="ck"><input type="radio" name="swM" value="1"> One picture across all of them</label><label class="ck"><input type="radio" name="swM" value="0"> Each shows the whole picture, in step</label>
+      <label class="f" id="swBz" style="margin:0"><span>Gap between pictures (bezel, % of a screen's width)</span><input type="number" id="swB" min="0" max="20" step="0.1" style="width:90px"></label></div>
+    <div id="swG" class="swgrid"></div>
+    <label class="f"><span>They play</span><select id="swD"><option value="">(keep what each screen plays)</option>${DG.playlists.map(x => `<option value="playlist:${esc(x.id)}">Playlist: ${esc(x.name)}</option>`).join('')}${DG.layouts.map(x => `<option value="layout:${esc(x.id)}">Layout: ${esc(x.name)}</option>`).join('')}</select></label>
+    <p class="muted small">For one picture across them, make the content in the whole wall's shape: 3 landscape TVs side by side = 48:9 (5760×1080). Screens must show the same playlist; their clocks are matched to the controller to a few milliseconds.</p>
+    <p class="err" id="swE"></p>
+    <div class="acts">${names.length ? '<button type="button" class="btn danger" id="swX" style="margin-right:auto">Stop playing in step</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="swOk">Save</button></div></div>`);
+  const q = x => ov.querySelector(x);
+  const grid = () => {
+    q('#swC').value = cols; q('#swR').value = rows; q('#swB').value = bezel; q('#swBz').style.display = spread ? '' : 'none';
+    ov.querySelectorAll('[name=swM]').forEach(r => r.checked = (r.value === '1') === spread);
+    let h = `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:8px">`;
+    for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) { const k = `${c},${r}`; h += `<label class="swcell"><span class="muted small">${spread ? `Column ${c}, row ${r}` : 'Screen ' + ((r - 1) * cols + c)}</span><select data-cell="${k}"><option value="">(none)</option>${P.map(x => `<option value="${esc(x.id)}"${cells[k] === x.id ? ' selected' : ''}>${esc(x.name)}${x.online ? '' : ' (offline)'}</option>`).join('')}</select></label>`; }
+    q('#swG').innerHTML = h + '</div>';
+    ov.querySelectorAll('[data-cell]').forEach(sel => sel.onchange = () => { Object.keys(cells).forEach(k => { if (cells[k] === sel.value && k !== sel.dataset.cell) delete cells[k]; }); if (sel.value) cells[sel.dataset.cell] = sel.value; else delete cells[sel.dataset.cell]; grid(); });
+  };
+  grid();
+  q('#swN').onchange = () => { const v = q('#swN').value.trim(); if (names.includes(v)) { name = v; load(v); grid(); } };
+  q('#swC').onchange = () => { cols = Math.max(1, Math.min(8, +q('#swC').value || 1)); grid(); };
+  q('#swR').onchange = () => { rows = Math.max(1, Math.min(8, +q('#swR').value || 1)); grid(); };
+  q('#swB').onchange = () => { bezel = Math.max(0, Math.min(20, +q('#swB').value || 0)); };
+  ov.querySelectorAll('[name=swM]').forEach(r => r.onchange = () => { spread = r.value === '1' && r.checked; grid(); });
+  q('[data-close]').onclick = () => ov.remove();
+  const members = nm => P.filter(x => x.sync === nm);
+  if (q('#swX')) q('#swX').onclick = async () => { const nm = q('#swN').value.trim(); try { for (const x of members(nm)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null }); toast('Stopped: they play on their own again'); ov.remove(); dgLoad(); } catch (e) { fail(e); } };
+  q('#swOk').onclick = async () => {
+    const nm = q('#swN').value.trim(), chosen = Object.entries(cells).filter(([k]) => { const [c, r] = k.split(',').map(Number); return c <= cols && r <= rows; });
+    if (!nm) return q('#swE').textContent = 'Name the screens in step.';
+    if (chosen.length < 2) return q('#swE').textContent = 'Choose at least two screens.';
+    const content = q('#swD').value;
+    try {
+      for (const x of members(nm)) if (!chosen.some(([, id]) => id === x.id)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null });
+      for (const [k, id] of chosen) { const [c, r] = k.split(',').map(Number);
+        const body = { sync: nm, span: spread ? { cols, rows, col: c, row: r, bezel } : null }; if (content) body.default = content;
+        await api('PUT', '/api/ds/players/' + id, body); }
+      toast(`${chosen.length} screens play in step`); ov.remove(); dgLoad();
+    } catch (e) { q('#swE').textContent = e.message; }
+  };
+}
+
 // 13 Dec 2026, Sign Pro 2d part 3: smart content. A rule on a playlist item: the screen plays it only while the rule
 // holds (the weather where the screens are, the temperature, a time of day, a counter such as the queue, the people
 // watching that screen). Simple rules anyone can read, not a black box. Part of the Private AI add-on.

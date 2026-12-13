@@ -2777,6 +2777,9 @@ app.MapPost("/signage/api/look", async (HttpContext c, JsonObject b) =>
     var n = await aud.Look(p, jpg, items, cts.Token);
     return Results.Ok(new { n, by = aud.Counter });
 }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1_000_000));
+// 13 Dec 2026, Sign Pro 3: the server's clock, for screens playing in step (each takes several readings and keeps the
+// fastest answer, like NTP).
+app.MapGet("/signage/api/time", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }); });
 app.MapGet("/signage/api/v", (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
@@ -2877,7 +2880,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
+            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
@@ -2993,6 +2996,19 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
     if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
     if (b["audience"] != null) { try { p.Audience = (bool?)b["audience"] ?? false; } catch { return Bad("Audience: on or off."); } }
+    if (b["sync"] != null) p.Sync = Clean((string?)b["sync"], 40);
+    if (b.ContainsKey("span"))
+    {
+        if (b["span"] is not JsonObject so) p.Span = null;
+        else
+        {
+            int I(string k, int d) { try { return (int?)so[k] ?? d; } catch { return d; } }
+            var sp = new DsSpan { Cols = Math.Clamp(I("cols", 1), 1, 8), Rows = Math.Clamp(I("rows", 1), 1, 8) };
+            sp.Col = Math.Clamp(I("col", 1), 1, sp.Cols); sp.Row = Math.Clamp(I("row", 1), 1, sp.Rows);
+            try { sp.Bezel = Math.Clamp((double?)so["bezel"] ?? 0, 0, 20); } catch { }
+            p.Span = sp.Cols * sp.Rows > 1 ? sp : null;
+        }
+    }
     if (b["hours"] is JsonArray hs)
     {
         var list = new List<DsHours>();

@@ -1,7 +1,7 @@
 # 12 Dec 2026: Hipersign Sign Pro (digital signage), phase 1, on a fresh server (admin/admin): a player pairs with a code,
 # gets its bundle (schedule, layouts, playlists, media), plays it, reports proof of play; schedule priorities, alerts,
 # removal, and the console's checks. The browser player itself is checked with Playwright where it is installed.
-import base64, json, sys, urllib.request, http.cookiejar, argparse, datetime as dt
+import time, base64, json, sys, urllib.request, http.cookiejar, argparse, datetime as dt
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); A = ap.parse_args(); B = A.base
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 def r(m, p, b=None, raw=None, ct='application/json', jar=True):
@@ -193,6 +193,14 @@ s, x = r('PUT', '/api/ds/reportmail', {'on': True, 'day': 1, 'to': 'not-an-email
 s, x = r('PUT', '/api/ds/reportmail', {'on': True, 'day': 1, 'to': 'client@example.com', 'tag': 'Acme', 'groups': ['Kochi']}); ok(s == 200 and x['m']['tag'] == 'Acme' and x['m']['groups'] == ['Kochi'], 'weekly email for one advertiser', x)
 s, x = r('POST', '/api/ds/reportmail/send'); ok(s == 200 and isinstance(x['result'], str), 'send now answers (email not set up here)', x)
 r('PUT', '/api/ds/reportmail', {'on': False, 'to': ''})
+# 13 Dec 2026 (Sign Pro 3): screens in step, and one picture across separate screens.
+PV = lambda: [p for p in r('GET', '/api/ds')[1]['players'] if p['id'] == pl['id']][0]
+s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'sync': 'Menu wall', 'span': {'cols': 3, 'rows': 1, 'col': 5, 'row': 1, 'bezel': 1.5}}); x = PV()
+ok(s == 200 and x['sync'] == 'Menu wall' and x['span'] == {'cols': 3, 'rows': 1, 'col': 3, 'row': 1, 'bezel': 1.5}, 'in step, third of three screens (place kept inside the wall)', x)
+s, b7 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(b7['screen']['sync'] == 'Menu wall' and b7['screen']['span']['col'] == 3, 'the screen is told', b7['screen'])
+s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'span': {'cols': 1, 'rows': 1}}); x = PV(); ok(s == 200 and x.get('span') is None and x['sync'] == 'Menu wall', 'a 1 × 1 wall: no spreading, still in step', x)
+s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'sync': '', 'span': None}); x = PV(); ok(s == 200 and x['sync'] == '' and x.get('span') is None, 'out of step again', x)
+s, t1 = r('GET', '/signage/api/time', jar=False); ok(s == 200 and abs(t1['ms'] / 1000 - time.time()) < 5, 'the server clock for playing in step', t1)
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
