@@ -151,7 +151,8 @@ public class DigitalSignage
         var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
         var contents = events.Select(e => e.Content).Append(def).Where(c => c.Length > 0).Distinct().ToList();
         var layouts = new Dictionary<string, object>(); var playlists = new Dictionary<string, object>(); var media = new Dictionary<string, object>();
-        foreach (var c in contents) AddContent(c, layouts, playlists, media, key);
+        Dictionary<string, object> ks;
+        lock (_bundleLock) { kiosks = new(); foreach (var c in contents) AddContent(c, layouts, playlists, media, key); ks = kiosks; }
         if (_store.Settings.DsBrand.Logo is { Length: > 0 } logo) AddMedia(logo, media, key);
         var (mark, locked) = Mark(p);
         var bundle = new Dictionary<string, object?>
@@ -159,7 +160,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };
@@ -177,6 +178,7 @@ public class DigitalSignage
 
     public IEnumerable<DsAlert> Alerts(DsPlayer p) => _store.DsAlerts.Where(a => (a.Until == null || a.Until > DateTime.UtcNow) && Targets(a.Players, a.Groups, p));
 
+    Dictionary<string, object> kiosks = new(); readonly object _bundleLock = new();
     void AddContent(string c, Dictionary<string, object> layouts, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)
     {
         if (c.StartsWith("layout:") && _store.DsLayouts.FirstOrDefault(l => l.Id == c[7..]) is DsLayout l)
@@ -185,6 +187,16 @@ public class DigitalSignage
             foreach (var z in l.Zones.Where(z => z.Kind == "playlist" && z.Playlist.Length > 0)) AddPlaylist(z.Playlist, playlists, media, key);
         }
         else if (c.StartsWith("playlist:")) AddPlaylist(c[9..], playlists, media, key);
+        // 13 Dec 2026: a touch kiosk, with what its buttons open and its attract loop.
+        else if (c.StartsWith("kiosk:") && _store.DsKiosks.FirstOrDefault(k => k.Id == c[6..]) is DsKiosk k)
+        {
+            kiosks[k.Id] = k;
+            if (k.Attract.Length > 0) AddPlaylist(k.Attract, playlists, media, key);
+            AddMedia(k.BgSrc, media, key);
+            foreach (var b in k.Buttons)
+                if (b.Target.StartsWith("playlist:")) AddPlaylist(b.Target[9..], playlists, media, key);
+                else if (b.Target.StartsWith("media:")) AddMedia(b.Target[6..], media, key);
+        }
     }
 
     void AddPlaylist(string id, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)

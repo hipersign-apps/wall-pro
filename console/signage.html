@@ -6,6 +6,15 @@
 /* 12 Dec 2026: Hipersign Sign Pro player. Runs in any browser, and inside the Hipersign player apps. */
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
 #stage{position:absolute;left:0;top:0;overflow:hidden;background:#000;transform-origin:0 0}
+.kiosk,.kfull,.khome{position:absolute;inset:0}.kiosk{cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}.kfull{overflow:hidden}
+.khint{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;padding:.6em 1.4em;border-radius:999px;font:600 3vmin system-ui,sans-serif;animation:kpulse 2s ease-in-out infinite}
+@keyframes kpulse{50%{opacity:.45}}
+.khome{display:flex;flex-direction:column;padding:4vmin 5vmin;gap:3vmin;font-family:system-ui,sans-serif;box-sizing:border-box}
+.khead{display:flex;align-items:center;gap:3vmin;justify-content:center;text-align:center}.khead img{max-height:12vmin;max-width:30vw}.khead h1{margin:0;font-size:6vmin;line-height:1.1}.khead p{margin:.4em 0 0;font-size:3vmin;opacity:.85}
+.kgrid{flex:1;display:grid;gap:2.2vmin;align-content:center;min-height:0}
+.kbtn{border:0;border-radius:2.2vmin;color:#fff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.25em;padding:1em .6em;min-height:0;box-shadow:0 .6vmin 1.8vmin rgba(0,0,0,.25);cursor:pointer;transition:transform .08s}
+.kbtn:active{transform:scale(.96)}.kbtn i{font-style:normal;font-size:2.2em;line-height:1}.kbtn b{font-size:1.15em}.kbtn small{font-size:.62em;opacity:.9}
+.khome-btn{position:absolute;left:2.5vmin;bottom:2.5vmin;border:0;border-radius:999px;color:#fff;font:700 3.4vmin system-ui,sans-serif;padding:.5em 1.1em;box-shadow:0 .5vmin 1.6vmin rgba(0,0,0,.35);z-index:5}
 .zone{position:absolute;overflow:hidden}
 .layer{position:absolute;inset:0;opacity:0;transition:opacity .8s ease,transform .8s ease}
 .layer.on{opacity:1}
@@ -374,6 +383,8 @@ function show(content) {
   $('idle').style.display = 'none';
   const st = $('stage');
   if (!content) { $('iname').textContent = (B && B.player && B.player.name) || ''; $('idle').style.display = 'flex'; return; }
+  // 13 Dec 2026 (Sign Pro 3): a touch kiosk takes the whole screen.
+  if (content.startsWith('kiosk:') && B.kiosks && B.kiosks[content.slice(6)]) { zones.push(kioskView(st, B.kiosks[content.slice(6)], content)); drawAlert(); return; }
   let lay;
   if (content.startsWith('layout:')) lay = B.layouts[content.slice(7)];
   else if (content.startsWith('playlist:')) lay = { bg: '#000000', zones: [{ id: 'main', name: 'Main', x: 0, y: 0, w: 100, h: 100, kind: 'playlist', playlist: content.slice(9) }] };
@@ -511,6 +522,55 @@ function playlistZone(el, z, content) {
   };
 }
 const showing = {}, showingIds = {}, showingItems = {};
+
+// ---------- 13 Dec 2026, Sign Pro 3 part 2: touch kiosk ----------
+// The attract loop (a playlist) until someone touches the screen; then the home page of big buttons; a button opens a
+// playlist, a picture/video/PDF or a web page full screen with a Home button. Nobody touching for idleSecs: back to
+// the loop. Each touch of a button is counted with proof of play (kind "touch").
+function kioskView(st, k, content) {
+  const root = document.createElement('div'); root.className = 'kiosk'; st.appendChild(root);
+  let mode = '', sub = null, idleT = null, stopped = false;
+  const clear = () => { if (sub) { try { sub.stop(); } catch (e) { } sub = null; } root.innerHTML = ''; };
+  const idle = (mult = 1) => { clearTimeout(idleT); if (stopped) return; if (mode !== 'attract' && (mode !== 'home' || k.attract)) idleT = setTimeout(() => k.attract ? attract() : home(), Math.max(10, k.idleSecs || 60) * 1000 * mult); };
+  const touched = () => { if (mode === 'attract') home(); else idle(mode === 'web' ? 3 : 1); };
+  root.addEventListener('pointerdown', touched, true);
+  function attract() {
+    clear(); mode = 'attract'; clearTimeout(idleT);
+    const z = document.createElement('div'); z.className = 'kfull'; root.appendChild(z);
+    sub = playlistZone(z, { id: 'kiosk', name: 'Kiosk loop', playlist: k.attract }, content);
+    const hint = document.createElement('div'); hint.className = 'khint'; hint.textContent = '👆 Touch the screen'; root.appendChild(hint);
+  }
+  function home() {
+    clear(); mode = 'home'; showing.kiosk = (k.title || k.name) + ' (home)'; idle();
+    const pg = document.createElement('div'); pg.className = 'khome'; pg.style.background = k.bg; pg.style.color = k.fg;
+    if (k.bgSrc && B.media[k.bgSrc]) mediaUrl(k.bgSrc).then(u => { if (u) { pg.style.backgroundImage = `url("${u}")`; pg.style.backgroundSize = 'cover'; pg.style.backgroundPosition = 'center'; } });
+    const head = document.createElement('div'); head.className = 'khead';
+    if (k.logo && B.brand && B.brand.logo && B.media[B.brand.logo]) { const im = document.createElement('img'); mediaUrl(B.brand.logo).then(u => { if (u) im.src = u; }); head.appendChild(im); }
+    const tt = document.createElement('div'); tt.innerHTML = `<h1></h1><p></p>`; tt.querySelector('h1').textContent = k.title || ''; tt.querySelector('p').textContent = k.subtitle || ''; head.appendChild(tt); pg.appendChild(head);
+    const n = k.buttons.length, W = st.clientWidth, H = st.clientHeight;
+    // The grid whose buttons come out biggest for this screen's shape.
+    let best = 1, bs = 0; for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), s = Math.min(W * .9 / c, H * .62 / r * 1.6); if (s > bs) { bs = s; best = c; } }
+    const g = document.createElement('div'); g.className = 'kgrid'; g.style.gridTemplateColumns = `repeat(${best},1fr)`; g.style.fontSize = Math.max(14, Math.min(W / best, H * .62 / Math.ceil(n / best) * 1.6) * .085) + 'px';
+    k.buttons.forEach(b => { const e = document.createElement('button'); e.className = 'kbtn'; e.style.background = b.color || k.accent;
+      e.innerHTML = '<i></i><b></b><small></small>'; e.querySelector('i').textContent = b.icon || ''; e.querySelector('b').textContent = b.label; e.querySelector('small').textContent = b.sub || '';
+      e.onclick = () => open(b); g.appendChild(e); });
+    pg.appendChild(g); root.appendChild(pg);
+  }
+  function open(b) {
+    clear(); mode = b.target.startsWith('web:') ? 'web' : 'open'; idle(mode === 'web' ? 3 : 1);
+    plays.push({ t: serverNow().toISOString(), item: 'kb:' + b.id, name: 'Touch: ' + b.label, kind: 'touch', zone: 'kiosk', content, secs: 0 });
+    showing.kiosk = (k.title || k.name) + ': ' + b.label;
+    const z = document.createElement('div'); z.className = 'kfull'; root.appendChild(z);
+    if (b.target.startsWith('playlist:')) sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: b.target.slice(9) }, content);
+    else if (b.target.startsWith('media:')) { const id = '__k' + b.id; B.playlists[id] = { id, name: b.label, items: [{ id: b.id, kind: 'media', src: b.target.slice(6), secs: 0, fit: 'auto' }] }; sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: id }, content); }
+    else if (b.target.startsWith('web:')) { const f = document.createElement('iframe'); f.src = b.target.slice(4); f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.setAttribute('referrerpolicy', 'no-referrer'); f.style.cssText = 'width:100%;height:100%;border:0;background:#fff'; z.appendChild(f);
+      // Touches inside a web page do not reach the kiosk: the page taking the focus counts as a touch.
+      const onBlur = () => setTimeout(() => { if (document.activeElement === f) idle(3); }, 0); addEventListener('blur', onBlur); sub = { stop() { removeEventListener('blur', onBlur); } }; }
+    const bar = document.createElement('button'); bar.className = 'khome-btn'; bar.innerHTML = '⌂ <span></span>'; bar.querySelector('span').textContent = 'Home'; bar.style.background = k.accent; bar.onclick = e => { e.stopPropagation(); home(); }; root.appendChild(bar);
+  }
+  k.attract ? attract() : home();
+  return { stop() { stopped = true; clearTimeout(idleT); clear(); root.remove(); delete showing.kiosk; }, resize() { if (mode === 'home') home(); }, draw(g, r) { g.fillStyle = k.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, showing.kiosk || k.name, r, k.fg, .08); } };
+}
 
 // ---------- alerts, licence mark, identify ----------
 function alertsNow() {

@@ -2887,6 +2887,7 @@ object DsView(Actor a) => new
     groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).Where(g => rights.Groups(a)?.Contains(g) ?? true).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
+    kiosks = store.DsKiosks.OrderBy(k => k.Name),
     events = store.DsEvents.Where(e => rights.Groups(a) == null || rights.Within(a, e.Players, e.Groups)).OrderByDescending(e => e.Priority).ThenBy(e => e.Name),
     approval = store.Settings.DsApproval, canApprove = rights.CanApprove(a), myGroups = rights.Groups(a),
     pending = store.DsChanges.Count(x => x.Status == "pending" && (rights.CanApprove(a) || x.ById == a.Id)),
@@ -2977,7 +2978,7 @@ app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
 });
 List<string> DsGroups(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList() ?? new();
 List<string> DsIds(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 40)).Where(x => x.Length > 0).Distinct().Take(500).ToList() ?? new();
-bool DsContentOk(string c) => c.Length == 0 || (c.StartsWith("layout:") && store.DsLayouts.Any(l => l.Id == c[7..])) || (c.StartsWith("playlist:") && store.DsPlaylists.Any(p => p.Id == c[9..]));
+bool DsContentOk(string c) => c.Length == 0 || (c.StartsWith("layout:") && store.DsLayouts.Any(l => l.Id == c[7..])) || (c.StartsWith("playlist:") && store.DsPlaylists.Any(p => p.Id == c[9..])) || (c.StartsWith("kiosk:") && store.DsKiosks.Any(k => k.Id == c[6..]));
 app.MapPost("/api/ds/players/pair", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
@@ -3176,6 +3177,31 @@ app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
     store.SaveDs(l); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} layout {l.Name}");
     return Results.Json(l, Json.Opts);
 });
+// 13 Dec 2026, Sign Pro 3 part 2: touch kiosks.
+app.MapPut("/api/ds/kiosks", (HttpContext c, DsKiosk b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var name = Clean(b.Name, 80); if (name.Length == 0) return Bad("Name the kiosk.");
+    var old = string.IsNullOrEmpty(b.Id) ? null : store.DsKiosks.FirstOrDefault(x => x.Id == b.Id);
+    if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
+    if (b.Attract.Length > 0 && !store.DsPlaylists.Any(p => p.Id == b.Attract)) return Bad("The attract playlist no longer exists.");
+    var btns = new List<DsKButton>();
+    foreach (var x in (b.Buttons ?? new()).Take(24))
+    {
+        var label = Clean(x.Label, 40); if (label.Length == 0) return Bad("Every button needs a label.");
+        var t = (x.Target ?? "").Trim();
+        if (t.StartsWith("playlist:") ? !store.DsPlaylists.Any(p => p.Id == t[9..]) : t.StartsWith("media:") ? !store.Sources.Any(s => s.Id == t[6..]) :
+            t.StartsWith("web:") ? !Uri.TryCreate(t[4..], UriKind.Absolute, out var wu) || (wu.Scheme != "http" && wu.Scheme != "https") : true)
+            return Bad($"Choose what the button {label} opens.");
+        btns.Add(new DsKButton { Id = string.IsNullOrEmpty(x.Id) ? Store.NewId("kb") : Clean(x.Id, 20), Label = label, Sub = Clean(x.Sub, 80), Icon = Clean(x.Icon, 8), Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "", Target = t.Length > 600 ? t[..600] : t });
+    }
+    if (btns.Count == 0) return Bad("Add at least one button.");
+    var k = old ?? new DsKiosk { Id = Store.NewId("ki") };
+    k.Name = name; k.Title = Clean(b.Title, 80); k.Subtitle = Clean(b.Subtitle, 160); k.Bg = DsColor(b.Bg, "#0f172a"); k.Fg = DsColor(b.Fg, "#ffffff"); k.Accent = DsColor(b.Accent, "#125aa7");
+    k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Updated = DateTime.UtcNow;
+    store.SaveDs(k); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} kiosk {k.Name}");
+    return Results.Json(k, Json.Opts);
+});
 app.MapPut("/api/ds/schedule", (HttpContext c, DsEvent b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
@@ -3197,21 +3223,23 @@ app.MapPut("/api/ds/schedule", (HttpContext c, DsEvent b) =>
 app.MapDelete("/api/ds/{kind}/{id}", (HttpContext c, string kind, string id) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
-    var k = kind switch { "playlists" => "dsplaylist", "layouts" => "dslayout", "schedule" => "dsevent", _ => "" };
+    var k = kind switch { "playlists" => "dsplaylist", "layouts" => "dslayout", "schedule" => "dsevent", "kiosks" => "dskiosk", _ => "" };
     if (k.Length == 0) return Results.NotFound();
     // Something still using it: say where, rather than leaving holes.
     if (k == "dsplaylist")
     {
         var users = store.DsLayouts.Where(l => l.Zones.Any(z => z.Playlist == id)).Select(l => "layout " + l.Name)
             .Concat(store.DsPlaylists.Where(p => p.Items.Any(i => i.Kind == "playlist" && i.Src == id)).Select(p => "playlist " + p.Name))
-            .Concat(store.DsEvents.Where(e => e.Content == "playlist:" + id).Select(e => "the schedule entry " + e.Name)).ToList();
+            .Concat(store.DsEvents.Where(e => e.Content == "playlist:" + id).Select(e => "the schedule entry " + e.Name))
+            .Concat(store.DsKiosks.Where(x => x.Attract == id || x.Buttons.Any(b => b.Target == "playlist:" + id)).Select(x => "kiosk " + x.Name)).ToList();
         if (users.Count > 0) return Bad("It is still used by " + string.Join(", ", users.Take(4)) + ".");
     }
+    if (k == "dskiosk" && store.DsEvents.Where(e => e.Content == "kiosk:" + id).Select(e => e.Name).ToList() is { Count: > 0 } kev) return Bad("It is still scheduled: " + string.Join(", ", kev.Take(4)) + ".");
     if (k == "dslayout" && store.DsEvents.Where(e => e.Content == "layout:" + id).Select(e => e.Name).ToList() is { Count: > 0 } ev) return Bad("It is still scheduled: " + string.Join(", ", ev.Take(4)) + ".");
-    var cref = k == "dsplaylist" ? "playlist:" + id : "layout:" + id;
+    var cref = k == "dsplaylist" ? "playlist:" + id : k == "dskiosk" ? "kiosk:" + id : "layout:" + id;
     if (k != "dsevent")
     {
-        foreach (var p in store.DsPlayers.Where(p => p.Default == cref)) { p.Default = ""; store.SaveDs(p); }
+        foreach (var p in store.DsPlayers.Where(p => p.Default == cref).ToList()) { p.Default = ""; store.SaveDs(p); }
         if (store.Settings.DsDefault == cref) { var s = store.Settings; s.DsDefault = ""; store.SaveSettings(s); }
     }
     store.DeleteDs(k, id); store.Log(a, "Signage", $"Deleted {kind.TrimEnd('s')} {id}");

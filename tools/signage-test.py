@@ -201,6 +201,19 @@ s, b7 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(b7['screen']['sync
 s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'span': {'cols': 1, 'rows': 1}}); x = PV(); ok(s == 200 and x.get('span') is None and x['sync'] == 'Menu wall', 'a 1 × 1 wall: no spreading, still in step', x)
 s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'sync': '', 'span': None}); x = PV(); ok(s == 200 and x['sync'] == '' and x.get('span') is None, 'out of step again', x)
 s, t1 = r('GET', '/signage/api/time', jar=False); ok(s == 200 and abs(t1['ms'] / 1000 - time.time()) < 5, 'the server clock for playing in step', t1)
+# 13 Dec 2026 (Sign Pro 3): touch kiosks.
+s, x = r('PUT', '/api/ds/kiosks', {'name': 'Lobby', 'buttons': []}); ok(s == 400, 'a kiosk needs buttons', x)
+s, x = r('PUT', '/api/ds/kiosks', {'name': 'Lobby', 'buttons': [{'label': 'Menu', 'target': 'playlist:nope'}]}); ok(s == 400, 'a button must open something that exists', x)
+s, x = r('PUT', '/api/ds/kiosks', {'name': 'Lobby', 'buttons': [{'label': 'Web', 'target': 'web:javascript:alert(1)'}]}); ok(s == 400, 'web buttons: http(s) pages only', x)
+s, ki = r('PUT', '/api/ds/kiosks', {'name': 'Lobby', 'title': 'Welcome', 'attract': p1['id'], 'idleSecs': 5, 'bg': '#102030', 'buttons': [
+    {'label': 'Offers', 'icon': '🏷', 'target': 'playlist:' + p1['id']}, {'label': 'Picture', 'target': 'media:' + src['id']}, {'label': 'Site', 'target': 'web:https://example.com/'}]})
+ok(s == 200 and ki['idleSecs'] == 10 and len(ki['buttons']) == 3 and all(b['id'] for b in ki['buttons']), 'kiosk saved (idle at least 10 s)', ki)
+s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'default': 'kiosk:' + ki['id']}); ok(s == 200, 'a screen plays the kiosk', x)
+s, b8 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(ki['id'] in b8['kiosks'] and p1['id'] in b8['playlists'] and src['id'] in b8['media'], 'the screen gets the kiosk, its loop and what its buttons open', list(b8['kiosks']))
+s, x = r('DELETE', '/api/ds/playlists/' + p1['id']); ok(s == 400 and 'kiosk Lobby' in x['error'], 'a playlist a kiosk uses cannot be deleted', x)
+s, pv = r('GET', '/api/ds/preview?content=kiosk:' + ki['id']); ok(s == 200 and ki['id'] in pv['kiosks'], 'kiosk preview for the console')
+s, x = r('DELETE', '/api/ds/kiosks/' + ki['id']); ok(s == 200, 'kiosk deleted', (s, x))
+s, v = r('GET', '/api/ds'); ok(not v['kiosks'] and [p for p in v['players'] if p['id'] == pl['id']][0]['default'] == '', 'the screen no longer plays it', v['kiosks'])
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')

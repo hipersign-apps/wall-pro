@@ -48,6 +48,7 @@ public class Store
     public List<DsPlayer> DsPlayers { get; private set; } = new();
     public List<DsPlaylist> DsPlaylists { get; private set; } = new();
     public List<DsLayout> DsLayouts { get; private set; } = new();
+    public List<DsKiosk> DsKiosks { get; private set; } = new();
     public List<DsEvent> DsEvents { get; private set; } = new();
     public List<DsAlert> DsAlerts { get; private set; } = new();
     public List<LedProc> LedProcs { get; private set; } = new();
@@ -139,6 +140,7 @@ public class Store
                 case "dsplayer": DsPlayers.Add(JsonSerializer.Deserialize<DsPlayer>(json, Json.Opts)!); break;
                 case "dsplaylist": DsPlaylists.Add(JsonSerializer.Deserialize<DsPlaylist>(json, Json.Opts)!); break;
                 case "dslayout": DsLayouts.Add(JsonSerializer.Deserialize<DsLayout>(json, Json.Opts)!); break;
+                case "dskiosk": DsKiosks.Add(JsonSerializer.Deserialize<DsKiosk>(json, Json.Opts)!); break;
                 case "dsevent": DsEvents.Add(JsonSerializer.Deserialize<DsEvent>(json, Json.Opts)!); break;
                 case "dsalert": DsAlerts.Add(JsonSerializer.Deserialize<DsAlert>(json, Json.Opts)!); break;
                 case "ledproc": LedProcs.Add(JsonSerializer.Deserialize<LedProc>(json, Json.Opts)!); break;
@@ -285,6 +287,7 @@ public class Store
     public void SaveDs(DsPlayer x) { lock (_lock) { Upsert(DsPlayers, x, y => y.Id); Put("dsplayer", x.Id, x); } Done("signage"); }
     public void SaveDs(DsPlaylist x) { lock (_lock) { Upsert(DsPlaylists, x, y => y.Id); Put("dsplaylist", x.Id, x); } Done("signage"); }
     public void SaveDs(DsLayout x) { lock (_lock) { Upsert(DsLayouts, x, y => y.Id); Put("dslayout", x.Id, x); } Done("signage"); }
+    public void SaveDs(DsKiosk x) { lock (_lock) { Upsert(DsKiosks, x, y => y.Id); Put("dskiosk", x.Id, x); } Done("signage"); }
     public void SaveDs(DsEvent x) { lock (_lock) { Upsert(DsEvents, x, y => y.Id); Put("dsevent", x.Id, x); } Done("signage"); }
     public void SaveDs(DsAlert x) { lock (_lock) { Upsert(DsAlerts, x, y => y.Id); Put("dsalert", x.Id, x); } Done("signage"); }
     /// <summary>Saves a player's last-seen details without telling every console (players report every 30 s).</summary>
@@ -298,6 +301,7 @@ public class Store
                 case "dsplayer": DsPlayers.RemoveAll(x => x.Id == id); break;
                 case "dsplaylist": DsPlaylists.RemoveAll(x => x.Id == id); break;
                 case "dslayout": DsLayouts.RemoveAll(x => x.Id == id); break;
+                case "dskiosk": DsKiosks.RemoveAll(x => x.Id == id); break;
                 case "dsevent": DsEvents.RemoveAll(x => x.Id == id); break;
                 case "dsalert": DsAlerts.RemoveAll(x => x.Id == id); break;
                 default: return;

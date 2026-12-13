@@ -1180,6 +1180,27 @@ public class DsZone
 }
 
 /// <summary>A screen layout: zones, from a ready-made template (full, split, L-bar, ticker, portrait…).</summary>
+/// <summary>13 Dec 2026, Sign Pro 3 part 2: a touch kiosk. Its home page is a grid of big buttons; each opens a playlist,
+/// a picture or video, or a web page, full screen with Home and Back. Nobody touching for IdleSecs: back to the
+/// attract loop (a playlist), or to the home page when there is none. Played with the content "kiosk:{id}".</summary>
+public class DsKiosk
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string Bg { get; set; } = "#0f172a";
+    public string Fg { get; set; } = "#ffffff";
+    public string Accent { get; set; } = "#125aa7";
+    public string BgSrc { get; set; } = "";
+    public bool Logo { get; set; } = true;
+    public string Attract { get; set; } = "";
+    public int IdleSecs { get; set; } = 60;
+    public List<DsKButton> Buttons { get; set; } = new();
+    public DateTime Updated { get; set; } = DateTime.UtcNow;
+}
+/// <summary>Target: playlist:{id}, media:{id} or web:{url}.</summary>
+public class DsKButton { public string Id { get; set; } = ""; public string Label { get; set; } = ""; public string Sub { get; set; } = ""; public string Icon { get; set; } = ""; public string Color { get; set; } = ""; public string Target { get; set; } = ""; }
 public class DsLayout
 {
     public string Id { get; set; } = "";
