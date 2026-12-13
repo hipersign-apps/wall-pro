@@ -51,6 +51,7 @@ public class Store
     public List<DsEvent> DsEvents { get; private set; } = new();
     public List<DsAlert> DsAlerts { get; private set; } = new();
     public List<LedProc> LedProcs { get; private set; } = new();
+    public List<DsChange> DsChanges { get; private set; } = new();
 
     /// <summary>Raised after any change, with a word for what changed (wall, sources, layouts, ...).</summary>
     public event Action<string>? Changed;
@@ -141,6 +142,7 @@ public class Store
                 case "dsevent": DsEvents.Add(JsonSerializer.Deserialize<DsEvent>(json, Json.Opts)!); break;
                 case "dsalert": DsAlerts.Add(JsonSerializer.Deserialize<DsAlert>(json, Json.Opts)!); break;
                 case "ledproc": LedProcs.Add(JsonSerializer.Deserialize<LedProc>(json, Json.Opts)!); break;
+                case "dschange": DsChanges.Add(JsonSerializer.Deserialize<DsChange>(json, Json.Opts)!); break;
             }
         }
         Sources.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
@@ -306,6 +308,16 @@ public class Store
     }
     // 12 Dec 2026: LED processors (NovaStar) that Wall Pro controls.
     public void SaveLed(LedProc x) { lock (_lock) { Upsert(LedProcs, x, y => y.Id); Put("ledproc", x.Id, x); } Done("led"); }
+    public void SaveChange(DsChange x)
+    {
+        lock (_lock)
+        {
+            Upsert(DsChanges, x, y => y.Id); Put("dschange", x.Id, x);
+            // Keep every pending change and the last 200 decided ones.
+            foreach (var old in DsChanges.Where(c => c.Status != "pending").OrderByDescending(c => c.Decided ?? c.At).Skip(200).ToList()) { DsChanges.Remove(old); Del("dschange", old.Id); }
+        }
+        Done("signage");
+    }
     public void DeleteLed(string id) { lock (_lock) { LedProcs.RemoveAll(x => x.Id == id); Del("ledproc", id); } Done("led"); }
     public void DeletePanel(string id) { lock (_lock) { Panels.RemoveAll(x => x.Id == id); Del("panel", id); } Done("panels"); }
     public void DeleteAlarm(string id) { lock (_lock) { AlarmRules.RemoveAll(x => x.Id == id); Del("alarm", id); } Done("alarms"); }

@@ -45,6 +45,7 @@ const ICON = {
   ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   led: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M7 8h.01M11 8h.01M15 8h.01M7 12h.01M11 12h.01M15 12h.01M19 8h.01M19 12h.01" stroke-width="2.6" stroke-linecap="round"/><path d="M9 21h6M12 17v4"/>',
+  check: '<path d="M4 12l5 5L20 6"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
@@ -54,7 +55,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Private AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
-  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'],
+  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'], ['signage/approvals', 'Approvals', 1, 'check'],
   ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
@@ -65,7 +66,7 @@ const PRODUCTS = [
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Wall Pro.
   { id: 'rooms', name: 'Meet Pro', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
   { id: 'booking', name: 'Book Pro', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
-  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts'] }];
+  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts', 'signage/approvals'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -98,6 +99,8 @@ async function api(method, url, body, headers = {}) {
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : null;
   if (!r.ok) throw new Error((data && data.error) || `Request failed (${r.status})`);
+  // 13 Dec 2026 (Sign Pro approval): held for an approver. Say so, instead of the "saved" message the page shows next.
+  if (r.status === 202 && data && data.pending) { toast('Sent for approval: ' + data.summary, 'info'); U.toastHold = Date.now() + 2500; }
   return data;
 }
 const can = lvl => D && D.me.level >= lvl;
@@ -135,7 +138,7 @@ const wallOfLay = l => (D.walls || []).find(w => w.id === (l.wallId || 'main'));
 const lay = id => (D.allLayouts || D.layouts).find(l => l.id === id);
 const cur = () => lay(U.active) || lay(D.onWall) || D.layouts[0];
 const WW = () => D.wall.cols * D.wall.dw, HH = () => D.wall.rows * D.wall.dh;
-function toast(msg, kind) { const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
+function toast(msg, kind) { if (U.toastHold > Date.now() && kind !== 'err' && kind !== 'info') return; const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
 const fail = e => toast(e.message || String(e), 'err');
 const fmtTime = iso => { const d = new Date(iso), n = new Date(); return (d.toDateString() === n.toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(); };
 
@@ -2731,8 +2734,10 @@ function userModal(u) {
   const ed = !!u;
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
-    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u'), noRecord: !adm && !$('#uRec').checked }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>
+    <div class="f" id="uSignw"><span>Sign Pro</span><div class="g2"><label class="f"><span>Screens (empty = every screen; or only these groups)</span><input type="text" id="uSg" value="${esc((u?.signGroups || []).join(', '))}" placeholder="every screen"></label>
+      <label class="ck" style="align-self:end"><input type="checkbox" id="uSa"${u?.signApprover ? ' checked' : ''}> May approve what others publish</label></div></div>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
+    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u'), noRecord: !adm && !$('#uRec').checked, signGroups: adm ? null : $('#uSg').value.split(',').map(x => x.trim()).filter(Boolean), signApprover: $('#uSa').checked }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
   wireRights('u');
 }
 function wireRights(p) {
@@ -4181,7 +4186,7 @@ function closeKvm() {
 let dgWait = null, DG = null, dgTimer = null, dgSoonT = null, dgGroup = '', dgQ = '', dgLive = false, dgLiveT = null;
 const DG_SEC = { screens: ['Screens', 'Every screen, what it is showing now, and what plays when nothing is scheduled'], playlists: ['Playlists', 'Pictures, videos, web pages and text slides, in the order they play'],
   layouts: ['Layouts', 'How a screen is divided: one picture, or a main part with a ticker, a side column, a clock'], schedule: ['Schedule', 'What plays on which screens, on which days and hours'],
-  reports: ['Reports', 'Proof of play and how long each screen was online'], alerts: ['Alerts', 'Who hears about it, by email and WhatsApp, when a screen goes offline, fills up or runs hot'] };
+  reports: ['Reports', 'Proof of play and how long each screen was online'], alerts: ['Alerts', 'Who hears about it, by email and WhatsApp, when a screen goes offline, fills up or runs hot'], approvals: ['Approvals', 'What editors publish, waiting for an approver'] };
 const DG_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function dgSoon() { clearTimeout(dgSoonT); dgSoonT = setTimeout(() => dgLoad(), 400); }
 async function dgLoad() {
@@ -4214,11 +4219,13 @@ function dgDraw() {
   const b = $('#dgBody'); if (!b || !DG || DGC.drag) return;
   if (U.dgSec === 'alerts' && $('#nOn', b)) return;   // a form being filled in: not redrawn under the hands
   const sec = U.dgSec || 'screens';
-  const alerts = DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
-    <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '';
-  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>', alerts: () => '<div class="panel card muted">Loading…</div>' }[sec] || dgScreens)())) return;
+  const waitBar = DG.pending && sec !== 'approvals' ? `<a class="panel card dgwait" href="#signage/approvals">⏳ ${DG.pending} change${DG.pending === 1 ? '' : 's'} waiting for approval${DG.canApprove ? ': review' : ''} →</a>` : '';
+  const alerts = waitBar + (DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
+    <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '');
+  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>', alerts: () => '<div class="panel card muted">Loading…</div>', approvals: () => '<div class="panel card muted">Loading…</div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
   if (sec === 'alerts') return dgNotify();
+  if (sec === 'approvals') return dgApprovals();
   dgHydrate(b);
   if (sec === 'schedule') dgCalWire(b);
 }
@@ -5120,6 +5127,24 @@ async function dgNotify() {
     const body = { on: $('#nOn').checked, offlineMin: +$('#nOff').value, back: $('#nBack').checked, storageMb: +$('#nSt').value, tempC: +$('#nT').value, contacts: C, waMethod: $('#nWm').value, waBody: $('#nWb').value, country: $('#nCc').value };
     if ($('#nWa').value.trim()) body.waUrl = $('#nWa').value.trim(); if ($('#nWaX') && $('#nWaX').checked) body.waUrl = '';
     try { await api('PUT', '/api/ds/notify', body); toast('Alerts saved'); dgNotify(); } catch (e) { fail(e); } };
+}
+
+// ---------- 13 Dec 2026: Sign Pro approvals ----------
+async function dgApprovals() {
+  const b = $('#dgBody'); if (!b) return;
+  let R; try { R = await api('GET', '/api/ds/changes'); } catch (e) { b.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  const ago = t => esc(fmtTime(t));
+  const pill = s => `<span class="pill ${s === 'approved' ? '' : s === 'rejected' || s === 'failed' ? 'bad' : 'off'}">${esc({ approved: 'Approved', rejected: 'Turned down', withdrawn: 'Withdrawn', failed: 'Could not apply' }[s] || s)}</span>`;
+  b.innerHTML = `${can(3) ? `<div class="panel card"><label class="ck"><input type="checkbox" id="apOn"${R.approval ? ' checked' : ''}> <b>What editors publish waits for approval</b></label>
+      <p class="muted small" style="margin:6px 0 0">With this on, schedule entries, Play now, what screens play when nothing is scheduled, and changes to playlists and layouts that are on screens wait here until an administrator or an approver (Users &amp; access → Sign Pro: may approve) approves them. New playlists and layouts, drafts and emergency alerts never wait.</p></div>`
+      : `<div class="panel card"><p style="margin:0">${R.approval ? (R.canApprove ? 'You approve what editors publish.' : 'What you publish waits for an approver; you see it here until it is approved.') : 'Approval is off: what you publish goes to the screens straight away.'}</p></div>`}
+    <div class="panel card"><h3 style="margin-top:0">Waiting${R.pending.length ? ` (${R.pending.length})` : ''}</h3>${R.pending.length ? R.pending.map(c => `<div class="dgchg"><div><b>${esc(c.summary)}</b><div class="muted small">asked by ${esc(c.by)} · ${ago(c.at)}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${c.content ? `<button class="btn sm" data-dg="prev" data-id="${esc(c.content)}">Preview</button>` : ''}${R.canApprove ? `<button class="btn sm pri" data-apr="approve" data-id="${esc(c.id)}">Approve</button><button class="btn sm" data-apr="reject" data-id="${esc(c.id)}">Turn down…</button>` : ''}${c.byId === D.me.id ? `<button class="btn sm" data-apr="withdraw" data-id="${esc(c.id)}">Withdraw</button>` : ''}</div></div>`).join('') : '<p class="muted" style="margin:0">Nothing is waiting.</p>'}</div>
+    <div class="panel card"><h3 style="margin-top:0">Decided</h3>${R.recent.length ? `<table class="stack"><tbody>${R.recent.map(c => `<tr><td>${pill(c.status)}</td><td>${esc(c.summary)}<div class="muted small">asked by ${esc(c.by)} · ${c.decider ? esc(c.decider) + ' · ' : ''}${ago(c.decided || c.at)}${c.note ? ' · ' + esc(c.note) : ''}</div></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing yet.</p>'}</div>`;
+  if ($('#apOn')) $('#apOn').onchange = async e => { try { await api('PUT', '/api/ds/approval', { on: e.target.checked }); toast(e.target.checked ? 'Approval is on' : 'Approval is off'); dgLoad(); } catch (er) { fail(er); } };
+  $$('[data-apr]', b).forEach(x => x.onclick = async () => { const a = x.dataset.apr; let note = '';
+    if (a === 'reject') { note = prompt('Why? (optional; the person sees it)', ''); if (note === null) return; }
+    x.disabled = true; try { await api('POST', `/api/ds/changes/${x.dataset.id}/${a}`, { note }); toast({ approve: 'Approved: it is on the screens now', reject: 'Turned down', withdraw: 'Withdrawn' }[a]); } catch (e) { fail(e); } dgLoad(); dgApprovals(); });
 }
 
 // ---------- 12 Dec 2026: LED processors (NovaStar) ----------

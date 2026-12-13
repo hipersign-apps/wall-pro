@@ -90,6 +90,7 @@ builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, ala
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
 builder.Services.AddSingleton<SignageFeeds>();
+builder.Services.AddSingleton<SignageRights>();
 builder.Services.AddSingleton<SignageWatch>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageWatch>());
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
@@ -290,6 +291,24 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+// 13 Dec 2026 (Sign Pro): branch managers act only on their screens, and with approval on, what editors publish waits.
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value ?? ""; var m = ctx.Request.Method;
+    if (!path.StartsWith("/api/ds/") || m is "GET" or "HEAD" or "OPTIONS" || ctx.Items.ContainsKey("hs.replay")) { await next(); return; }
+    var a0 = auth.Resolve(ctx); if (a0 == null || a0.Level >= 3) { await next(); return; }
+    var rights0 = ctx.RequestServices.GetRequiredService<SignageRights>();
+    ctx.Request.EnableBuffering(); string body0;
+    using (var rd = new StreamReader(ctx.Request.Body, System.Text.Encoding.UTF8, false, 4096, leaveOpen: true)) body0 = await rd.ReadToEndAsync();
+    ctx.Request.Body.Position = 0;
+    var v = rights0.Check(a0, m, path, body0);
+    if (v == null) { await next(); return; }
+    if (v.Status == 403) { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsJsonAsync(new { error = v.Error }); return; }
+    var st0 = ctx.RequestServices.GetRequiredService<Store>();
+    var ch = new DsChange { Id = Store.NewId("chg"), ById = a0.Id, By = a0.Name, Method = m, Path = path, Body = body0.Length > 200_000 ? body0[..200_000] : body0, Summary = v.Summary ?? "", Content = v.Content ?? "" };
+    st0.SaveChange(ch); st0.Log(a0, "Signage", "Waiting for approval: " + ch.Summary);
+    ctx.Response.StatusCode = 202; await ctx.Response.WriteAsJsonAsync(new { pending = true, id = ch.Id, summary = ch.Summary });
+});
 // 11 Dec 2026: an ended product is locked at once. Its changes are refused here (console, API, apps alike); reading stays
 // open so the wall keeps its last layout and the door panels their schedule. The wall pages serve Wall Pro and Meeting
 // Rooms alike, so they lock only when both have ended. Users, logs, system, licence and updates always stay open.
@@ -341,7 +360,7 @@ if (Directory.Exists(consoleDir))
 }
 
 // ---------- helpers ----------
-Actor? Who(HttpContext c) => auth.Resolve(c);
+Actor? Who(HttpContext c) => c.Items.TryGetValue("hs.actor", out var ha) && ha is Actor hx ? hx : auth.Resolve(c);   // 13 Dec 2026: an approved change runs in the approver's name
 var owners = app.Services.GetRequiredService<WallOwners>();
 // 1.4 control room: a wall taken by someone else answers 423 with who has it.
 IResult Taken(string why) => Results.Json(new { error = why, taken = true }, statusCode: 423);
@@ -413,7 +432,7 @@ object StateFor(Actor a)
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
-    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls }) : null,
+    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls, u.NoRecord, u.SignGroups, u.SignApprover }) : null,
     settings = new
     {
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
@@ -2776,10 +2795,47 @@ app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) =>
     return Results.File(Encoding.ASCII.GetBytes(cmd), "application/octet-stream", "Hipersign Sign Pro player.cmd");
 });
 
+var rights = app.Services.GetRequiredService<SignageRights>();
+// 13 Dec 2026: changes waiting for approval; approving runs the change in the approver's name.
+app.MapGet("/api/ds/changes", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var mine = store.DsChanges.Where(x => rights.CanApprove(a) || x.ById == a.Id).OrderByDescending(x => x.At).ToList();
+    return Results.Json(new { approval = store.Settings.DsApproval, canApprove = rights.CanApprove(a), pending = mine.Where(x => x.Status == "pending"), recent = mine.Where(x => x.Status != "pending").Take(50) }, Json.Opts);
+});
+app.MapPut("/api/ds/approval", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings; s.DsApproval = (bool?)b["on"] ?? false; store.SaveSettings(s); store.Touch("signage");
+    store.Log(a, "Signage", s.DsApproval ? "Switched on approval of what editors publish" : "Switched off approval"); return Results.Ok(new { on = s.DsApproval });
+});
+app.MapPost("/api/ds/changes/{id}/{act}", async (HttpContext c, string id, string act, JsonObject? b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var ch = store.DsChanges.FirstOrDefault(x => x.Id == id); if (ch == null) return Results.NotFound();
+    if (ch.Status != "pending") return Bad("That change was already " + ch.Status + ".");
+    if (act == "withdraw") { if (ch.ById != a.Id && !rights.CanApprove(a)) return Deny(a); ch.Status = "withdrawn"; }
+    else if (act is "approve" or "reject")
+    {
+        if (!rights.CanApprove(a)) return Deny(a);
+        if (act == "reject") { ch.Status = "rejected"; ch.Note = Clean((string?)b?["note"], 300); }
+        else
+        {
+            var (code, body) = await SignageRights.Replay(app, ch, a);
+            if (code >= 400) { string err; try { err = (string?)JsonNode.Parse(body)?["error"] ?? body; } catch { err = body; } ch.Status = "failed"; ch.Note = err; }
+            else ch.Status = "approved";
+        }
+    }
+    else return Results.NotFound();
+    ch.Decider = a.Name; ch.Decided = DateTime.UtcNow; store.SaveChange(ch);
+    store.Log(a, "Signage", $"{char.ToUpper(ch.Status[0]) + ch.Status[1..]}: {ch.Summary} (asked by {ch.By}){(ch.Note.Length > 0 ? " · " + ch.Note : "")}");
+    return ch.Status == "failed" ? Bad("It could not be applied: " + ch.Note) : Results.Json(ch, Json.Opts);
+});
+
 // The console. Viewing: everyone signed in; content and schedules: editors (2); pairing and removing screens: 2 and 3.
 object DsView(Actor a) => new
 {
-    players = store.DsPlayers.OrderBy(p => p.Name).Select(p =>
+    players = store.DsPlayers.Where(p => rights.Players(a)?.Contains(p.Id) ?? true).OrderBy(p => p.Name).Select(p =>
     {
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
@@ -2788,10 +2844,12 @@ object DsView(Actor a) => new
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
-    groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g),
+    groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).Where(g => rights.Groups(a)?.Contains(g) ?? true).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
-    events = store.DsEvents.OrderByDescending(e => e.Priority).ThenBy(e => e.Name),
+    events = store.DsEvents.Where(e => rights.Groups(a) == null || rights.Within(a, e.Players, e.Groups)).OrderByDescending(e => e.Priority).ThenBy(e => e.Name),
+    approval = store.Settings.DsApproval, canApprove = rights.CanApprove(a), myGroups = rights.Groups(a),
+    pending = store.DsChanges.Count(x => x.Status == "pending" && (rights.CanApprove(a) || x.ById == a.Id)),
     alerts = store.DsAlerts.Where(x => x.Until == null || x.Until > DateTime.UtcNow),
     templates = DigitalSignage.Templates,
     def = store.Settings.DsDefault,
@@ -4010,6 +4068,8 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     u.Walls = Ids("walls", wid => store.Walls.Any(w => w.Id == wid));
     u.Layouts = Ids("layouts", lid => store.Layouts.Any(l => l.Id == lid));
     if (b.TryGetProperty("noRecord", out var nrec) && nrec.ValueKind is JsonValueKind.True or JsonValueKind.False) u.NoRecord = nrec.GetBoolean();
+    if (b.TryGetProperty("signApprover", out var sap) && sap.ValueKind is JsonValueKind.True or JsonValueKind.False) u.SignApprover = sap.GetBoolean();
+    if (b.TryGetProperty("signGroups", out var sgp)) u.SignGroups = sgp.ValueKind == JsonValueKind.Array ? sgp.EnumerateArray().Select(x => Clean(x.GetString(), 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } sgl ? sgl : null : null;
     u.Name = Clean(b.GetProperty("name").GetString(), 80);
     u.Username = Clean(b.GetProperty("username").GetString(), 40);
     u.Role = b.GetProperty("role").GetString() ?? Roles.Operator;

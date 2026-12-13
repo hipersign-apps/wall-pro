@@ -492,6 +492,10 @@ public class User
     public List<string> Favs { get; set; } = new();
     /// <summary>1.3: may not start recordings (operators and editors; administrators always may).</summary>
     public bool NoRecord { get; set; }
+    /// <summary>13 Dec 2026 (Sign Pro): the screen groups this person looks after (null = every screen), and whether they
+    /// may approve what others publish.</summary>
+    public List<string>? SignGroups { get; set; }
+    public bool SignApprover { get; set; }
 }
 
 /// <summary>0.8: a directory (Active Directory / LDAP) group and what its members may do in Wall Pro.</summary>
@@ -619,6 +623,8 @@ public class Settings
     public Dictionary<string, string> DsCounters { get; set; } = new();
     /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
     public DsNotify DsNotify { get; set; } = new();
+    /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>
+    public bool DsApproval { get; set; }
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }

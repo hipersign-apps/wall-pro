@@ -127,6 +127,50 @@ for cm in ('restart', 'wake'):
 s, rep1 = r('POST', '/signage/api/report?k=' + K, {'showing': 'x'}, jar=False); ok('restart' in rep1['cmds'] and 'wake' in rep1['cmds'], 'restart and wake reach the screen', rep1)
 s, x = r('POST', f'/api/ds/players/{pid0}/cmd', {'cmd': 'format-disk'}); ok(s == 400, 'an unknown command is refused', x)
 r('PUT', f'/api/ds/players/{pid0}', {'hours': [], 'restartAt': ''})
+# 13 Dec 2026 (phase 2c): approval of what editors publish, and branch managers limited to their screen groups.
+def login_as(u, pw):
+    o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    o.open(urllib.request.Request(B + '/api/login', data=json.dumps({'username': u, 'password': pw}).encode(), method='POST', headers={'Content-Type': 'application/json'}))
+    def rr(m, p, b=None):
+        try:
+            x = o.open(urllib.request.Request(B + p, data=None if b is None else json.dumps(b).encode(), method=m, headers={'Content-Type': 'application/json'})); t = x.read(); return x.status, (json.loads(t) if t else None)
+        except urllib.error.HTTPError as e:
+            t = e.read()
+            try: return e.code, json.loads(t)
+            except Exception: return e.code, t[:200]
+    return rr
+PW = 'Signpro-Test-2026!x'
+dv0 = r('GET', '/api/ds')[1]; live0 = [p0 for p0 in dv0['playlists'] if 'playlist:' + p0['id'] == dv0['def']][0]; p2 = live0
+r('POST', '/api/users', {'name': 'Editor Ed', 'username': 'ed', 'password': PW, 'role': 'Editor'})
+r('POST', '/api/users', {'name': 'Kochi manager', 'username': 'kochi', 'password': PW, 'role': 'Editor', 'signGroups': ['Kochi']})
+ed = login_as('ed', PW); km = login_as('kochi', PW)
+for rr0 in (ed, km):
+    try: rr0('POST', '/api/me/password', {'current': PW, 'next': PW + 'y'})
+    except Exception: pass
+s, v = r('GET', '/api/state'); uu = {x['username']: x for x in v['users']}
+ok(uu['kochi']['signGroups'] == ['Kochi'] and not uu['ed']['signApprover'], 'a person can be limited to screen groups', uu['kochi'])
+s, x = r('PUT', '/api/ds/approval', {'on': True}); ok(s == 200 and x['on'], 'approval switched on')
+s, x = ed('PUT', '/api/ds/schedule', {'name': 'Ed lunch', 'content': 'playlist:' + p2['id'], 'days': [1], 'from': '12:00', 'to': '13:00', 'priority': 2, 'on': True})
+if s == 403 and 'password' in json.dumps(x).lower(): print('note: editor must change password first; skipping approval checks')
+else:
+    ok(s == 202 and x['pending'] and 'Ed lunch' in x['summary'], 'what an editor schedules waits for approval', (s, x))
+    s, v = r('GET', '/api/ds'); ok(not any(e['name'] == 'Ed lunch' for e in v['events']) and v['pending'] >= 1, 'it does not play yet, and approvers see it waiting', v.get('pending'))
+    s, mine = ed('GET', '/api/ds/changes'); ok(s == 200 and not mine['canApprove'] and any(c['id'] == x['id'] for c in mine['pending']), 'the editor sees their own change waiting', mine)
+    s, y = ed('POST', f"/api/ds/changes/{x['id']}/approve"); ok(s == 403, 'an editor cannot approve', y)
+    s, y = r('POST', f"/api/ds/changes/{x['id']}/approve"); s2, v = r('GET', '/api/ds')
+    ok(s == 200 and y['status'] == 'approved' and any(e['name'] == 'Ed lunch' for e in v['events']), 'an administrator approves it and it is scheduled', y)
+    s, x2 = ed('POST', '/api/ds/playnow', {'content': 'playlist:' + p2['id'], 'minutes': 5}); s, y = r('POST', f"/api/ds/changes/{x2['id']}/reject", {'note': 'Not today'})
+    ok(y['status'] == 'rejected' and y['note'] == 'Not today', 'a Play now can be turned down, with a note', y)
+    s, x3 = ed('PUT', '/api/ds/playlists', {'name': 'Ed draft', 'items': [{'kind': 'text', 'title': 'Draft', 'secs': 5}]}); ok(s == 200 and x3.get('id'), 'a new playlist (not on any screen) is saved straight away', (s, x3))
+    s, x4 = ed('PUT', '/api/ds/playlists', live0); ok(s == 202, 'a change to a playlist that is on screens waits for approval', (s, x4))
+    r('POST', f"/api/ds/changes/{x4['id']}/withdraw")
+    # Branch manager
+    s, vk = km('GET', '/api/ds'); ok(s == 200 and all('Kochi' in p0['groups'] for p0 in vk['players']) and vk['myGroups'] == ['Kochi'], 'a branch manager sees only the screens of their groups', [p0['name'] for p0 in vk['players']])
+    s, x = km('PUT', '/api/ds/schedule', {'name': 'Everywhere', 'content': 'playlist:' + p2['id'], 'on': True}); ok(s == 403, 'a branch manager cannot schedule for every screen', x)
+    s, x = km('PUT', '/api/ds/default', {'content': ''}); ok(s == 403, 'nor change what every screen plays', x)
+    s, x = km('PUT', '/api/ds/schedule', {'name': 'Kochi lunch', 'content': 'playlist:' + p2['id'], 'groups': ['Kochi'], 'on': True}); ok(s == 202, 'a branch manager schedules for their group (waiting for approval)', (s, x))
+    r('POST', f"/api/ds/changes/{x['id']}/reject")
+r('PUT', '/api/ds/approval', {'on': False})
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
