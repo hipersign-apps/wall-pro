@@ -455,3 +455,12 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .dgntab{width:100%;border-collapse:collapse}.dgntab th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:4px}.dgntab td{padding:3px 4px}.dgntab input{width:100%}
 #nAdd{width:auto}
 .dgwait{display:block;background:#fff8e6;border-color:#f0c36d;color:inherit;text-decoration:none;font-weight:600}.dgchg{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}.dgchg:last-child{border-bottom:0}.toast.info{background:#1d4ed8}
+/* 13 Dec 2026: advertiser reports */
+.dgkpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}.dgkpis .card{margin:0;display:flex;flex-direction:column}.dgkpis b{font-size:24px;line-height:1.2}.dgkpis span{color:var(--muted);font-size:12px}
+.dg2col{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.dg2col>.card{margin-bottom:12px}
+.dgbars.hours{gap:2px}
+.dgmx{overflow:auto;max-height:520px}.dgmx table{border-collapse:collapse;font-size:12px;min-width:100%}.dgmx th,.dgmx td{padding:5px 8px;border-bottom:1px solid var(--line,#2a3346);white-space:nowrap}
+.dgmx th{position:sticky;top:0;background:var(--panel,#151b28);max-width:120px;overflow:hidden;text-overflow:ellipsis}.dgmx td:first-child{max-width:240px;overflow:hidden;text-overflow:ellipsis}.dgmx td.n{text-align:right;font-variant-numeric:tabular-nums}.dgmx td.z{text-align:right;color:var(--muted)}
+.dgpops{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.dgpops a{display:flex;flex-direction:column;gap:4px;color:inherit;text-decoration:none}.dgpops img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;border:1px solid var(--line,#2a3346)}.dgpops span{font-size:11px;color:var(--muted)}.dgpops b{display:block;color:var(--fg,inherit);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgrepf input[type=date]{width:auto}
+.dgrepf select,.dgrepf input[type=search]{width:auto;flex:0 1 auto;max-width:280px}

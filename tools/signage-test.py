@@ -1,7 +1,7 @@
 # 12 Dec 2026: Hipersign Sign Pro (digital signage), phase 1, on a fresh server (admin/admin): a player pairs with a code,
 # gets its bundle (schedule, layouts, playlists, media), plays it, reports proof of play; schedule priorities, alerts,
 # removal, and the console's checks. The browser player itself is checked with Playwright where it is installed.
-import json, sys, urllib.request, http.cookiejar, argparse, datetime as dt
+import base64, json, sys, urllib.request, http.cookiejar, argparse, datetime as dt
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); A = ap.parse_args(); B = A.base
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 def r(m, p, b=None, raw=None, ct='application/json', jar=True):
@@ -171,6 +171,28 @@ else:
     s, x = km('PUT', '/api/ds/schedule', {'name': 'Kochi lunch', 'content': 'playlist:' + p2['id'], 'groups': ['Kochi'], 'on': True}); ok(s == 202, 'a branch manager schedules for their group (waiting for approval)', (s, x))
     r('POST', f"/api/ds/changes/{x['id']}/reject")
 r('PUT', '/api/ds/approval', {'on': False})
+# 13 Dec 2026 (phase 2c): advertiser reports: filters, per hour, item x screen, proof photos, the weekly email.
+s, x = r('PUT', f"/api/media/{src['id']}", {'tags': ['Acme']}); ok(s == 200, 'the picture is tagged with its advertiser', x)
+s, rp = r('GET', '/api/ds/reports?tag=Acme'); ok(s == 200 and [i['name'] for i in rp['items']] == ['offer.png'], 'report for one campaign (media tag)', [i['name'] for i in rp['items']])
+s, rp = r('GET', '/api/ds/reports?q=biryani'); ok(s == 200 and [i['name'] for i in rp['items']] == ['Biryani 20% off'], 'report for content whose name has a word', [i['name'] for i in rp['items']])
+s, rp = r('GET', '/api/ds/reports'); ok(sum(rp['perHour']) == sum(i['plays'] for i in rp['items']) and len(rp['perHour']) == 24, 'plays by hour of the day', rp['perHour'])
+ok(any(c['item'] == src['id'] and c['player'] == pl['id'] and c['plays'] == 1 for c in rp['cells']), 'which screen played which item', rp['cells'])
+s, rp = r('GET', '/api/ds/reports?player=nobody'); ok(s == 200 and not rp['items'] and not rp['players'], 'one screen only', rp)
+s, rp = r('GET', '/api/ds/reports?group=Kochi'); ok(s == 200 and len(rp['players']) == 1, 'one group only', [x['name'] for x in rp['players']])
+s, pp1 = r('PUT', '/api/ds/playlists', {'id': p1['id'], 'name': 'Offers', 'items': [{'kind': 'media', 'src': src['id'], 'secs': 8, 'proof': True}]}); ok(s == 200 and pp1['items'][0]['proof'], 'an item marked for proof photos', pp1['items'][0] if s == 200 else pp1)
+r('PUT', f"/api/ds/players/{pl['id']}", {'default': 'playlist:' + p1['id']})
+s, b6 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(p1['id'] in b6['playlists'] and b6['playlists'][p1['id']]['items'][0]['proof'], 'the screen knows to take proof photos', list(b6['playlists']))
+jpg = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff\xe0' + b'\x00' * 300 + b'\xff\xd9').decode()
+s, x = r('POST', '/signage/api/report?k=' + K, {'pops': [{'t': now, 'item': pp1['items'][0]['id'], 'name': 'offer.png', 'img': jpg}]}, jar=False); ok(s == 200, 'the screen sends a proof photo')
+s, pops = r('GET', '/api/ds/pops'); ok(s == 200 and len(pops) == 1 and pops[0]['name'] == 'offer.png' and pops[0]['player'] == 'Reception', 'proof photos listed with screen and time', pops)
+s, px = r('GET', '/api/ds/pops?tag=Acme'); s2, py = r('GET', '/api/ds/pops?tag=Nobody'); ok(len(px) == 1 and len(py) == 0, 'proof photos of one campaign', (px, py))
+if pops:
+    s, im = r('GET', pops[0]['url']); ok(s == 200 and im[:2] == b'\xff\xd8', 'the proof photo is served')
+s, x = r('GET', '/api/ds/pop/2026-12-13/..%2Fsecret.jpg'); ok(s in (400, 404), 'no paths outside the photos folder')
+s, x = r('PUT', '/api/ds/reportmail', {'on': True, 'day': 1, 'to': 'not-an-email'}); ok(s == 400, 'a wrong email address is refused', x)
+s, x = r('PUT', '/api/ds/reportmail', {'on': True, 'day': 1, 'to': 'client@example.com', 'tag': 'Acme', 'groups': ['Kochi']}); ok(s == 200 and x['m']['tag'] == 'Acme' and x['m']['groups'] == ['Kochi'], 'weekly email for one advertiser', x)
+s, x = r('POST', '/api/ds/reportmail/send'); ok(s == 200 and isinstance(x['result'], str), 'send now answers (email not set up here)', x)
+r('PUT', '/api/ds/reportmail', {'on': False, 'to': ''})
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')

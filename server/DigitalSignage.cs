@@ -101,6 +101,22 @@ public class DigitalSignage
             lock (_playLock) File.AppendAllText(Path.Combine(Dir, $"plays-{now:yyyy-MM-dd}.jsonl"), sb.ToString());
         }
         Uptime(p.Id, now);
+        // 13 Dec 2026: proof-of-play photos of advertisers' items (the player takes one an hour per item and screen).
+        if (b["pops"] is JsonArray pops)
+            foreach (var x in pops.Take(3).OfType<JsonObject>())
+            {
+                var img = Str(x, "img", 1_500_000); if (img.Length < 100 || !img.Contains(',')) continue;
+                try
+                {
+                    var t = DateTime.TryParse(Str(x, "t", 40), null, System.Globalization.DateTimeStyles.RoundtripKind, out var tt) ? tt.ToUniversalTime() : now;
+                    var day = t.ToLocalTime().ToString("yyyy-MM-dd"); var dir = Path.Combine(Dir, "pop", day); Directory.CreateDirectory(dir);
+                    var item = new string(Str(x, "item", 40).Where(char.IsLetterOrDigit).ToArray());
+                    var file = $"{p.Id}_{item}_{t.ToLocalTime():HHmmss}.jpg";
+                    File.WriteAllBytes(Path.Combine(dir, file), Convert.FromBase64String(img[(img.IndexOf(',') + 1)..]));
+                    lock (_playLock) File.AppendAllText(Path.Combine(Dir, "pop", $"pop-{day}.jsonl"), JsonSerializer.Serialize(new { t = t.ToString("o"), p = p.Id, i = item, n = Str(x, "name", 120), f = file }) + "\n");
+                }
+                catch { }
+            }
         if (Str(b, "shot", 4_000_000) is { Length: > 100 } shot && shot.Contains(','))
         {
             try { File.WriteAllBytes(Path.Combine(ShotDir, p.Id + ".jpg"), Convert.FromBase64String(shot[(shot.IndexOf(',') + 1)..])); l.ShotAt = now; } catch { }
@@ -258,8 +274,12 @@ public class DigitalSignage
     public int Allowed() { var st = _lic.ProductState("signage"); return st.State == "licensed" && st.Qty > 0 ? st.Qty : st.State is "licensed" or "trial" ? int.MaxValue : 0; }
 
     // ---------- reports ----------
-    public object PlayReport(DateTime fromLocal, DateTime toLocal)
+    /// <summary>13 Dec 2026 (advertiser reports): only some screens (null = all) and items whose name has q, or whose
+    /// media carries the tag (a campaign or an advertiser).</summary>
+    public object PlayReport(DateTime fromLocal, DateTime toLocal, HashSet<string>? only = null, string? q = null, string? tag = null)
     {
+        var tagItems = TagItems(tag);
+        var perHour = new int[24]; var cell = new Dictionary<(string item, string player), (int plays, long secs)>();
         var items = new Dictionary<string, (string name, string kind, int plays, long secs)>();
         var perPlayer = new Dictionary<string, (int plays, long secs)>();
         var perDay = new SortedDictionary<string, int>();
@@ -276,6 +296,12 @@ public class DigitalSignage
                     var lt = t.ToLocalTime(); if (lt.Date != d) continue;
                     var key = ((string?)o["i"] ?? "") + "|" + ((string?)o["k"] ?? "");
                     var secs = (int?)o["s"] ?? 0;
+                    var pid0 = (string?)o["p"] ?? "";
+                    if (only != null && !only.Contains(pid0)) continue;
+                    if (!string.IsNullOrWhiteSpace(q) && ((string?)o["n"] ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (tagItems != null && !tagItems.Contains((string?)o["i"] ?? "")) continue;
+                    perHour[lt.Hour]++;
+                    var ck = ((string?)o["i"] ?? "", pid0); var cv = cell.GetValueOrDefault(ck); cell[ck] = (cv.plays + 1, cv.secs + secs);
                     var cur = items.TryGetValue(key, out var x) ? x : ((string?)o["n"] ?? "", (string?)o["k"] ?? "", 0, 0L);
                     items[key] = (cur.Item1, cur.Item2, cur.Item3 + 1, cur.Item4 + secs);
                     var pid = (string?)o["p"] ?? "";
@@ -303,9 +329,47 @@ public class DigitalSignage
         {
             from = fromLocal.ToString("yyyy-MM-dd"), to = toLocal.ToString("yyyy-MM-dd"),
             items = items.Select(kv => new { item = kv.Key.Split('|')[0], name = kv.Value.name, kind = kv.Value.kind, plays = kv.Value.plays, secs = kv.Value.secs }).OrderByDescending(x => x.plays).Take(500),
-            players = _store.DsPlayers.Select(p => new { p.Id, p.Name, plays = perPlayer.GetValueOrDefault(p.Id).Item1, secs = perPlayer.GetValueOrDefault(p.Id).Item2, onlineMin = uptime.GetValueOrDefault(p.Id), uptimePct = Math.Min(100, Math.Round(100.0 * uptime.GetValueOrDefault(p.Id) / Possible(p), 1)) }),
+            perHour,
+            // Plays of each item on each screen (the items most played, for the advertiser's table).
+            cells = cell.Select(kv => new { item = kv.Key.item, player = kv.Key.player, plays = kv.Value.plays, secs = kv.Value.secs }).OrderByDescending(x => x.plays).Take(2000),
+            players = _store.DsPlayers.Where(p => only == null || only.Contains(p.Id)).Select(p => new { p.Id, p.Name, plays = perPlayer.GetValueOrDefault(p.Id).Item1, secs = perPlayer.GetValueOrDefault(p.Id).Item2, onlineMin = uptime.GetValueOrDefault(p.Id), uptimePct = Math.Min(100, Math.Round(100.0 * uptime.GetValueOrDefault(p.Id) / Possible(p), 1)) }),
             perDay = perDay.Select(kv => new { day = kv.Key, plays = kv.Value }),
         };
+    }
+    /// <summary>13 Dec 2026: what belongs to a campaign (media tag): its media (a media play is recorded by the media's
+    /// id) and the playlist items showing them (designed slides and proof photos are recorded by the item's id).</summary>
+    HashSet<string>? TagItems(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag)) return null;
+        var media = _store.Sources.Where(x => (x.Tags ?? new()).Contains(tag, StringComparer.OrdinalIgnoreCase)).Select(x => x.Id).ToHashSet();
+        return _store.DsPlaylists.SelectMany(p => p.Items).Where(i => (i.Kind == "media" && media.Contains(i.Src)) || (i.Kind == "design" && i.Design != null && i.Design.Els.Any(e => media.Contains(e.Src))))
+            .Select(i => i.Id).Concat(media).ToHashSet();
+    }
+    /// <summary>13 Dec 2026: proof-of-play photos between two local days, newest first.</summary>
+    public List<object> Pops(DateTime fromLocal, DateTime toLocal, HashSet<string>? only, string? q, string? tag = null)
+    {
+        var tagItems = TagItems(tag);
+        var list = new List<(DateTime t, object o)>();
+        for (var d = fromLocal.Date; d <= toLocal.Date; d = d.AddDays(1))
+        {
+            var f = Path.Combine(Dir, "pop", $"pop-{d:yyyy-MM-dd}.jsonl"); if (!File.Exists(f)) continue;
+            foreach (var line in SafeLines(f))
+            {
+                JsonObject? o; try { o = JsonNode.Parse(line) as JsonObject; } catch { continue; } if (o == null) continue;
+                var pid = (string?)o["p"] ?? ""; var n = (string?)o["n"] ?? "";
+                if (only != null && !only.Contains(pid)) continue;
+                if (!string.IsNullOrWhiteSpace(q) && n.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (tagItems != null && !tagItems.Contains((string?)o["i"] ?? "")) continue;
+                DateTime.TryParse((string?)o["t"], null, System.Globalization.DateTimeStyles.RoundtripKind, out var t);
+                list.Add((t, new { t = (string?)o["t"], player = _store.DsPlayers.FirstOrDefault(x => x.Id == pid)?.Name ?? pid, name = n, url = $"/api/ds/pop/{d:yyyy-MM-dd}/{(string?)o["f"]}" }));
+            }
+        }
+        return list.OrderByDescending(x => x.t).Take(500).Select(x => x.o).ToList();
+    }
+    public string? PopFile(string day, string file)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(day, @"^\d{4}-\d\d-\d\d$") || !System.Text.RegularExpressions.Regex.IsMatch(file, @"^[A-Za-z0-9_]+\.jpg$")) return null;
+        var f = Path.Combine(Dir, "pop", day, file); return File.Exists(f) ? f : null;
     }
     static IEnumerable<string> SafeLines(string f) { try { return File.ReadAllLines(f); } catch { return Array.Empty<string>(); } }
 
@@ -314,6 +378,11 @@ public class DigitalSignage
     {
         foreach (var f in Directory.EnumerateFiles(Dir, "*-????-??-??.*"))
             if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-400)) try { File.Delete(f); } catch { }
+        // Proof-of-play photos: kept 120 days.
+        var pop = Path.Combine(Dir, "pop");
+        if (Directory.Exists(pop))
+            foreach (var d in Directory.EnumerateDirectories(pop))
+                if (DateTime.TryParse(Path.GetFileName(d), out var day) && day < DateTime.Now.Date.AddDays(-120)) try { Directory.Delete(d, true); File.Delete(Path.Combine(pop, $"pop-{Path.GetFileName(d)}.jsonl")); } catch { }
     }
 
     // ---------- ready-made layouts ----------

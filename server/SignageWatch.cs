@@ -47,6 +47,7 @@ public class SignageWatch : BackgroundService
 
     async Task Check()
     {
+        await WeeklyReport();
         var n = _store.Settings.DsNotify; if (!n.On) return;
         var now = DateTime.UtcNow; var local = DateTime.Now;
         foreach (var p in _store.DsPlayers.ToList())
@@ -74,6 +75,38 @@ public class SignageWatch : BackgroundService
                 if (temp >= n.TempC && n.TempC > 0 && now - st.HotAt > TimeSpan.FromHours(12)) { st.HotAt = now; await Send(p, $"⚠ Sign Pro: screen \"{p.Name}\"{Where(p)} is running hot ({temp:0} °C). Check that the box has air around it."); }
             }
         }
+    }
+    /// <summary>13 Dec 2026: the proof-of-play report by email, once a week (that morning, for the seven days before).</summary>
+    async Task WeeklyReport(bool force = false)
+    {
+        var m = _store.Settings.DsReportMail; var local = DateTime.Now;
+        if (!force && (!m.On || (int)local.DayOfWeek != m.Day || local.Hour < 7 || m.LastSent == local.ToString("yyyy-MM-dd"))) return;
+        var r = await SendReport(m);
+        if (!force) { m.LastSent = local.ToString("yyyy-MM-dd"); _store.SaveSettings(_store.Settings); }
+        _store.Log(Actor.System, "Signage", "Weekly proof-of-play report: " + r);
+    }
+    public async Task<string> SendReport(DsReportMail m)
+    {
+        var to = DateTime.Now.Date.AddDays(-1); var from = to.AddDays(-6);
+        HashSet<string>? only = m.Groups.Count > 0 ? _store.DsPlayers.Where(p => p.Groups.Any(g => m.Groups.Contains(g, StringComparer.OrdinalIgnoreCase))).Select(p => p.Id).ToHashSet() : null;
+        var rep = JsonSerializer.SerializeToNode(_ds.PlayReport(from, to, only, m.Q, m.Tag), Json.Opts)!;
+        var items = rep["items"]!.AsArray(); var players = rep["players"]!.AsArray(); var cells = rep["cells"]!.AsArray();
+        string Nm(string id) => _store.DsPlayers.FirstOrDefault(p => p.Id == id)?.Name ?? id;
+        var csv = new StringBuilder("Content,Kind,Plays,Seconds on screen\r\n");
+        foreach (var i in items) csv.Append($"\"{((string?)i!["name"] ?? "").Replace("\"", "\"\"")}\",{i["kind"]},{i["plays"]},{i["secs"]}\r\n");
+        csv.Append("\r\nContent,Screen,Plays,Seconds on screen\r\n");
+        var names = items.ToDictionary(i => (string)i!["item"]!, i => (string?)i!["name"] ?? "");
+        foreach (var c in cells) csv.Append($"\"{names.GetValueOrDefault((string)c!["item"]!, "").Replace("\"", "\"\"")}\",\"{Nm((string)c["player"]!)}\",{c["plays"]},{c["secs"]}\r\n");
+        csv.Append("\r\nScreen,Plays,Online minutes,Online %\r\n");
+        foreach (var p in players) csv.Append($"\"{p!["name"]}\",{p["plays"]},{p["onlineMin"]},{p["uptimePct"]}\r\n");
+        var total = items.Sum(i => (int)i!["plays"]!); var secs = items.Sum(i => (long)i!["secs"]!);
+        var body = new StringBuilder();
+        body.AppendLine($"Proof of play, {from:d MMM} to {to:d MMM yyyy}{(m.Tag.Length > 0 ? ", campaign " + m.Tag : m.Q.Length > 0 ? ", content \"" + m.Q + "\"" : "")}{(m.Groups.Count > 0 ? ", screens in " + string.Join(", ", m.Groups) : "")}.");
+        body.AppendLine(); body.AppendLine($"{total} plays, {secs / 3600.0:0.0} hours on screen, on {players.Count(p => (int)p!["plays"]! > 0)} screens.");
+        body.AppendLine(); foreach (var i in items.Take(15)) body.AppendLine($"  {i!["name"]}: {i["plays"]} plays, {(long)i["secs"]! / 60} min");
+        body.AppendLine(); body.AppendLine("The attached CSV has every item, every screen and how long each screen was online.");
+        return await _alerts.Mail(m.To.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries), $"Proof of play {from:d MMM}–{to:d MMM yyyy}", body.ToString(),
+            new[] { ($"proof-of-play-{from:yyyy-MM-dd}-to-{to:yyyy-MM-dd}.csv", Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv") });
     }
     static string Where(DsPlayer p) => p.Groups.Count > 0 ? $" ({string.Join(", ", p.Groups)})" : "";
     static string Mins(TimeSpan t) => t.TotalMinutes < 60 ? $"{(int)t.TotalMinutes} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{(int)t.TotalDays} days";

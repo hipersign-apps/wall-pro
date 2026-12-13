@@ -3069,6 +3069,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
         if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
         if (it.Kind == "design") { if (DsCleanDesign(i.Design) is not { } dd) return Bad("A designed slide is empty or damaged."); it.Design = dd; it.Title = dd.Name; }
+        it.Proof = i.Proof;
         if (it.Kind == "widget")
         {
             var (wg, werr) = DsCleanWidget(i.Widget); if (wg == null) return Bad(werr!); it.Widget = wg;
@@ -3243,12 +3244,53 @@ app.MapDelete("/api/ds/alerts/{id}", (HttpContext c, string id) =>
     store.DeleteDs("dsalert", id); store.Log(a, "Signage", $"Cleared the alert \"{al.Text}\"");
     return Results.Ok(new { ok = true });
 });
-app.MapGet("/api/ds/reports", (HttpContext c, string? from, string? to) =>
+// 13 Dec 2026: the screens a report covers: one screen, one group, or all (a branch manager: only theirs).
+HashSet<string>? DsReportScope(Actor a, string? player, string? group)
 {
-    if (Who(c) is not { Level: >= 0 }) return Deny(Who(c));
+    var mine = rights.Players(a);
+    IEnumerable<string> ids = store.DsPlayers.Select(p => p.Id);
+    if (!string.IsNullOrEmpty(player)) ids = ids.Where(x => x == player);
+    else if (!string.IsNullOrEmpty(group)) ids = store.DsPlayers.Where(p => p.Groups.Contains(group, StringComparer.OrdinalIgnoreCase)).Select(p => p.Id);
+    else if (mine == null) return null;
+    return ids.Where(x => mine == null || mine.Contains(x)).ToHashSet();
+}
+app.MapGet("/api/ds/reports", (HttpContext c, string? from, string? to, string? player, string? group, string? q, string? tag) =>
+{
+    if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));
     var t = DateTime.TryParse(to, out var tt) ? tt : DateTime.Now; var f = DateTime.TryParse(from, out var ff) ? ff : t.AddDays(-6);
     if (f > t || (t - f).TotalDays > 400) return Bad("Choose up to a year.");
-    return Results.Ok(ds.PlayReport(f, t));
+    return Results.Ok(ds.PlayReport(f, t, DsReportScope(a, player, group), q, tag));
+});
+app.MapGet("/api/ds/pops", (HttpContext c, string? from, string? to, string? player, string? group, string? q, string? tag) =>
+{
+    if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));
+    var t = DateTime.TryParse(to, out var tt) ? tt : DateTime.Now; var f = DateTime.TryParse(from, out var ff) ? ff : t.AddDays(-6);
+    return Results.Ok(ds.Pops(f, t, DsReportScope(a, player, group), q, tag));
+});
+app.MapGet("/api/ds/pop/{day}/{file}", (HttpContext c, string day, string file) =>
+{
+    if (Who(c) is not { Level: >= 0 }) return Deny(Who(c));
+    return ds.PopFile(day, file) is string pf ? Results.File(pf, "image/jpeg") : Results.NotFound();
+});
+app.MapGet("/api/ds/reportmail", (HttpContext c) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(new { m = store.Settings.DsReportMail, mail = store.Settings.SmtpHost.Length > 0 }));
+app.MapPut("/api/ds/reportmail", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var m = store.Settings.DsReportMail;
+    m.On = (bool?)b["on"] ?? m.On; try { m.Day = Math.Clamp((int?)b["day"] ?? m.Day, 0, 6); } catch { }
+    var to = Clean((string?)b["to"], 500); var bad = to.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"));
+    if (bad != null) return Bad($"{bad} is not an email address.");
+    if (m.On && to.Length == 0) return Bad("Type who gets the report.");
+    m.To = to; m.Q = Clean((string?)b["q"], 80); m.Tag = Clean((string?)b["tag"], 30); m.Groups = DsGroups(b["groups"]);
+    store.SaveSettings(store.Settings); store.Log(a, "Signage", m.On ? $"Weekly proof-of-play report to {m.To}" : "Switched off the weekly proof-of-play report");
+    return Results.Ok(new { m });
+});
+app.MapPost("/api/ds/reportmail/send", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var m = store.Settings.DsReportMail; if (m.To.Length == 0) return Bad("Type who gets the report first.");
+    var r = await app.Services.GetRequiredService<SignageWatch>().SendReport(m); store.Log(a, "Signage", "Sent the proof-of-play report now: " + r);
+    return Results.Ok(new { result = r });
 });
 // A preview of a layout or playlist in the console: the player page with the signed-in user's session.
 app.MapGet("/api/ds/preview", (HttpContext c, string content) =>

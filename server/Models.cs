@@ -625,6 +625,8 @@ public class Settings
     public DsNotify DsNotify { get; set; } = new();
     /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>
     public bool DsApproval { get; set; }
+    /// <summary>13 Dec 2026: the proof-of-play report emailed every week.</summary>
+    public DsReportMail DsReportMail { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -992,6 +994,18 @@ public class DsNotify
     public string WaBody { get; set; } = "";
     public string Country { get; set; } = "91";
 }
+public class DsReportMail
+{
+    public bool On { get; set; }
+    /// <summary>0 = Sunday … 6 = Saturday; sent that morning, for the seven days before.</summary>
+    public int Day { get; set; } = 1;
+    public string To { get; set; } = "";
+    /// <summary>Only items whose name has this, or whose media carry this tag (one advertiser), and these groups.</summary>
+    public string Q { get; set; } = "";
+    public string Tag { get; set; } = "";
+    public List<string> Groups { get; set; } = new();
+    public string LastSent { get; set; } = "";
+}
 public class DsContact
 {
     public string Name { get; set; } = "";
@@ -1037,6 +1051,8 @@ public class DsItem
     public int Refresh { get; set; }
     public int Zoom { get; set; } = 100;
     public int Scroll { get; set; }
+    /// <summary>13 Dec 2026: an advertiser's item: each screen keeps a photo of it on screen, once an hour.</summary>
+    public bool Proof { get; set; }
 }
 public class DsWidget
 {

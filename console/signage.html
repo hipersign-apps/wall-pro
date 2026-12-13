@@ -361,6 +361,8 @@ function playlistZone(el, z, content) {
     endRec();
     rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
     showing[z.id] = rec.name; showingIds[z.id] = z.playlist + ':' + (it.id || '');
+    // 13 Dec 2026: an advertiser's item keeps a photo of the screen as proof, once an hour per item.
+    if (it.proof && !PREVIEW) { const pk = it.id + '|' + z.id; if (Date.now() - (popAt[pk] || 0) > 3600e3) setTimeout(() => { if (cur !== layer || stopped) return; popAt[pk] = Date.now(); const img = screenshot(); if (img) { pops.push({ t: serverNow().toISOString(), item: it.id, name: rec ? rec.name : '', img }); if (pops.length > 6) pops.shift(); } }, 2500); }
     if (pdfShow) {
       try {
         const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
@@ -453,7 +455,7 @@ async function loadBundle() {
   B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
   return true;
 }
-let reportBusy = false, wantShot = false;
+let reportBusy = false, wantShot = false; const popAt = {}, pops = [];
 async function report() {
   if (PREVIEW || !KEY || reportBusy) return; reportBusy = true;
   const sending = plays.splice(0, 500);
@@ -461,6 +463,7 @@ async function report() {
     const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
       w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
     if (wantShot) { body.shot = screenshot(); wantShot = false; }
+    const popsSent = pops.splice(0, 3); if (popsSent.length) body.pops = popsSent;
     body.asleep = asleep; body.dev = await devInfo(); if (wantLog) { body.log = PLOG.slice(-300); wantLog = false; }
     const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
     if (r.status === 401) { LS.set('key', null); location.reload(); return; }

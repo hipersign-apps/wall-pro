@@ -125,7 +125,7 @@ public class Alerts : BackgroundService
     }
 
     /// <summary>13 Dec 2026: an email through the alert mail server to chosen people (Sign Pro alerts).</summary>
-    public async Task<string> Mail(IEnumerable<string> to, string subject, string body)
+    public async Task<string> Mail(IEnumerable<string> to, string subject, string body, (string name, byte[] data, string type)[]? files = null)
     {
         var st = _store.Settings; var list = to.Where(x => x.Contains('@')).Distinct().ToList();
         if (list.Count == 0) return "";
@@ -134,8 +134,9 @@ public class Alerts : BackgroundService
         {
             using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(st.AlertFrom) ? (string.IsNullOrWhiteSpace(st.SmtpUser) ? "signpro@localhost" : st.SmtpUser) : st.AlertFrom, "Hipersign Sign Pro"), Subject = subject, Body = body };
             foreach (var t in list) msg.To.Add(t);
+            foreach (var f in files ?? Array.Empty<(string, byte[], string)>()) msg.Attachments.Add(new Attachment(new MemoryStream(f.data), f.name, f.type));
 #pragma warning disable SYSLIB0014
-            using var smtp = new SmtpClient(st.SmtpHost, st.SmtpPort > 0 ? st.SmtpPort : 587) { EnableSsl = st.SmtpTls, Timeout = 15000 };
+            using var smtp = new SmtpClient(st.SmtpHost, st.SmtpPort > 0 ? st.SmtpPort : 587) { EnableSsl = st.SmtpTls, Timeout = 30000 };
 #pragma warning restore SYSLIB0014
             if (!string.IsNullOrWhiteSpace(st.SmtpUser)) smtp.Credentials = new NetworkCredential(st.SmtpUser, Secrets.Unprotect(st.SmtpSecret) ?? "");
             await smtp.SendMailAsync(msg);

@@ -4315,6 +4315,7 @@ function dgPlEditor(p) {
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
         ${t === 'video' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
+        ${it.kind !== 'playlist' ? `<label class="ck small" title="An advertiser's item: each screen keeps a photo of it on screen, once an hour, for the proof-of-play report"><input type="checkbox" data-f="proof"${it.proof ? ' checked' : ''}> 📷 Proof photo</label>` : ''}
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
       </div>
       <div class="dgdrow" hidden><label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label><span class="muted small">Empty = always</span></div></div>
@@ -4334,7 +4335,7 @@ function dgPlEditor(p) {
   const save = async () => { sync(); if (!$('#plN').value.trim()) throw new Error('Name the playlist.'); if (!p.items.length) throw new Error('Add at least one item.');
     const r = await api('PUT', '/api/ds/playlists', { ...p, name: $('#plN').value, shuffle: $('#plS').checked }); p.id = r.id; p.items = r.items; return r; };
   $('#plPrev').onclick = async () => { try { await save(); await dgLoad(); dgPreview('playlist:' + p.id); } catch (e) { $('#merr').textContent = e.message; } };
-  const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
+  const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else if (f.dataset.f === 'proof') it.proof = f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
   const total = () => { const s = dgPlSecs(p), v = p.items.filter(i => i.kind === 'media' && mType(i.src) === 'video' && !i.secs).length; return p.items.length ? `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${s >= 60 ? Math.floor(s / 60) + ' min ' : ''}${s % 60} s${v ? ` + ${v} whole video${v === 1 ? '' : 's'}` : ''}` : ''; };
   const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: upload files, or add from the media library, a text slide or a web page.</p>'; $('#plTot').textContent = total(); dgHydrate($('#plItems')); wire(); };
   let dragN = null;
@@ -4684,20 +4685,114 @@ function dgEvEditor(e, pre) {
   $$('[data-wdays]').forEach(b => b.onclick = () => { const ds = b.dataset.wdays ? b.dataset.wdays.split(',').map(Number) : []; $$('.evD').forEach(c => c.checked = ds.includes(+c.value)); });
 }
 
-// Reports
-let dgRepDays = 7;
+// Reports — 13 Dec 2026 (Sign Pro 2c): advertiser reports. Filters (period, screens, content, campaign tag), plays
+// per day and per hour, which item played on which screen, proof-of-play photos, CSV, a printable PDF and a weekly email.
+const DGR = { days: 7, from: '', to: '', scope: '', q: '', tag: '' };
+const dgLd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+function dgRepRange() {
+  if (DGR.days === 0 && DGR.from && DGR.to) return [DGR.from, DGR.to];
+  const to = new Date(), from = new Date(Date.now() - (Math.max(1, DGR.days) - 1) * 864e5); return [dgLd(from), dgLd(to)];
+}
+function dgRepQuery() {
+  const [f, t] = dgRepRange(), q = new URLSearchParams({ from: f, to: t });
+  if (DGR.scope.startsWith('p:')) q.set('player', DGR.scope.slice(2)); else if (DGR.scope.startsWith('g:')) q.set('group', DGR.scope.slice(2));
+  if (DGR.q) q.set('q', DGR.q); if (DGR.tag) q.set('tag', DGR.tag); return q.toString();
+}
+const dgRepHm = s => s >= 3600 ? Math.round(s / 360) / 10 + ' h' : Math.round(s / 60) + ' min';
+function dgRepTags() {
+  const all = [...(DG.media || []), ...((D && (D.allSources || D.sources)) || [])].flatMap(x => x.tags || []);
+  return [...new Set(all.map(x => String(x)))].sort((a, b) => a.localeCompare(b));
+}
+function dgRepScopeName() { return DGR.scope.startsWith('p:') ? (DG.players.find(p => p.id === DGR.scope.slice(2)) || {}).name || 'One screen' : DGR.scope.startsWith('g:') ? 'Group ' + DGR.scope.slice(2) : 'All screens'; }
+let dgRepLast = null;
 async function dgReport() {
-  const to = new Date(), from = new Date(Date.now() - (dgRepDays - 1) * 864e5), d = x => x.toISOString().slice(0, 10);
-  let R; try { R = await api('GET', `/api/ds/reports?from=${d(from)}&to=${d(to)}`); } catch (e) { $('#dgRep').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
-  const hm = s => s >= 3600 ? Math.round(s / 360) / 10 + ' h' : Math.round(s / 60) + ' min';
-  const max = Math.max(1, ...R.perDay.map(x => x.plays));
-  $('#dgRep').innerHTML = `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap"><div>${R.from} to ${R.to}</div><div class="row" style="gap:6px">${[1, 7, 30, 90].map(n => `<button class="chip${dgRepDays === n ? ' on' : ''}" data-dg="days" data-id="${n}">${n === 1 ? 'Today' : 'Last ' + n + ' days'}</button>`).join('')}<a class="btn sm" id="dgCsv">Download CSV</a></div></div>
-    ${R.perDay.length ? `<div class="panel card"><h3>Plays per day</h3><div class="dgbars">${R.perDay.map(x => `<div title="${x.day}: ${x.plays}"><i style="height:${Math.max(2, x.plays / max * 100)}%"></i><span>${x.day.slice(5)}</span></div>`).join('')}</div></div>` : ''}
-    <div class="panel card"><h3>What played</h3>${R.items.length ? `<table class="stack"><thead><tr><th>Content</th><th>Kind</th><th>Plays</th><th>On screen</th></tr></thead><tbody>${R.items.map(x => `<tr><td data-l="Content">${esc(x.name || x.item)}</td><td data-l="Kind">${esc(x.kind)}</td><td data-l="Plays">${x.plays}</td><td data-l="On screen">${hm(x.secs)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Nothing played in this period.</p>'}</div>
-    <div class="panel card"><h3>Screens</h3><table class="stack"><thead><tr><th>Screen</th><th>Plays</th><th>Online</th></tr></thead><tbody>${R.players.map(x => `<tr><td data-l="Screen">${esc(x.name)}</td><td data-l="Plays">${x.plays}</td><td data-l="Online">${x.uptimePct}% (${hm(x.onlineMin * 60)})</td></tr>`).join('')}</tbody></table></div>`;
-  const csv = [['Content', 'Kind', 'Plays', 'Seconds'], ...R.items.map(x => [x.name || x.item, x.kind, x.plays, x.secs]), [], ['Screen', 'Plays', 'Online minutes', 'Online %'], ...R.players.map(x => [x.name, x.plays, x.onlineMin, x.uptimePct])]
+  const box = $('#dgRep'); if (!box) return;
+  const qs = dgRepQuery(); let R, P = [];
+  try { [R, P] = await Promise.all([api('GET', '/api/ds/reports?' + qs), api('GET', '/api/ds/pops?' + qs).catch(() => [])]); }
+  catch (e) { box.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  dgRepLast = { R, P };
+  const tags = dgRepTags(), total = R.items.reduce((a, x) => a + x.plays, 0), secs = R.items.reduce((a, x) => a + x.secs, 0);
+  const onScreens = R.players.filter(x => x.plays > 0).length, up = R.players.length ? Math.round(R.players.reduce((a, x) => a + x.uptimePct, 0) / R.players.length) : 0;
+  const maxD = Math.max(1, ...R.perDay.map(x => x.plays)), maxH = Math.max(1, ...(R.perHour || []));
+  const pname = id => (R.players.find(p => p.id === id) || DG.players.find(p => p.id === id) || {}).name || id;
+  // Items × screens: the 25 items most played, on the screens they played on (up to 12 columns; more as a list).
+  const top = R.items.slice(0, 25), cols = R.players.filter(x => x.plays > 0).slice(0, 12), cell = {};
+  (R.cells || []).forEach(c => cell[c.item + '|' + c.player] = c);
+  const matrix = !top.length || !cols.length ? '' : `<div class="panel card"><h3>Which screen showed what</h3><p class="muted small" style="margin:0 0 8px">Plays of each item on each screen${R.players.filter(x => x.plays > 0).length > 12 ? ' (the 12 busiest screens; the CSV has all of them)' : ''}.</p>
+    <div class="dgmx"><table><thead><tr><th>Content</th>${cols.map(p => `<th title="${esc(p.name)}">${esc(p.name)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${top.map(x => `<tr><td title="${esc(x.name || x.item)}">${esc(x.name || x.item)}</td>${cols.map(p => { const c = cell[x.item + '|' + p.id]; return `<td class="${c ? 'n' : 'z'}" title="${c ? dgRepHm(c.secs) + ' on screen' : ''}">${c ? c.plays : '·'}</td>`; }).join('')}<td class="n"><b>${x.plays}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+  const [f, t] = dgRepRange();
+  box.innerHTML = `<div class="panel card dgrepf">
+      <div class="row" style="gap:6px;flex-wrap:wrap">${[[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [0, 'Choose dates']].map(([n, l]) => `<button class="chip${DGR.days === n ? ' on' : ''}" data-dg="days" data-id="${n}">${l}</button>`).join('')}
+        ${DGR.days === 0 ? `<input type="date" id="rpF" value="${esc(f)}"> to <input type="date" id="rpT" value="${esc(t)}">` : ''}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+        <select id="rpS" title="Screens"><option value="">All screens</option>${DG.groups.length ? `<optgroup label="Groups">${DG.groups.map(g => `<option value="g:${esc(g)}"${DGR.scope === 'g:' + g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Screens">${DG.players.map(p => `<option value="p:${esc(p.id)}"${DGR.scope === 'p:' + p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup></select>
+        <input type="search" id="rpQ" placeholder="Content name has…" value="${esc(DGR.q)}" style="min-width:180px">
+        ${tags.length ? `<select id="rpG" title="Campaign or advertiser (a media tag)"><option value="">Every campaign</option>${tags.map(x => `<option${DGR.tag === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}
+        <span style="flex:1"></span>
+        <a class="btn sm" id="dgCsv">CSV</a><button class="btn sm" id="dgPdf">Print / save as PDF</button>${can(2) ? '<button class="btn sm" id="dgMail">✉ Weekly email</button>' : ''}</div></div>
+    <div class="dgkpis"><div class="panel card"><b>${total.toLocaleString()}</b><span>plays</span></div><div class="panel card"><b>${dgRepHm(secs)}</b><span>on screen</span></div><div class="panel card"><b>${onScreens}</b><span>screen${onScreens === 1 ? '' : 's'} played it</span></div><div class="panel card"><b>${up}%</b><span>screens online</span></div><div class="panel card"><b>${P.length}</b><span>proof photo${P.length === 1 ? '' : 's'}</span></div></div>
+    <div class="dg2col">${R.perDay.length ? `<div class="panel card"><h3>Plays per day</h3><div class="dgbars">${R.perDay.map(x => `<div title="${x.day}: ${x.plays}"><i style="height:${Math.max(2, x.plays / maxD * 100)}%"></i><span>${x.day.slice(5)}</span></div>`).join('')}</div></div>` : ''}
+      ${total ? `<div class="panel card"><h3>Plays by hour of the day</h3><div class="dgbars hours">${(R.perHour || []).map((n, h) => `<div title="${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00: ${n}"><i style="height:${Math.max(n ? 2 : 0, n / maxH * 100)}%"></i><span>${h % 3 ? '' : h}</span></div>`).join('')}</div></div>` : ''}</div>
+    <div class="panel card"><h3>What played</h3>${R.items.length ? `<table class="stack"><thead><tr><th>Content</th><th>Kind</th><th>Plays</th><th>Share</th><th>On screen</th></tr></thead><tbody>${R.items.map(x => `<tr><td data-l="Content">${esc(x.name || x.item)}</td><td data-l="Kind">${esc(x.kind)}</td><td data-l="Plays">${x.plays}</td><td data-l="Share">${total ? Math.round(x.plays / total * 1000) / 10 : 0}%</td><td data-l="On screen">${dgRepHm(x.secs)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted" style="margin:0">Nothing played${DGR.q || DGR.tag ? ' that matches' : ''} in this period.</p>`}</div>
+    ${matrix}
+    <div class="panel card"><h3>Proof-of-play photos</h3>${P.length ? `<div class="dgpops">${P.slice(0, 60).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.url)}" alt=""><span><b>${esc(x.name)}</b>${esc(x.player)} · ${esc(new Date(x.t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span></a>`).join('')}</div>${P.length > 60 ? `<p class="muted small">${P.length - 60} more in this period.</p>` : ''}`
+      : '<p class="muted" style="margin:0">None in this period. In a playlist, tick <b>Proof photo</b> on an advertiser\'s item: each screen then keeps a photo of it on screen, once an hour, for 120 days.</p>'}</div>
+    <div class="panel card"><h3>Screens</h3><table class="stack"><thead><tr><th>Screen</th><th>Plays</th><th>Online</th></tr></thead><tbody>${R.players.map(x => `<tr><td data-l="Screen">${esc(x.name)}</td><td data-l="Plays">${x.plays}</td><td data-l="Online">${x.uptimePct}% (${dgRepHm(x.onlineMin * 60)})</td></tr>`).join('')}</tbody></table></div>`;
+  const iname = Object.fromEntries(R.items.map(x => [x.item, x.name || x.item]));
+  const csv = [[`Proof of play ${R.from} to ${R.to}`, dgRepScopeName(), DGR.tag ? 'Campaign ' + DGR.tag : '', DGR.q ? 'Content has ' + DGR.q : ''], [],
+    ['Content', 'Kind', 'Plays', 'Seconds on screen'], ...R.items.map(x => [x.name || x.item, x.kind, x.plays, x.secs]), [],
+    ['Content', 'Screen', 'Plays', 'Seconds on screen'], ...(R.cells || []).map(c => [iname[c.item] || c.item, pname(c.player), c.plays, c.secs]), [],
+    ['Hour', 'Plays'], ...(R.perHour || []).map((n, h) => [String(h).padStart(2, '0') + ':00', n]), [],
+    ['Screen', 'Plays', 'Online minutes', 'Online %'], ...R.players.map(x => [x.name, x.plays, x.onlineMin, x.uptimePct])]
     .map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const a = $('#dgCsv'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `proof-of-play-${R.from}-to-${R.to}.csv`;
+  const a = $('#dgCsv'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `proof-of-play-${R.from}-to-${R.to}.csv`;
+  const apply = () => dgReport();
+  $('#rpS').onchange = e => { DGR.scope = e.target.value; apply(); };
+  $('#rpQ').onchange = e => { DGR.q = e.target.value.trim(); apply(); };
+  if ($('#rpG')) $('#rpG').onchange = e => { DGR.tag = e.target.value; apply(); };
+  if ($('#rpF')) [$('#rpF'), $('#rpT')].forEach(x => x.onchange = () => { DGR.from = $('#rpF').value; DGR.to = $('#rpT').value; if (DGR.from && DGR.to && DGR.from <= DGR.to) apply(); });
+  $('#dgPdf').onclick = () => dgRepPrint();
+  if ($('#dgMail')) $('#dgMail').onclick = () => dgRepMail();
+}
+// A printable page with the brand's logo: the browser's print dialog saves it as a PDF.
+function dgRepPrint() {
+  if (!dgRepLast) return; const { R, P } = dgRepLast;
+  const B = window.I18N?.brand, logo = B?.logo || '/brand/hipersign-mark-192.png', brand = B?.name || 'Hipersign Sign Pro';
+  const total = R.items.reduce((a, x) => a + x.plays, 0), secs = R.items.reduce((a, x) => a + x.secs, 0), maxH = Math.max(1, ...(R.perHour || []));
+  const fd = s => new Date(s + 'T00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  const w = open('', '_blank'); if (!w) return toast('Allow pop-ups to print the report', 'err');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Proof of play ${R.from} to ${R.to}</title><style>
+    body{font:13px/1.45 system-ui,sans-serif;color:#111;margin:28px}header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #0f2a5c;padding-bottom:12px;margin-bottom:16px}
+    header img{height:48px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:22px 0 8px;color:#0f2a5c}.m{color:#555}
+    .k{display:flex;gap:10px;margin:12px 0}.k div{flex:1;border:1px solid #ccd;border-radius:8px;padding:8px 12px}.k b{display:block;font-size:20px}
+    table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dde;padding:5px 6px;text-align:left}th{background:#f1f4fa}td.n,th.n{text-align:right}
+    .h{display:flex;align-items:flex-end;gap:2px;height:80px}.h div{flex:1;background:#3d6dff;min-height:1px}.hl{display:flex;gap:2px;font-size:9px;color:#666}.hl span{flex:1;text-align:center}
+    .p{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.p figure{margin:0;break-inside:avoid}.p img{width:100%;border:1px solid #ccd}.p figcaption{font-size:10px;color:#444}
+    @media print{button{display:none}body{margin:12mm}}</style></head><body>
+    <header><img src="${esc(new URL(logo, location.href).href)}" alt=""><div><h1>Proof of play</h1><div class="m">${esc(fd(R.from))} to ${esc(fd(R.to))} · ${esc(dgRepScopeName())}${DGR.tag ? ' · Campaign ' + esc(DGR.tag) : ''}${DGR.q ? ' · Content “' + esc(DGR.q) + '”' : ''}</div></div><span style="flex:1"></span><button onclick="print()">Print / save as PDF</button></header>
+    <div class="k"><div><b>${total.toLocaleString()}</b>plays</div><div><b>${dgRepHm(secs)}</b>on screen</div><div><b>${R.players.filter(x => x.plays > 0).length}</b>screens</div><div><b>${P.length}</b>proof photos</div></div>
+    <h2>What played</h2><table><tr><th>Content</th><th>Kind</th><th class="n">Plays</th><th class="n">On screen</th></tr>${R.items.map(x => `<tr><td>${esc(x.name || x.item)}</td><td>${esc(x.kind)}</td><td class="n">${x.plays}</td><td class="n">${dgRepHm(x.secs)}</td></tr>`).join('') || '<tr><td colspan="4">Nothing played in this period.</td></tr>'}</table>
+    ${total ? `<h2>Plays by hour of the day</h2><div class="h">${(R.perHour || []).map(n => `<div style="height:${n / maxH * 100}%"></div>`).join('')}</div><div class="hl">${(R.perHour || []).map((n, h) => `<span>${h % 3 ? '' : h}</span>`).join('')}</div>` : ''}
+    <h2>Screens</h2><table><tr><th>Screen</th><th class="n">Plays</th><th class="n">Online</th></tr>${R.players.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.plays}</td><td class="n">${x.uptimePct}%</td></tr>`).join('')}</table>
+    ${P.length ? `<h2>Proof-of-play photos</h2><div class="p">${P.slice(0, 24).map(x => `<figure><img src="${esc(new URL(x.url, location.href).href)}"><figcaption>${esc(x.name)} · ${esc(x.player)} · ${esc(new Date(x.t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</figcaption></figure>`).join('')}</div>` : ''}
+    <p class="m" style="margin-top:24px">${esc(brand)} · made ${esc(new Date().toLocaleString())}</p></body></html>`);
+  w.document.close();
+}
+async function dgRepMail() {
+  let r; try { r = await api('GET', '/api/ds/reportmail'); } catch (e) { return fail(e); }
+  const m = r.m, days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], tags = dgRepTags();
+  modal('Weekly proof-of-play email', `${r.mail ? '' : '<div class="note warn">Set up email first (System → Email), or the report cannot be sent.</div>'}
+    <label class="ck"><input type="checkbox" id="rmOn"${m.on ? ' checked' : ''}> Email the report every week</label>
+    <div class="g2"><label class="f"><span>On</span><select id="rmD">${days.map((d, i) => `<option value="${i}"${m.day === i ? ' selected' : ''}>${d} morning</option>`).join('')}</select></label>
+      <label class="f"><span>To</span><input type="email" id="rmTo" multiple value="${esc(m.to)}" placeholder="client@example.com, sales@example.com"></label></div>
+    <div class="g2"><label class="f"><span>Only content named</span><input type="text" id="rmQ" maxlength="80" value="${esc(m.q)}" placeholder="Everything"></label>
+      <label class="f"><span>Only campaign (media tag)</span><select id="rmT"><option value="">Every campaign</option>${tags.map(x => `<option${m.tag === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div>
+    ${DG.groups.length ? `<div class="f"><span>Only screens in</span><div class="row" style="gap:8px;flex-wrap:wrap">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="rmG" value="${esc(g)}"${m.groups.includes(g) ? ' checked' : ''}> ${esc(g)}</label>`).join('')}</div></div>` : ''}
+    <p class="muted small" style="margin:4px 0 0">It covers the seven days before, with a CSV of every item and screen. One report per advertiser: use their campaign tag or a word in their content's name.${m.lastSent ? ' Last sent ' + esc(m.lastSent) + '.' : ''}</p>
+    <button type="button" class="btn sm" id="rmNow" style="margin-top:8px">Save and send now</button>`,
+    async () => { await api('PUT', '/api/ds/reportmail', rmBody()); toast('Saved'); });
+  const rmBody = () => ({ on: $('#rmOn').checked, day: +$('#rmD').value, to: $('#rmTo').value, q: $('#rmQ').value, tag: $('#rmT').value, groups: $$('.rmG').filter(x => x.checked).map(x => x.value) });
+  $('#rmNow').onclick = async () => { try { await api('PUT', '/api/ds/reportmail', rmBody()); const x = await api('POST', '/api/ds/reportmail/send'); toast(x.result, /sent/.test(x.result) ? 'info' : 'err'); } catch (e) { fail(e); } };
 }
 
 // Actions
@@ -4823,7 +4918,7 @@ async function dgClick(ev) {
       const r = await api('POST', '/api/ds/counter', v == null ? { name: id, step: b.dataset.v } : { name: id, value: v }); DG.counters = { ...(DG.counters || {}), [id]: r.value }; toast(`${id}: ${r.value}`); return dgDraw(); }
     if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
     if (a === 'grp') { dgGroup = id; return dgDraw(); }
-    if (a === 'days') { dgRepDays = +id; return dgDraw(); }
+    if (a === 'days') { DGR.days = +id; return dgReport(); }
     if (a === 'edit') return dgEdit(DG.players.find(p => p.id === id));
     if (a === 'shot') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'shot' }); toast('Asking the screen for a screenshot…'); setTimeout(dgLoad, 4000); setTimeout(dgLoad, 9000); return; }
     if (a === 'ident') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'identify' }); return toast('The screen shows its name for 10 seconds'); }
