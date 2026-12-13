@@ -1,0 +1,65 @@
+# 13 Dec 2026: Sign Pro phase 2d (Private AI for signage) against a fresh Wall Pro on :8096. Write my slide with the
+# quick built-in writer (no model), then with an AI box that answers like llama-server; translating a slide.
+import json, urllib.request, http.cookiejar, time, threading, argparse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); ap.add_argument('--box', type=int, default=8098); A = ap.parse_args(); B = A.base
+class Box(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200 if self.headers.get('Authorization') == 'Bearer box-key' else 401); self.end_headers(); self.wfile.write(b'{"status":"ok"}')
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+        sys_, user = b['messages'][0]['content'], b['messages'][1]['content']
+        if 'Translate' in sys_:
+            src = json.loads(user)
+            out = {'texts': ['ML ' + t for t in src['texts']], 'rows': [{'name': 'ML ' + r['name'], 'price': r['price'], 'note': r['note']} for r in src['rows']]}
+            ans = json.dumps(out, ensure_ascii=False)
+        elif 'garbage' in user: ans = 'Sorry, I cannot help with that.'
+        elif 'menu' in user.lower(): ans = 'Here you go: {"template":"menu6","texts":["Breakfast"],"rows":[{"name":"Dosa","price":"₹70","note":""},{"name":"Idli","price":"₹40","note":"2 pieces"}]}'
+        else: ans = '{"template":"offer","texts":["ഇന്ന് മാത്രം","20% കിഴിവ്","എല്ലാ ബിരിയാണിക്കും","ചോദിക്കൂ"],"rows":[]}'
+        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers()
+        self.wfile.write(json.dumps({'choices': [{'message': {'content': ans}}]}).encode())
+srv = HTTPServer(('127.0.0.1', A.box), Box); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def r(m, p, b=None):
+    try:
+        x = op.open(urllib.request.Request(B + p, data=None if b is None else json.dumps(b).encode(), method=m, headers={'Content-Type': 'application/json'}))
+        t = x.read(); return x.status, (json.loads(t) if t else None)
+    except urllib.error.HTTPError as e:
+        t = e.read()
+        try: return e.code, json.loads(t)
+        except Exception: return e.code, t[:200]
+fails = 0
+def ok(c, what, extra=None):
+    global fails
+    print(("ok   " if c else "FAIL ") + what + ("" if c else f"  {extra}")); fails += 0 if c else 1
+r('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
+W = lambda p, lang='en', shape='landscape': r('POST', '/api/ds/ai/write', {'prompt': p, 'lang': lang, 'shape': shape})
+# Quick writer: no model running.
+s, st = r('GET', '/api/ds/ai'); ok(s == 200 and st['allowed'] and not st['model'] and 'quick' in st['message'], 'no model: the quick writer is used', st)
+s, x = W('Biryani offer 20% off today, red colours'); ok(s == 200 and x['template'] == 'offer' and x['texts'][1] == '20% OFF' and 'biryani' in x['texts'][2].lower() and x['colors'][0] == '#b91c1c' and not x['model'], 'an offer, in red', x)
+s, x = W('Biryani offer 20% off today', shape='portrait'); ok(x['template'] == 'poster', 'on a portrait screen: the poster', x)
+s, x = W('Breakfast menu: masala dosa 70, idli 40, poori 65, filter coffee 25, tea 20'); ok(x['template'] == 'menu6' and len(x['rows']) == 5 and x['rows'][0] == {'name': 'Masala dosa', 'price': '₹70', 'note': ''} and x['texts'][0] == 'Breakfast menu', 'a menu with its prices', x)
+s, x = W('Events: Board meeting 10:00, ERP training 14:00, Team dinner 19:30'); ok(x['template'] == 'events' and [e['price'] for e in x['rows']] == ['10:00', '14:00', '19:30'], 'events with their times', x)
+s, x = W('Welcome Mr. Rahul Menon from Kochi Metro'); ok(x['template'] == 'welcome' and 'Rahul Menon' in x['texts'][1], 'a welcome', x)
+s, x = W('Happy birthday Anjali Nair'); ok(x['template'] == 'birthday' and x['texts'][1] == 'Anjali Nair', 'a birthday', x)
+s, x = W('We are closed on 25 December, open again on 26 December'); ok(x['template'] == 'closed' and '25 December' in x['texts'][0], 'a holiday notice', x)
+s, x = W('Now serving A 042 counter 3'); ok(x['template'] == 'token' and x['texts'][1:] == ['A 042', 'Counter 3'], 'a token number', x)
+s, x = W('Fire drill on Friday at 11 am. Gather at the car park'); ok(x['template'] == 'notice' and 'Fire drill' in x['texts'][1], 'anything else: a notice', x)
+s, x = W('Biryani offer 20% off', 'ml'); ok(x['lang'] == 'en' and 'Malayalam needs the AI model' in x['note'], 'another language needs the model: said so', x)
+s, x = W('hi'); ok(s == 400, 'too short a request is refused')
+s, x = r('POST', '/api/ds/ai/translate', {'lang': 'ml', 'texts': ['Hello'], 'rows': []}); ok(s == 409, 'translating needs the model', x)
+# With an AI box (the vision model writes too).
+r('PUT', '/api/ai', {'on': True, 'visionOn': True, 'visionUrl': f'http://127.0.0.1:{A.box}', 'visionKey': 'box-key'})
+for _ in range(20):
+    s, st = r('GET', '/api/ds/ai')
+    if st['model']: break
+    time.sleep(2)
+ok(st['model'], 'with the AI box: the AI writes', st)
+s, x = W('Biryani offer 20% off today, red colours', 'ml'); ok(s == 200 and x['model'] and x['template'] == 'offer' and x['texts'][1] == '20% കിഴിവ്' and x['lang'] == 'ml' and x['colors'][0] == '#b91c1c', 'the AI writes the slide in Malayalam, colours kept', x)
+s, x = W('Breakfast menu please'); ok(x['model'] and x['template'] == 'menu6' and x['rows'][1]['note'] == '2 pieces', 'JSON found inside the answer', x)
+s, x = W('garbage offer 20% off'); ok(s == 200 and not x['model'] and x['template'] == 'offer', 'an unusable answer: the quick writer instead', x)
+s, x = r('POST', '/api/ds/ai/translate', {'lang': 'ml', 'texts': ['Menu', 'Open till 11 pm'], 'rows': [{'name': 'Dosa', 'price': '₹70', 'note': ''}]})
+ok(s == 200 and x['texts'] == ['ML Menu', 'ML Open till 11 pm'] and x['rows'][0]['name'] == 'ML Dosa' and x['rows'][0]['price'] == '₹70', 'a slide translated, prices kept', x)
+s, x = r('POST', '/api/ds/ai/translate', {'lang': 'fr', 'texts': ['Menu']}); ok(s == 400, 'a language not offered is refused')
+print('FAILED' if fails else 'ALL PASSED', fails); srv.shutdown(); raise SystemExit(1 if fails else 0)

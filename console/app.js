@@ -4997,13 +4997,58 @@ function dgBrandKit(done) {
 // Pick a ready-made slide; cb(design).
 function dgTemplatePick(cb) {
   const T = HSDesign.templates(DG.brand);
-  const ov = dgOverlay(`<div class="modal wide"><h2>New slide: choose a starting point</h2><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><span class="muted small">Made in your brand kit's colours and font. Everything can be changed.</span><button type="button" class="btn sm" id="tpBk">Brand kit…</button></div>
+  const ov = dgOverlay(`<div class="modal wide"><h2>New slide: choose a starting point</h2>
+    <div class="dgai" id="tpAi"><div class="row" style="gap:8px;align-items:center"><b>✨ Write my slide</b><span class="muted small" id="tpAiN">Private AI</span></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><input type="text" id="tpP" maxlength="600" placeholder="Biryani offer 20% off today, red colours" style="flex:1;min-width:240px">
+        <select id="tpL" title="Language"><option value="en">English</option><option value="ml">മലയാളം Malayalam</option><option value="ta">தமிழ் Tamil</option><option value="hi">हिन्दी Hindi</option><option value="ar">العربية Arabic</option></select>
+        <select id="tpS" title="Screen"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>
+        <button type="button" class="btn pri" id="tpW">Write it</button></div>
+      <div class="muted small" style="margin-top:4px">Say what it is for: an offer, a menu with prices, a welcome, a notice, events with times, a birthday, a holiday… and colours if you like.</div></div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin:10px 0 6px"><span class="muted small">Or start from a ready-made slide, in your brand kit's colours and font. Everything can be changed.</span><button type="button" class="btn sm" id="tpBk">Brand kit…</button></div>
     <div class="dgtpgrid">${T.map((t, i) => `<button type="button" class="dgtpc" data-i="${i}"><span class="dgtpth" style="aspect-ratio:${t.d.w}/${t.d.h}"></span><span class="small">${esc(t.name)}</span></button>`).join('')}</div>
     <div class="acts"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
   ov.querySelectorAll('.dgtpc').forEach(b => { const t = T[+b.dataset.i]; HSDesign.render(b.querySelector('.dgtpth'), t.d, { brand: DG.brand, edit: true });
     b.onclick = () => { ov.remove(); cb(Object.assign(JSON.parse(JSON.stringify(t.d)), { name: t.name })); }; });
   ov.querySelector('[data-close]').onclick = () => ov.remove();
   ov.querySelector('#tpBk').onclick = () => dgBrandKit(() => { ov.remove(); dgTemplatePick(cb); });
+  api('GET', '/api/ds/ai').then(st => { const n = ov.querySelector('#tpAiN'); if (!n) return;
+    if (!st.allowed) { ov.querySelector('#tpAi').classList.add('off'); n.innerHTML = '🔒 ' + esc(st.message); ['#tpP', '#tpL', '#tpS', '#tpW'].forEach(k => ov.querySelector(k).disabled = true); }
+    else n.textContent = st.model ? 'Written by the AI on this controller' : 'Quick writer (English only): the AI model is not running'; }).catch(() => { });
+  const go = async () => {
+    const prompt = ov.querySelector('#tpP').value.trim(); if (prompt.length < 3) return ov.querySelector('#tpP').focus();
+    const btn = ov.querySelector('#tpW'); btn.disabled = true; btn.textContent = 'Writing…';
+    try {
+      const r = await api('POST', '/api/ds/ai/write', { prompt, lang: ov.querySelector('#tpL').value, shape: ov.querySelector('#tpS').value });
+      const d = dgAiFill(r); if (!d) throw new Error('The AI chose a slide this console does not know. Try again.');
+      if (r.note) toast(r.note, 'info'); ov.remove(); cb(d);
+    } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Write it'; }
+  };
+  ov.querySelector('#tpW').onclick = go; ov.querySelector('#tpP').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  setTimeout(() => { const x = ov.querySelector('#tpP'); if (x && !x.disabled) x.focus(); }, 50);
+}
+// 13 Dec 2026 (Sign Pro AI): a ready-made slide with the words the AI wrote: texts into its text blocks in order, rows
+// into its price lists (shared out between them), in the colours asked for or the brand kit's.
+function dgAiFill(r) {
+  // Colours asked for ("red") become the slide's background: the offer is drawn on the accent colour, and some slides
+  // on the dark one, so the palette is turned round for them.
+  let cols = r.colors; if (cols) { const [P, S, A, K, L] = cols; cols = r.template === 'offer' ? [A, S, P, K, L] : ['menu3', 'token', 'closed'].includes(r.template) ? [K, S, A, P, L] : cols; }
+  const T = HSDesign.templates(cols ? Object.assign({}, DG.brand, { colors: cols }) : DG.brand), t = T.find(x => x.id === r.template); if (!t) return null;
+  const d = Object.assign(JSON.parse(JSON.stringify(t.d)), { name: r.texts.filter(x => x).slice(0, 2).join(' · ').slice(0, 60) || t.name });
+  const tx = d.els.filter(e => e.type === 'text'); r.texts.forEach((v, i) => { if (tx[i] && v) tx[i].text = v; });
+  if (r.colors && r.template === 'offer') [0, 2].forEach(i => { if (tx[i]) tx[i].color = r.colors[2]; });   // light words on the coloured background
+  const pe = d.els.filter(e => e.type === 'prices');
+  if (pe.length && r.rows.length) { const per = Math.ceil(r.rows.length / pe.length); pe.forEach((e, i) => e.rows = r.rows.slice(i * per, (i + 1) * per).map(x => ({ name: x.name, price: x.price, note: x.note || '' }))); }
+  if (r.lang === 'ar') d.els.forEach(e => { if ((e.type === 'text' || e.type === 'prices') && (e.align || 'left') === 'left') e.align = 'right'; });
+  return d;
+}
+// The words of a slide in another language (the AI model is needed); the slide's layout stays.
+async function dgAiTranslate(d, lang) {
+  const tx = d.els.filter(e => e.type === 'text' && (e.text || '').trim()), pe = d.els.filter(e => e.type === 'prices');
+  const rows = pe.flatMap(e => e.rows || []);
+  const r = await api('POST', '/api/ds/ai/translate', { lang, texts: tx.map(e => e.text), rows });
+  tx.forEach((e, i) => { if (r.texts[i]) e.text = r.texts[i]; });
+  let k = 0; pe.forEach(e => (e.rows || []).forEach(row => { const x = r.rows[k++]; if (x) Object.assign(row, { name: x.name, price: x.price, note: x.note || '' }); }));
+  d.els.forEach(e => { if (e.type === 'text' || e.type === 'prices') { if (lang === 'ar' && (e.align || 'left') === 'left') e.align = 'right'; } });
 }
 function dgDesigner(design, done) {
   const d = JSON.parse(JSON.stringify(design)); d.els = d.els || [];
@@ -5016,7 +5061,7 @@ function dgDesigner(design, done) {
       <label class="small row" style="gap:4px;align-items:center">Background <input type="color" id="dsBg" value="${esc(d.bg)}"></label>
       <button type="button" class="btn sm" id="dsBgP">Background picture…</button><span id="dsBgX"></span>
       <span class="sp"></span><button type="button" class="btn sm" id="dsUndo" title="Undo (Ctrl+Z)">↶</button><button type="button" class="btn sm" id="dsRedo" title="Redo">↷</button>
-      <button type="button" class="btn sm" id="dsBk">Brand kit…</button><button type="button" class="btn" id="dsCancel">Cancel</button><button type="button" class="btn pri" id="dsDone">Done</button></div>
+      <select id="dsTr" title="Private AI: the words of this slide in another language" style="width:auto"><option value="">🌐 Translate…</option><option value="en">English</option><option value="ml">മലയാളം Malayalam</option><option value="ta">தமிழ் Tamil</option><option value="hi">हिन्दी Hindi</option><option value="ar">العربية Arabic</option></select><button type="button" class="btn sm" id="dsBk">Brand kit…</button><button type="button" class="btn" id="dsCancel">Cancel</button><button type="button" class="btn pri" id="dsDone">Done</button></div>
     <div class="dgdmain"><div class="dgdtools">${[['text', 'T', 'Text'], ['heading', 'H', 'Heading'], ['prices', '₹', 'Price list'], ['image', '🖼', 'Picture'], ['logo', '★', 'Logo'], ['qr', '▦', 'QR code'], ['shape', '■', 'Shape']].map(([k, i, l]) => `<button type="button" class="dgdtool" data-add="${k}"><b>${i}</b><span>${l}</span></button>`).join('')}</div>
       <div class="dgdstage" id="dsStage"><div class="dgdcanvas" id="dsC"></div></div>
       <div class="dgdprops" id="dsP"></div></div></div>`, 'dgdesov');
@@ -5102,6 +5147,9 @@ function dgDesigner(design, done) {
   $o('#dsBg').oninput = e => { d.bg = e.target.value; draw(); }; $o('#dsBg').onfocus = snap;
   $o('#dsBgP').onclick = () => dgPickImage(id => { snap(); d.bgSrc = id; draw(); }, 'Background picture');
   $o('#dsBk').onclick = () => dgBrandKit(() => { draw(); props(); });
+  $o('#dsTr').onchange = async e => { const lang = e.target.value; if (!lang) return; e.target.disabled = true; const bk = JSON.stringify(d);
+    try { snap(); await dgAiTranslate(d, lang); draw(); props(); toast('Translated: check the words before publishing', 'info'); } catch (er) { Object.assign(d, JSON.parse(bk)); fail(er); }
+    e.target.value = ''; e.target.disabled = false; };
   const undo = () => { if (!hist.length) return; fut.push(JSON.stringify(d)); Object.assign(d, JSON.parse(hist.pop())); if (!d.els.some(e => e.id === sel)) sel = null; draw(); props(); };
   const redo = () => { if (!fut.length) return; hist.push(JSON.stringify(d)); Object.assign(d, JSON.parse(fut.pop())); draw(); props(); };
   $o('#dsUndo').onclick = undo; $o('#dsRedo').onclick = redo;

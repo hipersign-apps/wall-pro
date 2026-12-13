@@ -464,3 +464,6 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 .dgpops{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.dgpops a{display:flex;flex-direction:column;gap:4px;color:inherit;text-decoration:none}.dgpops img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;border:1px solid var(--line,#2a3346)}.dgpops span{font-size:11px;color:var(--muted)}.dgpops b{display:block;color:var(--fg,inherit);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dgrepf input[type=date]{width:auto}
 .dgrepf select,.dgrepf input[type=search]{width:auto;flex:0 1 auto;max-width:280px}
+/* 13 Dec 2026: Sign Pro AI — Write my slide */
+.dgai{border:1px solid color-mix(in srgb,var(--acc,#3b6fd8) 45%,transparent);background:color-mix(in srgb,var(--acc,#3b6fd8) 8%,transparent);border-radius:10px;padding:10px 12px}
+.dgai.off{opacity:.75;border-color:var(--line,#2a3346);background:none}.dgai input[type=text]{width:auto}.dgai select{width:auto}

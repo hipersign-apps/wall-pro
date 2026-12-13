@@ -406,6 +406,34 @@ public class Ai : BackgroundService
         return false;
     }
 
+    /// <summary>13 Dec 2026 (Sign Pro AI): text can be written by the text model on this PC or, without it, by the vision
+    /// model (this PC or the AI box), which writes text as well.</summary>
+    public bool WriterReady => TextReady || VisionReady;
+    public async Task<string> Write(string system, string user, int maxTokens = 900, CancellationToken ct = default)
+    {
+        if (TextReady) return await Chat(system, user, maxTokens, ct);
+        var s = _store.Settings; string url; string key;
+        if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) { url = s.AiVisionUrl.TrimEnd('/'); key = s.AiVisionKey; }
+        else { int port; lock (_lock) { if (!_vision.Ready) throw new InvalidOperationException("No AI model is running."); port = _vision.Port; } url = $"http://127.0.0.1:{port}"; key = _apiKey; }
+        using var req = new HttpRequestMessage(HttpMethod.Post, url + "/v1/chat/completions")
+        {
+            // Sent with its length (not chunked), which every llama-server version and proxy in front of an AI box accepts.
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                messages = new object[] { new { role = "system", content = system }, new { role = "user", content = user } },
+                max_tokens = maxTokens, temperature = 0.4,
+            }), Encoding.UTF8, "application/json")
+        };
+        if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using var r = await Local.SendAsync(req, ct);
+        var txt = await r.Content.ReadAsStringAsync(ct);
+        if (!r.IsSuccessStatusCode) throw new Exception($"The AI model answered {(int)r.StatusCode}: {(txt.Length > 300 ? txt[..300] : txt)}");
+        if (!string.IsNullOrWhiteSpace(s.AiVisionUrl)) _boxOk = DateTime.UtcNow;
+        var content = (string?)JsonNode.Parse(txt)?["choices"]?[0]?["message"]?["content"] ?? "";
+        var end = content.LastIndexOf("</think>", StringComparison.Ordinal);
+        return (end >= 0 ? content[(end + 8)..] : content).Trim();
+    }
+
     /// <summary>One picture and a question to the vision model (this PC or the AI box); the answer's text.</summary>
     public async Task<string> Look(byte[] jpeg, string system, string question, int maxTokens = 300, CancellationToken ct = default, string mime = "image/jpeg")
     {

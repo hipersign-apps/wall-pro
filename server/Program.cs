@@ -91,6 +91,7 @@ builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
 builder.Services.AddSingleton<SignageFeeds>();
 builder.Services.AddSingleton<SignageRights>();
+builder.Services.AddSingleton<SignageAi>();
 builder.Services.AddSingleton<SignageWatch>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageWatch>());
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
@@ -3243,6 +3244,32 @@ app.MapDelete("/api/ds/alerts/{id}", (HttpContext c, string id) =>
     var al = store.DsAlerts.FirstOrDefault(x => x.Id == id); if (al == null) return Results.NotFound();
     store.DeleteDs("dsalert", id); store.Log(a, "Signage", $"Cleared the alert \"{al.Text}\"");
     return Results.Ok(new { ok = true });
+});
+// 13 Dec 2026, Sign Pro 2d (Private AI for signage): Write my slide, and the words of a slide in another language.
+app.MapGet("/api/ds/ai", (HttpContext c) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(app.Services.GetRequiredService<SignageAi>().Status()));
+app.MapPost("/api/ds/ai/write", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var sa = app.Services.GetRequiredService<SignageAi>(); if (sa.Blocked() is string bl) return Results.Json(new { error = bl }, statusCode: 402);
+    var prompt = Clean((string?)b["prompt"], 600); if (prompt.Length < 3) return Bad("Type what the slide is for, e.g. \"Biryani offer 20% off today, red colours\".");
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted); cts.CancelAfter(TimeSpan.FromSeconds(90));
+    var r = await sa.Write(prompt, Clean((string?)b["lang"], 5), (string?)b["shape"] == "portrait" ? "portrait" : "landscape", cts.Token);
+    store.Log(a, "Signage", $"Write my slide: \"{(prompt.Length > 80 ? prompt[..80] + "…" : prompt)}\" ({r.Template}{(r.Model ? ", AI" : ", quick")})");
+    return Results.Ok(r);
+});
+app.MapPost("/api/ds/ai/translate", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var sa = app.Services.GetRequiredService<SignageAi>(); if (sa.Blocked() is string bl) return Results.Json(new { error = bl }, statusCode: 402);
+    var texts = (b["texts"] as JsonArray)?.Select(x => Clean((string?)x, 300)).Take(40).ToList() ?? new();
+    var rows = (b["rows"] as JsonArray)?.OfType<JsonObject>().Select(x => new SignageAi.Row(Clean((string?)x["name"], 80), Clean((string?)x["price"], 30), Clean((string?)x["note"], 80))).Take(40).ToList() ?? new();
+    var lang = Clean((string?)b["lang"], 5); if (!SignageAi.Languages.ContainsKey(lang)) return Bad("Choose a language.");
+    if (texts.Count + rows.Count == 0) return Bad("The slide has no words to translate.");
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted); cts.CancelAfter(TimeSpan.FromSeconds(120));
+    var r = await sa.Translate(texts, rows, lang, cts.Token);
+    if (r == null) return Results.Json(new { error = "Translating needs the AI model, which is not running (AI page), or it gave no usable answer. Try again." }, statusCode: 409);
+    store.Log(a, "Signage", $"Slide translated into {SignageAi.Languages[lang]}");
+    return Results.Ok(new { texts = r.Value.texts, rows = r.Value.rows });
 });
 // 13 Dec 2026: the screens a report covers: one screen, one group, or all (a branch manager: only theirs).
 HashSet<string>? DsReportScope(Actor a, string? player, string? group)
