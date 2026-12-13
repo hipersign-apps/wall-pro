@@ -4248,7 +4248,7 @@ function dgScreens() {
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
-      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button>' : ''}</div>` : ''}
+      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button><button class="btn sm" data-dg="phone" data-id="" title="Screens, Play now, Alert and approvals on a phone">📱 On your phone</button>' : ''}</div>` : ''}
     <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
@@ -5015,6 +5015,12 @@ async function dgClick(ev) {
     if (a === 'playnow') return dgPlayNow(id);
     if (a === 'dgwall') return dgSyncWall();
     if (a === 'usb') return dgUsb(id);
+    if (a === 'phone') {
+      // 13 Dec 2026: the phone page (/m), by QR code: this page's address, or the server's when opened on the server itself.
+      const local = /^(localhost|127\.|\[::1\])/.test(location.hostname), url = `${location.protocol}//${local && DG.addrs.length ? DG.addrs[0] : location.host}/m`;
+      let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { }
+      return modal('Sign Pro on your phone', `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><div style="width:180px;background:#fff;border-radius:8px">${qr}</div><div style="flex:1;min-width:220px"><p style="margin-top:0">Scan with the phone's camera, sign in, then <b>Add to Home screen</b>. Screens online and offline, Play now, Alert, wake / restart / screenshot and approvals, with the same sign-in and rights as here.</p><p class="muted small"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a><br>The phone must be on the same network as the controller (or reach it through your VPN).</p></div></div>`, null);
+    }
     if (a === 'copyly') { const l = DG.layouts.find(x => x.id === id); return dgLyEditor({ ...JSON.parse(JSON.stringify(l)), id: '', name: l.name + ' (copy)' }); }
   } catch (e) { fail(e); }
 }

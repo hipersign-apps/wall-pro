@@ -225,6 +225,10 @@ ok(ub.get('def') == 'playlist:' + p1['id'] and ub['player']['orientation'] == 'p
 ok('?k=' not in json.dumps(ub) and ub.get('mark') is None, 'no screen key in a USB bundle')
 s, z = r('GET', '/api/ds/usb?player=' + pl['id']); ok(s == 200 and json.loads(zipfile.ZipFile(io.BytesIO(z)).read('hipersign-signage/bundle.json'))['player']['name'] == 'Reception', 'USB zip of one screen\'s own content')
 s, x = r('GET', '/api/ds/usb?content=playlist:nope'); ok(s == 400, 'USB zip of nothing is refused')
+# 13 Dec 2026 (Sign Pro 3): the phone page.
+s, mh = r('GET', '/m', jar=False); ok(s == 200 and b'Sign Pro' in mh and b'/m.webmanifest' in mh, 'the phone page')
+s, mf = r('GET', '/m.webmanifest', jar=False); ok(s == 200 and mf['start_url'] == '/m', 'its home-screen manifest', mf)
+s, x = r('POST', '/api/ds/playnow', {'content': 'kiosk:nope'}); ok(s == 400, 'play now: unknown content refused')
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')

@@ -59,7 +59,8 @@ public class SignageRights
         return pl.All(ps.Contains) && gr.All(g.Contains);
     }
     public bool Live(string cref) => _store.Settings.DsDefault == cref || _store.DsPlayers.Any(p => p.Default == cref) || _store.DsEvents.Any(e => e.On && e.Content == cref)
-        || (cref.StartsWith("playlist:") && _store.DsLayouts.Any(l => l.Zones.Any(z => z.Playlist == cref[9..]) && Live("layout:" + l.Id)));
+        || (cref.StartsWith("playlist:") && _store.DsLayouts.Any(l => l.Zones.Any(z => z.Playlist == cref[9..]) && Live("layout:" + l.Id)))
+        || (cref.StartsWith("playlist:") && _store.DsKiosks.Any(k => (k.Attract == cref[9..] || k.Buttons.Any(b => b.Target == cref)) && Live("kiosk:" + k.Id)));
 
     public record Verdict(int Status, string? Error, string? Summary, string? Content);
 
@@ -101,7 +102,7 @@ public class SignageRights
         }
         // ---- approval ----
         if (!NeedsApproval(a)) return null;
-        string Name(string cref) => cref.StartsWith("layout:") ? "layout " + (_store.DsLayouts.FirstOrDefault(l => l.Id == cref[7..])?.Name ?? "?") : cref.StartsWith("playlist:") ? "playlist " + (_store.DsPlaylists.FirstOrDefault(p => p.Id == cref[9..])?.Name ?? "?") : "nothing";
+        string Name(string cref) => cref.StartsWith("layout:") ? "layout " + (_store.DsLayouts.FirstOrDefault(l => l.Id == cref[7..])?.Name ?? "?") : cref.StartsWith("playlist:") ? "playlist " + (_store.DsPlaylists.FirstOrDefault(p => p.Id == cref[9..])?.Name ?? "?") : cref.StartsWith("kiosk:") ? "kiosk " + (_store.DsKiosks.FirstOrDefault(k => k.Id == cref[6..])?.Name ?? "?") : "nothing";
         string Where() { var pl = Arr("players").Select(id => _store.DsPlayers.FirstOrDefault(p => p.Id == id)?.Name ?? id); var gr = Arr("groups").Select(x => "group " + x); var all = gr.Concat(pl).ToList(); return all.Count == 0 ? "every screen" : string.Join(", ", all); }
         Verdict Hold(string summary, string content = "") => new(202, null, summary, content);
         switch (what)
@@ -126,6 +127,8 @@ public class SignageRights
                 return Hold($"Change the playlist \"{S("name")}\", which is on screens now", "playlist:" + S("id"));
             case "layouts" when method == "PUT" && S("id").Length > 0 && Live("layout:" + S("id")):
                 return Hold($"Change the layout \"{S("name")}\", which is on screens now", "layout:" + S("id"));
+            case "kiosks" when method == "PUT" && S("id").Length > 0 && Live("kiosk:" + S("id")):
+                return Hold($"Change the kiosk \"{S("name")}\", which is on screens now", "kiosk:" + S("id"));
         }
         return null;
     }

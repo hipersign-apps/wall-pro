@@ -1,0 +1,11 @@
+{
+  "name": "Hipersign Sign Pro",
+  "short_name": "Sign Pro",
+  "description": "Screens, Play now, Alert and approvals for Hipersign Sign Pro",
+  "start_url": "/m",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f4f8",
+  "theme_color": "#125aa7",
+  "icons": [{ "src": "/brand/hipersign-mark-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
+}

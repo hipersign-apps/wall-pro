@@ -356,7 +356,7 @@ if (Directory.Exists(consoleDir))
     var fp = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(consoleDir);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
     var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
-    types.Mappings[".mjs"] = "text/javascript";
+    types.Mappings[".mjs"] = "text/javascript"; types.Mappings[".webmanifest"] = "application/manifest+json";
     types.Mappings[".py"] = "text/x-python; charset=utf-8"; types.Mappings[".cs"] = "text/plain; charset=utf-8";
     app.UseStaticFiles(new StaticFileOptions { FileProvider = fp, ContentTypeProvider = types, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 }
@@ -2233,6 +2233,8 @@ app.MapGet("/ink/snap", async (HttpContext c, Ink ink, string? t, int? w) =>
 app.MapGet("/saved/{token}/{name}", (string token, string name, Ink ink) => ink.SavedFile(token, name) is string p
     ? Results.File(p, name.EndsWith(".pdf") ? "application/pdf" : "image/jpeg", name) : Results.NotFound());
 app.MapGet("/draw", () => Results.File(Path.Combine(consoleDir, "draw.html"), "text/html"));
+// 13 Dec 2026, Sign Pro 3: the phone page for managers (add to the home screen).
+app.MapGet("/m", () => Results.File(Path.Combine(consoleDir, "m.html"), "text/html"));
 
 // 0.9 bring your own meeting: the room media window (local, room token) and the laptop (room code).
 app.Map("/ws/byom", async (HttpContext c, Byom byom) =>
@@ -2972,7 +2974,7 @@ app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
     var content = (string?)b["content"] ?? ""; if (content.Length == 0 || !DsContentOk(content)) return Bad("Choose a layout or playlist.");
     var mins = Math.Clamp((int?)b["minutes"] ?? 60, 1, 7 * 1440);
     var e = new DsEvent { Id = Store.NewId("ev"), Content = content, Players = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList(), Groups = DsGroups(b["groups"]), Priority = 11, On = true, Until = DateTime.UtcNow.AddMinutes(mins) };
-    e.Name = "Play now: " + (content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == content[7..]).Name : store.DsPlaylists.First(p => p.Id == content[9..]).Name);
+    e.Name = "Play now: " + (content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == content[7..]).Name : content.StartsWith("kiosk:") ? store.DsKiosks.First(k => k.Id == content[6..]).Name : store.DsPlaylists.First(p => p.Id == content[9..]).Name);
     store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} for {mins} min");
     return Results.Json(e, Json.Opts);
 });
@@ -3216,7 +3218,7 @@ app.MapPut("/api/ds/schedule", (HttpContext c, DsEvent b) =>
     e.From = DsTime(b.From); e.To = DsTime(b.To); e.StartDate = DsDate(b.StartDate); e.EndDate = DsDate(b.EndDate);
     if (e.StartDate.Length > 0 && e.EndDate.Length > 0 && string.CompareOrdinal(e.EndDate, e.StartDate) < 0) return Bad("The last day is before the first day.");
     e.Priority = Math.Clamp(b.Priority, 1, 10); e.On = b.On;
-    if (e.Name.Length == 0) e.Name = (e.Content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == e.Content[7..]).Name : store.DsPlaylists.First(p => p.Id == e.Content[9..]).Name);
+    if (e.Name.Length == 0) e.Name = (e.Content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == e.Content[7..]).Name : e.Content.StartsWith("kiosk:") ? store.DsKiosks.First(k => k.Id == e.Content[6..]).Name : store.DsPlaylists.First(p => p.Id == e.Content[9..]).Name);
     store.SaveDs(e); store.Log(a, "Signage", $"{(old == null ? "Scheduled" : "Changed the schedule of")} {e.Name}");
     return Results.Json(e, Json.Opts);
 });
