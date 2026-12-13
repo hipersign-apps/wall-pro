@@ -42,10 +42,10 @@ public class SignageFeeds
         }
     }
 
-    public async Task<object> Weather(double lat, double lon)
+    public async Task<object> Weather(double lat, double lon, bool forWidget = true)
     {
         lat = Math.Round(lat, 2); lon = Math.Round(lon, 2);
-        if (!Widgets().Any(w => w.Type == "weather" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No weather widget for that place.");
+        if (forWidget && !Widgets().Any(w => w.Type == "weather" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No weather widget for that place.");
         return await Cached($"w|{lat}|{lon}", TimeSpan.FromMinutes(15), async () =>
         {
             var u = $"{Meteo}/v1/forecast?latitude={lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
@@ -53,6 +53,22 @@ public class SignageFeeds
             var j = JsonNode.Parse(await Http.GetStringAsync(u))!;
             return new { current = j["current"], daily = j["daily"] };
         });
+    }
+
+    /// <summary>13 Dec 2026, smart content: the weather now where the screens are (Settings.DsPlace), for weather and
+    /// temperature rules. The sky in a word from the WMO weather code.</summary>
+    public async Task<object?> Facts()
+    {
+        var pl = _store.Settings.DsPlace; if (pl.Lat == 0 && pl.Lon == 0) return null;
+        try
+        {
+            var w = System.Text.Json.JsonSerializer.SerializeToNode(await Weather(pl.Lat, pl.Lon, false))!;
+            var cur = (w["data"] ?? w)["current"]; if (cur == null) return null;
+            var code = (int?)cur["weather_code"] ?? 0; var t = (double?)cur["temperature_2m"];
+            var sky = code switch { 0 or 1 => "clear", 2 or 3 => "cloudy", 45 or 48 => "fog", >= 51 and <= 67 or >= 80 and <= 82 => "rain", >= 71 and <= 77 or 85 or 86 => "snow", >= 95 => "storm", _ => "cloudy" };
+            return new { place = pl.Name, code, sky, rain = sky is "rain" or "storm", tempC = t, stale = w["stale"] != null };
+        }
+        catch { return null; }
     }
 
     public async Task<object> Geocode(string q)

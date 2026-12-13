@@ -4317,6 +4317,7 @@ function dgPlEditor(p) {
         ${t === 'video' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
         ${it.kind !== 'playlist' ? `<label class="ck small" title="An advertiser's item: each screen keeps a photo of it on screen, once an hour, for the proof-of-play report"><input type="checkbox" data-f="proof"${it.proof ? ' checked' : ''}> 📷 Proof photo</label>` : ''}
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
+        ${it.kind !== 'playlist' ? `<button type="button" class="btn sm dgdates${it.when ? ' on' : ''}" data-it="rule" title="Smart content: play only when…">⚡ ${it.when ? esc(dgWhenText(it.when)) : 'Rule…'}</button>` : ''}
       </div>
       <div class="dgdrow" hidden><label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label><span class="muted small">Empty = always</span></div></div>
     <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' || it.kind === 'widget' || it.kind === 'web' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
@@ -4349,6 +4350,7 @@ function dgPlEditor(p) {
     el.querySelectorAll('[data-f]').forEach(f => f.onchange = () => { sync(); $('#plTot').textContent = total(); });
     el.querySelectorAll('[data-it]').forEach(bt => bt.onclick = () => { sync(); const a = bt.dataset.it;
       if (a === 'dates') { const d = el.querySelector('.dgdrow'); d.hidden = !d.hidden; return; }
+      if (a === 'rule') { const it0 = p.items[n]; return dgWhenEdit(it0.when, w => { it0.when = w; draw(); }); }
       if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'widget' ? dgWidgetForm(p.items[n].widget, w => { p.items[n].widget = w; p.items[n].title = w.title; draw(); }) : p.items[n].kind === 'web' ? dgWebForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
       draw(); });
     el.ondragstart = e => { if (e.target.closest('input,select,button')) { e.preventDefault(); return; } sync(); dragN = n; e.dataTransfer.setData('text/plain', 'item'); };
@@ -5183,6 +5185,64 @@ function dgDesigner(design, done) {
   $o('#dsDone').onclick = async () => { const issues = await dgCheckDesign(d, 0); if (!issues.length) return finish(); showCheck(issues, null, finish); };
   requestAnimationFrame(() => { draw(); props(); });
 }
+// 13 Dec 2026, Sign Pro 2d part 3: smart content. A rule on a playlist item: the screen plays it only while the rule
+// holds (the weather where the screens are, the temperature, a time of day, a counter such as the queue, the people
+// watching that screen). Simple rules anyone can read, not a black box. Part of the Private AI add-on.
+const DG_SKY = { rain: 'raining', clear: 'clear / sunny', cloudy: 'cloudy', storm: 'a thunderstorm', fog: 'foggy', snow: 'snowing' };
+const DG_WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function dgWhenText(w) {
+  if (!w) return 'Always';
+  const op = w.op === 'below' ? 'below' : 'above';
+  return { weather: `When ${DG_SKY[w.is] || w.is}`, temp: `When ${op} ${w.value}°C`, counter: `When ${w.name} ${op === 'above' ? '>' : '<'} ${w.value}`,
+    audience: w.op !== 'below' && !w.value ? 'When people watch' : `When ${op === 'above' ? 'more' : 'fewer'} than ${w.value} watch`,
+    time: `${w.from}–${w.to}${w.days && w.days.length && w.days.length < 7 ? ' ' + w.days.map(d => DG_WD[d]).join(',') : ''}` }[w.kind] || 'Rule';
+}
+async function dgWhenEdit(w0, cb) {
+  const w = Object.assign({ kind: '', is: 'rain', op: 'above', value: 0, name: '', from: '07:00', to: '11:00', days: [] }, w0 || {});
+  let st = { allowed: true }, pl = { place: {} }; try { [st, pl] = await Promise.all([api('GET', '/api/ds/ai'), api('GET', '/api/ds/place')]); } catch (e) { }
+  const counters = Object.keys(DG.counters || {});
+  const ov = dgOverlay(`<div class="modal"><h2>⚡ Play this item only when…</h2>
+    ${st.allowed ? '' : `<div class="note warn">Smart content is part of the Private AI add-on: rules are kept, but screens play the item always until it is added. ${esc(st.message || '')}</div>`}
+    <label class="f"><span>Rule</span><select id="wnK">${[['', 'Always (no rule)'], ['weather', 'The weather is…'], ['temp', 'The temperature is…'], ['time', 'The time is…'], ['counter', 'A counter (e.g. the queue) is…'], ['audience', 'People are watching this screen']].map(([k, l]) => `<option value="${k}"${w.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div id="wnF"></div><p class="err" id="wnE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="wnOk">Done</button></div></div>`);
+  const q = x => ov.querySelector(x);
+  const placeRow = () => `<div class="f" style="margin-top:8px"><span>Where the screens are</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b id="wnPl">${esc(pl.place && pl.place.name ? pl.place.name : 'Not set')}</b><input type="text" id="wnQ" placeholder="City" style="width:160px"><button type="button" class="btn sm" id="wnQb">Find</button></div><div id="wnQr" class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px"></div><div id="wnNow" class="muted small"></div></div>`;
+  const opSel = (more, less) => `<select id="wnO" style="width:auto"><option value="above"${w.op !== 'below' ? ' selected' : ''}>${more}</option><option value="below"${w.op === 'below' ? ' selected' : ''}>${less}</option></select>`;
+  const fields = () => {
+    const k = q('#wnK').value; let h = '';
+    if (k === 'weather') h = `<label class="f"><span>The sky is</span><select id="wnI">${Object.entries(DG_SKY).map(([x, l]) => `<option value="${x}"${w.is === x ? ' selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select></label>${placeRow()}<p class="muted small">E.g. umbrellas and hot soup when it rains, cold drinks when it is sunny.</p>`;
+    if (k === 'temp') h = `<div class="f"><span>Temperature</span><div class="row" style="gap:6px;align-items:center">${opSel('above', 'below')}<input type="number" id="wnV" value="${w.kind === 'temp' ? w.value : 30}" style="width:90px"> °C</div></div>${placeRow()}`;
+    if (k === 'time') h = `<div class="g2"><label class="f"><span>From</span><input type="time" id="wnFr" value="${esc(w.from)}"></label><label class="f"><span>Until</span><input type="time" id="wnTo" value="${esc(w.to)}"></label></div>
+      <div class="f"><span>Days</span><div class="row" style="gap:6px;flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="ck small"><input type="checkbox" class="wnD" value="${d}"${!w.days.length || w.days.includes(d) ? ' checked' : ''}> ${DG_WD[d]}</label>`).join('')}</div></div><p class="muted small">E.g. the breakfast menu 07:00–11:00. Over midnight works (22:00–02:00).</p>`;
+    if (k === 'counter') h = `<div class="f"><span>Counter</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="text" id="wnN" list="wnNl" value="${esc(w.name || counters[0] || 'Queue')}" style="width:160px"><datalist id="wnNl">${counters.map(c => `<option value="${esc(c)}">`).join('')}</datalist>${opSel('above', 'below')}<input type="number" id="wnV" value="${w.kind === 'counter' ? w.value : 10}" style="width:90px"></div></div>
+      <p class="muted small">A counter's number, set by the token machine, the till or a button (API or Telnet: <code>COUNTER Queue SET 12</code>). E.g. "Order on the app, skip the queue" when more than 10 are waiting.</p>`;
+    if (k === 'audience') h = `<div class="f"><span>People watching</span><div class="row" style="gap:6px;align-items:center">${opSel('more than', 'fewer than')}<input type="number" id="wnV" min="0" value="${w.kind === 'audience' ? w.value : 0}" style="width:90px"></div></div><p class="muted small">Needs the audience counter (a camera at the screen). More than 0 = someone is looking: play the advert then, the menu otherwise.</p>`;
+    q('#wnF').innerHTML = h;
+    if (q('#wnQb')) {
+      const now = async () => { try { const f = await api('GET', '/api/ds/facts'); q('#wnNow').textContent = f.weather ? `Now there: ${DG_SKY[f.weather.sky] || f.weather.sky}, ${Math.round(f.weather.tempC)}°C` : ''; } catch (e) { } };
+      const go = async () => { q('#wnQr').innerHTML = '<span class="muted small">Searching…</span>'; try { const r = await api('GET', '/api/ds/geocode?q=' + encodeURIComponent(q('#wnQ').value));
+        q('#wnQr').innerHTML = r.length ? r.map((x, i) => `<button type="button" class="chip" data-g="${i}">${esc([x.name, x.region, x.country].filter(Boolean).join(', '))}</button>`).join('') : '<span class="muted small">Nothing found</span>';
+        q('#wnQr').querySelectorAll('[data-g]').forEach(b => b.onclick = async () => { const x = r[+b.dataset.g]; try { pl = await api('PUT', '/api/ds/place', { name: x.name, lat: x.lat, lon: x.lon }); q('#wnPl').textContent = x.name; q('#wnQr').innerHTML = ''; now(); } catch (e) { fail(e); } }); }
+        catch (e) { q('#wnQr').innerHTML = `<span class="small" style="color:var(--bad)">${esc(e.message)}</span>`; } };
+      q('#wnQb').onclick = go; q('#wnQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+      if (pl.place && pl.place.name) now();
+    }
+  };
+  q('#wnK').onchange = fields; fields();
+  q('[data-close]').onclick = () => ov.remove();
+  q('#wnOk').onclick = () => {
+    const k = q('#wnK').value; if (!k) { ov.remove(); return cb(null); }
+    const r = { kind: k }, v = q('#wnV');
+    if (k === 'weather') r.is = q('#wnI').value;
+    if (v) { r.value = +v.value; r.op = q('#wnO').value; if (!isFinite(r.value)) return q('#wnE').textContent = 'Type a number.'; }
+    if (k === 'counter') { r.name = q('#wnN').value.trim(); if (!r.name) return q('#wnE').textContent = 'Name the counter.'; }
+    if (k === 'time') { r.from = q('#wnFr').value; r.to = q('#wnTo').value; if (!r.from || !r.to || r.from === r.to) return q('#wnE').textContent = 'Choose from and until (different times).'; const ds = $$('.wnD').filter(x => x.checked).map(x => +x.value); if (!ds.length) return q('#wnE').textContent = 'Choose at least one day.'; r.days = ds.length === 7 ? [] : ds; }
+    if ((k === 'weather' || k === 'temp') && !(pl.place && (pl.place.lat || pl.place.lon))) return q('#wnE').textContent = 'Choose where the screens are (find the city).';
+    ov.remove(); cb(r);
+  };
+}
+
 // 13 Dec 2026, Sign Pro 2d part 2: content check before publishing. A slide is drawn off screen at its real size and
 // looked at as a viewer would: text too small to read from a few metres, text squeezed into its box, colours too close
 // to read, words over a picture, dates on the slide that have passed, more words than its seconds allow, empty

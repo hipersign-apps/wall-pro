@@ -191,6 +191,9 @@ public class DigitalSignage
     {
         if (playlists.ContainsKey(id) || _store.DsPlaylists.FirstOrDefault(x => x.Id == id) is not DsPlaylist pl) return;
         var items = Flatten(pl, 0).ToList();
+        // 13 Dec 2026: smart-content rules are part of the Private AI add-on; without it the items simply play.
+        if (items.Any(i => i.When != null) && !_lic.Ai().Allowed)
+            items = items.Select(i => { if (i.When == null) return i; var c = JsonSerializer.Deserialize<DsItem>(JsonSerializer.Serialize(i))!; c.When = null; return c; }).ToList();
         playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
         foreach (var i in items.Where(i => i.Kind == "media")) AddMedia(i.Src, media, key);
         // 12 Dec 2026: pictures used on designer slides travel with the playlist too.
@@ -345,6 +348,11 @@ public class DigitalSignage
         return _store.DsPlaylists.SelectMany(p => p.Items).Where(i => (i.Kind == "media" && media.Contains(i.Src)) || (i.Kind == "design" && i.Design != null && i.Design.Els.Any(e => media.Contains(e.Src))))
             .Select(i => i.Id).Concat(media).ToHashSet();
     }
+    /// <summary>13 Dec 2026: people watching each screen now (the audience counter), for audience rules.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int n, DateTime at)> _aud = new();
+    public void SetAudience(string pid, int n) => _aud[pid] = (n, DateTime.UtcNow);
+    public int? Audience(string pid) => _aud.TryGetValue(pid, out var x) && DateTime.UtcNow - x.at < TimeSpan.FromSeconds(30) ? x.n : null;
+
     /// <summary>13 Dec 2026: proof-of-play photos between two local days, newest first.</summary>
     public List<object> Pops(DateTime fromLocal, DateTime toLocal, HashSet<string>? only, string? q, string? tag = null)
     {

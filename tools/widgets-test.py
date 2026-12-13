@@ -62,6 +62,12 @@ try:
     s, v1 = r('GET', '/signage/api/v?k=' + K, jar=False); r('POST', '/api/ds/counter', {'name': 'Counter 1', 'step': 'next'}); s, v2 = r('GET', '/signage/api/v?k=' + K, jar=False)
     ok(v1['v'] != v2['v'], 'moving the counter on tells the screens (their quick check changes)', (v1, v2))
     s, nw = r('GET', '/signage/api/feed?u=' + urllib.parse.quote(M + '/news.xml') + '&k=' + K, jar=False); ok(s == 200 and nw['items'], 'a paired screen fetches the news with its key', nw)
+    # 13 Dec 2026 (Sign Pro AI, smart content): the weather where the screens are, for rules on items.
+    s, f0 = r('GET', '/signage/api/facts?k=' + K, jar=False); ok(s == 200 and f0.get('weather') is None and f0.get('audience') is None, 'no place set: no weather facts', f0)
+    s, x = r('PUT', '/api/ds/place', {'name': 'Kochi', 'lat': 9.93, 'lon': 76.26}); ok(s == 200 and x['place']['name'] == 'Kochi', 'the screens are in Kochi', x)
+    s, f1 = r('GET', '/signage/api/facts?k=' + K, jar=False); ok(s == 200 and f1['weather']['sky'] == 'cloudy' and f1['weather']['tempC'] == 31.4 and not f1['weather']['rain'], 'the screen learns the weather there (cloudy, 31.4 °C)', f1)
+    s, x = r('GET', '/signage/api/facts?k=bad', jar=False); ok(s == 401, 'only paired screens')
+    s, x = r('PUT', '/api/ds/place', {'name': 'x', 'lat': 200, 'lon': 0}); ok(s == 400, 'a place off the globe is refused')
     # 13 Dec 2026: Sign Pro alerts (the server runs with WALLPRO_DSWATCH_FAST=1: checks every 2 s, minutes count as seconds).
     s, x = r('PUT', '/api/ds/notify', {'waUrl': 'ftp://x'}); ok(s == 400, 'a WhatsApp gateway that is not a web address is refused', x)
     s, x = r('PUT', '/api/ds/notify', {'waUrl': M + '/wa?apikey=SECRET1'}); ok(s == 400 and '{text}' in x['error'], 'a gateway without {text} is refused', x)

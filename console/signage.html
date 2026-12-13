@@ -144,7 +144,36 @@ function pickContent() {
   for (const e of B.entries || []) if (entryOn(e, p)) return e.content;   // sorted by priority on the server
   return B.def || null;
 }
-const itemOn = it => { const d = localParts().date; return (!it.from || d >= it.from) && (!it.until || d <= it.until); };
+const itemOn = it => { const d = localParts().date; return (!it.from || d >= it.from) && (!it.until || d <= it.until) && (!it.when || PREVIEW || whenOk(it.when)); };
+// 13 Dec 2026 (Sign Pro AI, smart content): rules on items. Weather where the screens are and the people watching
+// this screen come from the controller (/signage/api/facts); counters come with the bundle; time is the server's.
+// A rule that cannot be known now (no weather yet, no camera) is not met, so the item waits.
+let FACTS = null, factsAt = 0, factsBusy = false;
+function whenOk(w) {
+  const cmp = (n, v) => n != null && isFinite(n) && (w.op === 'below' ? n < v : n > v);
+  const W = FACTS && FACTS.weather;
+  switch (w.kind) {
+    case 'weather': return !!W && (W.sky === w.is || (w.is === 'rain' && W.rain));
+    case 'temp': return !!W && cmp(W.tempC, w.value);
+    case 'counter': { const raw = B && B.counters ? B.counters[w.name] : null; const n = raw == null ? NaN : parseFloat(String(raw).replace(/[^\d.\-]/g, '')); return cmp(n, w.value); }
+    case 'audience': return FACTS && FACTS.audience != null && Date.now() - factsAt < 60000 && cmp(FACTS.audience, w.value);
+    case 'time': { const lp = localParts(), f = hm(w.from), t = hm(w.to); if (f == null || t == null) return true; if (w.days && w.days.length && !w.days.includes(lp.day)) return false; return f < t ? lp.min >= f && lp.min < t : lp.min >= f || lp.min < t; }
+  }
+  return true;
+}
+function rulesNeed() {
+  let weather = false, audience = false;
+  Object.values((B && B.playlists) || {}).forEach(pl => (pl.items || []).forEach(it => { const k = it.when && it.when.kind; if (k === 'weather' || k === 'temp') weather = true; if (k === 'audience') audience = true; }));
+  return { weather, audience };
+}
+async function factsTick() {
+  if (PREVIEW || !KEY || !B || factsBusy) return; const need = rulesNeed(); if (!need.weather && !need.audience) return;
+  if (!need.audience && Date.now() - factsAt < 60000) return;
+  factsBusy = true;
+  try { const r = await fetch('/signage/api/facts?k=' + encodeURIComponent(KEY), { cache: 'no-store' }); if (r.ok) { FACTS = await r.json(); factsAt = Date.now(); } } catch (e) { }
+  finally { factsBusy = false; }
+}
+setInterval(factsTick, 10000);
 
 // ---------- drawing ----------
 function fitStage() {
@@ -322,7 +351,7 @@ function playlistZone(el, z, content) {
   const endRec = () => { if (rec) { rec.secs = Math.round((Date.now() - rec.at) / 1000); delete rec.at; plays.push(rec); if (plays.length > 3000) plays.splice(0, plays.length - 3000); rec = null; } };
   async function next() {
     if (stopped) return;
-    const live = items.filter(itemOn); if (!live.length) { timer = setTimeout(next, 30000); return; }
+    const live = items.filter(itemOn); if (!live.length) { timer = setTimeout(next, items.some(x => x.when) ? 5000 : 30000); return; }
     if (pl.shuffle) { if (!order || !order.length) order = live.slice().sort(() => Math.random() - .5); }
     i = (i + 1) % live.length;
     const it = pl.shuffle ? order.shift() : live[i];
@@ -453,6 +482,7 @@ async function loadBundle() {
   const nb = await r.json();
   skew = new Date(nb.now).getTime() - Date.now();
   B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
+  setTimeout(factsTick, 0);
   return true;
 }
 let reportBusy = false, wantShot = false; const popAt = {}, pops = [];

@@ -2743,6 +2743,24 @@ app.MapGet("/signage/api/feed", async (HttpContext c, string u) =>
     if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
     try { return Results.Ok(await feeds.Feed(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
 });
+// 13 Dec 2026, smart content: what rules on items look at (weather where the screens are, people watching this screen).
+app.MapGet("/signage/api/facts", async (HttpContext c) =>
+{
+    var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { weather = await feeds.Facts(), audience = ds.Audience(p.Id), at = DateTime.UtcNow.ToString("o") });
+});
+app.MapGet("/api/ds/place", (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace }));
+app.MapGet("/api/ds/facts", async (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace, weather = await feeds.Facts() }));
+app.MapPut("/api/ds/place", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    double lat = 0, lon = 0; try { lat = (double?)b["lat"] ?? 0; lon = (double?)b["lon"] ?? 0; } catch { return Bad("Choose the place from the list."); }
+    if (lat is < -90 or > 90 || lon is < -180 or > 180) return Bad("Choose the place from the list.");
+    store.Settings.DsPlace = new DsPlace { Name = Clean((string?)b["name"], 80), Lat = lat, Lon = lon }; store.SaveSettings(store.Settings);
+    store.Log(a, "Signage", "Screens are in " + (store.Settings.DsPlace.Name.Length > 0 ? store.Settings.DsPlace.Name : "(no place)") + " for weather rules");
+    return Results.Ok(new { place = store.Settings.DsPlace });
+});
 app.MapGet("/signage/api/v", (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
@@ -3021,6 +3039,22 @@ DsDesign? DsCleanDesign(DsDesign? d)
     return o;
 }
 // 12 Dec 2026: a widget as it may be stored.
+// 13 Dec 2026, smart content: a rule on a playlist item, cleaned (null when it is not complete).
+DsWhen? DsCleanWhen(DsWhen w)
+{
+    var hmOk = (string x) => System.Text.RegularExpressions.Regex.IsMatch(x ?? "", @"^([01]\d|2[0-3]):[0-5]\d$");
+    var r = new DsWhen { Kind = w.Kind, Op = w.Op == "below" ? "below" : "above", Value = Math.Clamp(double.IsFinite(w.Value) ? w.Value : 0, -60, 100000) };
+    switch (w.Kind)
+    {
+        case "weather": if (w.Is is not ("rain" or "clear" or "cloudy" or "snow" or "storm" or "fog")) return null; r.Is = w.Is; break;
+        case "temp": break;
+        case "counter": r.Name = Clean(w.Name, 40); if (r.Name.Length == 0) return null; break;
+        case "audience": break;
+        case "time": if (!hmOk(w.From) || !hmOk(w.To) || w.From == w.To) return null; r.From = w.From; r.To = w.To; r.Days = (w.Days ?? new()).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList(); break;
+        default: return null;
+    }
+    return r;
+}
 (DsWidget?, string?) DsCleanWidget(DsWidget? w)
 {
     if (w == null || w.Type is not ("clock" or "countdown" or "weather" or "rss" or "sheet" or "youtube" or "qr" or "counter")) return (null, "Choose what the widget shows.");
@@ -3071,6 +3105,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
         if (it.Kind == "design") { if (DsCleanDesign(i.Design) is not { } dd) return Bad("A designed slide is empty or damaged."); it.Design = dd; it.Title = dd.Name; }
         it.Proof = i.Proof;
+        if (i.When != null) { if (DsCleanWhen(i.When) is not { } wn) return Bad("A rule on an item is not complete: choose what it waits for."); it.When = wn; }
         if (it.Kind == "widget")
         {
             var (wg, werr) = DsCleanWidget(i.Widget); if (wg == null) return Bad(werr!); it.Widget = wg;

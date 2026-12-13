@@ -627,6 +627,7 @@ public class Settings
     public bool DsApproval { get; set; }
     /// <summary>13 Dec 2026: the proof-of-play report emailed every week.</summary>
     public DsReportMail DsReportMail { get; set; } = new();
+    public DsPlace DsPlace { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -994,6 +995,24 @@ public class DsNotify
     public string WaBody { get; set; } = "";
     public string Country { get; set; } = "91";
 }
+/// <summary>13 Dec 2026, smart content: a simple rule on a playlist item, checked by the screen before each item.
+///   weather: Is = rain | clear | cloudy | snow (the sky now where the screens are, Settings.DsPlace);
+///   temp: Op (above / below) Value °C; counter: a Sign Pro counter's number Op Value (a queue length set by the
+///   till or the token machine); audience: people watching this screen now Op Value (the audience counter);
+///   time: From–To (HH:mm, over midnight allowed) on Days (0 = Sunday; empty = every day).</summary>
+public class DsWhen
+{
+    public string Kind { get; set; } = "weather";
+    public string Is { get; set; } = "";
+    public string Op { get; set; } = "above";
+    public double Value { get; set; }
+    public string Name { get; set; } = "";
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    public List<int> Days { get; set; } = new();
+}
+/// <summary>Where the screens are, for weather rules.</summary>
+public class DsPlace { public string Name { get; set; } = ""; public double Lat { get; set; } public double Lon { get; set; } }
 public class DsReportMail
 {
     public bool On { get; set; }
@@ -1053,6 +1072,8 @@ public class DsItem
     public int Scroll { get; set; }
     /// <summary>13 Dec 2026: an advertiser's item: each screen keeps a photo of it on screen, once an hour.</summary>
     public bool Proof { get; set; }
+    /// <summary>13 Dec 2026 (Sign Pro AI, smart content): plays only when this is true; null = always.</summary>
+    public DsWhen? When { get; set; }
 }
 public class DsWidget
 {

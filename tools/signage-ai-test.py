@@ -67,5 +67,20 @@ s, x = r('POST', '/api/ds/ai/translate', {'lang': 'ml', 'texts': ['Menu', 'Open 
 ok(s == 200 and x['texts'] == ['ML Menu', 'ML Open till 11 pm'] and x['rows'][0]['name'] == 'ML Dosa' and x['rows'][0]['price'] == '₹70', 'a slide translated, prices kept', x)
 s, x = r('POST', '/api/ds/ai/check', {'texts': ['Chicken Biriyani 20% off', 'Open till 11 pm']})
 ok(s == 200 and x['model'] and x['issues'] == [{'text': 'Biriyani', 'fix': 'Biryani', 'why': 'spelling'}], 'spelling mistakes found; only words that are on the slide', x)
+# Part 3, smart content: rules on items are checked, kept and sent to the screens.
+items = [{'kind': 'text', 'title': 'Umbrellas', 'secs': 5, 'when': {'kind': 'weather', 'is': 'rain'}},
+         {'kind': 'text', 'title': 'Cold drinks', 'secs': 5, 'when': {'kind': 'temp', 'op': 'above', 'value': 30}},
+         {'kind': 'text', 'title': 'Breakfast', 'secs': 5, 'when': {'kind': 'time', 'from': '07:00', 'to': '11:00', 'days': [1, 2, 3, 3, 9]}},
+         {'kind': 'text', 'title': 'Skip the queue', 'secs': 5, 'when': {'kind': 'counter', 'name': 'Queue', 'op': 'above', 'value': 10}},
+         {'kind': 'text', 'title': 'Advert', 'secs': 5, 'when': {'kind': 'audience', 'op': 'above', 'value': 0}},
+         {'kind': 'text', 'title': 'Menu', 'secs': 5}]
+s, pl = r('PUT', '/api/ds/playlists', {'name': 'Smart', 'items': items}); ok(s == 200 and pl['items'][0]['when']['is'] == 'rain' and pl['items'][2]['when']['days'] == [1, 2, 3] and pl['items'][5].get('when') is None, 'rules kept (days cleaned)', pl['items'] if s == 200 else pl)
+for bad in [{'kind': 'weather', 'is': 'hail'}, {'kind': 'time', 'from': '25:00', 'to': '10:00'}, {'kind': 'time', 'from': '10:00', 'to': '10:00'}, {'kind': 'counter', 'name': ''}, {'kind': 'magic'}]:
+    s, x = r('PUT', '/api/ds/playlists', {'name': 'Bad', 'items': [{'kind': 'text', 'title': 'x', 'when': bad}]}); ok(s == 400, 'an incomplete rule is refused: ' + json.dumps(bad), x)
+s, pr = r('POST', '/signage/api/pair', {}); s, pp = r('POST', '/api/ds/players/pair', {'code': pr['code'], 'name': 'Shop'}); s, poll = r('GET', '/signage/api/pair/' + pr['id']); K = poll['key']
+r('PUT', '/api/ds/default', {'content': 'playlist:' + pl['id']})
+s, bd = r('GET', '/signage/api/bundle?k=' + K); its = bd['playlists'][pl['id']]['items']
+ok(its[1]['when'] == {'kind': 'temp', 'is': '', 'op': 'above', 'value': 30, 'name': '', 'from': '', 'to': '', 'days': []}, 'the screen gets the rules', its[1].get('when'))
+s, f = r('GET', '/signage/api/facts?k=' + K); ok(s == 200 and f.get('weather') is None and f.get('audience') is None, 'facts for the screen: nothing known yet', f)
 s, x = r('POST', '/api/ds/ai/translate', {'lang': 'fr', 'texts': ['Menu']}); ok(s == 400, 'a language not offered is refused')
 print('FAILED' if fails else 'ALL PASSED', fails); srv.shutdown(); raise SystemExit(1 if fails else 0)
