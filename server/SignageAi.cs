@@ -111,6 +111,22 @@ public class SignageAi
         return (t, rr.Count == rows.Count ? rr : rows);
     }
 
+    /// <summary>Part 2, content check: spelling and grammar mistakes in a slide's words (the AI model is needed). Only
+    /// mistakes found word for word in the slide are returned, so "Use it" replaces exactly that text.</summary>
+    public record Spell(string Text, string Fix, string Why);
+    public async Task<List<Spell>?> Spelling(List<string> texts, CancellationToken ct = default)
+    {
+        if (!_ai.WriterReady) return null;
+        var sys = "You proofread the words of a digital signage slide (shop, restaurant, office). Find spelling and grammar mistakes only. " +
+            "Do not change brand names, dish names in Indian languages, prices, times, capital letters used on purpose, or the style. " +
+            "Answer with JSON only: {\"issues\":[{\"text\":\"the wrong words exactly as written\",\"fix\":\"the corrected words\",\"why\":\"a few words\"}]} ({\"issues\":[]} when all is right).";
+        string ans;
+        try { ans = await _ai.Write(sys, string.Join("\n", texts.Select((t, i) => $"{i + 1}. {t}")), 700, ct); } catch (Exception) { return null; }
+        var o = Json(ans); if (o == null) return null;
+        return (o["issues"] as JsonArray)?.OfType<JsonObject>().Select(x => new Spell(Clip((string?)x["text"], 120), Clip((string?)x["fix"], 120), Clip((string?)x["why"], 80)))
+            .Where(x => x.Text.Length > 0 && x.Fix.Length > 0 && x.Text != x.Fix && texts.Any(t => t.Contains(x.Text))).DistinctBy(x => x.Text).Take(20).ToList() ?? new();
+    }
+
     Result? Parse(string ans, string lang, string[]? colors)
     {
         var o = Json(ans); if (o == null) return null;

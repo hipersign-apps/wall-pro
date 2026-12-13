@@ -582,7 +582,7 @@ function modal(title, body, ok, label = 'Save') {
   $('#mform').onsubmit = async e => {
     e.preventDefault(); if (!ok) return close();
     $('#mok').disabled = true; $('#merr').textContent = '';
-    try { if (await ok() !== false) close(); } catch (err) { $('#merr').textContent = err.message; }
+    try { if (await ok() !== false) close(); } catch (err) { if (err.html) $('#merr').innerHTML = err.html; else $('#merr').textContent = err.message; }
     if ($('#mok')) $('#mok').disabled = false;
   };
   const f = $('#mform input,#mform select'); f && f.focus();
@@ -4332,9 +4332,14 @@ function dgPlEditor(p) {
   $('#mform').classList.add('wide');
   // The Save button closes; "Save and preview" keeps it saved and shows it playing.
   $('#mok').insertAdjacentHTML('beforebegin', '<button type="button" class="btn" id="plPrev">Save and preview</button>');
-  const save = async () => { sync(); if (!$('#plN').value.trim()) throw new Error('Name the playlist.'); if (!p.items.length) throw new Error('Add at least one item.');
+  let checkedSig = '';
+  const save = async (force) => { sync(); if (!$('#plN').value.trim()) throw new Error('Name the playlist.'); if (!p.items.length) throw new Error('Add at least one item.');
+    // 13 Dec 2026: the content check. Problems are listed once; pressing Save again saves anyway.
+    const sig = JSON.stringify(p.items);
+    if (!force && sig !== checkedSig) { const iss = await dgCheckPlaylist(p); checkedSig = sig;
+      if (iss.length) { const e = new Error(''); e.html = `<b>${iss.length} thing${iss.length === 1 ? '' : 's'} to look at before it goes to the screens</b>${dgCheckList(iss.slice(0, 12))}${iss.length > 12 ? `<p class="muted small">…and ${iss.length - 12} more.</p>` : ''}<p class="small" style="margin:4px 0 0">Fix them, or press Save again to save as it is.</p>`; throw e; } }
     const r = await api('PUT', '/api/ds/playlists', { ...p, name: $('#plN').value, shuffle: $('#plS').checked }); p.id = r.id; p.items = r.items; return r; };
-  $('#plPrev').onclick = async () => { try { await save(); await dgLoad(); dgPreview('playlist:' + p.id); } catch (e) { $('#merr').textContent = e.message; } };
+  $('#plPrev').onclick = async () => { try { await save(); await dgLoad(); dgPreview('playlist:' + p.id); } catch (e) { if (e.html) $('#merr').innerHTML = e.html; else $('#merr').textContent = e.message; } };
   const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else if (f.dataset.f === 'proof') it.proof = f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
   const total = () => { const s = dgPlSecs(p), v = p.items.filter(i => i.kind === 'media' && mType(i.src) === 'video' && !i.secs).length; return p.items.length ? `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${s >= 60 ? Math.floor(s / 60) + ' min ' : ''}${s % 60} s${v ? ` + ${v} whole video${v === 1 ? '' : 's'}` : ''}` : ''; };
   const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: upload files, or add from the media library, a text slide or a web page.</p>'; $('#plTot').textContent = total(); dgHydrate($('#plItems')); wire(); };
@@ -5061,7 +5066,7 @@ function dgDesigner(design, done) {
       <label class="small row" style="gap:4px;align-items:center">Background <input type="color" id="dsBg" value="${esc(d.bg)}"></label>
       <button type="button" class="btn sm" id="dsBgP">Background picture…</button><span id="dsBgX"></span>
       <span class="sp"></span><button type="button" class="btn sm" id="dsUndo" title="Undo (Ctrl+Z)">↶</button><button type="button" class="btn sm" id="dsRedo" title="Redo">↷</button>
-      <select id="dsTr" title="Private AI: the words of this slide in another language" style="width:auto"><option value="">🌐 Translate…</option><option value="en">English</option><option value="ml">മലയാളം Malayalam</option><option value="ta">தமிழ் Tamil</option><option value="hi">हिन्दी Hindi</option><option value="ar">العربية Arabic</option></select><button type="button" class="btn sm" id="dsBk">Brand kit…</button><button type="button" class="btn" id="dsCancel">Cancel</button><button type="button" class="btn pri" id="dsDone">Done</button></div>
+      <select id="dsTr" title="Private AI: the words of this slide in another language" style="width:auto"><option value="">🌐 Translate…</option><option value="en">English</option><option value="ml">മലയാളം Malayalam</option><option value="ta">தமிழ் Tamil</option><option value="hi">हिन्दी Hindi</option><option value="ar">العربية Arabic</option></select><button type="button" class="btn sm" id="dsChk" title="Check the slide before it goes to the screens">✓ Check</button><button type="button" class="btn sm" id="dsBk">Brand kit…</button><button type="button" class="btn" id="dsCancel">Cancel</button><button type="button" class="btn pri" id="dsDone">Done</button></div>
     <div class="dgdmain"><div class="dgdtools">${[['text', 'T', 'Text'], ['heading', 'H', 'Heading'], ['prices', '₹', 'Price list'], ['image', '🖼', 'Picture'], ['logo', '★', 'Logo'], ['qr', '▦', 'QR code'], ['shape', '■', 'Shape']].map(([k, i, l]) => `<button type="button" class="dgdtool" data-add="${k}"><b>${i}</b><span>${l}</span></button>`).join('')}</div>
       <div class="dgdstage" id="dsStage"><div class="dgdcanvas" id="dsC"></div></div>
       <div class="dgdprops" id="dsP"></div></div></div>`, 'dgdesov');
@@ -5162,9 +5167,109 @@ function dgDesigner(design, done) {
     if (mv) { ev.preventDefault(); snap(); e.x += mv[0]; e.y += mv[1]; draw(); props(); } };
   document.addEventListener('keydown', key); addEventListener('resize', draw);
   $o('#dsCancel').onclick = () => { if (hist.length && !confirm('Close the designer without keeping the changes?')) return; close(); };
-  $o('#dsDone').onclick = () => { d.name = $o('#dsN').value.trim() || d.name || 'Designed slide'; close(); done(d); };
+  // 13 Dec 2026: the content check. Done checks first; problems are listed, each opens its block.
+  const showCheck = (issues, spell, onAnyway) => {
+    const sp = spell ? (spell.model ? (spell.issues.length ? `<h3 style="margin:12px 0 4px">Spelling</h3><ul class="dgchk">${spell.issues.map(x => `<li class="warn">✎ “${esc(x.text)}” → <b>${esc(x.fix)}</b>${x.why ? ` <span class="muted small">(${esc(x.why)})</span>` : ''} <button type="button" class="btn sm" data-fix="${esc(x.text)}" data-to="${esc(x.fix)}">Use it</button></li>`).join('')}</ul>` : '<p class="dgchkok">✓ No spelling mistakes found.</p>')
+      : `<p class="muted small">Spelling is checked by the Private AI when its model runs${spell.error ? ' (' + esc(spell.error) + ')' : ''}.</p>`) : '';
+    const ov = dgOverlay(`<div class="modal"><h2>${onAnyway ? 'Before it goes to the screens' : 'Check'}</h2>${dgCheckList(issues)}${sp}
+      <div class="acts">${onAnyway ? '<button type="button" class="btn" id="ckAny">Done anyway</button><button type="button" class="btn pri" data-close>Go back and fix</button>' : '<button type="button" class="btn pri" data-close>Close</button>'}</div></div>`);
+    ov.querySelector('[data-close]').onclick = () => ov.remove();
+    if (onAnyway) ov.querySelector('#ckAny').onclick = () => { ov.remove(); onAnyway(); };
+    ov.querySelectorAll('[data-chk]').forEach(li => li.onclick = () => { ov.remove(); sel = li.dataset.chk; draw(); props(); });
+    ov.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => { snap(); d.els.forEach(e => { if (e.type === 'text' && e.text) e.text = e.text.split(b.dataset.fix).join(b.dataset.to); (e.rows || []).forEach(r => { ['name', 'note'].forEach(k => { if (r[k]) r[k] = r[k].split(b.dataset.fix).join(b.dataset.to); }); }); }); b.closest('li').remove(); draw(); props(); });
+  };
+  $o('#dsChk').onclick = async () => { const b = $o('#dsChk'); b.disabled = true; b.textContent = 'Checking…'; try { const [i, sp] = await Promise.all([dgCheckDesign(d, 0), dgCheckSpelling(d)]); showCheck(i, sp); } finally { b.disabled = false; b.textContent = '✓ Check'; } };
+  const finish = () => { d.name = $o('#dsN').value.trim() || d.name || 'Designed slide'; close(); done(d); };
+  $o('#dsDone').onclick = async () => { const issues = await dgCheckDesign(d, 0); if (!issues.length) return finish(); showCheck(issues, null, finish); };
   requestAnimationFrame(() => { draw(); props(); });
 }
+// 13 Dec 2026, Sign Pro 2d part 2: content check before publishing. A slide is drawn off screen at its real size and
+// looked at as a viewer would: text too small to read from a few metres, text squeezed into its box, colours too close
+// to read, words over a picture, dates on the slide that have passed, more words than its seconds allow, empty
+// picture and logo blocks. Spelling is checked by the AI model when it runs (dgCheckSpelling).
+function dgLum(c) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c || '').trim()); if (!m) return null;
+  let h = m[1]; if (h.length === 3) h = h.split('').map(x => x + x).join('');
+  const v = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+  return .2126 * v[0] + .7152 * v[1] + .0722 * v[2];
+}
+function dgContrast(a, b) { const x = dgLum(a), y = dgLum(b); if (x == null || y == null) return null; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+const DG_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function dgDatesPassed(text, today = new Date()) {
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate()), out = [];
+  const add = (raw, d, m, y) => { if (m < 0 || m > 11 || d < 1 || d > 31) return; let yr = y ? (y < 100 ? 2000 + y : y) : t0.getFullYear(); let dt = new Date(yr, m, d);
+    // Without a year, a date more than ten months back is next year's (a Christmas notice made in January).
+    if (!y && t0 - dt > 300 * 864e5) dt = new Date(yr + 1, m, d);
+    if (dt < t0) out.push(raw.trim()); };
+  const mon = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  const s = String(text || '');
+  for (const m of s.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${mon}\\b\\.?(?:,?\\s+(\\d{4}))?`, 'gi'))) add(m[0], +m[1], DG_MON.indexOf(m[2].slice(0, 3).toLowerCase()), m[3] ? +m[3] : 0);
+  for (const m of s.matchAll(new RegExp(`\\b${mon}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?`, 'gi'))) add(m[0], +m[2], DG_MON.indexOf(m[1].slice(0, 3).toLowerCase()), m[3] ? +m[3] : 0);
+  for (const m of s.matchAll(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})\b/g)) add(m[0], +m[1], +m[2] - 1, +m[3]);
+  return [...new Set(out)];
+}
+async function dgCheckDesign(d, secs) {
+  const issues = [], H = 1080, W = Math.round(H * (d.w || 1920) / (d.h || 1080));
+  const host = document.createElement('div'); host.style.cssText = `position:fixed;left:-${W + 100}px;top:0;width:${W}px;height:${H}px;visibility:hidden;pointer-events:none`;
+  document.body.appendChild(host); const R = HSDesign.render(host, d, { brand: DG.brand, edit: false });
+  try { if (document.fonts) await document.fonts.ready; } catch (e) { }
+  R.fit(); await new Promise(r => requestAnimationFrame(() => r()));
+  const name = e => e.type === 'prices' ? 'Price list' : '“' + String(e.text || '').replace(/\s+/g, ' ').slice(0, 30) + (String(e.text || '').length > 30 ? '…' : '') + '”';
+  const inside = (a, b) => b.x <= a.x + a.w / 2 && a.x + a.w / 2 <= b.x + b.w && b.y <= a.y + a.h / 2 && a.y + a.h / 2 <= b.y + b.h;
+  let words = 0;
+  (d.els || []).forEach((e, i) => {
+    if (e.type === 'text' || e.type === 'prices') {
+      const txt = e.type === 'text' ? String(e.text || '') : (e.rows || []).map(r => [r.name, r.price, r.note].join(' ')).join(' ');
+      if (!txt.trim()) return;
+      words += txt.trim().split(/\s+/).length;
+      const el = host.querySelector(`.hsd-el[data-id="${CSS.escape(e.id || '')}"]`), t = el && el.firstElementChild;
+      if (t) {
+        const px = parseFloat(getComputedStyle(t).fontSize) || 0, pct = px / H * 100, base = (e.size || (e.type === 'prices' ? 4.5 : 6));
+        if (pct < 2.2) issues.push({ id: e.id, level: 'warn', text: `${name(e)}: text is small (${Math.round(px)} px on a 1080 screen); hard to read beyond 2 metres. Make it bigger or shorter.` });
+        if (pct < base * .62) issues.push({ id: e.id, level: 'warn', text: `${name(e)}: too much text for its box, so it was made ${Math.round(100 - pct / base * 100)}% smaller. Shorten it or make the box bigger.` });
+      }
+      // What is behind the words: its own box, a shape or picture under it, or the slide.
+      let back = e.fill || null, overPic = false;
+      if (!back) for (let j = i - 1; j >= 0; j--) { const u = d.els[j]; if (!inside(e, u)) continue; if (u.type === 'image' && u.src) { overPic = true; break; } if (u.type === 'shape' || u.fill) { back = u.fill || u.color; break; } }
+      if (!back && !overPic) { if (d.bgSrc) overPic = true; else back = d.bg; }
+      if (overPic && !e.shadow && !e.fill) issues.push({ id: e.id, level: 'warn', text: `${name(e)}: words on a picture can be hard to read. Turn on Shadow or give the text a box colour.` });
+      const cr = back ? Math.min(dgContrast(e.color || '#ffffff', back) ?? 21, e.type === 'prices' && e.accent ? (dgContrast(e.accent, back) ?? 21) : 21) : null;
+      // A shadow under the words (the offer's big text) reads at less contrast than flat text.
+      if (cr != null && cr < (e.shadow ? 2 : 3)) issues.push({ id: e.id, level: cr < 2 ? 'err' : 'warn', text: `${name(e)}: colours too close (contrast ${cr.toFixed(1)}:1; 3:1 or more reads well on a screen). Pick a lighter or darker colour.` });
+      dgDatesPassed(txt).forEach(x => issues.push({ id: e.id, level: 'err', text: `${name(e)}: “${x}” has already passed.` }));
+    }
+    if (e.type === 'image' && !e.src) issues.push({ id: e.id, level: 'warn', text: 'A picture block is empty: it shows nothing on the screens. Choose a picture or remove the block.' });
+    if (e.type === 'logo' && !e.src && !(DG.brand && DG.brand.logo)) issues.push({ id: e.id, level: 'warn', text: 'The logo block is empty: add your logo in the Brand kit, or remove the block.' });
+    if (e.x < -1 || e.y < -1 || e.x + e.w > 101 || e.y + e.h > 101) issues.push({ id: e.id, level: 'warn', text: `${e.type === 'text' || e.type === 'prices' ? name(e) : 'A ' + e.type + ' block'}: runs off the edge of the slide.` });
+  });
+  // About two and a half words a second, after a second to look.
+  if (secs > 0 && words > Math.max(6, (secs - 1) * 2.5)) issues.push({ id: '', level: 'warn', text: `${words} words for ${secs} seconds on screen: too much to read. Show it for ${Math.ceil(words / 2.5 + 1)} s or cut words.` });
+  R.stop(); host.remove();
+  return issues;
+}
+// Spelling and grammar by the AI model (when it runs); [] otherwise.
+async function dgCheckSpelling(d) {
+  const texts = (d.els || []).flatMap(e => e.type === 'text' ? [e.text || ''] : e.type === 'prices' ? (e.rows || []).flatMap(r => [r.name, r.note]) : []).filter(x => x && x.trim());
+  if (!texts.length) return { model: false, issues: [] };
+  try { return await api('POST', '/api/ds/ai/check', { texts }); } catch (e) { return { model: false, issues: [], error: e.message }; }
+}
+function dgCheckList(issues) {
+  return issues.length ? `<ul class="dgchk">${issues.map((x, i) => `<li class="${x.level}"${x.id ? ` data-chk="${esc(x.id)}"` : ''}>${x.level === 'err' ? '⛔' : '⚠'} ${esc(x.text)}</li>`).join('')}</ul>` : '<p class="dgchkok">✓ Nothing to fix: readable sizes and colours, no dates passed, no empty blocks.</p>';
+}
+// Everything in a playlist that would go to the screens: designed slides, text slides, dates.
+async function dgCheckPlaylist(p) {
+  const out = [], today = dgLd(new Date());
+  for (const it of p.items) {
+    const nm = dgItemName(it);
+    if (it.until && it.until < today) out.push({ level: 'err', text: `${nm}: its “until” date (${it.until}) has passed, so it will not play.` });
+    if (it.kind === 'design' && it.design) (await dgCheckDesign(it.design, it.secs || 10)).forEach(x => out.push({ level: x.level, text: `${nm}: ${x.text}` }));
+    if (it.kind === 'text') { const cr = dgContrast(it.fg, it.bg); if (cr != null && cr < 3) out.push({ level: 'warn', text: `${nm}: colours too close (contrast ${cr.toFixed(1)}:1).` }); dgDatesPassed((it.title || '') + ' ' + (it.text || '')).forEach(x => out.push({ level: 'err', text: `${nm}: “${x}” has already passed.` })); }
+    if (it.kind === 'media') { const m = DG.media.find(x => x.id === it.src); if (m && m.expires && m.expires < today) out.push({ level: 'err', text: `${nm}: the file expired on ${m.expires} and is skipped on the screens.` }); }
+  }
+  return out;
+}
+
+window.HSCheck = { design: (d, secs) => dgCheckDesign(d, secs), dates: dgDatesPassed };   // for the UI tests
 // Designed slides drawn small inside the console (thumbnails).
 function dgDesThumb(design) { return `<span class="dgdesth" data-design="${esc(JSON.stringify(design))}" style="aspect-ratio:${design.w || 1920}/${design.h || 1080}"></span>`; }
 function dgHydrate(root = document) {

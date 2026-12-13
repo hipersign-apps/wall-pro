@@ -3257,6 +3257,16 @@ app.MapPost("/api/ds/ai/write", async (HttpContext c, JsonObject b) =>
     store.Log(a, "Signage", $"Write my slide: \"{(prompt.Length > 80 ? prompt[..80] + "…" : prompt)}\" ({r.Template}{(r.Model ? ", AI" : ", quick")})");
     return Results.Ok(r);
 });
+app.MapPost("/api/ds/ai/check", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var sa = app.Services.GetRequiredService<SignageAi>();
+    var texts = (b["texts"] as JsonArray)?.Select(x => Clean((string?)x, 400)).Where(x => x.Length > 0).Take(60).ToList() ?? new();
+    if (sa.Blocked() != null || texts.Count == 0) return Results.Ok(new { model = false, issues = Array.Empty<object>() });
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted); cts.CancelAfter(TimeSpan.FromSeconds(90));
+    var r = await sa.Spelling(texts, cts.Token);
+    return Results.Ok(new { model = r != null, issues = (object?)r ?? Array.Empty<object>() });
+});
 app.MapPost("/api/ds/ai/translate", async (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

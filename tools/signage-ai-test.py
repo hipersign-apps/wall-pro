@@ -10,7 +10,10 @@ class Box(BaseHTTPRequestHandler):
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
         sys_, user = b['messages'][0]['content'], b['messages'][1]['content']
-        if 'Translate' in sys_:
+        if 'proofread' in sys_:
+            w = 'Biriyani' if 'Biriyani' in user else user.split('\n')[0][3:].split(' ')[0]
+            ans = json.dumps({'issues': [{'text': w, 'fix': 'Biryani' if w == 'Biriyani' else w + 'X', 'why': 'spelling'}, {'text': 'not on the slide', 'fix': 'x', 'why': ''}]}, ensure_ascii=False)
+        elif 'Translate' in sys_:
             src = json.loads(user)
             out = {'texts': ['ML ' + t for t in src['texts']], 'rows': [{'name': 'ML ' + r['name'], 'price': r['price'], 'note': r['note']} for r in src['rows']]}
             ans = json.dumps(out, ensure_ascii=False)
@@ -49,6 +52,7 @@ s, x = W('Fire drill on Friday at 11 am. Gather at the car park'); ok(x['templat
 s, x = W('Biryani offer 20% off', 'ml'); ok(x['lang'] == 'en' and 'Malayalam needs the AI model' in x['note'], 'another language needs the model: said so', x)
 s, x = W('hi'); ok(s == 400, 'too short a request is refused')
 s, x = r('POST', '/api/ds/ai/translate', {'lang': 'ml', 'texts': ['Hello'], 'rows': []}); ok(s == 409, 'translating needs the model', x)
+s, x = r('POST', '/api/ds/ai/check', {'texts': ['Biriyani 20% off']}); ok(s == 200 and not x['model'] and x['issues'] == [], 'spelling check without the model: nothing, and says so', x)
 # With an AI box (the vision model writes too).
 r('PUT', '/api/ai', {'on': True, 'visionOn': True, 'visionUrl': f'http://127.0.0.1:{A.box}', 'visionKey': 'box-key'})
 for _ in range(20):
@@ -61,5 +65,7 @@ s, x = W('Breakfast menu please'); ok(x['model'] and x['template'] == 'menu6' an
 s, x = W('garbage offer 20% off'); ok(s == 200 and not x['model'] and x['template'] == 'offer', 'an unusable answer: the quick writer instead', x)
 s, x = r('POST', '/api/ds/ai/translate', {'lang': 'ml', 'texts': ['Menu', 'Open till 11 pm'], 'rows': [{'name': 'Dosa', 'price': '₹70', 'note': ''}]})
 ok(s == 200 and x['texts'] == ['ML Menu', 'ML Open till 11 pm'] and x['rows'][0]['name'] == 'ML Dosa' and x['rows'][0]['price'] == '₹70', 'a slide translated, prices kept', x)
+s, x = r('POST', '/api/ds/ai/check', {'texts': ['Chicken Biriyani 20% off', 'Open till 11 pm']})
+ok(s == 200 and x['model'] and x['issues'] == [{'text': 'Biriyani', 'fix': 'Biryani', 'why': 'spelling'}], 'spelling mistakes found; only words that are on the slide', x)
 s, x = r('POST', '/api/ds/ai/translate', {'lang': 'fr', 'texts': ['Menu']}); ok(s == 400, 'a language not offered is refused')
 print('FAILED' if fails else 'ALL PASSED', fails); srv.shutdown(); raise SystemExit(1 if fails else 0)
