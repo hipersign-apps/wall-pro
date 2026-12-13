@@ -3431,6 +3431,58 @@ app.MapPost("/api/ds/reportmail/send", async (HttpContext c) =>
     return Results.Ok(new { result = r });
 });
 // A preview of a layout or playlist in the console: the player page with the signed-in user's session.
+// 13 Dec 2026, Sign Pro 3 part 3: content on a USB stick, for screens with no network. A zip with one folder,
+// hipersign-signage/: the player page and what it needs, bundle.json (what a screen plays: one screen's own content
+// and schedule, or one playlist/layout/kiosk), and the media files. The Android player copies it from the stick and
+// plays it from its own storage; a newer stick replaces it.
+app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content, string? orientation) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    DsPlayer p;
+    if (!string.IsNullOrEmpty(player)) { var real = store.DsPlayers.FirstOrDefault(x => x.Id == player); if (real == null) return Results.NotFound(); p = real; }
+    else
+    {
+        if (string.IsNullOrEmpty(content) || !DsContentOk(content)) return Bad("Choose what the screens play.");
+        p = new DsPlayer { Id = "usb", Name = "USB player", Orientation = orientation is "portrait" or "portrait-left" ? orientation : "landscape", Default = content };
+    }
+    var json = JsonNode.Parse(JsonSerializer.Serialize(ds.Bundle(p, ""), Json.Opts))!.AsObject();
+    json["mark"] = null; json["usb"] = DateTime.UtcNow.ToString("o"); json["v"] = "usb-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+    if (json["screen"] is JsonObject scr) { scr["audience"] = false; scr["sync"] = ""; }
+    var files = new List<(string zipPath, string file)>();
+    if (json["media"] is JsonObject m)
+        foreach (var kv in m.ToList())
+        {
+            var src = store.Sources.FirstOrDefault(x => x.Id == kv.Key); var f = src == null ? null : ds.MediaFile(src);
+            if (f == null) { m.Remove(kv.Key); continue; }
+            var name = "media/" + kv.Key + Path.GetExtension(f).ToLowerInvariant();
+            if (kv.Value is JsonObject mo) mo["url"] = "/" + name;
+            files.Add(("hipersign-signage/" + name, f));
+        }
+    var tmp = Path.Combine(Path.GetTempPath(), "hs-usb-" + Guid.NewGuid().ToString("N") + ".zip");
+    await using (var fs = File.Create(tmp))
+    using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create))
+    {
+        void Add(string zpath, string file, bool stored) { var e = zip.CreateEntry(zpath, stored ? System.IO.Compression.CompressionLevel.NoCompression : System.IO.Compression.CompressionLevel.Fastest); using var o = e.Open(); using var i = File.OpenRead(file); i.CopyTo(o); }
+        void Text(string zpath, string text) { var e = zip.CreateEntry(zpath); using var w = new StreamWriter(e.Open(), new UTF8Encoding(false)); w.Write(text); }
+        Text("hipersign-signage/bundle.json", json.ToJsonString(Json.Opts));
+        foreach (var f in new[] { "signage.html", "design.js" }) if (File.Exists(Path.Combine(consoleDir, f))) Add("hipersign-signage/" + f, Path.Combine(consoleDir, f), false);
+        foreach (var d in new[] { "vendor/fonts", "vendor/pdfjs", "vendor/qrcode" })
+        {
+            var dir = Path.Combine(consoleDir, d); if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                Add("hipersign-signage/" + Path.GetRelativePath(consoleDir, f).Replace('\\', '/'), f, false);
+        }
+        foreach (var (zp, f) in files) Add(zp, f, true);   // pictures and videos are compressed already
+        Text("hipersign-signage/README.txt", "Hipersign Sign Pro: content for screens without a network.\r\n\r\n" +
+            "1. Copy the folder hipersign-signage to the top of a USB stick (FAT32 or exFAT).\r\n" +
+            "2. Plug the stick into the HS-Media Box (Hipersign Sign Pro player app). It copies the content and plays it; the stick can then be taken out.\r\n" +
+            "3. To change the content, make a new stick from the console (Sign Pro, Screens, USB) and plug it in again.\r\n\r\n" +
+            $"Made {DateTime.Now:d MMM yyyy HH:mm} by {a.Name}: {(string.IsNullOrEmpty(player) ? content : "the content of screen " + p.Name)}.\r\n");
+    }
+    store.Log(a, "Signage", $"Content for a USB stick: {(string.IsNullOrEmpty(player) ? content : "screen " + p.Name)} ({files.Count} files)");
+    var outFs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
+    return Results.File(outFs, "application/zip", "hipersign-signage-usb.zip");
+});
 app.MapGet("/api/ds/preview", (HttpContext c, string content) =>
 {
     var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);

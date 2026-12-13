@@ -14,6 +14,11 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
 import android.os.HandlerThread
+import android.content.IntentFilter
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import android.webkit.WebResourceResponse
+import java.io.FileInputStream
 import android.media.AudioManager
 import android.os.StatFs
 import android.os.SystemClock
@@ -58,6 +63,9 @@ import java.security.MessageDigest
  * the cache after a power cut when the server cannot be reached, and a self-signed server certificate pinned on first use.
  * Settings (the server address): the MENU key on a remote, or five quick taps in the top-left corner.
  */
+const val USB_HOST = "usb.hipersign.local"
+const val USB_ORIGIN = "https://$USB_HOST"
+
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private val prefs by lazy { getSharedPreferences("signage", Context.MODE_PRIVATE) }
@@ -110,19 +118,101 @@ class MainActivity : Activity() {
             // The player page and its media only; web pages in playlists open inside the page (iframes).
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url.toString()
-                return !(u.startsWith("file:///android_asset/") || (server != null && u.startsWith(server!!)))
+                return !(u.startsWith("file:///android_asset/") || u.startsWith(USB_ORIGIN) || (server != null && u.startsWith(server!!)))
+            }
+            // 13 Dec 2026: content copied from a USB stick, served to the page as its own little web site.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.url.host != USB_HOST) return null
+                return usbFile(request.url.path ?: "/")
             }
         }
         web.addJavascriptInterface(Bridge(), "HipersignPlayer")
         setContentView(web)
-        if (server == null) setup() else web.loadUrl(playerUrl())
+        if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8"))
+        else if (server == null) setup() else web.loadUrl(playerUrl())
         kiosk()
+        // A USB stick with content: now (if one is in) and whenever one is plugged in.
+        try { registerReceiver(usbReceiver, IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply { addDataScheme("file") }) } catch (_: Exception) { }
+        if (Build.VERSION.SDK_INT in 23..32 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 8)
+        else Thread { scanUsb() }.start()
     }
 
     private val cam by lazy { Cam() }
+
+    // ---------- 13 Dec 2026, Sign Pro 3: content from a USB stick (sites without a network) ----------
+    // The console makes a zip with one folder, hipersign-signage (the player page, bundle.json, media). Found on a
+    // stick, it is copied into the app's own storage (the stick can then go) and played; a stick with a newer bundle
+    // replaces it. Where Android does not let the app read the stick by itself, the setup page offers "Choose the USB
+    // folder" (the system's folder picker).
+    private val usbDir by lazy { File(filesDir, "usb/hipersign-signage") }
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { val path = intent.data?.path ?: return; Thread { tryUsbFolder(File(path, "hipersign-signage")) }.start() }
+    }
+    private fun scanUsb() {
+        val roots = mutableListOf<File>()
+        try { if (Build.VERSION.SDK_INT >= 30) (getSystemService(Context.STORAGE_SERVICE) as StorageManager).storageVolumes.filter { it.isRemovable }.mapNotNull { it.directory }.forEach { roots.add(it) } } catch (_: Exception) { }
+        try { File("/storage").listFiles()?.filter { it.isDirectory && it.name != "emulated" && it.name != "self" }?.forEach { roots.add(it) } } catch (_: Exception) { }
+        try { File("/mnt/media_rw").listFiles()?.forEach { roots.add(it) } } catch (_: Exception) { }
+        for (r in roots.distinctBy { it.absolutePath }) if (tryUsbFolder(File(r, "hipersign-signage"))) return
+    }
+    private fun versionOf(bundle: String): String = try { JSONObject(bundle).optString("v") } catch (_: Exception) { "" }
+    @Synchronized private fun tryUsbFolder(dir: File): Boolean {
+        val b = File(dir, "bundle.json"); if (!b.canRead()) return false
+        val v = versionOf(b.readText()); if (v.isEmpty()) return false
+        val have = File(usbDir, "bundle.json").let { if (it.exists()) versionOf(it.readText()) else "" }
+        if (v != have) {
+            notify("Copying content from the USB stick…")
+            val tmp = File(filesDir, "usb/incoming"); tmp.deleteRecursively()
+            if (!dir.copyRecursively(tmp, overwrite = true)) { notify("The USB stick could not be read"); return false }
+            usbDir.deleteRecursively(); tmp.renameTo(usbDir)
+        }
+        usePlayUsb(); return true
+    }
+    private fun usePlayUsb() {
+        prefs.edit().putString("mode", "usb").apply()
+        main.post { loadedOk = true; web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8")) }
+    }
+    private fun notify(t: String) { main.post { web.evaluateJavascript("typeof status === 'function' && status(${JSONObject.quote(t)}, 8000)", null) } }
+    private fun usbFile(path: String): WebResourceResponse {
+        val rel = path.trimStart('/').ifEmpty { "signage.html" }
+        val f = File(usbDir, rel).canonicalFile
+        if (!f.path.startsWith(usbDir.canonicalPath) || !f.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf("Access-Control-Allow-Origin" to "*"), "".byteInputStream())
+        val mime = when (f.extension.lowercase()) { "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "json" -> "application/json"; "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "gif" -> "image/gif"; "webp" -> "image/webp"; "svg" -> "image/svg+xml"
+            "mp4", "m4v" -> "video/mp4"; "webm" -> "video/webm"; "mov" -> "video/quicktime"; "pdf" -> "application/pdf"; "woff2" -> "font/woff2"; "woff" -> "font/woff"; "ttf" -> "font/ttf"; else -> "application/octet-stream" }
+        return WebResourceResponse(mime, if (mime.startsWith("text/") || mime.endsWith("json")) "utf-8" else null, 200, "OK", mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*"), FileInputStream(f))
+    }
+    // The folder picker: the person chooses hipersign-signage on the stick; it is copied through the documents API.
+    @Deprecated("Activity result API needs androidx; this app has no androidx")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 9 || resultCode != RESULT_OK) return
+        val tree = data?.data ?: return
+        Thread {
+            try {
+                notify("Copying content from the USB stick…")
+                val tmp = File(filesDir, "usb/incoming"); tmp.deleteRecursively(); tmp.mkdirs()
+                copyTree(tree, DocumentsContract.getTreeDocumentId(tree), tmp)
+                val dir = if (File(tmp, "bundle.json").exists()) tmp else File(tmp, "hipersign-signage")
+                if (!File(dir, "bundle.json").exists()) { notify("That folder has no Hipersign content (choose the hipersign-signage folder)"); return@Thread }
+                usbDir.deleteRecursively(); usbDir.parentFile?.mkdirs(); dir.renameTo(usbDir); tmp.deleteRecursively(); usePlayUsb()
+            } catch (e: Exception) { notify("The USB stick could not be read: " + (e.message ?: "")) }
+        }.start()
+    }
+    private fun copyTree(tree: Uri, docId: String, to: File) {
+        val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        contentResolver.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0); val name = c.getString(1).replace("/", "_"); val mime = c.getString(2)
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) { val d = File(to, name); d.mkdirs(); copyTree(tree, id, d) }
+                else contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.use { i -> File(to, name).outputStream().use { o -> i.copyTo(o) } }
+            }
+        }
+    }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 7 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) cam.start()
+        if (requestCode == 8) Thread { scanUsb() }.start()
     }
 
     /** The camera for the audience counter: a USB (external) camera first, then the front one; 640×480 JPEG kept in
@@ -221,7 +311,7 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun server(): String = server ?: ""
         @JavascriptInterface fun setServer(a: String) {
-            val u = normal(a.trim()); prefs.edit().putString("server", u).apply(); server = u
+            val u = normal(a.trim()); prefs.edit().putString("server", u).putString("mode", "server").apply(); server = u
             main.post { loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl(playerUrl()) }
         }
         @JavascriptInterface fun back() { if (server != null) main.post { web.loadUrl(playerUrl()) } }
@@ -270,6 +360,10 @@ class MainActivity : Activity() {
             }.start()
         }
         @JavascriptInterface fun paired(key: String) { prefs.edit().putString("key", key).apply() }
+        /** The setup page: play from a USB stick (the folder picker), or back to a server. */
+        @JavascriptInterface fun usbPick() { main.post { try { @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 9) } catch (_: Exception) { } } }
+        @JavascriptInterface fun usbHas(): Boolean = File(usbDir, "bundle.json").exists()
+        @JavascriptInterface fun usbPlay() { if (File(usbDir, "bundle.json").exists()) usePlayUsb() }
         // 13 Dec 2026, Sign Pro audience counter: a small picture from the camera at the screen (a USB camera, or the
         // display's own), taken by the app because the page cannot use a camera over http. The page sends it to the
         // controller, which counts the faces and keeps no picture.

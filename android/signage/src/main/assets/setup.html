@@ -17,6 +17,7 @@ small{opacity:.7;font-size:2vmin}
 <input id="a" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
 <div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div>
 <p id="msg"></p>
+<div id="usb" style="display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center"><button id="usbPick" class="sec">No network? Play from a USB stick…</button><button id="usbPlay" class="sec" style="display:none">Play the USB content again</button></div>
 <small id="info"></small>
 </main>
 <script>
@@ -34,5 +35,8 @@ const go = async () => {
 };
 document.getElementById('go').onclick = go;
 a.onkeydown = e => { if (e.key === 'Enter') go(); };
+if (P && P.usbPick) { document.getElementById('usbPick').onclick = () => { msg.textContent = 'Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).'; P.usbPick(); };
+  if (P.usbHas && P.usbHas()) { const b = document.getElementById('usbPlay'); b.style.display = ''; b.onclick = () => P.usbPlay(); } }
+else document.getElementById('usb').style.display = 'none';
 a.focus();
 </script></body></html>

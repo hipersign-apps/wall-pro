@@ -75,7 +75,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 const VERSION = '1.0.0';
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
-const PREVIEW = Q.get('preview');           // the console's preview of a layout or playlist (signed-in session)
+const PREVIEW = Q.get('preview');
+// 13 Dec 2026 (Sign Pro 3): content from a USB stick (the Android app serves the copied folder): no server at all.
+const USB = !!Q.get('usb');           // the console's preview of a layout or playlist (signed-in session)
 const PLATFORM = Q.get('platform') || (/Android/i.test(navigator.userAgent) ? 'Android browser' : /Tizen/i.test(navigator.userAgent) ? 'Samsung Tizen' : /Web0S|webOS/i.test(navigator.userAgent) ? 'LG webOS' : /Windows/i.test(navigator.userAgent) ? 'Windows browser' : 'Browser');
 const LS = { get: k => { try { return localStorage.getItem('hsds.' + k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('hsds.' + k) : localStorage.setItem('hsds.' + k, v); } catch (e) { } } };
 if (Q.get('k')) LS.set('key', Q.get('k'));   // a player app hands over its key
@@ -124,7 +126,7 @@ async function mediaUrl(id) {
   if (DB.urls[k]) return DB.urls[k];
   const blob = await DB.get(k);
   if (blob) return (DB.urls[k] = URL.createObjectURL(blob));
-  return m.url;   // not downloaded yet: straight from the server
+  return m.url;   // not downloaded yet: straight from the server (on a USB player: from the copied stick)
 }
 
 // ---------- clock and schedule (the player decides by itself, so it works offline) ----------
@@ -700,6 +702,14 @@ async function pair() {
 // ---------- start ----------
 async function start() {
   await DB.open();
+  if (USB) {
+    // Played from the stick's copy: the bundle once, then a look every minute for a newer stick.
+    const load = async () => { try { const r = await fetch('/bundle.json', { cache: 'no-store' }); const nb = await r.json(); if (!B || nb.v !== B.v) { B = nb; B.tz = -new Date().getTimezoneOffset(); skew = 0; fitStage(); show(pickContent()); plog('Playing content from a USB stick made ' + new Date(nb.usb).toLocaleString()); } } catch (e) { if (!B) status('No content from the USB stick'); } };
+    await load(); setInterval(load, 60000);
+    setInterval(() => { if (!B) return; const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
+    setInterval(screenTick, 20000); screenTick(); applyVolume();
+    return;
+  }
   if (!PREVIEW) {
     const saved = LS.get('bundle');
     if (saved) { try { B = JSON.parse(saved); skew = +(LS.get('skew') || 0); } catch (e) { } }
@@ -710,6 +720,6 @@ async function start() {
   setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
   if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ' ' + VERSION + ')'); }
 }
-if (!PREVIEW && !KEY) pair(); else start();
+if (!PREVIEW && !USB && !KEY) pair(); else start();
 </script>
 </body></html>

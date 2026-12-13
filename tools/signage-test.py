@@ -214,6 +214,17 @@ s, x = r('DELETE', '/api/ds/playlists/' + p1['id']); ok(s == 400 and 'kiosk Lobb
 s, pv = r('GET', '/api/ds/preview?content=kiosk:' + ki['id']); ok(s == 200 and ki['id'] in pv['kiosks'], 'kiosk preview for the console')
 s, x = r('DELETE', '/api/ds/kiosks/' + ki['id']); ok(s == 200, 'kiosk deleted', (s, x))
 s, v = r('GET', '/api/ds'); ok(not v['kiosks'] and [p for p in v['players'] if p['id'] == pl['id']][0]['default'] == '', 'the screen no longer plays it', v['kiosks'])
+# 13 Dec 2026 (Sign Pro 3): content on a USB stick, for screens with no network.
+import zipfile, io
+s, z = r('GET', '/api/ds/usb?content=playlist:' + p1['id'] + '&orientation=portrait'); zf = zipfile.ZipFile(io.BytesIO(z)) if s == 200 else None
+names = zf.namelist() if zf else []
+ok(s == 200 and 'hipersign-signage/signage.html' in names and 'hipersign-signage/design.js' in names and 'hipersign-signage/bundle.json' in names and any(n.startswith('hipersign-signage/vendor/fonts/') for n in names), 'USB zip: the player page, its fonts and the bundle', names[:8])
+ub = json.loads(zf.read('hipersign-signage/bundle.json')) if zf else {}
+mu = ub.get('media', {}).get(src['id'], {}).get('url', '')
+ok(ub.get('def') == 'playlist:' + p1['id'] and ub['player']['orientation'] == 'portrait' and mu.startswith('/media/' + src['id']) and ('hipersign-signage' + mu) in names, 'USB bundle: the playlist and its picture, from the stick', (ub.get('def'), mu))
+ok('?k=' not in json.dumps(ub) and ub.get('mark') is None, 'no screen key in a USB bundle')
+s, z = r('GET', '/api/ds/usb?player=' + pl['id']); ok(s == 200 and json.loads(zipfile.ZipFile(io.BytesIO(z)).read('hipersign-signage/bundle.json'))['player']['name'] == 'Reception', 'USB zip of one screen\'s own content')
+s, x = r('GET', '/api/ds/usb?content=playlist:nope'); ok(s == 400, 'USB zip of nothing is refused')
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')

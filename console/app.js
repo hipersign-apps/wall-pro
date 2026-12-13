@@ -4248,7 +4248,7 @@ function dgScreens() {
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
-      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button>' : ''}</div>` : ''}
+      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button>' : ''}</div>` : ''}
     <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
@@ -5014,6 +5014,7 @@ async function dgClick(ev) {
     if (a === 'prev') return dgPreview(id);
     if (a === 'playnow') return dgPlayNow(id);
     if (a === 'dgwall') return dgSyncWall();
+    if (a === 'usb') return dgUsb(id);
     if (a === 'copyly') { const l = DG.layouts.find(x => x.id === id); return dgLyEditor({ ...JSON.parse(JSON.stringify(l)), id: '', name: l.name + ' (copy)' }); }
   } catch (e) { fail(e); }
 }
@@ -5252,6 +5253,30 @@ function dgDesigner(design, done) {
   $o('#dsDone').onclick = async () => { const issues = await dgCheckDesign(d, 0); if (!issues.length) return finish(); showCheck(issues, null, finish); };
   requestAnimationFrame(() => { draw(); props(); });
 }
+// 13 Dec 2026, Sign Pro 3 part 3: content on a USB stick, for screens with no network (Android player). A zip with
+// the folder hipersign-signage: copy the folder to the stick, plug it into the box; it copies and plays it.
+function dgUsb(pid) {
+  const ov = dgOverlay(`<div class="modal"><h2>💾 Content on a USB stick</h2>
+    <p class="muted small" style="margin-top:0">For screens with no network: the HS-Media Box (Sign Pro player app) copies the content from the stick and plays it from its own storage. To change it, make a new stick.</p>
+    <label class="ck"><input type="radio" name="usM" value="c" checked> Play this:</label>
+    <div class="g2" style="margin:4px 0 8px 24px"><select id="usC">${dgContentOpts('', 'Choose…')}</select><select id="usO"><option value="landscape">Landscape screen</option><option value="portrait">Portrait screen</option><option value="portrait-left">Portrait (turned left)</option></select></div>
+    <label class="ck"><input type="radio" name="usM" value="p"> Everything one screen plays (its schedule too):</label>
+    <div style="margin:4px 0 8px 24px"><select id="usP">${DG.players.map(p => `<option value="${esc(p.id)}"${p.id === pid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+    <ol class="small" style="margin:6px 0;padding-left:20px;line-height:1.5"><li>Download the zip and open it.</li><li>Copy the folder <b>hipersign-signage</b> to the top of a USB stick (FAT32 or exFAT).</li><li>Plug the stick into the box. It copies the content and plays it; then the stick can be taken out. On newer Android boxes choose the folder once from the player's setup (MENU key).</li></ol>
+    <p class="err" id="usE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Close</button><button type="button" class="btn pri" id="usGo">Download the zip</button></div></div>`);
+  const q = x => ov.querySelector(x);
+  if (pid) ov.querySelector('[name=usM][value=p]').checked = true;
+  q('[data-close]').onclick = () => ov.remove();
+  q('#usGo').onclick = () => {
+    const byP = ov.querySelector('[name=usM][value=p]').checked;
+    if (!byP && !q('#usC').value) return q('#usE').textContent = 'Choose what the screens play.';
+    const url = '/api/ds/usb?' + (byP ? 'player=' + encodeURIComponent(q('#usP').value) : 'content=' + encodeURIComponent(q('#usC').value) + '&orientation=' + q('#usO').value);
+    const a = document.createElement('a'); a.href = url; a.download = 'hipersign-signage-usb.zip'; document.body.appendChild(a); a.click(); a.remove();
+    toast('Making the zip: large videos take a moment', 'info');
+  };
+}
+
 // 13 Dec 2026, Sign Pro 3 part 1: screens in step. Choose separate screens, how they hang (columns × rows) and which
 // screen is where; they get one sync name and their place, and play the same content: one picture spread across them
 // (a menu wall of 3 TVs), or the same items at the same moment on each ("Each shows the whole picture").
