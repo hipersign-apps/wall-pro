@@ -100,7 +100,7 @@ class NodeForm : Form
         KeyPreview = true;
         var pad = new Panel { Dock = DockStyle.Top, Height = 140 };
         Controls.Add(_text); Controls.Add(_code); Controls.Add(_title); Controls.Add(pad); Controls.Add(_foot);
-        _foot.Text = $"{Environment.MachineName}  ·  F2: controller address  ·  Ctrl+Shift+Q: quit";
+        _foot.Text = $"{Environment.MachineName}  ·  F2: controller address  ·  F3: diagnose  ·  Ctrl+Shift+Q: quit";
         _engine = new EngineHost(Path.Combine(AppContext.BaseDirectory, "engine", "WallEngine.exe"));
         _engine.Status += st => _ = Send(st);
         // This page stays up until the player really shows the picture (its first start on a new PC can take a minute
@@ -109,6 +109,7 @@ class NodeForm : Form
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.F2) AskController();
+            if (e.KeyCode == Keys.F3) _ = Diagnose();
             if (e.KeyCode == Keys.Q && e.Control && e.Shift) Close();
         };
         Shown += (_, _) =>
@@ -121,7 +122,54 @@ class NodeForm : Form
         FormClosing += (_, _) => { _cts.Cancel(); _engine.Stop(); };
     }
 
-    void Say(string title, string code, string text) => BeginInvoke(() => { _title.Text = title; _code.Text = code; _text.Text = text; });
+    // 14 Dec 2026: F3 = Diagnose. Tests the way to the controller and makes one zip on the Desktop for Hipersign
+    // support (this PC, its screens and network, the node's log and settings without its key, the test results).
+    string _lastState = "";
+    async Task Diagnose()
+    {
+        var sb = new StringBuilder(); var fixes = new List<string>();
+        sb.AppendLine($"Hipersign Display Node {Application.ProductVersion} on {Environment.MachineName}, {RuntimeInformation.OSDescription}, {Environment.ProcessorCount} threads");
+        sb.AppendLine($"Made {DateTime.Now:yyyy-MM-dd HH:mm:ss}. Controller: {(_set.Controller.Length > 0 ? _set.Controller : "(not set)")}. Paired: {(_set.Key.Length > 0 ? "yes" : "no")}. Connected: {(_ws?.State == WebSocketState.Open ? "yes" : "no")}. Showing the picture: {(_engine.Playing ? "yes" : "no")}.");
+        sb.AppendLine($"Engine: {(File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "WallEngine.exe")) ? "installed" : "MISSING (reinstall the Display Node)")}. Last state on screen: {_lastState}");
+        foreach (var sc in Screen.AllScreens) sb.AppendLine($"Screen {sc.DeviceName}: {sc.Bounds.Width}x{sc.Bounds.Height}{(sc.Primary ? " (main)" : "")}");
+        try { foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback))
+            sb.AppendLine($"Network {ni.Name}: {string.Join(", ", ni.GetIPProperties().UnicastAddresses.Select(a => a.Address.ToString()))} ({ni.Speed / 1_000_000} Mbit/s)"); } catch { }
+        sb.AppendLine(); sb.AppendLine("Tests:");
+        if (_set.Controller.Length == 0) { sb.AppendLine("  The controller's address is not set."); fixes.Add("Press F2 and type the controller's address."); }
+        else
+        {
+            Uri? u = null; try { u = WsUri(_set.Controller); } catch { sb.AppendLine($"  \"{_set.Controller}\" is not an address."); fixes.Add("Press F2 and correct the address."); }
+            if (u != null)
+            {
+                try { var ips = await Dns.GetHostAddressesAsync(u.Host); sb.AppendLine($"  Name {u.Host}: {string.Join(", ", ips.Select(i => i.ToString()))}"); }
+                catch (Exception e) { sb.AppendLine($"  Name {u.Host} not found: {e.Message}"); fixes.Add("Use the controller's IP address instead of its name (F2)."); }
+                try { using var tc = new TcpClient(); var t = tc.ConnectAsync(u.Host, u.Port); if (await Task.WhenAny(t, Task.Delay(4000)) == t && tc.Connected) sb.AppendLine($"  Port {u.Port}: open"); else { sb.AppendLine($"  Port {u.Port}: no answer in 4 s"); fixes.Add($"Check the network cable, and that port {u.Port} is allowed in the firewall on the controller."); } }
+                catch (Exception e) { sb.AppendLine($"  Port {u.Port}: {e.Message}"); fixes.Add("Check that the controller is on and on the same network."); }
+                try { using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(5) }; var r = await h.GetAsync($"http://{u.Host}:{u.Port}/signage"); sb.AppendLine($"  The controller answers: {(int)r.StatusCode}"); } catch (Exception e) { sb.AppendLine($"  The controller does not answer: {e.Message}"); }
+            }
+        }
+        if (_set.Key.Length == 0) fixes.Add("Approve this display on the controller: Displays → Network displays, type the code shown here.");
+        sb.AppendLine(); sb.AppendLine(fixes.Count == 0 ? "Nothing wrong found here." : "What to do:"); foreach (var f in fixes) sb.AppendLine("  - " + f);
+        var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); if (desk.Length == 0) desk = Path.GetTempPath();
+        var zipPath = Path.Combine(desk, $"hipersign-display-node-diagnose-{Environment.MachineName}-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+        try
+        {
+            using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                void Text(string n, string t) { var e = zip.CreateEntry(n); using var w = new StreamWriter(e.Open()); w.Write(t); }
+                Text("README.txt", sb.ToString());
+                Text("settings.json", JsonSerializer.Serialize(new { _set.Id, key = _set.Key.Length > 0 ? "(hidden)" : "", _set.Controller }, new JsonSerializerOptions { WriteIndented = true }));
+                try { using var fs = new FileStream(Log.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var rd = new StreamReader(fs); Text("node.log", rd.ReadToEnd()); } catch { }
+                foreach (var f in new[] { "engine.log" }) { var p = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, f); if (File.Exists(p)) try { using var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var rd = new StreamReader(fs); Text(f, rd.ReadToEnd()); } catch { } }
+            }
+            Log.Write("Diagnose file made: " + zipPath);
+        }
+        catch (Exception e) { zipPath = "(could not save: " + e.Message + ")"; }
+        Say("Diagnose", "", (fixes.Count == 0 ? "Nothing wrong found here." : string.Join("\n", fixes.Take(3))) + $"\n\nThe diagnose file is on the Desktop:\n{Path.GetFileName(zipPath)}\nSend it to Hipersign support.");
+        if (!Visible) BeginInvoke(() => { Show(); Activate(); });
+    }
+
+    void Say(string title, string code, string text) => BeginInvoke(() => { _lastState = (title +  + code +  + text).Replace("\n", " "); _title.Text = title; _code.Text = code; _text.Text = text; });
 
     void AskController()
     {

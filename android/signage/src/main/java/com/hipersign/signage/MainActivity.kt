@@ -315,6 +315,30 @@ class MainActivity : Activity() {
             main.post { loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl(playerUrl()) }
         }
         @JavascriptInterface fun back() { if (server != null) main.post { web.loadUrl(playerUrl()) } }
+        /** 14 Dec 2026: Diagnose on the setup page: this box, its network and the way to the controller, with what to do. */
+        @JavascriptInterface fun diagnose(): String {
+            val sb = StringBuilder(); val todo = mutableListOf<String>()
+            val st = try { StatFs(filesDir.path) } catch (_: Exception) { null }
+            sb.append("Hipersign Sign Pro player ").append(try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" })
+              .append(" on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n")
+            sb.append("Web view: ").append(try { if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "?" else "?" } catch (_: Exception) { "?" }).append("\n")
+            val free = st?.let { it.availableBytes / 1048576 } ?: -1
+            sb.append("Storage free: $free MB\n"); if (free in 0..1023) todo.add("Storage is nearly full: remove big videos from this screen's playlists.")
+            sb.append("Mode: ${prefs.getString("mode", "server")}, controller: ${server ?: "(not set)"}, paired: ${if ((prefs.getString("key", "") ?: "").isNotEmpty()) "yes" else "no"}, USB content: ${if (File(usbDir, "bundle.json").exists()) "yes" else "no"}\n")
+            try { java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.filter { it.isUp && !it.isLoopback }?.forEach { ni -> sb.append("Network ${ni.name}: ${ni.inetAddresses.toList().joinToString(", ") { it.hostAddress ?: "" }}\n") } } catch (_: Exception) { }
+            val srv = server
+            if (srv == null) todo.add("Type the controller's address on this page.")
+            else try {
+                val c = (java.net.URL("$srv/signage/api/time").openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
+                val code = c.responseCode; c.disconnect()
+                sb.append("The controller answers: $code\n"); if (code != 200) todo.add("The controller answers but not as expected ($code): check the address and port.")
+            } catch (e: Exception) {
+                sb.append("The controller does not answer: ${e.message}\n")
+                todo.add("Check the network cable or Wi-Fi, that the controller is on, and its address and port (usually 8080).")
+            }
+            sb.append("\n").append(if (todo.isEmpty()) "Nothing wrong found here. This screen's log also goes to the controller: System → Diagnose → Download the diagnose file." else "What to do:\n" + todo.joinToString("\n") { "- $it" })
+            return sb.toString()
+        }
         @JavascriptInterface fun info(): String {
             // 13 Dec 2026: what the console shows about the box: storage, temperature, memory, how long it has run.
             val st = try { StatFs(filesDir.path) } catch (_: Exception) { null }

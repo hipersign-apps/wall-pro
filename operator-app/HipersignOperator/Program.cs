@@ -59,7 +59,7 @@ public class MainForm : Form
     // 1.5 operator node
     readonly Button _send = new() { Text = "Send to wall…", AutoSize = true };
     readonly Button _test = new() { Text = "Test connection", AutoSize = true };
-    readonly Button _diag = new() { Text = "Copy diagnostics", AutoSize = true };
+    readonly Button _diag = new() { Text = "Diagnose…", AutoSize = true };
     readonly CheckBox _ctl = new() { Text = "Let others control this PC from the wall", AutoSize = true };
     readonly CheckBox _fps60 = new() { Text = "Smooth video (60 pictures a second; more network)", AutoSize = true };
     readonly Label _sends = new() { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.FromArgb(180, 30, 40), Text = "" };
@@ -110,7 +110,35 @@ public class MainForm : Form
         _fps60.CheckedChanged += (_, _) => { _set.SendFps = _fps60.Checked ? 60 : 30; _set.Save(); };
         _send.Click += (_, _) => SendMenu().Show(_send, new Point(0, _send.Height));
         _test.Click += async (_, _) => { _test.Enabled = false; try { MessageBox.Show(this, await _bridge.Test(), "Hipersign Operator: connection test"); } finally { _test.Enabled = true; } };
-        _diag.Click += (_, _) => { try { Clipboard.SetText(_bridge.Diagnostics()); _state.Text = "Diagnostics copied: paste them into an email or chat to Hipersign support."; } catch (Exception e) { _state.Text = "Could not copy: " + e.Message; } };
+        // 14 Dec 2026: Diagnose: the connection test, this PC and the screen sender, in one zip on the Desktop for
+        // Hipersign support (the password is never in it); the summary is also copied for an email or chat.
+        _diag.Click += async (_, _) =>
+        {
+            _diag.Enabled = false;
+            try
+            {
+                var test = await _bridge.Test(); var info = _bridge.Diagnostics();
+                var sb = new StringBuilder(); sb.AppendLine(info); sb.AppendLine("Connection test:"); sb.AppendLine(test);
+                sb.AppendLine($"Settings: controller {_set.Address}, user {_set.User}, edge {_set.Edge}, wall {_set.Wall}, start with Windows {_set.AutoStart}, control from the wall {_set.AllowControl}, {_set.SendFps} pictures/s");
+                foreach (var sc in Screen.AllScreens) sb.AppendLine($"Screen {sc.DeviceName}: {sc.Bounds}{(sc.Primary ? " (main)" : "")}");
+                try { foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback))
+                    sb.AppendLine($"Network {ni.Name}: {string.Join(", ", ni.GetIPProperties().UnicastAddresses.Select(a => a.Address.ToString()))} ({ni.Speed / 1_000_000} Mbit/s)"); } catch { }
+                var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); if (desk.Length == 0) desk = Path.GetTempPath();
+                var zipPath = Path.Combine(desk, $"hipersign-operator-diagnose-{Environment.MachineName}-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+                using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    void Text(string n, string t) { var e = zip.CreateEntry(n); using var w = new StreamWriter(e.Open()); w.Write(t); }
+                    Text("README.txt", $"Hipersign Operator diagnose, {DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n\r\n" + sb);
+                    try { using var fs = new FileStream(ScreenCapture.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var rd = new StreamReader(fs); var all = rd.ReadToEnd(); Text("sender.log", all.Length > 3_000_000 ? all[^3_000_000..] : all); } catch { }
+                }
+                try { Clipboard.SetText(sb.ToString()); } catch { }
+                _state.Text = "Diagnose file saved on the Desktop and the summary copied: send them to Hipersign support.";
+                if (MessageBox.Show(this, test + "\r\n\r\nThe diagnose file is on the Desktop:\r\n" + Path.GetFileName(zipPath) + "\r\n\r\nOpen the folder?", "Hipersign Operator: diagnose", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + zipPath + "\"");
+            }
+            catch (Exception e) { _state.Text = "Diagnose failed: " + e.Message; }
+            finally { _diag.Enabled = true; }
+        };
         _bridge.SendsChanged += () => BeginInvoke(() => _sends.Text = _bridge.SendsText());
         _wall.SelectedIndexChanged += (_, _) => { if (_wall.SelectedIndex >= 0 && _wall.SelectedIndex < _wallIds.Count && _set.Wall != _wallIds[_wall.SelectedIndex]) { _set.Wall = _wallIds[_wall.SelectedIndex]; _set.Save(); _bridge.Reconfigure(_set); } };
         _edge.SelectedIndexChanged += (_, _) => { _set.Edge = Edges[_edge.SelectedIndex].key; _set.Save(); _bridge.Reconfigure(_set); };
@@ -122,6 +150,7 @@ public class MainForm : Form
         sendItem.DropDownOpening += (_, _) => { sendItem.DropDownItems.Clear(); foreach (var i in SendMenu().Items.Cast<ToolStripItem>().ToList()) sendItem.DropDownItems.Add(i); };
         sendItem.DropDownItems.Add("…");
         menu.Items.Add(sendItem);
+        menu.Items.Add("Diagnose…", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); _diag.PerformClick(); });
         menu.Items.Add("Quit", null, (_, _) => { _quit = true; Close(); });
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
