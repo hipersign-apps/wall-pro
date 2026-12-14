@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hipersign Sign Pro</title>
+<link rel="manifest" href="/signage.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#000000">
 <style>
 /* 12 Dec 2026: Hipersign Sign Pro player. Runs in any browser, and inside the Hipersign player apps. */
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
@@ -369,6 +370,22 @@ function camStop() {
   if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; camVideo = null; plog('Audience counter: camera off');
 }
 setInterval(audienceTick, 3000);
+// 14 Dec 2026: in a plain browser (a smart TV, a PC) the page asks for full screen at the first click, tap or remote key
+// (browsers allow it only after one), and shows a small hint until then. The player apps and kiosk browsers are full
+// screen already.
+(function () {
+  const el = document.documentElement, can = el.requestFullscreen || el.webkitRequestFullscreen;
+  const isFull = () => document.fullscreenElement || document.webkitFullscreenElement || (innerHeight >= screen.height - 2 && innerWidth >= screen.width - 2);
+  if (PREVIEW || BR || !can) return;
+  const hint = document.createElement('div'); hint.id = 'fshint';
+  hint.style.cssText = 'position:fixed;right:2vmin;bottom:2vmin;z-index:99999;background:rgba(0,0,0,.7);color:#fff;font:600 2.2vmin system-ui,sans-serif;padding:.6em 1em;border-radius:999px;pointer-events:none';
+  hint.textContent = '⛶ Click, tap or press OK for full screen'; document.body.appendChild(hint);
+  const upd = () => { hint.style.display = isFull() ? 'none' : ''; };
+  const go = () => { if (isFull()) return; try { const r = can.call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(() => { }); } catch (e) { } };
+  addEventListener('pointerdown', go, true); addEventListener('keydown', go, true);
+  document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd); addEventListener('resize', upd);
+  setTimeout(() => hint.style.display === '' && (hint.style.opacity = '.55'), 15000); upd();
+})();
 function applyVolume() { const v = B && B.screen ? B.screen.volume : 80; if (BR && BR.setVolume) try { BR.setVolume(v); } catch (e) { } document.querySelectorAll('video').forEach(x => { if (!x.muted) x.volume = Math.max(0, Math.min(1, v / 100)); }); }
 async function devInfo() {
   if (BR && BR.info) try { return JSON.parse(BR.info()); } catch (e) { }

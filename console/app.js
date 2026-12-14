@@ -4983,7 +4983,7 @@ function dgPair() {
       <p class="muted small" style="margin:2px 0">Start the player on the screen; it shows a 6-digit code:</p>
       <div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.apk">Sign Pro player app</a>, open it and type <b>${esc(addr)}</b></span></div>
       <div><b>Windows PC</b><span class="muted small">Open <b>${esc(base)}/app/sign-player-windows.cmd</b> on it and run it once.</span></div>
-      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b> full screen.</span></div></div></div></div>`,
+      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b>, then click, tap or press OK once: it goes full screen (on a PC also F11). On Android Chrome, <i>Add to Home screen</i> opens it full screen every time. For a screen that must start by itself, use the player app (HS-Media Box, Android) or the Windows starter.</span></div></div></div></div>`,
     async () => { const more = $('#pcMore').checked; const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); await dgLoad(); if (more) setTimeout(dgPair, 50); }, 'Add screen');
   $('#mform').classList.add('wide');
   $('#pcCopy').onclick = async () => { try { await navigator.clipboard.writeText(addr); toast('Copied ' + addr); } catch (e) { toast(addr); } };
