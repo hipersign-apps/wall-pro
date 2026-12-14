@@ -49,6 +49,7 @@ const ICON = {
   check: '<path d="M4 12l5 5L20 6"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
@@ -300,6 +301,7 @@ function renderTop() {
   $('#whoName').textContent = D.me.name; $('#whoRole').textContent = D.me.role === D.me.name ? '' : D.me.role; $('#whoAv').textContent = String(D.me.name || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   mtBanner();
+  { const g = $('#gsBtn'), lab = `Search ${gsProdName()}`; if (g && g.dataset.l !== lab) { g.dataset.l = lab; g.innerHTML = `${ic('search')}<span>${esc(lab)}</span><kbd>Ctrl K</kbd>`; g.title = lab + ' (Ctrl+K or /)'; } }
   $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
@@ -5814,6 +5816,163 @@ addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall
 addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
 // QA: ask first whether this browser is signed in, so a fresh visit does not log a 401 error in the browser.
 fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j => j.signedIn ? start() : showLogin()).catch(() => start().catch(() => showLogin()));
+
+// ---------- 14 Dec 2026: main search (Ctrl+K or /) ----------
+// Searches only the product in use (Wall Pro finds Wall Pro things, Sign Pro finds Sign Pro things) plus the shared
+// settings, and only what this user may open: pages, features and settings, and the things on this server (layouts,
+// sources, screens, playlists, rooms…). Enter opens the first result.
+// [products ('*' = every product), title, other words, page, heading to show (or '#id'), action]
+const GS_FEAT = [
+  ['videowall rooms', 'Maintenance mode', 'black slide cleaning technician pause wall', 'system', '#mtCard'],
+  ['videowall rooms', 'Stop the wall engine', 'maintenance desktop windows display settings driver pause', 'system', '#mtCard'],
+  ['videowall rooms', 'Restart the wall engine', 'engine reload frozen stuck', 'system', '#engineCard'],
+  ['videowall rooms', 'Hardware check', 'gpu graphics card temperature test', 'system', '#engineCard', 'hwcheck'],
+  ['*', 'Diagnose', 'problem issue support troubleshoot fix file zip send hipersign log', 'system', '#diagCard'],
+  ['*', 'Updates', 'update upgrade wpu package install version rollback', 'system', '#updCard'],
+  ['*', 'Branding', 'logo white label partner hwb colours', 'system', '#brandCard'],
+  ['*', 'Language', 'arabic english translation', 'system', '#langCard'],
+  ['*', 'Licence key', 'licence license activation trial machine id key buy', 'features'],
+  ['*', 'Users and roles', 'user password operator admin role access account', 'users'],
+  ['*', 'Two-factor sign-in', '2fa authenticator code otp totp security', 'users'],
+  ['*', 'Event log', 'log history audit who changed', 'logs'],
+  ['*', 'API keys and control', 'api key rest crestron amx extron tcp http developer sdk', 'api'],
+  ['*', 'Backup and restore', 'backup export import restore settings', 'system', 'Backup and restore'],
+  ['*', 'Security and certificate', 'https certificate tls lock unlock', 'system', 'Security'],
+  ['videowall', 'Central management', 'central sites fleet many controllers', 'system', '#centralCard'],
+  ['videowall rooms', 'Message on the wall', 'emergency text ticker banner announcement', 'wall'],
+  ['videowall', 'Watermark', 'logo overlay corner', 'wall'],
+  ['videowall', 'Wall setup', 'rows columns grid bezel size displays', 'displays', 'Wall setup'],
+  ['videowall rooms', 'EDID', 'resolution hdmi capture input timing', 'displays'],
+  ['videowall rooms', 'Screen power', 'tv on off rs232 samsung lg pjlink wake', 'displays', 'Screens'],
+  ['videowall', 'Network displays (display nodes)', 'node display pc network remote', 'displays'],
+  ['videowall', 'Routing', 'matrix input output route switch', 'routing'],
+  ['videowall', 'LED processors', 'novastar colorlight led brightness input preset', 'led'],
+  ['videowall rooms', 'Audio', 'sound volume speaker mixer mute', 'audio'],
+  ['videowall', 'Alarms', 'alarm trigger fire event external', 'alarms'],
+  ['videowall', 'Recordings', 'record capture save video', 'recordings'],
+  ['videowall', 'Schedules', 'schedule time day timer automatic layout', 'layouts'],
+  ['videowall', 'Private AI', 'ai assistant vision detect shift report', 'wallai'],
+  ['videowall rooms', 'Add a source', 'camera rtsp hdmi web page vnc rdp youtube stream input', 'sources'],
+  ['rooms', 'Wireless sharing', 'share laptop phone airplay miracast cast code', 'room/settings'],
+  ['rooms', 'Bring your own meeting', 'byom teams zoom usb camera', 'room/byom'],
+  ['rooms', 'Touch panels', 'panel tablet control', 'room/devices'],
+  ['rooms', 'Room calendar', 'calendar booking exchange google outlook', 'room/calendar'],
+  ['rooms', 'Idle screen', 'welcome signage when nobody shares', 'room/idle'],
+  ['booking', 'Door panels', 'panel tablet door room book', 'booking'],
+  ['booking', 'Calendars', 'exchange google outlook microsoft 365 calendar', 'booking/calendars'],
+  ['booking', 'Signage on panels', 'idle pictures panel', 'booking/signage'],
+  ['booking', 'Booking reports', 'usage report no-show', 'booking/reports'],
+  ['signage', 'Add a screen', 'pair code tv player android smart qr', 'signage'],
+  ['signage', 'Play now', 'play immediately takeover until stopped always', 'signage'],
+  ['signage', 'Playlists', 'playlist slides order duration', 'signage/playlists'],
+  ['signage', 'Layouts', 'zones ticker template design', 'signage/layouts'],
+  ['signage', 'Touch kiosks', 'kiosk touch buttons menu', 'signage/kiosks'],
+  ['signage', 'Schedule', 'schedule days hours dayparting', 'signage/schedule'],
+  ['signage', 'Upload media', 'picture video pdf upload library file', 'signage:media'],
+  ['signage', 'Proof of play reports', 'report proof play weekly email audience', 'signage/reports'],
+  ['signage', 'Screen alerts', 'offline alert email whatsapp hot storage', 'signage/alerts'],
+  ['signage', 'Approvals', 'approve review publish editor', 'signage/approvals'],
+  ['signage', 'Screens in step (video wall)', 'sync span wall together', 'signage'],
+  ['signage', 'Play from a USB stick', 'usb offline stick zip', 'signage'],
+  ['signage', 'Phone page', 'phone mobile qr app', 'signage']];
+let GS = null;
+function gsProdName() { return PRODUCTS.find(x => x.id === curProduct())?.name || ''; }
+async function gsIndex() {
+  const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), out = [];
+  const okPage = p => { const n = NAV.find(x => x[0] === p); return n && navOk(n); };
+  for (const id of [...P.nav, ...SHARED]) { const n = NAV.find(x => x[0] === id); if (n && navOk(n)) out.push({ k: 'Page', t: n[1], w: '', page: id }); }
+  for (const f of GS_FEAT) if ((f[0] === '*' || f[0].split(' ').includes(pr)) && okPage(f[3]) && !(bookingRole() && f[0] !== '*' && f[0] !== 'booking')) out.push({ k: 'Feature', t: f[1], w: f[2], page: f[3], h: f[4], act: f[5] });
+  if (pr === 'videowall' || pr === 'rooms') {
+    const pre = pr === 'rooms' ? 'rooms:' : '';
+    for (const l of D.layouts || []) out.push({ k: 'Layout', t: l.name, w: l.desc || '', page: pre + 'layouts', h: l.name, recall: l.id });
+    for (const s of D.sources || []) out.push({ k: 'Source', t: s.name, w: (s.type || '') + ' ' + (s.addr || ''), page: pre + 'sources', h: s.name });
+    for (const s of D.screens || []) if (okPage(pre + 'displays')) out.push({ k: 'Screen', t: s.name, w: (s.protocol || '') + ' ' + (s.host || ''), page: pre + 'displays', h: s.name });
+    if (pr === 'videowall') for (const w of D.walls || []) out.push({ k: 'Wall', t: w.name, w: 'wall', page: 'wall', wall: w.id });
+  }
+  if (pr === 'signage') {
+    if (!DG) { try { DG = await api('GET', '/api/ds'); } catch (e) { } }
+    if (DG) {
+      for (const p of DG.players || []) out.push({ k: 'Screen', t: p.name, w: (p.groups || []).join(' '), page: 'signage', dgq: p.name });
+      for (const p of DG.playlists || []) out.push({ k: 'Playlist', t: p.name, w: '', page: 'signage/playlists', open: () => dgPlEditor(DG.playlists.find(x => x.id === p.id)) });
+      for (const l of DG.layouts || []) out.push({ k: 'Layout', t: l.name, w: '', page: 'signage/layouts', open: () => dgLyEditor(DG.layouts.find(x => x.id === l.id)) });
+      for (const k of DG.kiosks || []) out.push({ k: 'Kiosk', t: k.name, w: '', page: 'signage/kiosks', open: () => dgKiEditor(DG.kiosks.find(x => x.id === k.id)) });
+      for (const g of DG.groups || []) out.push({ k: 'Group', t: g, w: 'group', page: 'signage', dgq: g });
+    }
+  }
+  if (pr === 'booking') {
+    if (!RB) { try { RB = await api('GET', '/api/spaces'); } catch (e) { } }
+    for (const s of RB?.spaces || []) out.push({ k: 'Room', t: s.name, w: (s.site || '') + ' ' + (s.email || ''), page: 'booking', h: s.name });
+  }
+  if (can(3)) for (const u of D.users || []) out.push({ k: 'User', t: u.name || u.username, w: (u.username || '') + ' ' + (u.role || ''), page: 'users', h: u.name || u.username });
+  return out;
+}
+function gsScore(it, q) {
+  const t = it.t.toLowerCase(), all = t + ' ' + (it.w || '').toLowerCase() + ' ' + it.k.toLowerCase();
+  const ws = q.split(/\s+/).filter(Boolean); if (!ws.length) return it.k === 'Page' ? 1 : 0;
+  let s = 0;
+  // A short word matches the start of a word only ("lay" finds Layouts, not Displays); four letters or more anywhere.
+  const has = (x, w) => (' ' + x).includes(' ' + w) || w.length >= 4 && x.includes(w);
+  for (const w of ws) { if (!has(all, w)) return 0; s += t.startsWith(w) ? 6 : (' ' + t).includes(' ' + w) ? 4 : t.includes(w) ? 3 : (' ' + all).includes(' ' + w) ? 2 : 1; }
+  return s + (t === q ? 10 : 0) + (it.k === 'Page' ? 1 : it.k === 'Feature' ? 0.5 : 0);
+}
+function gsFlash(h) {
+  if (!h) return;
+  const find = () => h.startsWith('#') ? $(h) : [...$$('#view h1, #view h2, #view h3, #view h4, #view b, #view strong, #view td, #view .nm, #view .lname, #view .sname, #view span')]
+    .find(e => e.children.length < 3 && e.textContent.trim().replace(/\s+/g, ' ').toLowerCase().startsWith(h.toLowerCase()));
+  let n = 0; const t = setInterval(() => {
+    const el = find(); if (!el && ++n < 20) return; clearInterval(t); if (!el) return;
+    const box = el.closest('.card, .panel, tr, li, .tile') || el; box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.classList.remove('gsflash'); void box.offsetWidth; box.classList.add('gsflash'); setTimeout(() => box.classList.remove('gsflash'), 2200);
+  }, 150);
+}
+async function gsRun(it, quick) {
+  gsClose();
+  if (quick && it.recall) { try { await api('POST', '/api/recall', { id: it.recall }); toast(it.t + ' is on the wall'); } catch (e) { fail(e); } return; }
+  if (it.wall) { setWall(it.wall); go('wall'); return; }
+  if (it.dgq != null) { dgQ = it.dgq; dgGroup = ''; }
+  if ((U.nav || U.page) !== it.page) go(it.page); else if (it.dgq != null && DG) dgDraw();
+  if (it.open) { let n = 0; const t = setInterval(() => { if (DG && U.page === 'signage' && $('#dgBody') || ++n > 20) { clearInterval(t); it.open(); } }, 150); return; }
+  if (it.act && ACT[it.act]) setTimeout(() => ACT[it.act](), 300);
+  gsFlash(it.h);
+}
+function gsClose() { const o = $('#gsPop'); if (o) o.remove(); }
+async function gsOpen(q0 = '') {
+  if (!D || $('#gsPop')) return;
+  const pop = document.createElement('div'); pop.id = 'gsPop'; pop.className = 'gspop';
+  pop.innerHTML = `<div class="gsbox panel" role="dialog" aria-label="Search"><div class="gsin">${ic('search')}<input id="gsQ" type="search" autocomplete="off" placeholder="Search ${esc(gsProdName())}: pages, settings, layouts, screens…" value="${esc(q0)}"><kbd>Esc</kbd></div>
+    <div class="gslist" id="gsList" role="listbox"><div class="muted small" style="padding:12px">Loading…</div></div>
+    <div class="gsfoot muted small">Only ${esc(gsProdName())} and the shared settings · ↑↓ to choose · Enter to open${curProduct() === 'videowall' || curProduct() === 'rooms' ? ' · Shift+Enter puts a layout on the wall' : ''}</div></div>`;
+  document.body.append(pop);
+  const inp = $('#gsQ'); inp.focus();
+  GS = await gsIndex(); let sel = 0, res = [];
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase();
+    res = GS.map(it => [gsScore(it, q), it]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 12).map(x => x[1]);
+    sel = Math.min(sel, Math.max(0, res.length - 1));
+    $('#gsList').innerHTML = res.length ? res.map((it, i) => `<div class="gsi${i === sel ? ' on' : ''}" role="option" data-i="${i}"><span class="gsk">${esc(it.k)}</span><b>${esc(it.t)}</b>${it.recall && can(0) ? `<button class="btn sm" data-q="${i}" title="Put on the wall">Put on the wall</button>` : ''}</div>`).join('')
+      : `<div class="muted small" style="padding:12px">Nothing in ${esc(gsProdName())} matches “${esc(inp.value)}”. Other products are searched from their own menu.</div>`;
+  };
+  draw();
+  inp.oninput = () => { sel = 0; draw(); };
+  inp.onkeydown = e => {
+    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, res.length - 1); draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
+    else if (e.key === 'Enter' && res[sel]) { e.preventDefault(); gsRun(res[sel], e.shiftKey); }
+    else if (e.key === 'Escape') gsClose();
+  };
+  pop.onclick = e => {
+    const qb = e.target.closest('[data-q]'); if (qb) { gsRun(res[+qb.dataset.q], true); return; }
+    const r = e.target.closest('[data-i]'); if (r) { gsRun(res[+r.dataset.i]); return; }
+    if (!e.target.closest('.gsbox')) gsClose();
+  };
+}
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); gsOpen(); return; }
+  if (e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]') && !$('#modalRoot').innerHTML) { e.preventDefault(); gsOpen(); }
+});
+document.addEventListener('click', e => { if (e.target.closest('#gsBtn')) gsOpen(); });
+window.HSCheck = Object.assign(window.HSCheck || {}, { gsIndex, gsScore });
+
 }
 
 // 1.4: language for this browser (the server's default is set in System → Language).
