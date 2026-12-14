@@ -26,7 +26,7 @@ import argparse, base64, datetime, hashlib, io, json, os, sys, zipfile
 # build folder -> installed folder (as installer/WallPro.iss lays it out)
 LAYOUT = [("server", "server"), ("engine", "engine"), ("console", "console"), ("airplay", "airplay"),
           ("android", "android"), ("connect-setup", "connect"), ("operator", "operator"),
-          ("signplayer-setup", "signplayer")]
+          ("signplayer-setup", "connect")]   # with Room Connect: servers before 0.9.199 accept only their known folders
 SINGLE = [("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md")]
 
 

@@ -2810,9 +2810,9 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
 // full screen on this server's player page, started at sign-in, with its own profile, and the PC kept awake.
 var signApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
 app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
-// 14 Dec 2026: the Sign Pro player for Windows ({app}\signplayer\HipersignSignPlayer-Setup.exe). The file is named with
+// 14 Dec 2026: the Sign Pro player for Windows ({app}\connect\HipersignSignPlayer-Setup.exe, with the other apps for other PCs). The file is named with
 // this controller's address ("[192.168.20.8 8080]"), which the setup reads, so nothing has to be typed on the screen.
-var signWin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "signplayer", "HipersignSignPlayer-Setup.exe"));
+var signWin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignSignPlayer-Setup.exe"));
 app.MapGet("/app/sign-player.exe", (HttpContext c) =>
 {
     if (!File.Exists(signWin)) return Results.NotFound("The Sign Pro player for Windows is not installed with this server.");
