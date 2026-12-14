@@ -74,9 +74,9 @@
   function render(el, design, ctx) {
     linkFonts(); ctx = ctx || {}; const brand = Object.assign({}, BRAND0, ctx.brand || {}); const D = design || {};
     const root = document.createElement('div'); root.className = 'hsd-root';
-    root.style.cssText = `position:absolute;inset:0;overflow:hidden;background:${D.bg || '#0f2a5c'};font-size:10px;container-type:size`;
-    if (D.bgSrc) { const img = document.createElement('img'); img.alt = ''; img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; if (setSrc(img, D.bgSrc, ctx)) root.appendChild(img);
-      if (D.bgDim) { const m = document.createElement('div'); m.style.cssText = `position:absolute;inset:0;background:#000;opacity:${Math.min(85, D.bgDim) / 100}`; root.appendChild(m); } }
+    root.style.cssText = `position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;background:${D.bg || '#0f2a5c'};font-size:10px;container-type:size`;
+    if (D.bgSrc) { const img = document.createElement('img'); img.alt = ''; img.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover'; if (setSrc(img, D.bgSrc, ctx)) root.appendChild(img);
+      if (D.bgDim) { const m = document.createElement('div'); m.style.cssText = `position:absolute;top:0;right:0;bottom:0;left:0;background:#000;opacity:${Math.min(85, D.bgDim) / 100}`; root.appendChild(m); } }
     const els = (D.els || []).map(e => element(e, ctx, brand)); els.forEach(x => root.appendChild(x));
     el.appendChild(root);
     const fit = () => { const h = root.clientHeight; if (!h) return; root.style.fontSize = h / 100 + 'px'; els.forEach(x => x._fit && x._fit()); };

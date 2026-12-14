@@ -85,18 +85,28 @@ public class Diagnostics
         var ds = S<DigitalSignage>();
         if (_store.DsPlayers.Count > 0)
         {
-            var now = DateTime.UtcNow; var off = new List<string>(); var err = new List<string>(); var low = new List<string>();
+            var now = DateTime.UtcNow; var off = new List<string>(); var err = new List<string>(); var low = new List<string>(); var oldWv = new List<string>(); var oldApp = new List<string>();
+            // 14 Dec 2026: the Android player app the controller has, to spot boxes running an older one.
+            var apk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
+            var appNow = File.Exists(apk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null;
             foreach (var p in _store.DsPlayers)
             {
                 var l = ds.LiveOf(p.Id); var online = l?.Seen is DateTime seen && now - seen < TimeSpan.FromSeconds(90);
                 if (!online) { if (SignageWatch.InHours(p, DateTime.Now)) off.Add(p.Name); continue; }
                 if (!string.IsNullOrEmpty(l!.Error)) err.Add(p.Name);
                 if (l.Dev is JsonObject dv && (double?)dv["freeMb"] is double fm && fm >= 0 && fm < 1024) low.Add(p.Name);
+                if (l.Dev is JsonObject dw)
+                {
+                    var bv = (string?)dw["browser"] ?? ""; if (int.TryParse(bv.Split('.')[0], out var major) && major > 0 && major < 90) oldWv.Add($"{p.Name} ({major})");
+                    var av = (string?)dw["app"] ?? ""; if (appNow != null && av.StartsWith("1.0.") && av != appNow && int.TryParse(av[4..], out var an) && int.TryParse(appNow[4..], out var cn) && an < cn) oldApp.Add($"{p.Name} ({av})");
+                }
             }
             Add("ds-offline", "sign", off.Count == 0 ? "ok" : "warn", "Sign Pro screens", off.Count == 0 ? "Every screen that should be on is online" : $"{off.Count} screen{(off.Count == 1 ? " is" : "s are")} offline",
                 off.Count == 0 ? "" : string.Join(", ", off.Take(8)) + (off.Count > 8 ? "…" : "") + ". Check the screen's power and network; the player app restarts itself after a power cut.", page: "signage");
             if (err.Count > 0) Add("ds-errors", "sign", "warn", "Sign Pro screens", $"{err.Count} screen{(err.Count == 1 ? " reports" : "s report")} a problem", string.Join(", ", err.Take(8)) + ". A restart of the player usually clears it.", "ds-restart", "Restart those players", "signage");
             if (low.Count > 0) Add("ds-storage", "sign", "warn", "Sign Pro screens", $"Storage nearly full on {low.Count} screen{(low.Count == 1 ? "" : "s")}", string.Join(", ", low.Take(8)) + ". Remove unused videos from their playlists, or use a box with more storage.", page: "signage");
+            if (oldApp.Count > 0) Add("ds-app", "sign", "warn", "Sign Pro screens", $"{oldApp.Count} Android box{(oldApp.Count == 1 ? " runs" : "es run")} an older player app", string.Join(", ", oldApp.Take(8)) + $". This controller has {appNow}. Update them; a box not set up as kiosk asks once on its screen to install.", "ds-update", "Update the player apps", "signage");
+            if (oldWv.Count > 0) Add("ds-webview", "sign", "info", "Sign Pro screens", $"Old built-in browser on {oldWv.Count} screen{(oldWv.Count == 1 ? "" : "s")}", string.Join(", ", oldWv.Take(8)) + ". The player is made to work with it, but some web pages shown on these screens may look wrong. If the box allows it, update \"Android System WebView\" (Settings, Apps, or the box maker's update).", page: "signage");
             var waiting = _store.DsPlayers.Where(p => p.Default == "" && _store.Settings.DsDefault == "" && !_store.DsEvents.Any(e => e.On)).Select(p => p.Name).ToList();
             if (waiting.Count > 0) Add("ds-nothing", "sign", "warn", "Sign Pro content", "Some screens have nothing to play", string.Join(", ", waiting.Take(8)) + " show a waiting screen. Choose what every screen plays when nothing is scheduled.", page: "signage");
             var n = _store.Settings.DsNotify;
@@ -148,6 +158,13 @@ public class Diagnostics
                 var ds = S<DigitalSignage>(); var n = 0;
                 foreach (var p in _store.DsPlayers) { var l = ds.LiveOf(p.Id); if (l != null && !string.IsNullOrEmpty(l.Error) && l.Seen is DateTime s && DateTime.UtcNow - s < TimeSpan.FromSeconds(90)) { ds.Command(p.Id, "restart"); n++; } }
                 _store.Log(who, "Signage", $"Diagnose: restarted {n} player{(n == 1 ? "" : "s")} that reported a problem"); return (true, $"Restarting {n} player{(n == 1 ? "" : "s")}.");
+            case "ds-update":
+                {
+                    var dsu = S<DigitalSignage>(); var nu = 0;
+                    foreach (var p in _store.DsPlayers) { var l = dsu.LiveOf(p.Id); if (l?.Dev is JsonObject dv && ((string?)dv["app"] ?? "") is var av2 && av2.StartsWith("1.0.") && av2 != "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) && l.Seen is DateTime s2 && DateTime.UtcNow - s2 < TimeSpan.FromSeconds(90)) { dsu.Command(p.Id, "update"); nu++; } }
+                    _store.Log(who, "Signage", $"Diagnose: sent the player app update to {nu} Android box{(nu == 1 ? "" : "es")}");
+                    return (true, $"Sent the update to {nu} Android box{(nu == 1 ? "" : "es")}. A box not set up as kiosk asks once on its screen: press OK there.");
+                }
             case "ds-approval-off":
                 _store.Settings.DsApproval = false; _store.SaveSettings(_store.Settings); _store.Log(who, "Signage", "Diagnose: switched approval off");
                 return (true, "Approval is off: editors' changes go to the screens straight away.");

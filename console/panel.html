@@ -77,7 +77,7 @@ main{overflow:auto;padding:24px 28px 28px;-webkit-overflow-scrolling:touch}
 /* layouts */
 .preview{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line)}
 .preview img{width:100%;height:100%;object-fit:contain;display:block}.preview img:not([src]){display:none}
-.preview em{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-style:normal}
+.preview em{position:absolute;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;color:var(--mute);font-style:normal}
 .preview span{position:absolute;left:12px;top:10px;padding:4px 10px;border-radius:8px;background:#000a;font-size:13px;font-weight:600}
 .lay{display:grid;justify-items:center;gap:10px;padding:18px 10px 16px;border-radius:16px;background:var(--p2);border:2px solid transparent;font-weight:600;font-size:15.5px}
 .lay svg{width:88px;height:54px;color:var(--mute)}
@@ -123,7 +123,7 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
 .ag b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .warnline{font-size:14px;color:var(--warn)}
 /* door panel */
-#door{position:fixed;inset:0;display:grid;grid-template-columns:1.35fr 1fr;background:var(--bg);z-index:5}
+#door{position:fixed;top:0;right:0;bottom:0;left:0;display:grid;grid-template-columns:1.35fr 1fr;background:var(--bg);z-index:5}
 #door .dl{padding:44px 48px;display:flex;flex-direction:column;gap:14px;transition:background .4s}
 #door.free .dl{background:linear-gradient(160deg,#0f4a31,#0a2a1d)}#door.busy .dl{background:linear-gradient(160deg,#5a1619,#2c0c0e)}#door.soon .dl{background:linear-gradient(160deg,#5a4110,#2b1f08)}
 #door .dn{font-size:30px;font-weight:650;opacity:.9}
@@ -141,7 +141,7 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
 @media (max-width:900px),(orientation:portrait){#door{grid-template-columns:1fr;grid-template-rows:auto 1fr}#door .dl{padding:28px}#door .dr{border-left:0;border-top:1px solid var(--line)}}
 
 /* overlays */
-.sheet{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:20;padding:20px}
+.sheet{position:fixed;top:0;right:0;bottom:0;left:0;background:#000b;display:grid;place-items:center;z-index:20;padding:20px}
 .sheet .card{width:min(520px,100%);background:var(--p1)}
 .pin{display:flex;gap:12px;justify-content:center}
 .pin i{width:20px;height:20px;border-radius:50%;border:2px solid var(--mute)}.pin i.f{background:var(--ink);border-color:var(--ink)}
@@ -154,13 +154,13 @@ input[type=range]::-moz-range-thumb{width:40px;height:40px;border:0;border-radiu
 #net{position:fixed;top:0;left:0;right:0;z-index:40;background:var(--warn);color:#1a1300;text-align:center;font-weight:650;padding:8px}
 
 /* idle and pairing */
-#idle{position:fixed;inset:0;z-index:25;background:radial-gradient(ellipse at 30% 20%,#141c30 0%,#07090d 65%);display:grid;place-items:center;text-align:center;cursor:pointer}
+#idle{position:fixed;top:0;right:0;bottom:0;left:0;z-index:25;background:radial-gradient(ellipse at 30% 20%,#141c30 0%,#07090d 65%);display:grid;place-items:center;text-align:center;cursor:pointer}
 #idle .t{font-size:clamp(90px,16vw,190px);font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
 #idle .d{font-size:26px;color:var(--mute);margin-top:12px}
 #idle .r{font-size:38px;font-weight:650;margin-top:52px}
 #idle .h{margin-top:20px;color:var(--mute);font-size:18px;animation:breathe 3s ease-in-out infinite}
 @keyframes breathe{50%{opacity:.35}}
-#pair{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#132042 0%,#07090d 60%)}
+#pair{position:fixed;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#132042 0%,#07090d 60%)}
 #pair .box{max-width:640px;text-align:center;display:grid;gap:22px;justify-items:center}
 #pair .brand{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);font-weight:650}
 #pair h1{margin:0;font-size:34px;font-weight:650}

@@ -379,6 +379,8 @@ class MainActivity : Activity() {
                 .put("app", try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
                 .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
                 .put("os", "Android ${Build.VERSION.RELEASE}")
+                // 14 Dec 2026: the box's built-in browser (Android System WebView); old ones need care.
+                .put("webview", try { if (Build.VERSION.SDK_INT >= 26) android.webkit.WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "" else "" } catch (_: Exception) { "" })
                 .put("freeMb", st?.let { it.availableBytes / 1048576 } ?: -1)
                 .put("totalMb", st?.let { it.totalBytes / 1048576 } ?: -1)
                 .put("ramFreeMb", mem.availMem / 1048576).put("ramMb", mem.totalMem / 1048576)

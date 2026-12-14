@@ -7,7 +7,7 @@
 /* 12 Dec 2026: Hipersign Sign Pro player. Runs in any browser, and inside the Hipersign player apps. */
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
 #stage{position:absolute;left:0;top:0;overflow:hidden;background:#000;transform-origin:0 0}
-.kiosk,.kfull,.khome{position:absolute;inset:0}.kiosk{cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}.kfull{overflow:hidden}
+.kiosk,.kfull,.khome{position:absolute;top:0;right:0;bottom:0;left:0}.kiosk{cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}.kfull{overflow:hidden}
 .khint{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;padding:.6em 1.4em;border-radius:999px;font:600 3vmin system-ui,sans-serif;animation:kpulse 2s ease-in-out infinite}
 @keyframes kpulse{50%{opacity:.45}}
 .khome{display:flex;flex-direction:column;padding:4vmin 5vmin;gap:3vmin;font-family:system-ui,sans-serif;box-sizing:border-box}
@@ -17,16 +17,16 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .kbtn:active{transform:scale(.96)}.kbtn i{font-style:normal;font-size:2.2em;line-height:1}.kbtn b{font-size:1.15em}.kbtn small{font-size:.62em;opacity:.9}
 .khome-btn{position:absolute;left:2.5vmin;bottom:2.5vmin;border:0;border-radius:999px;color:#fff;font:700 3.4vmin system-ui,sans-serif;padding:.5em 1.1em;box-shadow:0 .5vmin 1.6vmin rgba(0,0,0,.35);z-index:5}
 .zone{position:absolute;overflow:hidden}
-.layer{position:absolute;inset:0;opacity:0;transition:opacity .8s ease,transform .8s ease}
+.layer{position:absolute;top:0;right:0;bottom:0;left:0;opacity:0;transition:opacity .8s ease,transform .8s ease}
 .layer.on{opacity:1}
 .layer.slide{transform:translateX(100%);opacity:1}.layer.slide.on{transform:none}.layer.slide.off{transform:translateX(-100%)}
 .layer.none{transition:none}
 .layer img,.layer video{width:100%;height:100%;display:block}
-.layer{overflow:hidden}.layer .fg{position:absolute;inset:0;width:100%;height:100%}
-.layer .bgb{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
+.layer{overflow:hidden}.layer .fg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%}
+.layer .bgb{position:absolute;top:-6%;right:-6%;bottom:-6%;left:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
 .layer iframe{width:100%;height:100%;border:0;background:#fff}
-#sleep{position:fixed;inset:0;background:#000;z-index:50;display:none;cursor:none}
-.wdg{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3em;padding:5em;box-sizing:border-box;font-family:'HS Poppins','HS Malayalam','HS Tamil','HS Devanagari','HS Arabic',system-ui,sans-serif;text-align:center;overflow:hidden}
+#sleep{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;z-index:50;display:none;cursor:none}
+.wdg{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3em;padding:5em;box-sizing:border-box;font-family:'HS Poppins','HS Malayalam','HS Tamil','HS Devanagari','HS Arabic',system-ui,sans-serif;text-align:center;overflow:hidden}
 .wt{font-size:6em;font-weight:700;line-height:1.1}.wmsg{font-size:4.5em;opacity:.8}.wcap{font-size:4.5em;opacity:.9}
 .wclock{display:grid;gap:1.5em}.wclock b{font-size:22em;font-weight:700;line-height:1}.wclock span{font-size:6em;opacity:.9}.wclock i{font-style:normal;font-size:4.5em;opacity:.75}
 .wcd{display:flex;gap:4em}.wcd div{display:grid;gap:.8em}.wcd b{font-size:16em;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}.wcd span{font-size:4em;opacity:.85;text-transform:uppercase;letter-spacing:.1em}
@@ -36,25 +36,25 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .wnews{display:grid;gap:1.6em;width:100%;text-align:left}.wnews div{font-size:5.6em;font-weight:600;line-height:1.2;display:flex;gap:.6em;align-items:baseline}.wnews span{flex:none;width:.45em;height:.45em;border-radius:50%;transform:translateY(-.1em)}
 .wtab{width:100%;border-collapse:collapse;font-size:4.6em;text-align:left}.wtab th{padding:.45em .6em;font-weight:700}.wtab td{padding:.4em .6em;border-bottom:.06em solid currentColor;border-color:rgba(255,255,255,.25)}.wtab tr:nth-child(even) td{background:rgba(255,255,255,.06)}
 .wpg{font-size:3.4em;opacity:.7}
-.wqr{display:grid;justify-items:center;gap:2em;height:70%}.wqrb{background:#fff;padding:2em;border-radius:2em;height:100%;aspect-ratio:1;box-sizing:border-box}.wqrb svg{width:100%;height:100%}
+.wqr{display:grid;justify-items:center;gap:2em;height:70%}.wqrb{background:#fff;padding:2em;border-radius:2em;height:100%;aspect-ratio:1;box-sizing:border-box}.nofg .wqrb{width:30vmin;height:30vmin}.wqrb svg{width:100%;height:100%}
 .wctr{font-size:34em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.wctr.flash{animation:wfl 1s ease 3}@keyframes wfl{50%{transform:scale(1.08);opacity:.6}}
-.slide-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
+.slide-text{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
 .slide-text h1{margin:0;font-size:1em;line-height:1.1;font-weight:700}.slide-text p{margin:0;font-size:.5em;line-height:1.35;white-space:pre-wrap;opacity:.92}
-.ticker{position:absolute;inset:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
+.ticker{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
 .ticker span{display:inline-block;padding-left:100%;animation:tick linear infinite}
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
-.clock{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.clock{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
 .clock b{font-weight:700}.clock i{font-style:normal;opacity:.8;font-size:.42em}
-.ztext{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 3%;box-sizing:border-box;font-weight:700}
+.ztext{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 3%;box-sizing:border-box;font-weight:700}
 #alert{position:absolute;display:none;z-index:50;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;padding:4%;font-weight:800;color:#fff}
-#alert.full{inset:0;flex-direction:column;gap:3%}#alert.band{left:0;right:0;bottom:0;height:18%}
+#alert.full{top:0;right:0;bottom:0;left:0;flex-direction:column;gap:3%}#alert.band{left:0;right:0;bottom:0;height:18%}
 #alert.emergency{background:#c4131a}#alert.warning{background:#f2a20c;color:#1a1203}#alert.info{background:#0f2a5c}
 #alert.blink{animation:blink 1.2s steps(1) infinite}@keyframes blink{70%{opacity:.25}}
 #alert small{font-size:.35em;font-weight:600;opacity:.9;letter-spacing:.2em;text-transform:uppercase}
 #mark{position:absolute;right:1.2%;bottom:1.4%;z-index:60;color:#fff;background:#0009;padding:.3em .7em;border-radius:.4em;font-size:1.6vmin;display:none}
-#ident{position:absolute;inset:0;z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;background:#0f2a5ce6;color:#fff;font-size:7vmin;font-weight:800;text-align:center}
+#ident{position:absolute;top:0;right:0;bottom:0;left:0;z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;background:#0f2a5ce6;color:#fff;font-size:7vmin;font-weight:800;text-align:center}
 #ident small{font-size:.35em;font-weight:500;opacity:.85}
-#pair,#idle{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;color:#fff;text-align:center;background:radial-gradient(circle at 30% 20%,#244b9a,#0a1630 70%);cursor:default}
+#pair,#idle{position:fixed;top:0;right:0;bottom:0;left:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;color:#fff;text-align:center;background:radial-gradient(circle at 30% 20%,#244b9a,#0a1630 70%);cursor:default}
 #pair .code{font-size:16vmin;font-weight:800;letter-spacing:.12em;font-variant-numeric:tabular-nums}
 #pair p,#idle p{margin:0;font-size:2.6vmin;opacity:.85;max-width:70vw;line-height:1.4}
 #pair h1,#idle h1{margin:0;font-size:4vmin}
@@ -71,6 +71,30 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <script src="/vendor/qrcode/qrcode.js"></script>
 <script src="/design.js"></script>
+<script>
+// 14 Dec 2026: Android boxes often have an old built-in browser (Android System WebView before Chrome 84), which lays
+// out flex boxes without their gap. There, children of flex boxes get the gap as a margin instead.
+(function () {
+  const t = document.createElement('div'); t.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute';
+  t.appendChild(document.createElement('div')); t.appendChild(document.createElement('div')); document.documentElement.appendChild(t);
+  const ok = t.offsetHeight === 1; t.remove(); if (ok) return;
+  document.documentElement.classList.add('nofg');
+  const fix = el => {
+    if (!(el instanceof HTMLElement)) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'flex' || cs.display === 'inline-flex') {
+      const col = cs.flexDirection.startsWith('column'), g = col ? cs.rowGap : cs.columnGap;
+      if (g && g !== 'normal' && g !== '0px') { let first = true;
+        for (const c of el.children) { if (getComputedStyle(c).position === 'absolute') continue; if (first) { first = false; continue; } c.style[col ? 'marginTop' : 'marginLeft'] = g; } }
+    }
+  };
+  const all = root => { fix(root); if (root.querySelectorAll) root.querySelectorAll('*').forEach(fix); };
+  let q = new Set(), t2 = null;
+  new MutationObserver(ms => { ms.forEach(m => m.addedNodes.forEach(n => q.add(n))); clearTimeout(t2); t2 = setTimeout(() => { q.forEach(n => n.isConnected && all(n)); q = new Set(); }, 50); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  addEventListener('DOMContentLoaded', () => all(document.body));
+})();
+</script>
 <script>
 'use strict';
 const VERSION = '1.0.0';
@@ -295,7 +319,7 @@ function renderWidget(layer, w, el) {
     tm.push(setInterval(show, 8000));
   } else if (w.type === 'youtube') {
     const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(w.url || ''); box.style.background = '#000';
-    box.innerHTML = m ? `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=1&loop=1&playlist=${m[1]}&controls=0&modestbranding=1&rel=0&playsinline=1" allow="autoplay; encrypted-media" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>` : err('Not a YouTube link');
+    box.innerHTML = m ? `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=1&loop=1&playlist=${m[1]}&controls=0&modestbranding=1&rel=0&playsinline=1" allow="autoplay; encrypted-media" style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;border:0"></iframe>` : err('Not a YouTube link');
   } else if (w.type === 'qr') {
     let svg = ''; try { const q = qrcode(0, 'M'); q.addData(w.url); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
     box.innerHTML = `${title}<div class="wqr"><div class="wqrb">${svg}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}</div>`;
@@ -388,9 +412,11 @@ setInterval(audienceTick, 3000);
 })();
 function applyVolume() { const v = B && B.screen ? B.screen.volume : 80; if (BR && BR.setVolume) try { BR.setVolume(v); } catch (e) { } document.querySelectorAll('video').forEach(x => { if (!x.muted) x.volume = Math.max(0, Math.min(1, v / 100)); }); }
 async function devInfo() {
-  if (BR && BR.info) try { return JSON.parse(BR.info()); } catch (e) { }
+  // 14 Dec 2026: the browser engine's version too (old Android WebViews draw some pages wrongly).
+  const brv = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || '';
+  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; return j; } catch (e) { }
   const d = {}; try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
-  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); return d;
+  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; return d;
 }
 let rpT = null;
 function show(content) {

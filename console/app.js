@@ -5113,8 +5113,11 @@ function dgDevLine(p) {
     d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
   if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
-  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75;
-  return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}</div>`;
+  // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
+  const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
+  const oldWv = bv > 0 && bv < 90;
+  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75 || oldWv;
+  return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}${oldWv ? ' · old built-in browser: update “Android System WebView” on this box if you can' : ''}</div>`;
 }
 async function dgShowLog(p) {
   modal('Log: ' + p.name, '<div id="plogB" class="muted">Asking the screen…</div>', null); $('#mform').classList.add('wide');

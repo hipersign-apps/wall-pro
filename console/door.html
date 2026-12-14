@@ -17,7 +17,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:calc(1
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
 .ic{width:calc(24*var(--u));height:calc(24*var(--u));fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* the status colour also glows round the edge, so it reads from down the corridor even without an LED bar */
-#glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 calc(10*var(--u)) var(--st),inset 0 0 calc(60*var(--u)) calc(10*var(--u)) color-mix(in srgb,var(--st) 45%,transparent);z-index:5;transition:box-shadow .4s}
+#glow{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;box-shadow:inset 0 0 0 calc(10*var(--u)) var(--st),inset 0 0 calc(60*var(--u)) calc(10*var(--u)) color-mix(in srgb,var(--st) 45%,transparent);z-index:5;transition:box-shadow .4s}
 #app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);height:var(--H,100vh);width:var(--W,100vw);padding:calc(10*var(--u))}
 .port #app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
 #status{background:var(--st);border-radius:var(--r) 0 0 var(--r);padding:calc(34*var(--u)) calc(38*var(--u)) calc(30*var(--u));display:flex;flex-direction:column;gap:calc(14*var(--u));min-height:0;transition:background .4s;position:relative}
@@ -56,7 +56,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 #mark{color:#fca5a5;font-weight:650}
 .lockmsg{padding:calc(var(--u)*12) calc(var(--u)*18);border-radius:calc(var(--u)*12);background:rgba(239,68,68,.16);color:#fecaca;font-size:calc(var(--u)*20);font-weight:600;text-align:center}
 /* sheets */
-.veil{position:fixed;inset:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:calc(20*var(--u))}
+.veil{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(3,5,9,.72);display:grid;place-items:center;z-index:10;padding:calc(20*var(--u))}
 .sheet{background:var(--p1);border:1px solid var(--line);border-radius:calc(24*var(--u));padding:calc(28*var(--u));width:min(calc(560*var(--u)),100%);display:grid;gap:calc(18*var(--u))}
 .sheet h3{margin:0;font-size:calc(26*var(--u))}
 .sheet p{margin:0;color:var(--mute)}
@@ -69,7 +69,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 input{font:inherit;width:100%;min-height:calc(58*var(--u));padding:0 calc(16*var(--u));border-radius:calc(14*var(--u));border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
 #toast{position:fixed;left:50%;bottom:calc(28*var(--u));transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:calc(14*var(--u)) calc(22*var(--u));border-radius:calc(14*var(--u));font-weight:600;z-index:20;max-width:90vw}
 /* pairing */
-#pair{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:30;padding:calc(24*var(--u))}
+#pair{position:fixed;top:0;right:0;bottom:0;left:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:30;padding:calc(24*var(--u))}
 #pair .code{font-size:clamp(64px,14vw,120px);font-weight:800;letter-spacing:.12em;font-variant-numeric:tabular-nums;margin:14px 0}
 #pair p{color:var(--mute);max-width:calc(560*var(--u));margin:calc(6*var(--u)) auto}
 #pair .brandline{font-weight:700;font-size:calc(22*var(--u));color:var(--ink)}
@@ -89,14 +89,14 @@ html.rot #glow,html.rot .veil,html.rot #pair,html.rot #toast{position:absolute}
    other. Idle: the playlist fills the screen with a status strip, and the status colour stays round the edge. */
 #app{position:absolute;left:var(--AX,0);top:var(--AY,0)}
 #sign{position:absolute;overflow:hidden;background:#000;z-index:3}
-#signIn,#signIn>*{position:absolute;inset:0;width:100%;height:100%}
+#signIn,#signIn>*{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%}
 #signIn img,#signIn video{object-fit:contain;background:#000}
 #signIn iframe{border:0;background:#fff}
 #signIn .webfit{overflow:hidden;background:#fff}#signIn .webfit iframe{position:absolute;left:0;top:0;transform-origin:0 0}
 #signIn .txt{display:grid;place-content:center;gap:calc(18*var(--u));padding:calc(60*var(--u));text-align:center;background:radial-gradient(ellipse at 50% 0%,#1d2a4a,#0b0e13 70%)}
 #signIn .txt h2{margin:0;font-size:calc(64*var(--u));line-height:1.1}#signIn .txt p{margin:0;font-size:calc(30*var(--u));color:var(--mute)}
 #signIn>*{animation:sfade .6s ease}@keyframes sfade{from{opacity:0}to{opacity:1}}
-html.idle #sign{inset:0}
+html.idle #sign{top:0;right:0;bottom:0;left:0}
 html.idle #app{visibility:hidden}
 #strip{position:absolute;left:calc(10*var(--u));right:calc(10*var(--u));bottom:calc(10*var(--u));z-index:4;display:flex;align-items:center;gap:calc(18*var(--u));padding:calc(16*var(--u)) calc(26*var(--u));border-radius:calc(18*var(--u));background:var(--st);color:#fff;font-size:calc(22*var(--u));box-shadow:0 6px 30px rgba(0,0,0,.4)}
 #strip b{font-size:calc(26*var(--u))}#strip #stripWord{font-weight:800}#strip .tap{margin-inline-start:auto;opacity:.85;font-size:calc(17*var(--u))}
