@@ -386,6 +386,7 @@ object SourceView(Source s) => new
 object EngineView() => new
 {
     connected = link.Connected, version = link.Version, supervised = sup.Enabled, restarts = sup.Restarts,
+    stopped = sup.Paused, stoppedUntil = sup.PausedUntil?.ToString("o"), stoppedBy = sup.PausedBy, maintenance = store.Settings.Maintenance,
     rdpHelper = link.RdpHelper, gstreamer = link.GStreamer, audioIn = link.AudioIn, audioOut = link.AudioOut, windows = link.Windows,
     since = link.ConnectedAt?.ToString("o"), status = link.Status
 };
@@ -4490,6 +4491,31 @@ app.MapPut("/api/audio", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("out", out var o)) { s.AudioOut = Clean(o.GetString(), 300); what.Add("output changed"); }
     store.SaveSettings(s); store.Log(a, "Audio", "Wall audio: " + string.Join(", ", what));
     return Results.Ok(new { ok = true });
+});
+// 14 Dec 2026: System → Maintenance.
+app.MapPost("/api/maintenance", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var m = store.Settings.Maintenance; var was = m.On;
+    m.On = (bool?)b["on"] ?? m.On; m.Show = (string?)b["show"] == "black" ? "black" : (string?)b["show"] == "slate" ? "slate" : m.Show;
+    if (b["text"] != null) m.Text = Clean((string?)b["text"], 200) is { Length: > 0 } t ? t : "Under maintenance. Back shortly.";
+    if (m.On && !was) { m.Since = DateTime.UtcNow; m.By = a.Name; }
+    if (!m.On) { m.Since = null; m.By = ""; }
+    store.SaveSettings(store.Settings); link.SendScene(); store.Done("engine");
+    if (m.On != was) store.Log(a, "System", m.On ? $"Maintenance mode on ({(m.Show == "black" ? "black wall" : "maintenance slide")})" : "Maintenance mode off: the wall shows its layout again", m.On ? "Warning" : "OK");
+    return Results.Ok(EngineView());
+});
+app.MapPost("/api/engine/stop", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!sup.Enabled) return Bad("The engine is not supervised on this machine (development mode).");
+    int mins; try { mins = Math.Clamp((int?)b["minutes"] ?? 30, 0, 24 * 60); } catch { return Bad("Minutes as a number."); }
+    sup.Pause(a, mins); return Results.Ok(EngineView());
+});
+app.MapPost("/api/engine/start", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    sup.Resume(a); return Results.Ok(EngineView());
 });
 app.MapPost("/api/engine/restart", (HttpContext c) =>
 {

@@ -55,7 +55,10 @@ public class Diagnostics
 
         // ---- Wall Pro ----
         {
-            if (!link.Connected) Add("engine", "wall", "bad", "Wall engine", "The wall engine is not running", sup.Enabled ? "The wall shows nothing new until it runs. Restarting it usually solves this; if it keeps stopping, send the diagnose file." : "Development mode: the engine is not started by this server.",
+            var mt = _store.Settings.Maintenance;
+            if (mt.On) Add("maintenance", "wall", "warn", "Maintenance", "The walls are in maintenance mode", $"They show {(mt.Show == "black" ? "black" : "the maintenance slide")} instead of their layouts{(mt.By != "" ? $" (turned on by {mt.By})" : "")}. End it when the work is done.", "maint-off", "End maintenance", "system");
+            if (sup.Paused) Add("engine", "wall", "warn", "Wall engine", "The wall engine is stopped for maintenance", sup.PausedUntil is DateTime pu ? $"It starts again by itself at {pu.ToLocalTime():HH:mm}." : "It stays stopped until someone starts it.", "engine-start", "Start the engine now", "system");
+            else if (!link.Connected) Add("engine", "wall", "bad", "Wall engine", "The wall engine is not running", sup.Enabled ? "The wall shows nothing new until it runs. Restarting it usually solves this; if it keeps stopping, send the diagnose file." : "Development mode: the engine is not started by this server.",
                 sup.Enabled ? "engine-restart" : null, "Restart the engine", "displays");
             else Add("engine", "wall", "ok", "Wall engine", "The wall engine is running", $"Version {link.Version}, {link.Status?["fps"]} frames a second{(sup.Restarts > 0 ? $", restarted {sup.Restarts} time{(sup.Restarts == 1 ? "" : "s")} since the server started" : "")}.");
             try
@@ -127,6 +130,13 @@ public class Diagnostics
             case "helper-start":
                 if (HelperClient.TryStartService() is string why) return (false, why);
                 _store.Log(who, "System", "Diagnose: started the helper service"); return (true, "The helper service is starting.");
+            case "maint-off":
+                if (!_store.Settings.Maintenance.On) return (true, "Maintenance mode is already off.");
+                _store.Settings.Maintenance.On = false; _store.Settings.Maintenance.Since = null; _store.Settings.Maintenance.By = "";
+                _store.SaveSettings(_store.Settings); S<EngineLink>().SendScene(); _store.Done("engine");
+                _store.Log(who, "System", "Diagnose: ended maintenance mode"); return (true, "Maintenance ended: the walls show their layouts again.");
+            case "engine-start":
+                S<Supervisor>().Resume(who); return (true, "The wall engine is starting.");
             case "engine-restart":
                 var sup = S<Supervisor>(); if (!sup.Enabled) return (false, "The engine is not supervised on this machine.");
                 sup.Restart(who); _store.Log(who, "System", "Diagnose: restarted the wall engine"); return (true, "The wall engine is restarting; the wall comes back in a few seconds.");

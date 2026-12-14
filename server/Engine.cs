@@ -257,6 +257,9 @@ public class EngineLink : BackgroundService
     {
         var lay = isMain ? _store.OnWallLayout : _store.OnWallLayoutOf(wall.Id);
         var wins = new List<object>();
+        // 14 Dec 2026: maintenance: no windows, a black wall or the maintenance slide on every display.
+        var mt = _store.Settings.Maintenance;
+        if (mt.On) lay = null;
         var hl = Highlight?.Invoke() ?? new();
         if (lay != null)
             foreach (var w in lay.Wins.OrderBy(w => w.Z))
@@ -280,11 +283,11 @@ public class EngineLink : BackgroundService
             ["wallId"] = wall.Id,
             ["layout"] = lay?.Name,
             ["mode"] = _store.Settings.EngineMode,
-            ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel, wall.Led, wall.OutW, wall.OutH, wall.LedX, wall.LedY, wall.CabW, wall.CabH },
+            ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = mt.On ? "#000000" : string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel, wall.Led, wall.OutW, wall.OutH, wall.LedX, wall.LedY, wall.CabW, wall.CabH },
             ["background"] = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
             ["transition"] = _store.Settings.TransitionMs,
             ["watermark"] = Watermark?.Invoke(),
-            ["message"] = _store.Settings.Messages.FirstOrDefault(m => Store.SameWall(m.Wall, wall.Id) && (m.Until == null || m.Until > DateTime.UtcNow)) is WallMessage wm
+            ["message"] = mt.On ? (mt.Show == "black" ? null : new { text = mt.Text, style = "info", pos = "full", blink = false, span = true }) : _store.Settings.Messages.FirstOrDefault(m => Store.SameWall(m.Wall, wall.Id) && (m.Until == null || m.Until > DateTime.UtcNow)) is WallMessage wm
                 ? new { text = wm.Text, style = wm.Style, pos = wm.Pos, blink = wm.Blink, span = wm.Span } : null,
             ["labels"] = new { size = _store.Settings.LabelSize, color = _store.Settings.LabelColor, bg = _store.Settings.LabelBg, bgOpacity = _store.Settings.LabelBgOpacity },
             ["audio"] = new { volume = _store.Settings.MasterVolume, mute = _store.Settings.MasterMute, @out = _store.Settings.AudioOut },
@@ -487,6 +490,9 @@ public class Supervisor : BackgroundService
         var backoff = 1000;
         while (!ct.IsCancellationRequested)
         {
+            // 14 Dec 2026: stopped for maintenance: wait until the time is up or someone starts it.
+            while (Paused && !ct.IsCancellationRequested) await Task.Delay(1000, ct).ContinueWith(_ => { });
+            if (ct.IsCancellationRequested) break;
             var started = DateTime.UtcNow;
             try
             {
@@ -496,6 +502,7 @@ public class Supervisor : BackgroundService
                 await _proc.WaitForExitAsync(ct);
                 if (ct.IsCancellationRequested) break;
                 var code = _proc.ExitCode;
+                if (Paused) { backoff = 1000; continue; }
                 if (_restartClock == null)
                 {
                     _store.Log(Actor.System, "Engine", $"Wall engine stopped (exit code {code}); restarting", "Warning");
@@ -513,6 +520,35 @@ public class Supervisor : BackgroundService
             await Task.Delay(_restartClock != null && backoff <= 2000 ? 300 : backoff, ct).ContinueWith(_ => { });
         }
         try { _link.Send(new { type = "quit" }); _proc?.WaitForExit(1500); if (_proc is { HasExited: false }) _proc.Kill(); } catch { }
+    }
+
+    // ---------- 14 Dec 2026: stop the engine for maintenance ----------
+    public DateTime? PausedUntil { get; private set; }
+    public bool PausedForever { get; private set; }
+    public string PausedBy { get; private set; } = "";
+    public bool Paused
+    {
+        get
+        {
+            if (PausedForever) return true;
+            if (PausedUntil is DateTime u) { if (DateTime.UtcNow < u) return true; PausedUntil = null; _store.Done("engine"); _store.Log(Actor.System, "Engine", "Maintenance time is up: starting the wall engine again"); }
+            return false;
+        }
+    }
+    /// <summary>Stops the engine for minutes (0 = until someone starts it); the wall shows the Windows desktop meanwhile.</summary>
+    public void Pause(Actor who, int minutes)
+    {
+        PausedForever = minutes <= 0; PausedUntil = minutes > 0 ? DateTime.UtcNow.AddMinutes(minutes) : null; PausedBy = who.Name;
+        _store.Done("engine");
+        _store.Log(who, "Engine", minutes > 0 ? $"Stopped the wall engine for maintenance ({minutes} min)" : "Stopped the wall engine for maintenance (until started)", "Warning");
+        if (!_link.Send(new { type = "quit" }) && _proc is { HasExited: false }) { try { _proc.Kill(); } catch { } }
+        _ = Task.Delay(3000).ContinueWith(_ => { try { if (_proc is { HasExited: false }) _proc.Kill(); } catch { } });
+    }
+    public void Resume(Actor who)
+    {
+        if (!PausedForever && PausedUntil == null) return;
+        PausedForever = false; PausedUntil = null; PausedBy = "";
+        _restartClock = Stopwatch.StartNew(); _store.Done("engine"); _store.Log(who, "Engine", "Started the wall engine again after maintenance");
     }
 
     /// <summary>Asks the engine to quit; the loop above starts it again and logs how long that took.</summary>

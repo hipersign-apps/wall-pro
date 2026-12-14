@@ -268,7 +268,7 @@ function connectWs() {
   let t = null;
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.type === 'engine') { D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
+    if (m.type === 'engine') { if (m.connected && !D.engine.connected && D.engine.stopped) reload('engine').catch(() => { }); D.engine.connected = m.connected; D.engine.status = m.status; renderTop(); if (U.page === 'displays' || U.page === 'system') renderEngineBits(); if (U.page === 'audio') { if (!document.activeElement?.closest('#view')) renderAudio($('#view')); else updateMeters(); } return; }
     if (m.type === 'changed' && m.what === 'fleet') { if (U.page === 'sites') sitesSoon(); return; }
     if (m.type === 'changed' && (m.what === 'spaces' || m.what === 'panels') && U.page === 'booking') { rbSoon(); return; }
     if (m.type === 'changed' && m.what === 'signage') { if (U.page === 'signage') dgSoon(); return; }
@@ -299,7 +299,8 @@ function renderTop() {
   } else $('#machine').textContent = D.server.machine;
   $('#whoName').textContent = D.me.name; $('#whoRole').textContent = D.me.role === D.me.name ? '' : D.me.role; $('#whoAv').textContent = String(D.me.name || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
-  $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.connected
+  mtBanner();
+  $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
@@ -2127,6 +2128,7 @@ function renderEngineBits() {
     <dl class="kv"><dt>Graphics</dt><dd>${esc(st.gpu || '')}</dd><dt>Mode</dt><dd>${st.mode === 'span' ? 'Full wall across all monitors' : 'Preview window'}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '')} fps</dd></dl>
     <p class="muted" style="margin:0;font-size:13px">In Windows display settings, arrange the monitors in the same grid as the wall.</p>` : '<div class="off-note">The wall engine is not connected, so outputs are unknown.</div>'}`;
   const e = $('#engineCard'); if (e) e.innerHTML = engineCard();
+  const mc = $('#mtCard'); if (mc && !mc.contains(document.activeElement)) mc.innerHTML = mtCard();
 }
 
 function screenModal(x) {
@@ -2926,6 +2928,46 @@ function licCard() {
   </div>
   <p class="muted" style="margin:0;font-size:12.5px">Hipersign sends an activation code (HSWP-…) or a licence key. Licence server: <code class="k">${esc(LIC?.server || '')}</code> <a href="#" data-act="licsrv">change</a></p>`;
 }
+// 14 Dec 2026: System → Maintenance. A red band on every page while the walls are in maintenance or the engine is stopped.
+const mtUntil = e => e.stoppedUntil ? new Date(e.stoppedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+function mtBanner() {
+  const e = D.engine || {}, m = e.maintenance || {}, on = !bookingRole() && (m.on || e.stopped);
+  let b = $('#mtBan');
+  if (!on) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'mtBan'; b.className = 'mtban'; document.body.prepend(b); }
+  const txt = e.stopped ? `🛠 The wall engine is stopped for maintenance${e.stoppedUntil ? ', it starts again by itself at ' + mtUntil(e) : ' until someone starts it'}${e.stoppedBy ? ' (' + esc(e.stoppedBy) + ')' : ''}. The screens show the Windows desktop.`
+    : `🛠 Maintenance mode: the walls show ${m.show === 'black' ? 'black' : 'the maintenance slide'}${m.by ? ' (turned on by ' + esc(m.by) + ')' : ''}. Changes you make show when maintenance ends.`;
+  const sig = txt + can(3);
+  if (b.dataset.sig === sig) return; b.dataset.sig = sig;
+  b.innerHTML = `<span>${txt}</span>${can(3) ? `<button class="btn sm" id="mtEnd">${e.stopped ? 'Start the engine' : 'End maintenance'}</button>` : ''}`;
+  const x = $('#mtEnd'); if (x) x.onclick = () => e.stopped ? mtAct('/api/engine/start', {}, 'Starting the wall engine…') : mtAct('/api/maintenance', { on: false }, 'Maintenance ended');
+}
+async function mtAct(url, body, msg) { try { const r = await api('POST', url, body); Object.assign(D.engine, r); toast(msg); renderTop(); const c = $('#mtCard'); if (c) c.innerHTML = mtCard(); } catch (e) { fail(e); } }
+function mtCard() {
+  const e = D.engine || {}, m = e.maintenance || {}, adm = can(3);
+  return `<h3>🛠 Maintenance ${m.on ? '<span class="pill bad">On</span>' : ''}${e.stopped ? ' <span class="pill bad">Engine stopped</span>' : ''}</h3>
+  <p class="muted small" style="margin-top:0">For technicians working on the screens, cables or this PC. Everything is logged.</p>
+  <h4 style="margin:10px 0 4px">Maintenance mode</h4>
+  <p class="muted small" style="margin:0 0 6px">The engine keeps running; the walls show black or a slide. Layouts, sources and schedules can still be changed and show when it ends.</p>
+  <div class="row"><select id="mtShow"${adm ? '' : ' disabled'}><option value="slate"${m.show !== 'black' ? ' selected' : ''}>Show a maintenance slide</option><option value="black"${m.show === 'black' ? ' selected' : ''}>Show black</option></select>
+  <input type="text" id="mtText" maxlength="200" value="${esc(m.text || 'Under maintenance. Back shortly.')}" style="flex:1;min-width:180px"${adm ? '' : ' disabled'}></div>
+  ${adm ? `<div class="row" style="margin-top:6px">${m.on ? '<button class="btn" id="mtSave">Update</button><button class="btn pri" id="mtOff">End maintenance</button>' : '<button class="btn pri" id="mtOn">Start maintenance</button>'}</div>` : ''}
+  <h4 style="margin:14px 0 4px">Stop the wall engine</h4>
+  <p class="muted small" style="margin:0 0 6px">Closes the engine so the screens show the Windows desktop (to change Windows display settings or drivers). It starts again by itself when the time is up.</p>
+  ${e.stopped ? `<p class="tbad" style="margin:0 0 6px">Stopped${e.stoppedUntil ? ' until ' + mtUntil(e) : ' until someone starts it'}.</p>` : ''}
+  ${adm ? `<div class="row">${e.stopped ? '<button class="btn pri" id="mtStart">Start the engine now</button>' : `<select id="mtMin"><option value="30">for 30 minutes</option><option value="60">for 1 hour</option><option value="240">for 4 hours</option><option value="0">until I start it</option></select><button class="btn dan" id="mtStop"${e.supervised ? '' : ' disabled title="The engine is not supervised on this machine"'}>Stop the engine</button>`}</div>` : '<p class="muted small">Only administrators can do this.</p>'}`;
+}
+function mtWire() {
+  const c = $('#mtCard'); if (!c) return;
+  c.onclick = ev => {
+    const id = ev.target.id, v = () => ({ show: $('#mtShow').value, text: $('#mtText').value });
+    if (id === 'mtOn') mtAct('/api/maintenance', { on: true, ...v() }, 'Maintenance mode is on');
+    if (id === 'mtSave') mtAct('/api/maintenance', { on: true, ...v() }, 'Maintenance updated');
+    if (id === 'mtOff') mtAct('/api/maintenance', { on: false }, 'Maintenance ended');
+    if (id === 'mtStart') mtAct('/api/engine/start', {}, 'Starting the wall engine…');
+    if (id === 'mtStop') { const n = +$('#mtMin').value; if (confirm(`Stop the wall engine ${n ? 'for ' + (n >= 60 ? n / 60 + ' hour' + (n > 60 ? 's' : '') : n + ' minutes') : 'until you start it'}? The screens will show the Windows desktop.`)) mtAct('/api/engine/stop', { minutes: n }, 'The wall engine is stopping'); }
+  };
+}
 function engineCard() {
   const e = D.engine, st = e.status || {};
   return `<h3>Wall engine <span class="pill ${e.connected ? '' : 'bad'}">${e.connected ? 'Running' : 'Not connected'}</span></h3>
@@ -2961,6 +3003,7 @@ function renderSystem(v) {
   ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
+  ${bookingRole() ? '' : `<div class="panel card" id="mtCard">${mtCard()}</div>`}
   <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
   ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
@@ -3022,6 +3065,7 @@ function renderSystem(v) {
     imp.value = '';
   };
   if ($('#diagCard')) { if (DIAG && !DIAG.error && Date.now() - new Date(DIAG.at) < 60000) diagDraw(); else diagLoad(); }
+  mtWire();
 }
 
 // ---------- API & control ----------

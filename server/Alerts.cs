@@ -28,7 +28,8 @@ public class Alerts : BackgroundService
 
     public record AlertEvent(string Kind, string Name, bool Ok, string Detail, DateTime At);
 
-    public Alerts(Store store, EngineLink link, ScreenControl screens, Health health, ILogger<Alerts> log) { _store = store; _link = link; _screens = screens; _health = health; _log = log; }
+    public Alerts(Store store, EngineLink link, ScreenControl screens, Health health, Supervisor sup, ILogger<Alerts> log) { _store = store; _link = link; _screens = screens; _health = health; _sup = sup; _log = log; }
+    readonly Supervisor _sup;
 
     public bool Configured => !string.IsNullOrWhiteSpace(_store.Settings.AlertWebhook) || (!string.IsNullOrWhiteSpace(_store.Settings.SmtpHost) && !string.IsNullOrWhiteSpace(_store.Settings.AlertTo));
 
@@ -48,9 +49,11 @@ public class Alerts : BackgroundService
         var delay = TimeSpan.FromSeconds(Math.Clamp(st.AlertDelaySec, 10, 3600));
         var now = DateTime.UtcNow;
         var problems = new Dictionary<string, (string kind, string name, string detail)>();
-        if (st.AlertEngine && !_link.Connected && OperatingSystem.IsWindows())
+        // 14 Dec 2026: no wall alerts (engine, black or frozen picture, sources) during maintenance: the technician did it.
+        var maint = st.Maintenance.On || _sup.Paused;
+        if (st.AlertEngine && !_link.Connected && OperatingSystem.IsWindows() && !maint)
             problems["engine"] = ("Engine", "Wall engine", "The wall engine is not running or not answering");
-        if (st.AlertSources && _link.Connected)
+        if (st.AlertSources && _link.Connected && !maint)
         {
             var lay = _store.OnWallLayout;
             foreach (var id in (lay?.Wins.Select(w => w.Src) ?? Enumerable.Empty<string>()).Distinct())
@@ -62,7 +65,7 @@ public class Alerts : BackgroundService
             }
         }
         // 1.2 picture health of the sources on the wall: a camera or input whose picture stops changing, or goes black.
-        if (_link.Connected && (st.AlertFrozenSec > 0 || st.AlertBlackSec > 0))
+        if (_link.Connected && !maint && (st.AlertFrozenSec > 0 || st.AlertBlackSec > 0))
             foreach (var id in (_store.OnWallLayout?.Wins.Select(w => w.Src) ?? Enumerable.Empty<string>()).Distinct())
             {
                 var s = _store.Sources.FirstOrDefault(x => x.Id == id);

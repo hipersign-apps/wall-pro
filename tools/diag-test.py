@@ -41,4 +41,23 @@ st = json.loads(zf.read('settings.json')) if zf else {}
 ok(b'Sup3r-Secret-Mail!' not in alltext and st.get('apiKey') == '(hidden)', 'no passwords or keys in it', {k: st.get(k) for k in ('apiKey', 'smtpSecret')})
 ok(b'Lobby' in zf.read('signage/screens.json'), 'the screens are in it')
 ok(b'[WARN]' in zf.read('README.txt') or b'[BAD]' in zf.read('README.txt'), 'the README lists the problems', zf.read('README.txt')[:300])
+# 14 Dec 2026: System → Maintenance.
+s, e = r('POST', '/api/maintenance', {'on': True, 'show': 'slate', 'text': 'Cleaning the screens'})
+ok(s == 200 and e['maintenance']['on'] and e['maintenance']['text'] == 'Cleaning the screens' and e['maintenance']['by'], 'maintenance on', e)
+s, st = r('GET', '/api/state'); ok(st['engine']['maintenance']['on'], 'everyone sees it in the state')
+s, d = r('GET', '/api/diag'); C = {c['id']: c for c in d['checks']}
+ok(C.get('maintenance', {}).get('fix') == 'maint-off', 'Diagnose says the walls are in maintenance', C.get('maintenance'))
+s, x = r('POST', '/api/diag/fix/maint-off'); ok(s == 200, 'Fix it: maintenance ended', x)
+s, st = r('GET', '/api/state'); ok(not st['engine']['maintenance']['on'], 'and it is off')
+r('POST', '/api/maintenance', {'on': True, 'show': 'black'}); s, e = r('POST', '/api/maintenance', {'on': False})
+ok(s == 200 and not e['maintenance']['on'] and e['maintenance']['show'] == 'black', 'on with black, then off', e)
+s, x = r('POST', '/api/engine/stop', {'minutes': 30}); ok(s == 400, 'engine stop refused in development mode (not supervised)', x)
+s, lg = r('GET', '/api/logs?limit=50'); txt = json.dumps(lg)
+ok('Maintenance mode on' in txt and 'Maintenance mode off' in txt, 'logged')
+s, u = r('POST', '/api/users', {'username': 'op1', 'name': 'Op One', 'password': 'Operator-Pass-2026!', 'role': 'Operator'}); ok(s == 200, 'an operator', u)
+op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+op2.open(urllib.request.Request(B + '/api/login', data=json.dumps({'username': 'op1', 'password': 'Operator-Pass-2026!'}).encode(), method='POST', headers={'Content-Type': 'application/json'}))
+try: op2.open(urllib.request.Request(B + '/api/maintenance', data=b'{"on":true}', method='POST', headers={'Content-Type': 'application/json'})); code = 200
+except urllib.error.HTTPError as e2: code = e2.code
+ok(code in (401, 403), 'an operator cannot turn it on', code)
 print('ALL PASSED' if fails == 0 else f'FAILED {fails}', fails); sys.exit(1 if fails else 0)

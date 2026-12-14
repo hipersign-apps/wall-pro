@@ -628,6 +628,7 @@ public class Settings
     /// <summary>13 Dec 2026: the proof-of-play report emailed every week.</summary>
     public DsReportMail DsReportMail { get; set; } = new();
     public DsPlace DsPlace { get; set; } = new();
+    public Maintenance Maintenance { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
     public AiBenchResult? AiBench { get; set; }
@@ -906,6 +907,9 @@ public class MaintWindow
 }
 
 /// <summary>1.2: a message across a wall: shown on every display over everything else, until cleared or Until.</summary>
+/// <summary>14 Dec 2026, System → Maintenance: the walls show black or a maintenance slide (Show = black | slate)
+/// while technicians work; layouts and sources can still be changed and show when it ends.</summary>
+public class Maintenance { public bool On { get; set; } public string Show { get; set; } = "slate"; public string Text { get; set; } = "Under maintenance. Back shortly."; public DateTime? Since { get; set; } public string By { get; set; } = ""; }
 public class WallMessage
 {
     public string Wall { get; set; } = "main";
