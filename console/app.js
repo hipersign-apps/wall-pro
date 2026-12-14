@@ -4786,6 +4786,10 @@ function dgEvEditor(e, pre) {
     }, 'Save');
   const tog = () => $('#evSome').style.display = $$('[name=evW]').find(r => r.checked).value === 'some' ? '' : 'none';
   $$('[name=evW]').forEach(r => r.onchange = tog); tog();
+  // 14 Dec 2026: delete from the editor too (the calendar opens it when an entry is clicked).
+  if (e.id && can(2)) { const d = document.createElement('button'); d.type = 'button'; d.className = 'btn dan'; d.textContent = 'Delete'; d.style.marginRight = 'auto';
+    d.onclick = async () => { if (!confirm('Delete this schedule entry?')) return; try { await api('DELETE', '/api/ds/schedule/' + e.id); $('#modalRoot').innerHTML = ''; toast('Deleted'); dgLoad(); } catch (er) { fail(er); } };
+    $('#mform .acts').prepend(d); }
   $$('[data-part]').forEach(b => b.onclick = () => { const [f, t] = b.dataset.part.split('|'); $('#evF').value = f; $('#evT').value = t; if (!$('#evN').value && f) $('#evN').placeholder = b.textContent.split(' ')[0]; });
   $$('[data-wdays]').forEach(b => b.onclick = () => { const ds = b.dataset.wdays ? b.dataset.wdays.split(',').map(Number) : []; $$('.evD').forEach(c => c.checked = ds.includes(+c.value)); });
 }
@@ -5356,7 +5360,7 @@ function dgSyncWall() {
     <label class="f"><span>They play</span><select id="swD"><option value="">(keep what each screen plays)</option>${DG.playlists.map(x => `<option value="playlist:${esc(x.id)}">Playlist: ${esc(x.name)}</option>`).join('')}${DG.layouts.map(x => `<option value="layout:${esc(x.id)}">Layout: ${esc(x.name)}</option>`).join('')}</select></label>
     <p class="muted small">For one picture across them, make the content in the whole wall's shape: 3 landscape TVs side by side = 48:9 (5760×1080). Screens must show the same playlist; their clocks are matched to the controller to a few milliseconds.</p>
     <p class="err" id="swE"></p>
-    <div class="acts">${names.length ? '<button type="button" class="btn danger" id="swX" style="margin-right:auto">Stop playing in step</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="swOk">Save</button></div></div>`);
+    <div class="acts">${names.length ? '<button type="button" class="btn dan" id="swX" style="margin-right:auto">Stop playing in step</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="swOk">Save</button></div></div>`);
   const q = x => ov.querySelector(x);
   const grid = () => {
     q('#swC').value = cols; q('#swR').value = rows; q('#swB').value = bezel; q('#swBz').style.display = spread ? '' : 'none';
