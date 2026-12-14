@@ -274,6 +274,7 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
     // 14 Dec 2026: Back once does nothing on a signage screen (a passer-by cannot stop it), but Back three times within
     // two seconds opens the setup page, for remotes without a Menu key.
+    @Volatile private var shotUrl = ""
     private var backs = 0
     private var lastBack = 0L
     @Deprecated("Back does nothing on a signage screen")
@@ -333,6 +334,28 @@ class MainActivity : Activity() {
         @JavascriptInterface fun back() { if (server != null) main.post { web.loadUrl(playerUrl()) } }
         /** 14 Dec 2026: leave the player for the box's own menu. As the home app, Android's home screen chooser opens
          *  (Home would only bring the player back); the player starts again at the next power-on. */
+        /** 14 Dec 2026: a real picture of the screen for the console (what the WebView actually drew), as a JPEG data URL.
+         *  The page's own drawing showed slides correctly even when an old WebView laid them out wrongly. */
+        @JavascriptInterface fun shotStart() {
+            shotUrl = ""
+            main.post {
+                try {
+                    val v = window.decorView; val w = v.width; val h = v.height; if (w <= 0 || h <= 0) return@post
+                    val k = minOf(1f, 960f / maxOf(w, h)); val bw = (w * k).toInt().coerceAtLeast(1); val bh = (h * k).toInt().coerceAtLeast(1)
+                    val full = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    val done = { ok: Boolean ->
+                        if (ok) { val small = android.graphics.Bitmap.createScaledBitmap(full, bw, bh, true); val o = java.io.ByteArrayOutputStream()
+                            small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, o); shotUrl = "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP); small.recycle() }
+                        else shotUrl = "-"
+                        full.recycle()
+                    }
+                    if (Build.VERSION.SDK_INT >= 26) android.view.PixelCopy.request(window, full, { r -> done(r == android.view.PixelCopy.SUCCESS) }, main)
+                    else { v.draw(android.graphics.Canvas(full)); done(true) }
+                } catch (_: Exception) { shotUrl = "-" }
+            }
+        }
+        /** "" while still taking it, "-" when it failed, otherwise the picture. */
+        @JavascriptInterface fun shotGet(): String = shotUrl
         @JavascriptInterface fun homeApp(): Boolean = isHomeApp()
         @JavascriptInterface fun exitToAndroid() {
             main.post {

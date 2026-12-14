@@ -5115,9 +5115,10 @@ function dgDevLine(p) {
   if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
   const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
+  const co = Math.abs(d.clockOffSec || 0), coTxt = co >= 120 ? `clock ${co >= 3600 ? (co / 3600).toFixed(1) + ' h' : Math.round(co / 60) + ' min'} off` : '';
   const oldWv = bv > 0 && bv < 90;
-  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75 || oldWv;
-  return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}${oldWv ? ' · old built-in browser: update “Android System WebView” on this box if you can' : ''}</div>`;
+  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75 || oldWv || !!coTxt;
+  return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}${oldWv ? ' · old built-in browser: update “Android System WebView” on this box if you can' : ''}${coTxt ? ' · ' + coTxt + ': set the box’s date, time and time zone (automatic time)' : ''}</div>`;
 }
 async function dgShowLog(p) {
   modal('Log: ' + p.name, '<div id="plogB" class="muted">Asking the screen…</div>', null); $('#mform').classList.add('wide');
@@ -5952,7 +5953,51 @@ const GS_FEAT = [
   ['signage', 'Approvals', 'approve review publish editor', 'signage/approvals'],
   ['signage', 'Screens in step (video wall)', 'sync span wall together', 'signage'],
   ['signage', 'Play from a USB stick', 'usb offline stick zip', 'signage'],
-  ['signage', 'Phone page', 'phone mobile qr app', 'signage']];
+  ['signage', 'Phone page', 'phone mobile qr app', 'signage'],
+  // 14 Dec 2026 (live test): every card on every page can be found, not only the main features.
+  ['*', 'Health', 'processor cpu memory ram disk temperature gpu running for uptime', 'system', 'Health'],
+  ['*', 'Control server', 'ports http https address telnet url from other pcs not secure', 'system', 'Control server'],
+  ['*', 'Control systems', 'api key telnet rs232 serial com baud crestron amx extron q-sys', 'system', 'Control systems'],
+  ['videowall', 'Control room', 'take control release hand over operator ownership idle wall owner', 'system', 'Control room'],
+  ['videowall', 'Operator PCs', 'operator app operator node send screen seats', 'system', 'Operator PCs'],
+  ['*', 'Email alerts', 'alerts alert email smtp notify notification engine offline source lost', 'system', 'Alerts'],
+  ['*', 'SNMP monitoring', 'snmp mib trap traps prtg zabbix nagios monitoring oid community', 'system', 'SNMP monitoring'],
+  ['*', 'Menus for roles', 'menu customise customize order hide pages role operator editor', 'users', 'Menus for roles'],
+  ['*', 'Customise menu', 'menu order hide show pages reset sidebar', 'users', null, 'menucust'],
+  ['*', 'Sign-in rules', 'password length expiry lock wrong passwords idle sign out session', 'users', 'Sign-in'],
+  ['*', 'Directory groups', 'active directory ldap ad groups domain', 'users', 'Directory groups'],
+  ['*', 'Roles and rights', 'roles permissions administrator editor operator api client rights', 'users', 'Roles'],
+  ['*', 'Plus tier and add-ons', 'plus tier add-ons addons buy upgrade enterprise standard', 'features', 'Add-ons'],
+  ['videowall rooms', 'Display outputs', 'outputs monitors resolution position graphics', 'displays', 'Outputs'],
+  ['videowall rooms', 'Capture inputs', 'capture card magewell hdmi inputs signal', 'displays', 'Capture inputs'],
+  ['videowall rooms', 'Wall sound output', 'audio output speaker device', 'audio', 'Wall output'],
+  ['videowall rooms', 'Sound from windows', 'audio window volume mute', 'audio', 'Sound from windows'],
+  ['videowall rooms', 'Sound for HDMI inputs', 'audio hdmi input line in', 'audio', 'Sound for HDMI inputs'],
+  ['videowall', 'Start an alarm from another system', 'alarm api http trigger external fire scada', 'alarms', 'Starting an alarm'],
+  ['videowall', 'Command the wall (AI)', 'voice command ai wall layout', 'wallai', 'Command the wall'],
+  ['videowall', 'Ask the control room (AI)', 'ask question ai log alarms', 'wallai', 'Ask the control room'],
+  ['videowall', 'Shift and incident reports (AI)', 'reports shift handover incident ai', 'wallai', 'Reports'],
+  ['videowall', 'Vision: watching the cameras (AI)', 'vision cameras detect people vehicles ai', 'wallai', 'Vision'],
+  ['videowall', 'Procedures (SOP)', 'sop procedure steps ai alarm', 'wallai', 'Procedures'],
+  ['videowall rooms', 'AI models', 'models whisper qwen llama ai pack download', 'wallai', 'Models'],
+  ['videowall rooms', 'Where recordings are saved', 'recordings folder path disk format', 'recordings', 'Where and how'],
+  ['videowall rooms', 'Recording clean-up', 'recordings delete old days space', 'recordings', 'Clean-up'],
+  ['videowall', 'Layout tour', 'tour cycle rotate layouts seconds', 'layouts', 'Layout tour'],
+  ['rooms', 'Sharing now', 'sharing presenters share code', 'room', 'Sharing now'],
+  ['rooms', 'Room screens', 'room screens displays', 'room', 'Room screens'],
+  ['rooms', 'Room controls', 'lights blinds ac aircon projector relay control', 'room/devices', 'Room controls'],
+  ['booking', 'Setting up a door panel', 'door panel tablet setup install app', 'booking', 'Setting up a door panel'],
+  ['booking', 'Booked at the door', 'report bookings door per day', 'booking/reports', 'Booked at the door'],
+  ['signage', 'Plays per day', 'report plays day chart', 'signage/reports', 'Plays per day'],
+  ['signage', 'Plays by hour of the day', 'report hour chart', 'signage/reports', 'Plays by hour'],
+  ['signage', 'Which screen showed what', 'report screen proof', 'signage/reports', 'Which screen showed what'],
+  ['signage', 'Proof-of-play photos', 'photo proof camera picture', 'signage/reports', 'Proof-of-play photos'],
+  ['signage', 'Who hears about screen alerts', 'email whatsapp people alerts offline', 'signage/alerts', 'Who hears about it'],
+  ['signage', 'WhatsApp gateway', 'whatsapp gateway api token messages', 'signage/alerts', 'WhatsApp gateway'],
+  ['signage', 'Recent alerts', 'alerts history offline hot storage', 'signage/alerts', 'Recent alerts'],
+  ['signage', 'Changes waiting for approval', 'approve approval waiting pending decided reject', 'signage/approvals', 'Waiting'],
+  ['signage', 'Emergency alert on screens', 'emergency alert fire evacuation message band full screen', 'signage', null, null],
+  ['signage', 'Screens in sync (same content at the same time)', 'sync synchronised synchronized same time together step video wall span one picture', 'signage']];
 let GS = null;
 function gsProdName() { return PRODUCTS.find(x => x.id === curProduct())?.name || ''; }
 async function gsIndex() {

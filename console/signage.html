@@ -333,7 +333,8 @@ function renderWidget(layer, w, el) {
 // ---------- 13 Dec 2026 (phase 2c): screen control ----------
 // A short log the console can ask for (what happened on this screen, newest last).
 const PLOG = (() => { try { return JSON.parse(LS.get('log') || '[]'); } catch (e) { return []; } })();
-function plog(m) { const t = new Date(), z = n => String(n).padStart(2, '0'); PLOG.push(`${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
+// 14 Dec 2026: log times in the controller's time and time zone (some boxes' own clocks were hours off).
+function plog(m) { let t = new Date(); try { t = new Date(serverNow().getTime() + ((B && B.tz != null ? B.tz : -new Date().getTimezoneOffset()) + new Date().getTimezoneOffset()) * 60000); } catch (e) { } const z = n => String(n).padStart(2, '0'); PLOG.push(`${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
 window.plog = plog;
 const BR = window.HipersignPlayer || null;
 let asleep = false, wakeUntil = 0, wantLog = false;
@@ -414,9 +415,12 @@ function applyVolume() { const v = B && B.screen ? B.screen.volume : 80; if (BR 
 async function devInfo() {
   // 14 Dec 2026: the browser engine's version too (old Android WebViews draw some pages wrongly).
   const brv = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || '';
-  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; return j; } catch (e) { }
+  // 14 Dec 2026: how far this box's own clock is from the controller's (seconds). Playing uses the controller's time,
+  // but a clock hours off breaks https, logs and USB playback.
+  const cOff = Math.round(-skew / 1000);
+  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; return j; } catch (e) { }
   const d = {}; try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
-  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; return d;
+  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
 }
 let rpT = null;
 function show(content) {
@@ -684,7 +688,8 @@ async function report() {
   try {
     const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
       w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
-    if (wantShot) { body.shot = screenshot(); wantShot = false; }
+    // 14 Dec 2026: the Android app takes a real picture of the screen; the page's own drawing is the fallback.
+    if (wantShot) { let real = ''; try { if (BR && BR.shotGet) { real = BR.shotGet(); if (real === '-') real = ''; } } catch (e) { } body.shot = real || screenshot(); wantShot = false; }
     const popsSent = pops.splice(0, 3); if (popsSent.length) body.pops = popsSent;
     body.asleep = asleep; body.dev = await devInfo(); if (wantLog) { body.log = PLOG.slice(-300); wantLog = false; }
     const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
@@ -694,7 +699,7 @@ async function report() {
     if (res.v && B && res.v !== B.v) await refresh();
     for (const c of res.cmds || []) {
       if (c === 'reload') { LS.set('plays', JSON.stringify(plays)); location.reload(); }
-      else if (c === 'shot') { wantShot = true; setTimeout(report, 1500); }
+      else if (c === 'shot') { wantShot = true; try { if (BR && BR.shotStart) BR.shotStart(); } catch (e) { } setTimeout(report, 1500); }
       else if (c === 'identify') identify();
       else if (c === 'log') { wantLog = true; setTimeout(report, 300); }
       else if (c === 'restart') { plog('Restart from the console'); restartPlayer(); }
@@ -761,7 +766,7 @@ async function start() {
   await refresh();
   if (!B) { status('Waiting for the server…'); setTimeout(start, 10000); return; }
   setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
-  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ' ' + VERSION + ')'); }
+  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ', page ' + VERSION + (BR && BR.info ? (() => { try { return ', app ' + JSON.parse(BR.info()).app; } catch (e) { return ''; } })() : '') + ')'); }
 }
 if (!PREVIEW && !USB && !KEY) pair(); else start();
 </script>

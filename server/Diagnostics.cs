@@ -85,7 +85,7 @@ public class Diagnostics
         var ds = S<DigitalSignage>();
         if (_store.DsPlayers.Count > 0)
         {
-            var now = DateTime.UtcNow; var off = new List<string>(); var err = new List<string>(); var low = new List<string>(); var oldWv = new List<string>(); var oldApp = new List<string>();
+            var now = DateTime.UtcNow; var off = new List<string>(); var err = new List<string>(); var low = new List<string>(); var oldWv = new List<string>(); var oldApp = new List<string>(); var badClock = new List<string>();
             // 14 Dec 2026: the Android player app the controller has, to spot boxes running an older one.
             var apk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
             var appNow = File.Exists(apk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null;
@@ -97,6 +97,7 @@ public class Diagnostics
                 if (l.Dev is JsonObject dv && (double?)dv["freeMb"] is double fm && fm >= 0 && fm < 1024) low.Add(p.Name);
                 if (l.Dev is JsonObject dw)
                 {
+                    if ((double?)dw["clockOffSec"] is double cos && Math.Abs(cos) >= 120) badClock.Add($"{p.Name} ({(Math.Abs(cos) >= 3600 ? $"{Math.Abs(cos) / 3600:0.#} h" : $"{Math.Round(Math.Abs(cos) / 60)} min")})");
                     var bv = (string?)dw["browser"] ?? ""; if (int.TryParse(bv.Split('.')[0], out var major) && major > 0 && major < 90) oldWv.Add($"{p.Name} ({major})");
                     var av = (string?)dw["app"] ?? ""; if (appNow != null && av.StartsWith("1.0.") && av != appNow && int.TryParse(av[4..], out var an) && int.TryParse(appNow[4..], out var cn) && an < cn) oldApp.Add($"{p.Name} ({av})");
                 }
@@ -106,6 +107,7 @@ public class Diagnostics
             if (err.Count > 0) Add("ds-errors", "sign", "warn", "Sign Pro screens", $"{err.Count} screen{(err.Count == 1 ? " reports" : "s report")} a problem", string.Join(", ", err.Take(8)) + ". A restart of the player usually clears it.", "ds-restart", "Restart those players", "signage");
             if (low.Count > 0) Add("ds-storage", "sign", "warn", "Sign Pro screens", $"Storage nearly full on {low.Count} screen{(low.Count == 1 ? "" : "s")}", string.Join(", ", low.Take(8)) + ". Remove unused videos from their playlists, or use a box with more storage.", page: "signage");
             if (oldApp.Count > 0) Add("ds-app", "sign", "warn", "Sign Pro screens", $"{oldApp.Count} Android box{(oldApp.Count == 1 ? " runs" : "es run")} an older player app", string.Join(", ", oldApp.Take(8)) + $". This controller has {appNow}. Update them; a box not set up as kiosk asks once on its screen to install.", "ds-update", "Update the player apps", "signage");
+            if (badClock.Count > 0) Add("ds-clock", "sign", "warn", "Sign Pro screens", $"The clock is wrong on {badClock.Count} screen{(badClock.Count == 1 ? "" : "s")}", string.Join(", ", badClock.Take(8)) + ". Playing and schedules use the controller's time, but secure connections, logs and USB playback need the box's own clock: set its date, time and time zone (automatic time) in the box's settings.", page: "signage");
             if (oldWv.Count > 0) Add("ds-webview", "sign", "info", "Sign Pro screens", $"Old built-in browser on {oldWv.Count} screen{(oldWv.Count == 1 ? "" : "s")}", string.Join(", ", oldWv.Take(8)) + ". The player is made to work with it, but some web pages shown on these screens may look wrong. If the box allows it, update \"Android System WebView\" (Settings, Apps, or the box maker's update).", page: "signage");
             var waiting = _store.DsPlayers.Where(p => p.Default == "" && _store.Settings.DsDefault == "" && !_store.DsEvents.Any(e => e.On)).Select(p => p.Name).ToList();
             if (waiting.Count > 0) Add("ds-nothing", "sign", "warn", "Sign Pro content", "Some screens have nothing to play", string.Join(", ", waiting.Take(8)) + " show a waiting screen. Choose what every screen plays when nothing is scheduled.", page: "signage");
