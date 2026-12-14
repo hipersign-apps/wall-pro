@@ -225,6 +225,9 @@ ok(ub.get('def') == 'playlist:' + p1['id'] and ub['player']['orientation'] == 'p
 ok('?k=' not in json.dumps(ub) and ub.get('mark') is None, 'no screen key in a USB bundle')
 s, z = r('GET', '/api/ds/usb?player=' + pl['id']); ok(s == 200 and json.loads(zipfile.ZipFile(io.BytesIO(z)).read('hipersign-signage/bundle.json'))['player']['name'] == 'Reception', 'USB zip of one screen\'s own content')
 s, x = r('GET', '/api/ds/usb?content=playlist:nope'); ok(s == 400, 'USB zip of nothing is refused')
+# 14 Dec 2026: Play now until stopped.
+s, ev = r('POST', '/api/ds/playnow', {'content': 'playlist:' + p1['id'], 'minutes': 0}); ok(s == 200 and ev.get('until') is None and ev['priority'] == 11, 'Play now until stopped', ev)
+s, x = r('DELETE', '/api/ds/schedule/' + ev['id']); ok(s == 200, 'stopped')
 # 13 Dec 2026 (Sign Pro 3): the phone page.
 s, mh = r('GET', '/m', jar=False); ok(s == 200 and b'Sign Pro' in mh and b'/m.webmanifest' in mh, 'the phone page')
 s, mf = r('GET', '/m.webmanifest', jar=False); ok(s == 200 and mf['start_url'] == '/m', 'its home-screen manifest', mf)

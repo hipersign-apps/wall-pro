@@ -4287,7 +4287,10 @@ function dgStart() {
 function dgScreens() {
   const groups = DG.groups, list = DG.players.filter(p => (!dgGroup || p.groups.includes(dgGroup)) && (!dgQ || (p.name + ' ' + p.groups.join(' ') + ' ' + p.notes).toLowerCase().includes(dgQ.toLowerCase())));
   const on = DG.players.filter(p => p.online).length;
-  return dgStart() + dgCounters() + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+  // 14 Dec 2026: what is playing now over the schedule, with Stop.
+  const pn = DG.events.filter(e => e.priority === 11 && (!e.until || new Date(e.until) > new Date()));
+  const pnHTML = pn.length ? `<div class="panel card dgpn">${pn.map(e => `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><b>▶ ${esc(e.name)}</b><span class="muted small">${e.groups.length || e.players.length ? esc([...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'every screen'} · ${e.until ? 'until ' + esc(new Date(e.until).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })) : 'until stopped'}</span><span class="sp"></span>${can(2) ? `<button class="btn sm" data-dg="pnstop" data-id="${esc(e.id)}">■ Stop</button>` : ''}</div>`).join('')}</div>` : '';
+  return dgStart() + dgCounters() + pnHTML + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
@@ -4921,13 +4924,20 @@ async function dgQuickSend(f, pid) {
 function dgPlayNow(c, pid) {
   modal('Play now', `<p class="muted" style="margin:0">Plays over everything scheduled on the chosen screens, then the schedule carries on by itself.</p>
     <label class="f"><span>Play</span><select id="pnC">${dgContentOpts(c, 'Choose a layout or playlist')}</select></label>
-    <label class="f"><span>For</span><select id="pnM">${[[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '24 hours']].map(([m, l]) => `<option value="${m}"${m === 60 ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>For</span><select id="pnM">${[[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '24 hours'], [0, 'Until I stop it'], ['always', 'Always: make it what these screens play']].map(([m, l]) => `<option value="${m}"${m === 60 ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <div class="f"><span>Screens</span><div class="row" style="gap:6px;flex-wrap:wrap"><label class="ck"><input type="radio" name="pnW" value="all" checked> Every screen</label><label class="ck"><input type="radio" name="pnW" value="some"> Chosen</label></div>
       <div id="pnSome" class="dgpicklist" style="display:none">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="pnG" value="${esc(g)}"> Group ${esc(g)}</label>`).join('')}${DG.players.map(p => `<label class="ck small"><input type="checkbox" class="pnP" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join('')}</div></div>`,
     async () => { const some = $$('[name=pnW]').find(r => r.checked).value === 'some';
       const body = { content: $('#pnC').value, minutes: +$('#pnM').value, groups: some ? $$('.pnG').filter(x => x.checked).map(x => x.value) : [], players: some ? $$('.pnP').filter(x => x.checked).map(x => x.value) : [] };
       if (!body.content) throw new Error('Choose what to play.'); if (some && !body.groups.length && !body.players.length) throw new Error('Tick at least one screen or group.');
-      await api('POST', '/api/ds/playnow', body); toast('Playing now'); dgLoad(); }, 'Play now');
+      // 14 Dec 2026: "Always" sets what the screens play when nothing is scheduled (their default), not a Play now.
+      if ($('#pnM').value === 'always') {
+        if (!some) await api('PUT', '/api/ds/default', { content: body.content });
+        for (const p of DG.players.filter(p => !some || body.players.includes(p.id) || p.groups.some(g => body.groups.includes(g)))) await api('PUT', '/api/ds/players/' + p.id, { default: body.content });
+        toast(some ? 'Set as what these screens play' : 'Set as what every screen plays'); return dgLoad();
+      }
+      body.minutes = +$('#pnM').value;
+      await api('POST', '/api/ds/playnow', body); toast(body.minutes ? 'Playing now' : 'Playing now, until you stop it'); dgLoad(); }, 'Play now');
   $$('[name=pnW]').forEach(r => r.onchange = () => { $('#pnSome').style.display = $$('[name=pnW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
   if (pid) { $$('[name=pnW]').find(x => x.value === 'some').checked = true; $('#pnSome').style.display = ''; const b = $$('.pnP').find(x => x.value === pid); if (b) b.checked = true; }
 }
@@ -5056,6 +5066,7 @@ async function dgClick(ev) {
     if (a === 'delev') { if (!confirm('Delete this schedule entry?')) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'prev') return dgPreview(id);
     if (a === 'playnow') return dgPlayNow(id);
+    if (a === 'pnstop') { await api('DELETE', '/api/ds/schedule/' + id); toast('Stopped: the screens go back to their schedule'); return dgLoad(); }
     if (a === 'dgwall') return dgSyncWall();
     if (a === 'usb') return dgUsb(id);
     if (a === 'phone') {

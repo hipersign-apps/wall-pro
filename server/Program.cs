@@ -2983,10 +2983,11 @@ app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var content = (string?)b["content"] ?? ""; if (content.Length == 0 || !DsContentOk(content)) return Bad("Choose a layout or playlist.");
-    var mins = Math.Clamp((int?)b["minutes"] ?? 60, 1, 7 * 1440);
-    var e = new DsEvent { Id = Store.NewId("ev"), Content = content, Players = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList(), Groups = DsGroups(b["groups"]), Priority = 11, On = true, Until = DateTime.UtcNow.AddMinutes(mins) };
+    // 14 Dec 2026: minutes 0 = until someone stops it.
+    var mins = (int?)b["minutes"] is 0 ? 0 : Math.Clamp((int?)b["minutes"] ?? 60, 1, 7 * 1440);
+    var e = new DsEvent { Id = Store.NewId("ev"), Content = content, Players = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList(), Groups = DsGroups(b["groups"]), Priority = 11, On = true, Until = mins == 0 ? null : DateTime.UtcNow.AddMinutes(mins) };
     e.Name = "Play now: " + (content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == content[7..]).Name : content.StartsWith("kiosk:") ? store.DsKiosks.First(k => k.Id == content[6..]).Name : store.DsPlaylists.First(p => p.Id == content[9..]).Name);
-    store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} for {mins} min");
+    store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} {(mins == 0 ? "until stopped" : $"for {mins} min")}");
     return Results.Json(e, Json.Opts);
 });
 List<string> DsGroups(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList() ?? new();

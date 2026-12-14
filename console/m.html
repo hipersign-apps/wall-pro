@@ -132,12 +132,12 @@ function pickScreens(cls) {
 function wireScreens(cls) { $$(`[name=${cls}w]`).forEach(r => r.onchange = () => { $('#' + cls + 'some').style.display = $(`[name=${cls}w][value=some]`).checked ? '' : 'none'; }); }
 function chosen(cls) { const some = $(`[name=${cls}w][value=some]`).checked; return { some, groups: some ? $$('.' + cls + 'g').filter(x => x.checked).map(x => x.value) : [], players: some ? $$('.' + cls + 'p').filter(x => x.checked).map(x => x.value) : [] }; }
 function drawPlay() {
-  const now = D.events.filter(e => e.priority === 11 && e.until && new Date(e.until) > new Date());
+  const now = D.events.filter(e => e.priority === 11 && (!e.until || new Date(e.until) > new Date()));
   const opts = (l, k, arr) => arr.length ? `<optgroup label="${l}">${arr.map(x => `<option value="${k}:${esc(x.id)}">${esc(x.name)}</option>`).join('')}</optgroup>` : '';
-  $('main').innerHTML = `${now.map(e => `<div class="card"><b>${esc(e.name)}</b><div class="mut">${e.groups.length || e.players.length ? esc([...e.groups, ...e.players.map(id => (D.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · until ${esc(new Date(e.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div><div class="row" style="margin-top:8px"><button class="btn" data-stop="${esc(e.id)}">■ Stop it</button></div></div>`).join('')}
+  $('main').innerHTML = `${now.map(e => `<div class="card"><b>${esc(e.name)}</b><div class="mut">${e.groups.length || e.players.length ? esc([...e.groups, ...e.players.map(id => (D.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · ${e.until ? 'until ' + esc(new Date(e.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : 'until stopped'}</div><div class="row" style="margin-top:8px"><button class="btn" data-stop="${esc(e.id)}">■ Stop it</button></div></div>`).join('')}
     <div class="card"><b>Play now</b><div class="mut">Over everything scheduled, then the schedule carries on by itself.</div>
     <label>Play</label><select id="pc"><option value="">Choose…</option>${opts('Playlists', 'playlist', D.playlists)}${opts('Layouts', 'layout', D.layouts)}${opts('Touch kiosks', 'kiosk', D.kiosks || [])}</select>
-    <label>For</label><div class="chips" id="pm">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [1440, 'Today']].map(([m, l]) => `<button class="chip ${m === 60 ? 'on' : ''}" data-m="${m}">${l}</button>`).join('')}</div>
+    <label>For</label><div class="chips" id="pm">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [1440, 'Today'], [0, 'Until stopped']].map(([m, l]) => `<button class="chip ${m === 60 ? 'on' : ''}" data-m="${m}">${l}</button>`).join('')}</div>
     ${pickScreens('pp')}
     <button class="btn pri full" id="pgo">▶ Play now</button></div>`;
   let mins = 60; $$('#pm [data-m]').forEach(b => b.onclick = () => { mins = +b.dataset.m; $$('#pm .chip').forEach(x => x.classList.toggle('on', x === b)); });
