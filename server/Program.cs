@@ -52,6 +52,7 @@ Room.HttpsPort = httpsPort;
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 2L * 1024 * 1024 * 1024);   // 1.4: update packages are over 128 MB
 builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
+builder.Logging.AddProvider(new ServerLog());   // 14 Dec 2026: kept for the diagnose file
 
 var store = new Store(dataDir);
 builder.Services.AddSingleton(store);
@@ -93,6 +94,7 @@ builder.Services.AddSingleton<SignageFeeds>();
 builder.Services.AddSingleton<SignageRights>();
 builder.Services.AddSingleton<SignageAi>();
 builder.Services.AddSingleton<SignageAudience>();
+builder.Services.AddSingleton<Diagnostics>();
 builder.Services.AddSingleton<SignageWatch>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageWatch>());
 builder.Services.AddSingleton<LedProcessors>();   // 12 Dec 2026: NovaStar LED processors
@@ -4494,6 +4496,20 @@ app.MapPost("/api/engine/restart", (HttpContext c) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     if (!sup.Enabled) return Bad("The engine is not supervised on this machine (development mode).");
     sup.Restart(a); return Results.Ok(new { ok = true });
+});
+// 14 Dec 2026: Diagnose (System): checks with "Fix it" for small problems, and one file for Hipersign support.
+app.MapGet("/api/diag", async (HttpContext c) => Who(c) is not { Level: >= 2 } a ? Deny(Who(c)) : Results.Json(new { checks = await app.Services.GetRequiredService<Diagnostics>().Run(a), at = DateTime.UtcNow }, Json.Opts));
+app.MapPost("/api/diag/fix/{id}", async (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var (ok, msg) = await app.Services.GetRequiredService<Diagnostics>().Fix(id, a);
+    return msg == "unknown" ? Results.NotFound() : ok ? Results.Ok(new { message = msg }) : Bad(msg);
+});
+app.MapGet("/api/diag/file", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var zip = await app.Services.GetRequiredService<Diagnostics>().Bundle(a);
+    return Results.File(zip, "application/zip", $"hipersign-diagnose-{Environment.MachineName}-{DateTime.Now:yyyyMMdd-HHmm}.zip");
 });
 app.MapGet("/api/backup", (HttpContext c) =>
 {

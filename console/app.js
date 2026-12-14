@@ -2932,9 +2932,33 @@ function engineCard() {
   <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${(st.surfaces || []).length > 1 ? `${st.surfaces.length} graphics cards, each drawing its own screens:<br>${st.surfaces.map(x => `${esc(x.adapter)} <span class="muted small">(${x.w}×${x.h})</span>`).join('<br>')}` : esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Web pages</dt><dd>${esc(st.web || '–')}</dd><dt>RDP</dt><dd>${e.connected ? (e.rdpHelper ? 'RDP helper installed' : 'RDP helper not installed') : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
   <div class="row"><button class="btn" data-act="hwcheck">Hardware check</button>${can(2) ? `<button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button>` : ''}</div>`;
 }
+// 14 Dec 2026: Diagnose. The checks for the product in use (and the shared ones), "Fix it" for small problems, and
+// one file to send to Hipersign support.
+let DIAG = null, diagBusy = false;
+const DIAG_PROD = { videowall: ['wall'], rooms: ['wall', 'meet'], booking: ['book'], signage: ['sign'] };
+async function diagLoad() { if (diagBusy) return; diagBusy = true; try { DIAG = await api('GET', '/api/diag'); } catch (e) { DIAG = { error: e.message }; } diagBusy = false; diagDraw(); }
+function diagDraw() {
+  const box = $('#diagCard'); if (!box) return;
+  if (!DIAG) { box.innerHTML = '<h3>🩺 Diagnose</h3><span class="muted">Checking…</span>'; return; }
+  if (DIAG.error) { box.innerHTML = `<h3>🩺 Diagnose</h3><p class="tbad">${esc(DIAG.error)}</p>`; return; }
+  const want = ['suite', ...(DIAG_PROD[curProduct()] || [])], list = DIAG.checks.filter(c => want.includes(c.product));
+  const rank = { bad: 0, warn: 1, info: 2, ok: 3 }, probs = list.filter(c => c.status === 'bad' || c.status === 'warn');
+  const icon = { bad: '⛔', warn: '⚠', info: 'ℹ', ok: '✓' };
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">🩺 Diagnose</h3>
+      <div class="row" style="gap:6px"><button type="button" class="btn sm" id="dgRun">Check again</button>${can(3) ? '<a class="btn sm pri" id="dgFile" href="/api/diag/file" download>⬇ Download the diagnose file</a>' : ''}</div></div>
+    <p class="${probs.length ? '' : 'muted'}" style="margin:6px 0 10px">${probs.length ? `<b>${probs.length} thing${probs.length === 1 ? '' : 's'} to look at.</b> Use <b>Fix it</b> where offered; for anything else, download the diagnose file and send it to Hipersign support.` : '✓ Everything checked looks fine.'} <span class="muted small">Checked ${esc(new Date(DIAG.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}.</span></p>
+    <div class="diagl">${list.sort((a, b) => rank[a.status] - rank[b.status]).map(c => `<div class="diagi ${c.status}"><span class="di">${icon[c.status]}</span><div class="dt"><b>${esc(c.title)}</b> <span class="muted small">${esc(c.area)}</span>${c.detail ? `<div class="small">${esc(c.detail)}</div>` : ''}</div>
+      <div class="da">${c.fix && can(3) ? `<button type="button" class="btn sm pri" data-dfix="${esc(c.fix)}">Fix it: ${esc(c.fixLabel || 'fix')}</button>` : ''}${c.page && c.status !== 'ok' ? `<button type="button" class="btn sm" data-dgo="${esc(c.page)}">Open</button>` : ''}</div></div>`).join('')}</div>
+    <p class="muted small" style="margin:10px 0 0">The diagnose file has the checks, versions, hardware, logs and the screens' own logs. Passwords, keys and tokens are always left out; you can open the zip before sending it.</p>`;
+  $('#dgRun').onclick = () => { DIAG = null; diagDraw(); diagLoad(); };
+  if ($('#dgFile')) $('#dgFile').onclick = () => toast('Making the diagnose file…', 'info');
+  box.querySelectorAll('[data-dfix]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Fixing…'; try { const r = await api('POST', '/api/diag/fix/' + b.dataset.dfix); toast(r.message, 'info'); } catch (e) { fail(e); } setTimeout(diagLoad, 2500); });
+  box.querySelectorAll('[data-dgo]').forEach(b => b.onclick = () => { location.hash = '#' + b.dataset.dgo; });
+}
 function renderSystem(v) {
   const s = D.settings, adm = can(3);
   v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div></div>
+  ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
   <div class="panel card" id="hwCard">${hwCard()}</div>
@@ -2997,6 +3021,7 @@ function renderSystem(v) {
     try { const doc = JSON.parse(await file.text()); await api('POST', '/api/restore', doc); toast('Configuration restored'); } catch (err) { fail(err.message.includes('JSON') ? new Error('That file is not a Wall Pro backup') : err); }
     imp.value = '';
   };
+  if ($('#diagCard')) { if (DIAG && !DIAG.error && Date.now() - new Date(DIAG.at) < 60000) diagDraw(); else diagLoad(); }
 }
 
 // ---------- API & control ----------
