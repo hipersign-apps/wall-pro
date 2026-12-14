@@ -272,8 +272,24 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); immersive() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
+    // 14 Dec 2026: Back once does nothing on a signage screen (a passer-by cannot stop it), but Back three times within
+    // two seconds opens the setup page, for remotes without a Menu key.
+    private var backs = 0
+    private var lastBack = 0L
     @Deprecated("Back does nothing on a signage screen")
-    override fun onBackPressed() { }
+    override fun onBackPressed() {
+        val now = System.currentTimeMillis()
+        backs = if (now - lastBack < 2000) backs + 1 else 1; lastBack = now
+        if (backs >= 3) { backs = 0; setup() }
+    }
+    /** True when this app is the box's home app (the Home key then comes back here). */
+    private fun isHomeApp(): Boolean = try {
+        val r = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        r?.activityInfo?.packageName == packageName
+    } catch (_: Exception) { false }
+    private fun leaveKiosk() {
+        try { if (Build.VERSION.SDK_INT >= 23) { val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager; if (am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) stopLockTask() } } catch (_: Exception) { }
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP && (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS)) { setup(); return true }
@@ -315,6 +331,22 @@ class MainActivity : Activity() {
             main.post { loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl(playerUrl()) }
         }
         @JavascriptInterface fun back() { if (server != null) main.post { web.loadUrl(playerUrl()) } }
+        /** 14 Dec 2026: leave the player for the box's own menu. As the home app, Android's home screen chooser opens
+         *  (Home would only bring the player back); the player starts again at the next power-on. */
+        @JavascriptInterface fun homeApp(): Boolean = isHomeApp()
+        @JavascriptInterface fun exitToAndroid() {
+            main.post {
+                leaveKiosk()
+                if (isHomeApp()) {
+                    val ok = listOf(android.provider.Settings.ACTION_HOME_SETTINGS, android.provider.Settings.ACTION_SETTINGS).any { a ->
+                        try { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false } }
+                    if (!ok) moveTaskToBack(true)
+                } else { moveTaskToBack(true); finishAffinity() }
+            }
+        }
+        @JavascriptInterface fun androidSettings() {
+            main.post { leaveKiosk(); try { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } }
+        }
         /** 14 Dec 2026: Diagnose on the setup page: this box, its network and the way to the controller, with what to do. */
         @JavascriptInterface fun diagnose(): String {
             val sb = StringBuilder(); val todo = mutableListOf<String>()
