@@ -169,7 +169,7 @@ class NodeForm : Form
         if (!Visible) BeginInvoke(() => { Show(); Activate(); });
     }
 
-    void Say(string title, string code, string text) => BeginInvoke(() => { _lastState = (title +  + code +  + text).Replace("\n", " "); _title.Text = title; _code.Text = code; _text.Text = text; });
+    void Say(string title, string code, string text) => BeginInvoke(() => { _lastState = (title + " · " + code + " · " + text).Replace("\n", " "); _title.Text = title; _code.Text = code; _text.Text = text; });
 
     void AskController()
     {
