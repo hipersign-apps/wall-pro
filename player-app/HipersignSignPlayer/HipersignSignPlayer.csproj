@@ -2,7 +2,7 @@
   <!-- 14 Dec 2026: the Sign Pro player for Windows PCs (the Windows twin of the Android player app). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
@@ -14,7 +14,6 @@
     <Description>Hipersign Sign Pro player for Windows</Description>
     <Version>0.9.0</Version>
     <ApplicationIcon>..\..\engine\src\wallpro.ico</ApplicationIcon>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
