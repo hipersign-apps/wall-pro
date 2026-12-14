@@ -395,7 +395,7 @@ object MeView(Actor a)
 {
     var u = store.Users.FirstOrDefault(x => x.Id == a.Id);
     return new { a.Id, a.Name, a.Role, level = a.Level, mustChange = u?.MustChange ?? false, kind = u?.Kind ?? (a.Id == "central" ? "central" : "api"), totpOn = u?.TotpOn ?? false,
-        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>(), idleMinutes = store.Settings.IdleMinutes,
+        setup2fa = a.Needs2fa, restricted = a.Restricted, require2fa = store.Settings.Require2fa, favs = u?.Favs ?? new List<string>(), menu = u?.Menu, roleMenu = store.Settings.RoleMenus.GetValueOrDefault(a.Role), roleMenus = a.Level >= 3 ? store.Settings.RoleMenus : null, idleMinutes = store.Settings.IdleMinutes,
         pwRules = new { min = Math.Clamp(store.Settings.PwMinLen, 8, 64), mix = store.Settings.PwMix, symbol = store.Settings.PwSymbol } };
 }
 object StateFor(Actor a)
@@ -3801,6 +3801,33 @@ app.MapPost("/api/folders", (HttpContext c, JsonElement b) =>
     return Results.Ok(new { moved = n });
 });
 // Favourites belong to the signed-in person.
+// 14 Dec 2026: menus in the order people want, with the pages they do not use hidden. Hiding is tidiness, not
+// security: rights still decide what each person may open. System can never be hidden.
+MenuPref? MenuFrom(JsonElement b)
+{
+    if (b.ValueKind != JsonValueKind.Object || b.TryGetProperty("reset", out var r) && r.ValueKind == JsonValueKind.True) return null;
+    List<string> L(string n) => b.TryGetProperty(n, out var x) && x.ValueKind == JsonValueKind.Array
+        ? x.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!.Trim()).Where(s => s.Length is > 0 and <= 60 && System.Text.RegularExpressions.Regex.IsMatch(s, @"^[a-z0-9:/_-]+$")).Distinct().Take(200).ToList() : new();
+    var m = new MenuPref { Order = L("order"), Hidden = L("hidden") };
+    m.Hidden.Remove("system");
+    return m;
+}
+app.MapPut("/api/me/menu", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null) return Bad("Only people who sign in have their own menu.");
+    u.Menu = MenuFrom(b); store.SaveUser(u);
+    return Results.Ok(new { menu = u.Menu, roleMenu = store.Settings.RoleMenus.GetValueOrDefault(a.Role) });
+});
+app.MapPut("/api/menus/{role}", (HttpContext c, string role, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var rl = Roles.All.FirstOrDefault(x => x.Equals(role, StringComparison.OrdinalIgnoreCase)); if (rl == null) return Results.NotFound();
+    var m = MenuFrom(b); if (m == null) store.Settings.RoleMenus.Remove(rl); else store.Settings.RoleMenus[rl] = m;
+    store.SaveSettings(store.Settings);
+    store.Log(a, "Users", m == null ? $"Reset the menu for the {rl} role" : $"Set the menu for the {rl} role ({m.Hidden.Count} hidden)");
+    return Results.Ok(new { roleMenus = store.Settings.RoleMenus });
+});
 app.MapPost("/api/me/favs", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);

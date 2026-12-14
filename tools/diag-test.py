@@ -60,4 +60,18 @@ op2.open(urllib.request.Request(B + '/api/login', data=json.dumps({'username': '
 try: op2.open(urllib.request.Request(B + '/api/maintenance', data=b'{"on":true}', method='POST', headers={'Content-Type': 'application/json'})); code = 200
 except urllib.error.HTTPError as e2: code = e2.code
 ok(code in (401, 403), 'an operator cannot turn it on', code)
+# 14 Dec 2026: menus in each person's order, and the menu an administrator sets for a role.
+def r2(m, pth, body=None):
+    try:
+        x = op2.open(urllib.request.Request(B + pth, data=None if body is None else json.dumps(body).encode(), method=m, headers={'Content-Type': 'application/json'})); t = x.read(); return x.status, json.loads(t) if t else None
+    except urllib.error.HTTPError as e3: return e3.code, None
+s, x = r('PUT', '/api/menus/Operator', {'order': ['layouts', 'wall'], 'hidden': ['audio', 'system', 'BAD id!']})
+ok(s == 200 and x['roleMenus']['Operator']['hidden'] == ['audio'], 'menu for the Operator role (System never hidden, bad ids dropped)', x)
+s, st2 = r2('GET', '/api/state'); ok(st2['me']['roleMenu']['order'] == ['layouts', 'wall'] and st2['me'].get('menu') is None, 'the operator gets the role menu', st2['me'].get('roleMenu'))
+s, x = r2('PUT', '/api/me/menu', {'order': ['sources'], 'hidden': ['recordings']}); ok(s == 200 and x['menu']['hidden'] == ['recordings'], 'the operator arranges their own', x)
+s, st2 = r2('GET', '/api/state'); ok(st2['me']['menu']['order'] == ['sources'], 'kept with the account')
+s, x = r2('PUT', '/api/me/menu', {'reset': True}); ok(s == 200 and x.get('menu') is None and x['roleMenu']['order'] == ['layouts', 'wall'], 'reset goes back to the role menu', x)
+s, x = r2('PUT', '/api/menus/Operator', {'hidden': []}); ok(s in (401, 403), 'an operator cannot set role menus', s)
+s, x = r('PUT', '/api/menus/Operator', {'reset': True}); ok(s == 200 and 'Operator' not in x['roleMenus'], 'role menu reset')
+s, x = r('PUT', '/api/menus/Nobody', {}); ok(s == 404, 'an unknown role')
 print('ALL PASSED' if fails == 0 else f'FAILED {fails}', fails); sys.exit(1 if fails else 0)

@@ -457,6 +457,9 @@ public class RecordWhat
     public string? Name { get; set; }
 }
 
+/// <summary>14 Dec 2026: the order of the menus and what is hidden. Order lists page ids (and "p:videowall" style
+/// product ids for the product switcher); pages not listed keep their usual place after the listed ones.</summary>
+public class MenuPref { public List<string> Order { get; set; } = new(); public List<string> Hidden { get; set; } = new(); }
 public static class Roles
 {
     public const string Admin = "Administrator", Editor = "Editor", Operator = "Operator", Api = "API client";
@@ -490,6 +493,8 @@ public class User
     public DateTime? PwChanged { get; set; }
     /// <summary>1.1: this person's favourite sources and layouts (ids), shown first.</summary>
     public List<string> Favs { get; set; } = new();
+    /// <summary>14 Dec 2026: this person's own menu (null = the role's menu, or the usual one).</summary>
+    public MenuPref? Menu { get; set; }
     /// <summary>1.3: may not start recordings (operators and editors; administrators always may).</summary>
     public bool NoRecord { get; set; }
     /// <summary>13 Dec 2026 (Sign Pro): the screen groups this person looks after (null = every screen), and whether they
@@ -774,6 +779,8 @@ public class Settings
     public int LabelBgOpacity { get; set; } = 66;
     /// <summary>0.8: everyone must use two-step sign-in (an authenticator app code after the password).</summary>
     public bool Require2fa { get; set; }
+    /// <summary>14 Dec 2026: the menu an administrator set for each role (Operator, Editor…).</summary>
+    public Dictionary<string, MenuPref> RoleMenus { get; set; } = new();
     /// <summary>1.2: display outputs seen on this controller (a missing one raises an alert), and picture health alerts:
     /// seconds before a frozen camera or a black picture is reported (0 = off).</summary>
     public List<string> KnownOutputs { get; set; } = new();

@@ -340,12 +340,24 @@ function shareRow(si, on) {
 // 1.4: Standard licence: the Plus features say so where they are used.
 const proOff = () => D.licence && D.licence.pro === false;
 const proNote = what => proOff() ? `<div class="pronote">🔒 <b>${what}</b> ${what.endsWith('s') && !what.endsWith('ss') ? 'are' : 'is'} in the <b>Pro</b> tier of Wall Pro. This controller has a Standard licence: ask Hipersign to upgrade it to Plus (System → Licence).</div>` : '';
+// 14 Dec 2026: menus in each person's order, with pages they do not use hidden (their own menu, else the one the
+// administrator set for their role, else the usual one). Hidden pages still open from the search and "N hidden".
+const menuPref = () => (D && D.me && (D.me.menu || D.me.roleMenu)) || null;
+function menuArrange(ids, pref, pre = '') {
+  const o = (pref && pref.order) || [], h = new Set((pref && pref.hidden) || []);
+  const at = id => { const i = o.indexOf(pre + id); return i < 0 ? 1e6 + ids.indexOf(id) : i; };
+  const all = ids.slice().sort((a, b) => at(a) - at(b));
+  return { all, shown: all.filter(id => id === 'system' || !h.has(pre + id)), hidden: all.filter(id => id !== 'system' && h.has(pre + id)) };
+}
 function renderNav() {
-  const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page;
-  const item = id => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}${prodLocked(prodOf(id) || '') && !SHARED.includes(id) ? ' lk' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
-  const shared = SHARED.map(item).join('');
-  $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + P.nav.map(item).join('') +
+  const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), here = U.nav || U.page, mp = menuPref();
+  const item = (id, hid) => { const n = NAV.find(x => x[0] === id); if (!n || !navOk(n)) return ''; const on = here === id; if (hid && !on && !U.navAll) return ''; return `<a href="#${id}" title="${n[1]}" class="${on ? 'on' : ''}${hid ? ' hid' : ''}${prodLocked(prodOf(id) || '') && !SHARED.includes(id) ? ' lk' : ''}" ${on ? 'aria-current="page"' : ''}>${ic(n[3] || id)}<span>${n[1]}</span></a>`; };
+  const AP = menuArrange(P.nav, mp), AS = menuArrange(SHARED, mp), hs = new Set([...AP.hidden, ...AS.hidden]);
+  const hidN = [...hs].filter(id => { const n = NAV.find(x => x[0] === id); return n && navOk(n); }).length;
+  const shared = AS.all.map(id => item(id, hs.has(id))).join('');
+  $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + AP.all.map(id => item(id, hs.has(id))).join('') +
     (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
+    `<div class="navcust">${hidN ? `<button type="button" data-act="navall">${U.navAll ? 'Hide the hidden pages' : hidN + ' hidden'}</button> · ` : ''}<button type="button" data-act="menucust">Customise menu</button></div>` +
     (pr === 'videowall' && D.wall ? `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>` : `<div class="foot">Hipersign ${esc(P.name)}</div>`);
   renderSwitch();
 }
@@ -360,16 +372,19 @@ function renderSwitch() {
 }
 function prodMenu() {
   const old = $('#prodPop'); if (old) { old.remove(); return; }
-  const pr = curProduct(), mine = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking'), more = PRODUCTS.filter(p => !mine.includes(p));
+  const pr = curProduct(), own = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking'), more = PRODUCTS.filter(p => !own.includes(p));
+  // 14 Dec 2026: in the person's order; hidden products stay out (the one in use always shows).
+  const PA = menuArrange(own.map(p => p.id), menuPref(), 'p:'), mine = PA.all.filter(id => id === pr || !PA.hidden.includes(id)).map(id => own.find(p => p.id === id));
   const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · trial' : ''}</small></span></button>`;
   const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
-  pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}
+  pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}${bookingRole() ? '' : `<button type="button" class="pcust" data-act="menucust" data-tab="prods">Customise this list and the menu</button>`}
     ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}</small>
       ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px">${(D.products || []).find(x => x.id === p.id)?.state === 'trial-ended' ? '<em class="pill bad">Trial ended</em>' : `<button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button>`}<button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
   document.body.append(pop);
   const r = $('#prodSw').getBoundingClientRect(); pop.style.left = Math.max(8, r.left) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
   pop.onclick = e => {
     const t = e.target.closest('[data-prod]'); if (t) { pop.remove(); setProduct(t.dataset.prod); return; }
+    if (e.target.closest('[data-act]')) { pop.remove(); return; }
     const tr = e.target.closest('[data-trial],[data-buy]'); if (tr) { pop.remove(); productOffer(tr.dataset.trial || tr.dataset.buy, !!tr.dataset.trial); }
   };
   setTimeout(() => document.addEventListener('click', function off(e) { if (!pop.contains(e.target) && !e.target.closest('#prodSw')) { pop.remove(); document.removeEventListener('click', off); } }), 0);
@@ -377,7 +392,7 @@ function prodMenu() {
 function setProduct(id) {
   U.product = id; try { localStorage.setItem('wp.product', id); } catch (e) { }
   const P = PRODUCTS.find(x => x.id === id);
-  go(P.nav.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || SHARED[0]);
+  go(menuArrange(P.nav, menuPref()).shown.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || SHARED[0]);
 }
 // Until licence key v2 (online 90-day trials per product), a product not on this server's licence is asked for from Hipersign.
 function productOffer(id, trial) {
@@ -1434,6 +1449,8 @@ const ACT = {
   recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked, sound: $('#rsS').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   prodmenu: () => prodMenu(),
   mypw: () => changePassword(false),
+  menucust: (id, b) => { document.querySelectorAll('details.usermenu[open]').forEach(d => d.open = false); menuEditor(null, b?.dataset?.tab); },
+  navall: () => { U.navAll = !U.navAll; renderNav(); },
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
   chip: id => { U.filter = id; saveUi(); renderChips(); renderSrcList(); },
   wallmsg: () => {
@@ -2691,6 +2708,7 @@ function renderUsers(v) {
   v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change, rights decide which sources and layouts</p></div><div class="row">${me.kind === 'local' ? '<button class="btn" data-act="pw">Change my password</button>' : ''}<button class="btn" data-act="twostep">${me.totpOn ? 'Switch off my two-step sign-in' : 'Set up my two-step sign-in'}</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
   <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Access</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b>${u.kind === 'directory' ? ' <span class="pill">Directory</span>' : ''}${u.totpOn ? ' <span class="pill" title="Signs in with a code from a phone app">2-step</span>' : ''}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(accessText(u.sources, u.layouts, u.role))}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button>${u.totpOn ? `<button class="btn sm" data-act="reset2fa" data-id="${esc(u.id)}">Reset 2-step</button>` : ''}${u.id !== me.id ? `<button class="btn sm" data-act="deluser" data-id="${esc(u.id)}" aria-label="Delete ${esc(u.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
   <div class="secgrid">
+  ${can(3) ? `<div class="panel card" id="roleMenus">${roleMenusHTML()}</div>` : ''}
   <form class="panel card" id="secf"><h3>Sign-in</h3>
     <label class="ck"><input type="checkbox" id="s2f"${sec.require2fa ? ' checked' : ''}>Everyone must use two-step sign-in (a code from a phone app after the password)</label>
     <label class="ck"><input type="checkbox" id="sDo"${sec.dirOn ? ' checked' : ''}>Sign in with Active Directory (or another LDAP directory)</label>
@@ -5816,6 +5834,63 @@ addEventListener('hashchange', () => { const p = location.hash.slice(1) || 'wall
 addEventListener('resize', () => { if (U.page === 'wall') fitWall(); });
 // QA: ask first whether this browser is signed in, so a fresh visit does not log a 401 error in the browser.
 fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j => j.signedIn ? start() : showLogin()).catch(() => start().catch(() => showLogin()));
+
+// ---------- 14 Dec 2026: customise the menu (each person), and the menu for a role (administrators) ----------
+// role = null: my own menu. role = 'Operator'…: the menu everyone with that role starts from.
+function menuEditor(role, tab) {
+  const lvl = role ? ({ Administrator: 3, Editor: 2, Operator: 1, 'API client': 1 }[role] ?? 1) : D.me.level;
+  const okFor = n => n && n[2] <= lvl && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && (!bookingRole() || BOOKING_ONLY.includes(n[0]));
+  const start = role ? (D.me.roleMenus || {})[role] : menuPref();
+  const order = [...((start && start.order) || [])], hidden = new Set((start && start.hidden) || []);
+  const prods = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking');
+  const tabs = [...(prods.length > 1 ? [['prods', 'Products']] : []), ...prods.map(p => [p.id, p.name]), ['shared', 'Settings']];
+  const sec = {   // each list in its arranged order (ids, prefix, label)
+    prods: { pre: 'p:', ids: menuArrange(prods.map(p => p.id), start, 'p:').all, name: id => PRODUCTS.find(p => p.id === id).name },
+    shared: { pre: '', ids: menuArrange(SHARED.filter(id => okFor(NAV.find(x => x[0] === id))), start).all, name: id => NAV.find(x => x[0] === id)[1] } };
+  for (const p of prods) sec[p.id] = { pre: '', ids: menuArrange(p.nav.filter(id => okFor(NAV.find(x => x[0] === id))), start).all, name: id => NAV.find(x => x[0] === id)[1] };
+  let cur = tabs.some(t => t[0] === tab) ? tab : tabs.find(t => t[0] === curProduct())?.[0] || tabs[0][0], drag = null;
+  const draw = () => {
+    const S = sec[cur];
+    $('#meTabs').innerHTML = tabs.map(t => `<button type="button" class="btn sm${t[0] === cur ? ' pri' : ''}" data-mt="${t[0]}">${esc(t[1])}</button>`).join('');
+    $('#meList').innerHTML = S.ids.map((id, i) => { const key = S.pre + id, off = hidden.has(key), fixed = id === 'system';
+      return `<div class="meit${off ? ' off' : ''}" draggable="true" data-i="${i}"><span class="megrip" aria-hidden="true">⋮⋮</span><b>${esc(S.name(id))}</b>${fixed ? '<span class="muted small">always shown</span>' : ''}
+      <button type="button" class="btn sm" data-up="${i}"${i ? '' : ' disabled'} title="Move up" aria-label="Move up">▲</button><button type="button" class="btn sm" data-dn="${i}"${i < S.ids.length - 1 ? '' : ' disabled'} title="Move down" aria-label="Move down">▼</button>
+      <button type="button" class="btn sm meeye" data-eye="${i}"${fixed ? ' disabled' : ''} title="${off ? 'Show' : 'Hide'}">${off ? 'Hidden' : 'Shown'}</button></div>`; }).join('');
+  };
+  const move = (a, b) => { const L = sec[cur].ids; if (b < 0 || b >= L.length) return; L.splice(b, 0, L.splice(a, 1)[0]); draw(); };
+  const result = () => ({ order: [...sec.prods ? sec.prods.ids.map(i => 'p:' + i) : [], ...prods.flatMap(p => sec[p.id].ids), ...sec.shared.ids].filter((x, i, a) => a.indexOf(x) === i), hidden: [...hidden].filter(h => h !== 'system') });
+  const who = role ? `everyone with the ${role} role` : 'you';
+  modal(role ? `Menu for the ${role} role` : 'Customise menu', `<p class="muted small" style="margin:0">Move the pages ${who} use most to the top, and hide the ones ${role ? 'they do' : 'you do'} not need. ${role ? 'Each person can still change their own menu; Reset takes them back to this one.' : 'It is saved with your account, so it is the same on every computer.'} Hiding only tidies the menu: hidden pages still open from the search (Ctrl+K), and user rights still decide what can be opened.</p>
+    <div class="row" id="meTabs" style="flex-wrap:wrap;gap:6px"></div><div class="melist" id="meList"></div>
+    <div class="row"><button type="button" class="btn" id="meReset">${role ? 'Reset to the usual menu' : D.me.roleMenu ? 'Reset to my role’s menu' : 'Reset menu'}</button></div>`,
+    async () => { const r = await api('PUT', role ? '/api/menus/' + encodeURIComponent(role) : '/api/me/menu', result()); menuSaved(role, r); toast(role ? `Menu saved for the ${role} role` : 'Menu saved'); });
+  draw();
+  const box = $('#mform');
+  box.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.mt) { cur = t.dataset.mt; draw(); }
+    else if (t.dataset.up) move(+t.dataset.up, +t.dataset.up - 1);
+    else if (t.dataset.dn) move(+t.dataset.dn, +t.dataset.dn + 1);
+    else if (t.dataset.eye) { const k = sec[cur].pre + sec[cur].ids[+t.dataset.eye]; hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+      if (cur !== 'prods' && cur !== 'shared' && sec[cur].ids.every(id => hidden.has(id))) { hidden.delete(k); toast('At least one page has to stay in each menu', 'bad'); } draw(); }
+    else if (t.id === 'meReset') (async () => { try { const r = await api('PUT', role ? '/api/menus/' + encodeURIComponent(role) : '/api/me/menu', { reset: true }); menuSaved(role, r); $('#modalRoot').innerHTML = ''; toast(role ? `The ${role} role has the usual menu again` : 'Menu reset'); } catch (err) { fail(err); } })();
+  });
+  const ls = $('#meList');
+  ls.addEventListener('dragstart', e => { const it = e.target.closest('.meit'); if (it) { drag = +it.dataset.i; e.dataTransfer.effectAllowed = 'move'; } });
+  ls.addEventListener('dragover', e => { if (drag != null) e.preventDefault(); });
+  ls.addEventListener('drop', e => { e.preventDefault(); const it = e.target.closest('.meit'); if (it && drag != null) move(drag, +it.dataset.i); drag = null; });
+}
+function menuSaved(role, r) {
+  if (role) D.me.roleMenus = r.roleMenus; else { D.me.menu = r.menu; D.me.roleMenu = r.roleMenu; }
+  if (role && role === D.me.role) D.me.roleMenu = r.roleMenus[role];
+  renderNav(); if (U.page === 'users' && $('#roleMenus')) $('#roleMenus').innerHTML = roleMenusHTML();
+}
+function roleMenusHTML() {
+  const rm = D.me.roleMenus || {};
+  return `<h3>Menus for roles</h3><p class="muted small" style="margin-top:0">The menu each role starts with: the order of the pages and the ones hidden. People can still arrange their own; Reset takes them back to their role's menu. This does not change what a role may open.</p>
+  ${['Operator', 'Editor', 'Administrator'].map(r => `<div class="row" style="justify-content:space-between"><span><b>${r}</b> <span class="muted small">${rm[r] ? `${(rm[r].hidden || []).length} hidden, own order` : 'the usual menu'}</span></span><button type="button" class="btn sm" data-rmenu="${r}">Set the menu</button></div>`).join('')}`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-rmenu]'); if (b) menuEditor(b.dataset.rmenu); });
 
 // ---------- 14 Dec 2026: main search (Ctrl+K or /) ----------
 // Searches only the product in use (Wall Pro finds Wall Pro things, Sign Pro finds Sign Pro things) plus the shared
