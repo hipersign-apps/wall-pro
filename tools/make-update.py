@@ -25,7 +25,8 @@ import argparse, base64, datetime, hashlib, io, json, os, sys, zipfile
 
 # build folder -> installed folder (as installer/WallPro.iss lays it out)
 LAYOUT = [("server", "server"), ("engine", "engine"), ("console", "console"), ("airplay", "airplay"),
-          ("android", "android"), ("connect-setup", "connect"), ("operator", "operator")]
+          ("android", "android"), ("connect-setup", "connect"), ("operator", "operator"),
+          ("signplayer-setup", "signplayer")]
 SINGLE = [("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md")]
 
 

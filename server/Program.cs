@@ -2810,13 +2810,24 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
 // full screen on this server's player page, started at sign-in, with its own profile, and the PC kept awake.
 var signApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
 app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
-app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0 }));
+// 14 Dec 2026: the Sign Pro player for Windows ({app}\signplayer\HipersignSignPlayer-Setup.exe). The file is named with
+// this controller's address ("[192.168.20.8 8080]"), which the setup reads, so nothing has to be typed on the screen.
+var signWin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "signplayer", "HipersignSignPlayer-Setup.exe"));
+app.MapGet("/app/sign-player.exe", (HttpContext c) =>
+{
+    if (!File.Exists(signWin)) return Results.NotFound("The Sign Pro player for Windows is not installed with this server.");
+    var h = c.Request.Host.Host; var port = c.Request.Host.Port ?? (c.Request.IsHttps ? 443 : 80);
+    if (c.Request.IsHttps) port = EngineLink.HttpPort;   // the player uses the plain address
+    var name = System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$") ? $"HipersignSignPlayer-Setup [{h} {port}].exe" : "HipersignSignPlayer-Setup.exe";
+    return Results.File(signWin, "application/octet-stream", name);
+});
+app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0 }));
 // 14 Dec 2026: the Windows starter script is gone. A .cmd from a plain http address that runs PowerShell, adds itself to
 // Startup and changes power settings looks exactly like malware, so Chrome and McAfee removed it as a virus. Windows PCs
 // now use Windows' own kiosk (Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → digital sign);
 // a signed Windows player app comes with the code-signing certificate.
 app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) => Results.Text(
-    "The Windows starter file is no longer used.\r\n\r\nOn Windows 10/11 Pro: Settings > Accounts > Other users > Set up a kiosk > Microsoft Edge > " +
+    $"The Windows starter file is no longer used. Install the Sign Pro player for Windows instead: {c.Request.Scheme}://{c.Request.Host.Value}/app/sign-player.exe\r\n\r\nOr, with nothing to install, on Windows 10/11 Pro: Settings > Accounts > Other users > Set up a kiosk > Microsoft Edge > " +
     $"As a digital sign or interactive display, and enter {c.Request.Scheme}://{c.Request.Host.Value}/signage?platform=Windows-PC\r\n" +
     "On other Windows: open that address in Microsoft Edge and click once to go full screen.\r\n", "text/plain", statusCode: 410));
 

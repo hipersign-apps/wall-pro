@@ -86,6 +86,8 @@ Source: "..\dist\android\HipersignRoomBook.json"; DestDir: "{app}\android"; Flag
 ; 0.9: laptops download Hipersign Room Connect from the room itself (/app/room-connect.exe, linked from /connect).
 Source: "..\dist\connect-setup\HipersignRoomConnect-Setup.exe"; DestDir: "{app}\connect"; Flags: ignoreversion
 #endif
+; 14 Dec 2026: the Sign Pro player for Windows PCs, served to screens at /app/sign-player.exe.
+Source: "..\dist\signplayer-setup\HipersignSignPlayer-Setup.exe"; DestDir: "{app}\signplayer"; Flags: ignoreversion skipifsourcedoesntexist
 ; 1.4: the Operator app for operator PCs, downloaded from the controller (/app/operator.exe)
 Source: "..\dist\operator\HipersignOperator.exe"; DestDir: "{app}\operator"; Flags: ignoreversion skipifsourcedoesntexist
 ; 1.5 operator node: the screen sender the Operator app fetches from the controller (LGPL FFmpeg build)

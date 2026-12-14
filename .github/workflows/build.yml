@@ -233,6 +233,25 @@ jobs:
           cmake -S engine -B build/engine -G "Visual Studio 17 2022" -A x64 "-DWALL_ENGINE_VERSION=$ver"
           cmake --build build/engine --config Release
 
+      - name: Build the Sign Pro player for Windows (WebView2 app + per-user setup)
+        id: signplayer
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet publish player-app/HipersignSignPlayer/HipersignSignPlayer.csproj -c Release -r win-x64 --self-contained true -p:Version=0.9.$env:GITHUB_RUN_NUMBER -o dist/signplayer/app
+          if ($LASTEXITCODE -ne 0) { throw "Sign Pro player build failed" }
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=0.9.$env:GITHUB_RUN_NUMBER" player-app/SignPlayer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Sign Pro player setup failed" }
+          New-Item -ItemType Directory -Force dist/signplayer-setup | Out-Null
+          Copy-Item player-app/Output/*.exe dist/signplayer-setup/HipersignSignPlayer-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        if: steps.signplayer.outcome == 'success'
+        with:
+          name: HipersignSignPlayer-Setup
+          path: player-app/Output/*.exe
+
       - name: Build Hipersign Room Connect (laptop app + virtual camera)
         id: connect
         continue-on-error: true

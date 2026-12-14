@@ -235,5 +235,7 @@ s, x = r('POST', '/api/ds/playnow', {'content': 'kiosk:nope'}); ok(s == 400, 'pl
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
-s, cmd = r('GET', '/app/sign-player-windows.cmd', jar=False); ok(s == 410 and b'Set up a kiosk' in (cmd if isinstance(cmd, bytes) else str(cmd).encode()), 'no Windows starter script any more: the kiosk steps instead', cmd)
+s, cmd = r('GET', '/app/sign-player-windows.cmd', jar=False); ok(s == 410 and b'sign-player.exe' in (cmd if isinstance(cmd, bytes) else str(cmd).encode()), 'no Windows starter script any more: the player app instead', cmd)
+s, inf = r('GET', '/app/sign-player/info', jar=False); ok(s == 200 and 'windows' in inf and 'android' in inf, 'player apps for Android and Windows offered', inf)
+s, x = r('GET', '/app/sign-player.exe', jar=False); ok(s in (200, 404), 'the Windows player download answers', s)
 print('FAILED' if fails else 'ALL PASSED', fails); sys.exit(1 if fails else 0)

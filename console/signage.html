@@ -376,7 +376,7 @@ setInterval(audienceTick, 3000);
 (function () {
   const el = document.documentElement, can = el.requestFullscreen || el.webkitRequestFullscreen;
   const isFull = () => document.fullscreenElement || document.webkitFullscreenElement || (innerHeight >= screen.height - 2 && innerWidth >= screen.width - 2);
-  if (PREVIEW || BR || !can) return;
+  if (PREVIEW || BR || !can || Q.get('app') === 'win') return;   // the Windows player app is full screen
   const hint = document.createElement('div'); hint.id = 'fshint';
   hint.style.cssText = 'position:fixed;right:2vmin;bottom:2vmin;z-index:99999;background:rgba(0,0,0,.7);color:#fff;font:600 2.2vmin system-ui,sans-serif;padding:.6em 1em;border-radius:999px;pointer-events:none';
   hint.textContent = '⛶ Click, tap or press OK for full screen'; document.body.appendChild(hint);
