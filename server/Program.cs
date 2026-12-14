@@ -2811,34 +2811,14 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
 var signApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
 app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
 app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0 }));
-app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) =>
-{
-    var host = c.Request.Host.Value ?? "localhost:8080";
-    var url = $"{c.Request.Scheme}://{host}/signage?platform=Windows-PC";
-    var cmd = string.Join("\r\n", new[]
-    {
-        "@echo off",
-        "rem Hipersign Sign Pro player for Windows: Microsoft Edge full screen on " + host + ", started when this PC signs in.",
-        "rem Run it once on the signage PC. To stop: delete \"Hipersign Sign Pro player\" from the Startup folder (Win+R, shell:startup).",
-        "setlocal",
-        $"set \"URL={url}\"",
-        "set \"PROFILE=%LOCALAPPDATA%\\HipersignSignPlayer\"",
-        "for /f \"tokens=2,*\" %%a in ('reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe\" /ve 2^>nul ^| find \"REG_\"') do set \"EDGE=%%b\"",
-        "if not defined EDGE set \"EDGE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\"",
-        "if not exist \"%EDGE%\" ( echo Microsoft Edge was not found on this PC. Install it, then run this again. & pause & exit /b 1 )",
-        // 13 Dec 2026: the audience counter uses a USB camera from the page: allowed for this controller's address only
-        // (it is http on the local network), without a question on the screen.
-        $"set \"ARGS=--kiosk %URL% --edge-kiosk-type=fullscreen --no-first-run --kiosk-idle-timeout-minutes=0 --autoplay-policy=no-user-gesture-required --unsafely-treat-insecure-origin-as-secure={c.Request.Scheme}://{host} --use-fake-ui-for-media-stream --user-data-dir=\"%PROFILE%\"\"",
-        "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup')+'\\Hipersign Sign Pro player.lnk'); $s.TargetPath=$env:EDGE; $s.Arguments=$env:ARGS; $s.Save()\"",
-        "rem Keep the screen and the PC awake.",
-        "powercfg /change monitor-timeout-ac 0 >nul 2>&1",
-        "powercfg /change standby-timeout-ac 0 >nul 2>&1",
-        "start \"\" \"%EDGE%\" %ARGS%",
-        "echo The player starts now, and every time this PC signs in. It shows a 6-digit code: type it in the console (Sign Pro, Screens, Add screen).",
-        "timeout /t 8 >nul",
-    }) + "\r\n";
-    return Results.File(Encoding.ASCII.GetBytes(cmd), "application/octet-stream", "Hipersign Sign Pro player.cmd");
-});
+// 14 Dec 2026: the Windows starter script is gone. A .cmd from a plain http address that runs PowerShell, adds itself to
+// Startup and changes power settings looks exactly like malware, so Chrome and McAfee removed it as a virus. Windows PCs
+// now use Windows' own kiosk (Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → digital sign);
+// a signed Windows player app comes with the code-signing certificate.
+app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) => Results.Text(
+    "The Windows starter file is no longer used.\r\n\r\nOn Windows 10/11 Pro: Settings > Accounts > Other users > Set up a kiosk > Microsoft Edge > " +
+    $"As a digital sign or interactive display, and enter {c.Request.Scheme}://{c.Request.Host.Value}/signage?platform=Windows-PC\r\n" +
+    "On other Windows: open that address in Microsoft Edge and click once to go full screen.\r\n", "text/plain", statusCode: 410));
 
 var rights = app.Services.GetRequiredService<SignageRights>();
 // 13 Dec 2026: changes waiting for approval; approving runs the change in the approver's name.
