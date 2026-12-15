@@ -1,9 +1,9 @@
 # Hipersign cloud host: Sign Pro Cloud customers + the licence server (+ the support service later), one Caddy in front.
 # Run on a NEW server bought for this only — never on the server that hosts the ERP customers.
-#   1. DNS: *.signpro.hipersign.cloud and licence.hipersignerp.cloud → this server's public IP. Open 80 and 443 only.
+#   1. DNS: *.<CUSTOMER_DOMAIN> (e.g. *.sign.hipersign.com) and licence.hipersignerp.cloud → this server's public IP. Open 80 and 443 only.
 #   2. cp host.env.example host.env and fill it in; put the licence server's key and data in place (README, "Licence server").
 #   3. docker compose --env-file host.env up -d --build
-#   4. ./new-customer.sh acme "Acme Foods" Asia/Dubai  → https://acme.signpro.hipersign.cloud
+#   4. ./new-customer.sh acme "Acme Foods" Asia/Dubai  → https://acme.<CUSTOMER_DOMAIN>
 services:
   caddy:
     image: caddy:2

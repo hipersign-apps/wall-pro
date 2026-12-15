@@ -3,7 +3,7 @@
 One Linux server runs many Sign Pro Cloud customers. Each customer gets:
 - their own container (Sign Pro only, `WALLPRO_ROLE=signage-cloud`);
 - their own data volume;
-- their own address: `https://<name>.signpro.<DOMAIN>`.
+- their own address: `https://<name>.<CUSTOMER_DOMAIN>`.
 
 Caddy in front gets a Let's Encrypt certificate for each one.
 
@@ -28,7 +28,7 @@ One server serves every region for now. A Gulf server can be added later, and cu
 - Ubuntu 24.04 LTS, 4 vCPU / 8 GB RAM / 160 GB SSD to start. That is roughly 40–60 customers at about 75 MB idle each, plus their media. Grow by adding servers.
 - Install Docker Engine with the compose plugin, and a firewall that allows only 22 (from Hipersign's IPs), 80 and 443.
 - The licence server and Caddy together use well under 1 GB of memory. The support service later will be capped at 1 GB.
-- DNS: a wildcard A record `*.signpro.<DOMAIN>` pointing to the server's public IP (one region per server). For a second region, use a second name, e.g. `*.signpro-ae.<DOMAIN>`, and set `DOMAIN`/`REGION` to match.
+- DNS: a wildcard A record `*.<CUSTOMER_DOMAIN>` (for example `*.sign.hipersign.com`) pointing to the server's public IP (one region per server). For a second region, use a second name, e.g. `*.sign-ae.hipersign.com`, and set `CUSTOMER_DOMAIN`/`REGION` to match.
 
 ## Setting up the host
 
@@ -77,7 +77,7 @@ Controllers keep working while it is unreachable, because they check their licen
 
 | Task | Command |
 |---|---|
-| New customer | `./new-customer.sh acme "Acme Foods" Asia/Dubai` → `https://acme.signpro.<DOMAIN>` |
+| New customer | `./new-customer.sh acme "Acme Foods" Asia/Dubai` → `https://acme.<CUSTOMER_DOMAIN>` |
 | List | `./customers.sh` |
 | Suspend / resume (unpaid, on request) | `./suspend-customer.sh acme` / `./suspend-customer.sh acme resume` |
 | Remove (data volume kept for 30 days) | `./remove-customer.sh acme` |
@@ -88,7 +88,7 @@ After `new-customer.sh`:
 1. On the licence server, make a Sign Pro order for the customer with **any PC**. Set the tier and number of screens, and for a yearly or monthly plan an end date.
 2. The customer opens their address, signs in with admin / admin (a new password is required), and enters the activation code under **Licence & features**.
 3. Screens:
-   - **Android:** install the player app from `https://<name>.signpro.<DOMAIN>/app/sign-player.apk` and type `https://<name>.signpro.<DOMAIN>` in its setup.
+   - **Android:** install the player app from `https://<name>.<CUSTOMER_DOMAIN>/app/sign-player.apk` and type `https://<name>.<CUSTOMER_DOMAIN>` in its setup.
    - **Windows:** download the setup from Screens → Add screen. Its file name already carries the address.
 
    Each screen then shows a pairing code, which is typed under Screens → Add screen.
