@@ -1,4 +1,4 @@
-# Hipersign Sign Pro Cloud host (Phase A, 15 Dec 2026)
+# Hipersign cloud host: Sign Pro Cloud + licence server (Phase A, 15 Dec 2026)
 
 One Linux server runs many Sign Pro Cloud customers. Each customer gets:
 - their own container (Sign Pro only, `WALLPRO_ROLE=signage-cloud`);
@@ -6,6 +6,12 @@ One Linux server runs many Sign Pro Cloud customers. Each customer gets:
 - their own address: `https://<name>.signpro.<DOMAIN>`.
 
 Caddy in front gets a Let's Encrypt certificate for each one.
+
+For the time being (decided by Adipoly, 15 Dec 2026), the same server also runs:
+- **the licence server**, at `licence.hipersignerp.cloud`, on its own private network;
+- **the support service** later, when it is built.
+
+One server serves every region for now. A Gulf server can be added later, and customers moved to it.
 
 > **Use new servers bought for Sign Pro Cloud only.** Never install this on the server that hosts the ERP
 > customers (decided by Adipoly, 15 Dec 2026). The plan starts with one server in India and one in the Gulf.
@@ -21,6 +27,7 @@ Caddy in front gets a Let's Encrypt certificate for each one.
 
 - Ubuntu 24.04 LTS, 4 vCPU / 8 GB RAM / 160 GB SSD to start. That is roughly 40–60 customers at about 75 MB idle each, plus their media. Grow by adding servers.
 - Install Docker Engine with the compose plugin, and a firewall that allows only 22 (from Hipersign's IPs), 80 and 443.
+- The licence server and Caddy together use well under 1 GB of memory. The support service later will be capped at 1 GB.
 - DNS: a wildcard A record `*.signpro.<DOMAIN>` pointing to the server's public IP (one region per server). For a second region, use a second name, e.g. `*.signpro-ae.<DOMAIN>`, and set `DOMAIN`/`REGION` to match.
 
 ## Setting up the host
@@ -34,6 +41,38 @@ docker build -f deploy/signpro-cloud/Dockerfile -t hipersign/signpro-cloud:<vers
 docker compose --env-file host.env up -d
 ```
 
+## Licence server
+
+The licence server has its own container (`hipersign-licence`) on its own Docker network, which only Caddy joins. Customers' containers cannot reach it. It is capped at 0.5 CPU and 512 MB.
+
+**Its files on the host** (never in Git):
+- `licence/.env` holds `LICENCE_ADMIN_PASSWORD=<long password>`. Set it with `chmod 600`.
+- `licence/keys/hipersign-online-private.pem` is the **online** signing key only. The master licence key never goes on any server. Set it with `chmod 600`.
+- `licence/data/licences.db` holds every order, activation and trial.
+
+Then run `sudo chown -R 1654 licence/data licence/keys`, because the container runs as user 1654.
+
+**Locking the admin page:** set `ADMIN_ALLOW` in `host.env` to your office or VPN addresses. The admin page then answers only from those addresses, on top of its password. Controllers and the offline page work from anywhere.
+
+### Moving the licence server from where it runs now
+
+Controllers keep working while it is unreachable, because they check their licence offline and contact the server only once a day. A short move does no harm.
+
+1. **A day before:** lower the TTL of the DNS record `licence.hipersignerp.cloud` to 300 seconds.
+2. **On the new server:**
+   - set up as above, with `licence/.env` and the online key;
+   - leave `licence/data` empty for now;
+   - start everything with `docker compose --env-file host.env up -d --build`.
+3. **On the old server:**
+   - stop the licence server: `docker compose stop` in its folder, so nothing writes during the copy;
+   - copy `data/licences.db` to the new server's `licence/data/`, then `sudo chown 1654` it;
+   - restart the new licence container: `docker compose restart licence`.
+4. **DNS:** point `licence.hipersignerp.cloud` at the new server. Caddy gets the certificate by itself within a minute.
+5. **Check:**
+   - Open `https://licence.hipersignerp.cloud/admin`. The orders should be there.
+   - On a controller, press System → Licence → **Check now**. It should say the licence is up to date.
+6. **Keep the old server's licence data** (stopped, not deleted) for 30 days. Then delete it, including the old copy of the online key.
+
 ## Customers
 
 | Task | Command |
@@ -43,7 +82,7 @@ docker compose --env-file host.env up -d
 | Suspend / resume (unpaid, on request) | `./suspend-customer.sh acme` / `./suspend-customer.sh acme resume` |
 | Remove (data volume kept for 30 days) | `./remove-customer.sh acme` |
 | Update everyone to a new version | `./update-all.sh hipersign/signpro-cloud:<new> 5` (first 5 as a wave), then again without the number |
-| Backups (cron `30 21 * * *`, 03:00 IST) | `./backup.sh`, then `rclone sync` to storage in another region |
+| Backups (cron `30 21 * * *`, 03:00 IST): customers and the licence database | `./backup.sh`, then `rclone sync` to storage at another provider or region. This matters even more with one server. |
 
 After `new-customer.sh`:
 1. On the licence server, make a Sign Pro order for the customer with **any PC**. Set the tier and number of screens, and for a yearly or monthly plan an end date.

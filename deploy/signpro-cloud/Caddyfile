@@ -1,5 +1,21 @@
-# Sign Pro Cloud: one site file per customer in sites/ (written by new-customer.sh).
+# Hipersign cloud host.
 {
 	email {$ACME_EMAIL}
 }
+
+# Licence server. The admin page can be limited to Hipersign's own addresses with ADMIN_ALLOW in host.env.
+{$LICENCE_HOST} {
+	encode gzip
+	@admin {
+		path /admin*
+		not remote_ip {$ADMIN_ALLOW}
+	}
+	respond @admin "Not available from this address" 403
+	reverse_proxy hipersign-licence:8080 {
+		header_up X-Forwarded-Proto https
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+# Sign Pro Cloud customers: one site file each, written by new-customer.sh.
 import /etc/caddy/sites/*.caddy

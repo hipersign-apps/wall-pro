@@ -1,24 +1,47 @@
-# Sign Pro Cloud host: one Caddy in front (HTTPS for every customer), customers added with ./new-customer.sh.
-# Run on a NEW server bought for Sign Pro Cloud only — never on the server that hosts the ERP customers.
-#   1. DNS: *.signpro.<domain> → this server's public IP (wildcard A record). Open ports 80 and 443 only.
-#   2. cp host.env.example host.env and fill it in.
-#   3. docker compose --env-file host.env up -d      (starts Caddy and the shared network)
-#   4. ./new-customer.sh acme "Acme Foods" Asia/Dubai  → https://acme.signpro.<domain>
+# Hipersign cloud host: Sign Pro Cloud customers + the licence server (+ the support service later), one Caddy in front.
+# Run on a NEW server bought for this only — never on the server that hosts the ERP customers.
+#   1. DNS: *.signpro.hipersign.cloud and licence.hipersignerp.cloud → this server's public IP. Open 80 and 443 only.
+#   2. cp host.env.example host.env and fill it in; put the licence server's key and data in place (README, "Licence server").
+#   3. docker compose --env-file host.env up -d --build
+#   4. ./new-customer.sh acme "Acme Foods" Asia/Dubai  → https://acme.signpro.hipersign.cloud
 services:
   caddy:
     image: caddy:2
     container_name: signpro-caddy
     restart: unless-stopped
     ports: [ "80:80", "443:443" ]
-    environment: [ "ACME_EMAIL=${ACME_EMAIL:?set ACME_EMAIL in host.env}" ]
+    environment:
+      - ACME_EMAIL=${ACME_EMAIL:?set ACME_EMAIL in host.env}
+      - LICENCE_HOST=${LICENCE_HOST:-licence.hipersignerp.cloud}
+      - ADMIN_ALLOW=${ADMIN_ALLOW:-0.0.0.0/0 ::/0}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks: [ signpro ]
+    networks: [ signpro, licence ]
+
+  # The licence server (licence-server/ in the repository). It has its own network: customers' containers cannot reach it.
+  licence:
+    build: { context: ../../licence-server }
+    image: hipersign-licence
+    container_name: hipersign-licence
+    restart: unless-stopped
+    env_file: ./licence/.env              # LICENCE_ADMIN_PASSWORD=… (chmod 600)
+    volumes:
+      - ./licence/data:/data              # licences.db: orders, activations, trials
+      - ./licence/keys:/keys:ro           # hipersign-online-private.pem only (never the master key)
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
+    networks: [ licence ]
+
+  # The support service (Claude support agent, claude/suite-support-agent-plan.md) is not built yet. When it is, it goes
+  # here as its own container on its own network, capped at 1 CPU and 1 GB, with support.hipersign.cloud in the Caddyfile.
+
 networks:
   signpro: { name: signpro }
+  licence: { name: licence }
 volumes:
   caddy-data:
   caddy-config:

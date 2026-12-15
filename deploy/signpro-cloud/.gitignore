@@ -3,3 +3,6 @@ customers/*.env*
 sites/*.caddy
 apps/android/*.apk
 apps/connect/*.exe
+licence/data/
+licence/keys/
+licence/.env
