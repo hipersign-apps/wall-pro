@@ -3005,6 +3005,7 @@ function diagDraw() {
   if (DIAG.error) { box.innerHTML = `<h3>🩺 Diagnose</h3><p class="tbad">${esc(DIAG.error)}</p>`; return; }
   const want = ['suite', ...(DIAG_PROD[curProduct()] || [])], list = DIAG.checks.filter(c => want.includes(c.product));
   const rank = { bad: 0, warn: 1, info: 2, ok: 3 }, probs = list.filter(c => c.status === 'bad' || c.status === 'warn');
+  const chip = $('#diagChip'); if (chip) { const bad = probs.some(c => c.status === 'bad'); chip.className = 'diagchip ' + (bad ? 'bad' : probs.length ? 'warn' : 'ok'); chip.textContent = probs.length ? `🩺 ${probs.length} thing${probs.length === 1 ? '' : 's'} to look at` : '🩺 All checks OK'; }
   const icon = { bad: '⛔', warn: '⚠', info: 'ℹ', ok: '✓' };
   box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">🩺 Diagnose</h3>
       <div class="row" style="gap:6px"><button type="button" class="btn sm" id="dgRun">Check again</button>${can(3) ? '<a class="btn sm pri" id="dgFile" href="/api/diag/file" download>⬇ Download the diagnose file</a>' : ''}</div></div>
@@ -3019,11 +3020,11 @@ function diagDraw() {
 }
 function renderSystem(v) {
   const s = D.settings, adm = can(3);
-  v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div></div>
-  ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
+  // 15 Dec 2026: Diagnose and Maintenance are used rarely, so they sit at the end of the page; a chip at the top says
+  // how many things Diagnose found and jumps down to it.
+  v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div>${can(2) ? '<div class="row"><button type="button" class="diagchip" id="diagChip" title="Go to Diagnose at the end of this page">🩺 Checking…</button></div>' : ''}</div>
   <div class="cards">
   <div class="panel card" id="engineCard">${engineCard()}</div>
-  ${bookingRole() ? '' : `<div class="panel card" id="mtCard">${mtCard()}</div>`}
   <div class="panel card" id="hwCard">${hwCard()}</div>
   ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
   ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
@@ -3061,7 +3062,11 @@ function renderSystem(v) {
   <label class="f"><span>Send traps to (optional)</span><input type="text" id="snT" value="${esc(n.trapHost)}" placeholder="192.168.1.10 or nms.local:162"></label><label class="f"><span>Location</span><input type="text" id="snL" value="${esc(n.location)}" placeholder="Control room, 2nd floor"></label>
   <label class="f"><span>Contact</span><input type="text" id="snK" value="${esc(n.contact)}" placeholder="it@customer.com"></label></div>
   <p class="muted" style="margin:0;font-size:12.5px">Wall Pro objects are under ${esc(n.enterprise)}. Load <a href="/sdk/HIPERSIGN-WALLPRO-MIB.txt" download>HIPERSIGN-WALLPRO-MIB</a> into the monitoring tool. ${n.community === 'public' ? '<b>Change the community from "public".</b> ' : ''}If Windows' own SNMP service is installed, use another port.</p>
-  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}`;
+  <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}
+  <h2 class="syssec" id="diagSec">Diagnose and maintenance</h2>
+  ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
+  ${bookingRole() ? '' : `<div class="cards"><div class="panel card" id="mtCard">${mtCard()}</div></div>`}`;
+  const chip = $('#diagChip'); if (chip) chip.onclick = () => { const c = $('#diagCard'); if (c) { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); c.classList.remove('gsflash'); void c.offsetWidth; c.classList.add('gsflash'); } };
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
   if ($('#brandCard')) loadBrand();
   if ($('#langDef')) {
