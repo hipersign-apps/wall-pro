@@ -37,7 +37,7 @@ services:
     networks: [ licence ]
 
   # The support service (Claude support agent, claude/suite-support-agent-plan.md) is not built yet. When it is, it goes
-  # here as its own container on its own network, capped at 1 CPU and 1 GB, with support.hipersign.cloud in the Caddyfile.
+  # here as its own container on its own network, capped at 1 CPU and 1 GB, with support.hipersign.com in the Caddyfile.
 
 networks:
   signpro: { name: signpro }
