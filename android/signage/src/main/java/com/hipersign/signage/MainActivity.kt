@@ -92,8 +92,14 @@ class MainActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
-            loadWithOverviewMode = true
+            // 15 Dec 2026: no zooming out to fit wide content. With overview mode, a screen that once showed its part
+            // of a picture across several screens (a stage wider than the screen) stayed zoomed out after leaving it.
+            loadWithOverviewMode = false
+            setSupportZoom(false)
+            builtInZoomControls = false
+            textZoom = 100
         }
+        web.setInitialScale(0)
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) { if (url.contains("/signage")) loadedOk = true }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -288,6 +294,7 @@ class MainActivity : Activity() {
         val r = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
         r?.activityInfo?.packageName == packageName
     } catch (_: Exception) { false }
+    private fun isOwner(): Boolean = try { (getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).isDeviceOwnerApp(packageName) } catch (_: Exception) { false }
     private fun leaveKiosk() {
         try { if (Build.VERSION.SDK_INT >= 23) { val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager; if (am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) stopLockTask() } } catch (_: Exception) { }
     }
@@ -357,6 +364,10 @@ class MainActivity : Activity() {
         /** "" while still taking it, "-" when it failed, otherwise the picture. */
         @JavascriptInterface fun shotGet(): String = shotUrl
         @JavascriptInterface fun homeApp(): Boolean = isHomeApp()
+        /** 15 Dec 2026: may the player start itself from the background (after an update, from a schedule)? */
+        @JavascriptInterface fun canComeBack(): Boolean = isHomeApp() || canDrawOverlay(this@MainActivity) || isOwner()
+        @JavascriptInterface fun askOverlay() { main.post { try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } } } }
+        @JavascriptInterface fun askHome() { main.post { leaveKiosk(); listOf(android.provider.Settings.ACTION_HOME_SETTINGS, android.provider.Settings.ACTION_SETTINGS).any { a -> try { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false } } } }
         @JavascriptInterface fun exitToAndroid() {
             main.post {
                 leaveKiosk()
@@ -408,7 +419,8 @@ class MainActivity : Activity() {
                 .put("totalMb", st?.let { it.totalBytes / 1048576 } ?: -1)
                 .put("ramFreeMb", mem.availMem / 1048576).put("ramMb", mem.totalMem / 1048576)
                 .put("tempC", temperature())
-                .put("upMin", SystemClock.elapsedRealtime() / 60000).toString()
+                .put("upMin", SystemClock.elapsedRealtime() / 60000)
+                .put("home", isHomeApp()).put("overlay", canDrawOverlay(this@MainActivity)).put("owner", isOwner()).toString()
         }
         /** Screen hours: black and dimmed outside them (a TV on HDMI stays on but shows black). */
         @JavascriptInterface fun sleep(on: Boolean) { main.post { val lp = window.attributes; lp.screenBrightness = if (on) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; window.attributes = lp } }
@@ -426,6 +438,8 @@ class MainActivity : Activity() {
          *  otherwise Android asks once on the screen. */
         @JavascriptInterface fun update(url: String) {
             val srv = server ?: return; if (!url.startsWith(srv)) return
+            // 15 Dec 2026: the player must come back by itself after the update (one box landed on the Android menu).
+            prefs.edit().putLong("updating", System.currentTimeMillis()).apply()
             Thread {
                 try {
                     val pi = packageManager.packageInstaller
@@ -470,14 +484,33 @@ class InstallReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { try { context.startActivity(it) } catch (_: Exception) { } }
             }
+            // 15 Dec 2026: cancelled, or failed: back to the player at once (instead of staying on Android's screen).
+            PackageInstaller.STATUS_FAILURE, PackageInstaller.STATUS_FAILURE_ABORTED, PackageInstaller.STATUS_FAILURE_BLOCKED,
+            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, PackageInstaller.STATUS_FAILURE_INVALID,
+            PackageInstaller.STATUS_FAILURE_STORAGE -> comeBack(context, false)
         }
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        try { context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+        comeBack(context, intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
     }
+}
+
+fun canDrawOverlay(c: Context): Boolean = Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(c)
+
+/** 15 Dec 2026: start the player again after a power cut or an app update. Android 10 and later block an app in the
+ *  background from opening its screen, unless it may draw over other apps, is the home app or device owner; an alarm
+ *  that opens the player is tried as well, as it works on most boxes. */
+fun comeBack(c: Context, afterUpdate: Boolean) {
+    val i = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+    try { c.startActivity(i) } catch (_: Exception) { }
+    try {
+        val pi = PendingIntent.getActivity(c, 7, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.set(AlarmManager.RTC, System.currentTimeMillis() + (if (afterUpdate) 2500L else 4000L), pi)
+    } catch (_: Exception) { }
 }
 
 /** Device admin, only for the optional full kiosk (device owner, set once with adb). */

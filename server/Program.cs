@@ -2898,6 +2898,7 @@ object DsView(Actor a) => new
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
+    playerWin = File.Exists(signWin) ? "0.9." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
     groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).Where(g => rights.Groups(a)?.Contains(g) ?? true).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
@@ -3078,10 +3079,20 @@ app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b)
     var cmd = (string?)b["cmd"] ?? "";
     if (cmd is not ("reload" or "shot" or "identify" or "restart" or "log" or "update" or "wake")) return Bad("Unknown command.");
     if (cmd is "reload" or "restart" or "update" && a.Level < 2) return Deny(a);
-    if (cmd == "update" && !File.Exists(signApk)) return Bad("The player app is not on this controller.");
+    if (cmd == "update" && !File.Exists(signApk) && !File.Exists(signWin)) return Bad("The player apps are not on this controller.");
     ds.Command(id, cmd);
     if (cmd is "reload" or "restart" or "update") store.Log(a, "Signage", cmd switch { "reload" => "Reloaded", "restart" => "Restarted the player on", _ => "Sent the player app update to" } + $" screen {p.Name}");
     return Results.Ok(new { ok = true });
+});
+// 15 Dec 2026: update every screen's player app from the console (only those with an older app), or the chosen ones.
+app.MapPost("/api/ds/players/update", (HttpContext c, JsonObject b, DigitalSignage ds) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (!File.Exists(signApk) && !File.Exists(signWin)) return Bad("The player apps are not on this controller.");
+    var ids = (b["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToList();
+    var (sent, ask) = ds.UpdatePlayers(ids is { Count: > 0 } ? ids : null);
+    store.Log(a, "Signage", $"Sent the player app update to {sent} screen{(sent == 1 ? "" : "s")}");
+    return Results.Ok(new { sent, ask, android = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null, windows = File.Exists(signWin) ? "0.9." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null });
 });
 app.MapGet("/api/ds/players/{id}/log", (HttpContext c, string id) =>
 {

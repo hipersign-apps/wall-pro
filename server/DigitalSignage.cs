@@ -73,6 +73,31 @@ public class DigitalSignage
     readonly ConcurrentDictionary<string, Live> _live = new();
     readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _cmds = new();
     public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
+    /// <summary>15 Dec 2026: is this screen's player app older than the one this controller hands out? Android app 1.0.N,
+    /// Windows player 0.9.N (N is the controller's build number); browsers have no app.</summary>
+    public static bool AppIsOld(string app)
+    {
+        var n = typeof(Store).Assembly.GetName().Version?.Build ?? 0;
+        foreach (var pre in new[] { "1.0.", "0.9." })
+            if (app.StartsWith(pre) && int.TryParse(app[pre.Length..], out var v)) return v < n;
+        return false;
+    }
+    /// <summary>Sends "update" to every online screen with an older app (or to the given ones). Returns how many got it
+    /// and how many of those are Android boxes that will ask on their screen (not set up as kiosk).</summary>
+    public (int Sent, int Ask) UpdatePlayers(IEnumerable<string>? only = null)
+    {
+        int sent = 0, ask = 0; var set = only?.ToHashSet();
+        foreach (var p in _store.DsPlayers)
+        {
+            if (set != null && !set.Contains(p.Id)) continue;
+            var l = LiveOf(p.Id); if (l?.Seen is not DateTime seen || DateTime.UtcNow - seen > TimeSpan.FromSeconds(90) || l.Dev is not JsonObject dv) continue;
+            var app = (string?)dv["app"] ?? ""; if (!AppIsOld(app) && set == null) continue;
+            if (!app.StartsWith("1.0.") && !app.StartsWith("0.9.")) continue;
+            Command(p.Id, "update"); sent++;
+            if (app.StartsWith("1.0.") && (bool?)dv["owner"] != true) ask++;
+        }
+        return (sent, ask);
+    }
     public void Command(string id, string cmd) => _cmds.GetOrAdd(id, _ => new()).Enqueue(cmd);
     public string? ShotPath(string id) { var p = Path.Combine(ShotDir, Path.GetFileName(id) + ".jpg"); return File.Exists(p) ? p : null; }
 

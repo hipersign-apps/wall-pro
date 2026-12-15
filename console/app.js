@@ -4419,6 +4419,7 @@ function dgScreens() {
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
       <select data-dgstat title="Show" style="width:auto"><option value="">All screens</option><option value="on"${dgStat === 'on' ? ' selected' : ''}>Online</option><option value="off"${dgStat === 'off' ? ' selected' : ''}>Offline</option><option value="prob"${dgStat === 'prob' ? ' selected' : ''}>Needing attention</option><option value="pn"${dgStat === 'pn' ? ' selected' : ''}>On Play now</option></select>
+      ${can(2) && DG.players.some(p => p.online && dgAppOld(p)) ? `<button class="btn sm pri" data-dg="updall" title="Android boxes and Windows players with an older app">⬆ Update players (${DG.players.filter(p => p.online && dgAppOld(p)).length})</button>` : ''}
       <span class="dgvt" role="group" aria-label="View"><button class="chip${dgView === 'cards' ? ' on' : ''}" data-dg="view" data-id="cards" title="Cards with pictures">▦ Cards</button><button class="chip${dgView === 'list' ? ' on' : ''}" data-dg="view" data-id="list" title="A list, for many screens">☰ List</button></span>
       <span class="sp"></span>${dgView === 'cards' ? `<label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>` : ''}${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button><button class="btn sm" data-dg="phone" data-id="" title="Screens, Play now, Alert and approvals on a phone">📱 On your phone</button>' : ''}</div>` : ''}
     ${dgView === 'list' ? dgList(list) : ''}<div class="dggrid"${dgView === 'list' ? ' hidden' : ''}>${(dgView === 'list' ? [] : list).map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
@@ -4434,13 +4435,23 @@ function dgScreens() {
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
         ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button><button class="btn sm" data-dg="restart" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Restart player</button>` : ''}<button class="btn sm" data-dg="log" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Log</button>
-        ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && DG.playerApp && p.dev && p.dev.app && p.dev.app !== DG.playerApp ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This box has ${esc(p.dev.app)}">Update app to ${esc(DG.playerApp)}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
+        ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
 }
 
 // ---------- 15 Dec 2026: Screens as a list, and what each screen plays and why ----------
 let dgView = (() => { try { return localStorage.getItem('dg.view') || 'cards'; } catch (e) { return 'cards'; } })(), dgStat = '', dgSort = 'name', dgSortUp = true;
 const dgSel = new Set();
+// 15 Dec 2026: player apps. Android app 1.0.N, Windows player 0.9.N; the controller hands out the newest of each.
+const dgNewApp = p => { const a = (p.dev && p.dev.app) || ''; return a.startsWith('1.0.') ? DG.playerApp : a.startsWith('0.9.') ? DG.playerWin : null; };
+const dgAppOld = p => { const a = (p.dev && p.dev.app) || '', n = dgNewApp(p); return !!(n && a && a !== n && +a.split('.')[2] < +n.split('.')[2]); };
+const dgUpd = {};   // id → when the console asked it to update (this browser)
+function dgAppLine(p) {
+  const a = (p.dev && p.dev.app) || ''; if (!a) return '';
+  if (!dgAppOld(p)) return dgUpd[p.id] ? '✓ app ' + a + ' (updated)' : 'app ' + a;
+  const t = dgUpd[p.id]; if (!t || Date.now() - t > 15 * 60000) return 'app ' + a + ' · update available';
+  return a.startsWith('1.0.') && !(p.dev && p.dev.owner) ? 'updating… press OK on the box if it asks' : 'updating… (' + a + ' → ' + dgNewApp(p) + ')';
+}
 const DG_SRC = { playnow: ['▶ Play now', 'pn'], schedule: ['🗓 Schedule', 'sc'], 'screen-default': ['This screen’s default', 'sd'], default: ['Default for all', 'df'], nothing: ['Nothing set', 'no'] };
 const dgProb = p => !p.online || !!p.error || !!p.mark || (p.dev && ((p.dev.freeMb >= 0 && p.dev.freeMb < 1024) || p.dev.tempC >= 75 || Math.abs(p.dev.clockOffSec || 0) >= 120));
 const dgStatOk = p => !dgStat || (dgStat === 'on' ? p.online : dgStat === 'off' ? !p.online : dgStat === 'prob' ? dgProb(p) : dgStat === 'pn' ? (p.why || {}).source === 'playnow' : true);
@@ -4470,7 +4481,7 @@ function dgList(list) {
         <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
         <td>${dgWhyTxt(p)}${w.source === 'playnow' ? `<div class="small muted">${w.until ? 'until ' + esc(dgAt(w.until)) : 'until stopped'}</div>` : ''}</td>
         <td class="small">${w.next ? esc(dgAt(w.next)) : '<span class="muted">—</span>'}</td>
-        <td class="small muted">${esc([p.dev && p.dev.app ? 'app ' + p.dev.app : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}${p.tz ? `<div title="This screen's own time zone">🕒 ${esc(dgClock(p))} ${esc(p.tz.split('/').pop().replace(/_/g, ' '))}</div>` : ''}</td>
+        <td class="small muted">${esc([p.dev && p.dev.app ? dgAppLine(p) : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}${p.tz ? `<div title="This screen's own time zone">🕒 ${esc(dgClock(p))} ${esc(p.tz.split('/').pop().replace(/_/g, ' '))}</div>` : ''}</td>
         <td class="small muted">${p.online ? 'now' : esc(dgAgo(p.lastSeen))}</td>
         <td class="acts"><button class="btn sm" data-dg="plan" data-id="${esc(p.id)}">What's playing</button>${ed ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button>` : ''}</td></tr>`; }).join('')}
     </tbody></table>${rows.length ? '' : '<p class="muted" style="padding:12px">No screens match.</p>'}</div>`;
@@ -4537,7 +4548,7 @@ async function dgBulk(what) {
       <p class="muted small" style="margin:0">Their schedule, on/off hours and daily restart then run in this zone: a 09:00 entry plays at 09:00 where each screen is.</p>`,
       async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { tz: $('#bkZ').value }); toast('Saved'); dgLoad(); }, 'Save');
     return dgZoneSelect($('#bkZ'), ps.length && ps.every(p => p.tz === ps[0].tz) ? ps[0].tz || '' : ''); }
-  if (what === 'update') { let n = 0; for (const p of ps) if (p.online) { await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'update' }); n++; } return toast(n ? `Asked ${n} screen${n === 1 ? '' : 's'} to update` : 'None of them is online'); }
+  if (what === 'update') { const r = await api('POST', '/api/ds/players/update', { ids }); ps.forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw(); return toast(r.sent ? `Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} on its screen` : '') : 'None of them is online with a player app'); }
   if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
   if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
     async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: $('#bkD').value }); toast('Saved'); dgLoad(); }, 'Save');
@@ -5273,10 +5284,12 @@ function dgClock(p) { const w = p.why || {}; if (w.off == null) return ''; const
 // 13 Dec 2026: what the box says about itself.
 function dgDevLine(p) {
   const d = p.dev; if (!d || !p.online) return '';
-  const bits = [d.device, d.app ? 'app ' + d.app : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
+  const bits = [d.device, d.app ? dgAppLine(p) : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
     d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
   if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
+  // 15 Dec 2026: an Android box where the player may not reopen itself after an app update.
+  if (d.app && d.app.startsWith('1.0.') && d.home === false && d.overlay === false && d.owner === false) bits.push('⚠ may not reopen after app updates (on the box: Back ×3 → Allow “Display over other apps”)');
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
   const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
   const co = Math.abs(d.clockOffSec || 0), coTxt = co >= 120 ? `clock ${co >= 3600 ? (co / 3600).toFixed(1) + ' h' : Math.round(co / 60) + ' min'} off` : '';
@@ -5314,7 +5327,10 @@ async function dgClick(ev) {
     if (a === 'restart') { if (!confirm('Restart the player on this screen? It is black for a few seconds.')) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
     if (a === 'wake') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'wake' }); return toast('The screen plays for the next hour'); }
     if (a === 'log') return dgShowLog(DG.players.find(p => p.id === id));
-    if (a === 'appupd') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'update' }); return toast('The box downloads the new app; a box not set up as kiosk asks once on its screen to install it'); }
+    if (a === 'appupd') { const r = await api('POST', '/api/ds/players/update', { ids: [id] }); dgUpd[id] = Date.now(); dgDraw(); return toast(r.ask ? 'The box downloads the new app and asks once on its screen: press OK there' : 'The screen downloads the new app and installs it by itself'); }
+    if (a === 'updall') { if (!confirm('Update the player app on every screen that has an older one? Screens go dark for up to a minute while it installs.')) return;
+      const r = await api('POST', '/api/ds/players/update', {}); DG.players.filter(p => p.online && dgAppOld(p)).forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw();
+      return toast(`Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} once on its screen (press OK there)` : '')); }
     if (a === 'rm') { const p = DG.players.find(x => x.id === id); if (!confirm(`Remove ${p.name}? It stops playing and shows a new code to pair again.`)) return; await api('DELETE', '/api/ds/players/' + id); toast('Removed'); return dgLoad(); }
     if (a === 'newpl') return dgPlEditor(null);
     if (a === 'editpl') return dgPlEditor(DG.playlists.find(p => p.id === id));

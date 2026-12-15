@@ -21,6 +21,7 @@ small{opacity:.7;font-size:2vmin}
 <div id="usb" style="display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center"><button id="usbPick" class="sec">No network? Play from a USB stick…</button><button id="usbPlay" class="sec" style="display:none">Play the USB content again</button></div>
 <div id="leave" style="display:none;gap:2vmin;flex-wrap:wrap;justify-content:center;margin-top:1vmin"><button id="exitB" class="sec">⏏ Leave the player (Android menu)</button><button id="setB" class="sec">⚙ Android settings</button></div>
 <small id="leaveNote" style="display:none"></small>
+<div id="back2" style="display:none;gap:2vmin;flex-wrap:wrap;justify-content:center;margin-top:1vmin"><b style="width:100%;font-size:2.6vmin">So the player comes back by itself after updates and power cuts:</b><button id="ovB" class="sec">Allow “Display over other apps”</button><button id="homeB" class="sec">Make the player the home app</button></div>
 <small>On the screen: Menu or Settings key, Back three times, or tap the top-left corner five times opens this page.</small>
 <small id="info"></small>
 </main>
@@ -45,6 +46,12 @@ if (P && P.exitToAndroid) {
   if (home) { n.style.display = ''; n.textContent = 'This player is the box\u2019s home app, so the Home key brings it back. Leave the player opens Android\u2019s home-app setting: choose the box\u2019s own launcher there to stop the player starting by itself.'; }
   document.getElementById('exitB').onclick = () => P.exitToAndroid();
   document.getElementById('setB').onclick = () => P.androidSettings();
+}
+// 15 Dec 2026: a box where the player may not reopen itself (after an app update it can stay on Android's menu).
+if (P && P.canComeBack && !P.canComeBack()) {
+  document.getElementById('back2').style.display = 'flex';
+  document.getElementById('ovB').onclick = () => P.askOverlay();
+  document.getElementById('homeB').onclick = () => P.askHome();
 }
 a.onkeydown = e => { if (e.key === 'Enter') go(); };
 if (P && P.usbPick) { document.getElementById('usbPick').onclick = () => { msg.textContent = 'Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).'; P.usbPick(); };

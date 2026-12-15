@@ -6,6 +6,7 @@
 <style>
 /* 12 Dec 2026: Hipersign Sign Pro player. Runs in any browser, and inside the Hipersign player apps. */
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
+#clip{position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden}
 #stage{position:absolute;left:0;top:0;overflow:hidden;background:#000;transform-origin:0 0}
 .kiosk,.kfull,.khome{position:absolute;top:0;right:0;bottom:0;left:0}.kiosk{cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}.kfull{overflow:hidden}
 .khint{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;padding:.6em 1.4em;border-radius:999px;font:600 3vmin system-ui,sans-serif;animation:kpulse 2s ease-in-out infinite}
@@ -62,7 +63,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 #status{position:fixed;left:1.2vmin;bottom:1.2vmin;z-index:80;color:#fff;background:#000a;padding:.4em .8em;border-radius:.4em;font-size:1.6vmin;display:none}
 </style></head>
 <body>
-<div id="stage"></div>
+<div id="clip"><div id="stage"></div></div>
 <div id="pair"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1>Add this screen</h1><div class="code" id="pcode">······</div>
   <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
@@ -237,7 +238,7 @@ function fitStage() {
 }
 // 13 Dec 2026 (Sign Pro 3): screens that play in step need the same clock to a few milliseconds. Several readings of
 // the server's clock; the one with the fastest answer counts (half its round trip is the delay).
-let clockAt = 0;
+let clockAt = 0, clockLog = {};
 async function syncClock() {
   if (PREVIEW || !B || !B.screen || !B.screen.sync) return;
   let best = null;
@@ -246,7 +247,10 @@ async function syncClock() {
       if (!best || rtt < best.rtt) best = { rtt, skew: j.ms + rtt / 2 - (d0 + rtt) }; } catch (e) { }
     await new Promise(r => setTimeout(r, 120));
   }
-  if (best) { skew = best.skew; clockAt = Date.now(); LS.set('skew', String(skew)); plog(`Clock set for playing in step (±${Math.round(best.rtt / 2)} ms)`); }
+  if (best) { skew = best.skew; clockAt = Date.now(); LS.set('skew', String(skew));
+    // 15 Dec 2026: logged when it first runs, when the accuracy changes noticeably, and hourly (not every 5 minutes).
+    const acc = Math.round(best.rtt / 2);
+    if (!clockLog.t || Math.abs(acc - clockLog.acc) > 25 || Date.now() - clockLog.t > 3600000) { plog(`Clock set for playing in step (±${acc} ms)`); clockLog = { t: Date.now(), acc }; } }
 }
 setInterval(() => { if (B && B.screen && B.screen.sync && Date.now() - clockAt > 300000) syncClock(); }, 30000);
 const SYNC_EPOCH = Date.UTC(2026, 0, 1);
@@ -431,7 +435,8 @@ async function devInfo() {
   // but a clock hours off breaks https, logs and USB playback.
   const cOff = Math.round(-skew / 1000);
   if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; return j; } catch (e) { }
-  const d = {}; try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
+  const d = {}; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; }   // 15 Dec 2026: the Windows player's own version
+  try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
   d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
 }
 let rpT = null;
@@ -716,7 +721,10 @@ async function report() {
       else if (c === 'log') { wantLog = true; setTimeout(report, 300); }
       else if (c === 'restart') { plog('Restart from the console'); restartPlayer(); }
       else if (c === 'wake') { wakeUntil = Date.now() + 3600e3; plog('Woken from the console for an hour'); screenTick(); }
-      else if (c === 'update') { plog('App update from the console'); if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk'); else plog('App update: this player is not the Android app'); }
+      else if (c === 'update') { plog('App update from the console');
+        if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk');
+        else if (Q.get('app') === 'win' && window.chrome && window.chrome.webview) window.chrome.webview.postMessage({ cmd: 'update', url: location.origin + '/app/sign-player.exe' });   // 15 Dec 2026: Windows player
+        else plog('App update: this player is a web browser, nothing to install'); }
     }
   } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; }
   finally { LS.set('plays', JSON.stringify(plays.slice(-3000))); reportBusy = false; }
@@ -739,7 +747,8 @@ function contentSig(b, c) {
   const ids = lay ? lay.zones.filter(z => z.kind === 'playlist').map(z => z.playlist) : c.startsWith('playlist:') ? [c.slice(9)] : [];
   const pls = ids.map(id => b.playlists[id] || null);
   const media = pls.flatMap(p => p ? p.items.filter(i => i.kind === 'media').map(i => b.media[i.src] ? i.src + '@' + b.media[i.src].tag : i.src) : []);
-  return JSON.stringify([lay, pls, media, b.player && b.player.orientation]);
+  // 15 Dec 2026: leaving (or joining) a picture across several screens redraws too, so every part is sized again.
+  return JSON.stringify([lay, pls, media, b.player && b.player.orientation, b.screen && b.screen.span, b.screen && b.screen.sync]);
 }
 async function refresh() {
   const before = contentSig(B, contentNow);

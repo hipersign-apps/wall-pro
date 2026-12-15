@@ -156,6 +156,19 @@ sealed class PlayerForm : Form
                 e.State = CoreWebView2PermissionState.Allow;
             else if (!mine) e.State = CoreWebView2PermissionState.Deny;
         };
+        // 15 Dec 2026: "update" from the console (sent by the page): download the new setup from the controller, install it
+        // silently (per user, no administrator rights) and start again. Only from the controller's own address.
+        cw.WebMessageReceived += (_, e) =>
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+                if (doc.RootElement.TryGetProperty("cmd", out var c) && c.GetString() == "update" && doc.RootElement.TryGetProperty("url", out var u)
+                    && _base != null && (u.GetString() ?? "").StartsWith(_base + "/app/", StringComparison.OrdinalIgnoreCase))
+                    _ = SelfUpdate(u.GetString()!);
+            }
+            catch { }
+        };
         // Links to other sites never open new windows on the screen.
         cw.NewWindowRequested += (_, e) => e.Handled = true;
         cw.NavigationCompleted += (_, e) =>
@@ -178,12 +191,41 @@ sealed class PlayerForm : Form
         if (_base == null) Ask(); else Go();
     }
 
+    bool _updating;
+    async Task SelfUpdate(string url)
+    {
+        if (_updating) return; _updating = true;
+        try
+        {
+            var file = Path.Combine(Path.GetTempPath(), "HipersignSignPlayer-Setup-update.exe");
+            using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(10) })
+            using (var resp = await http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead))
+            {
+                resp.EnsureSuccessStatusCode();
+                await using var fs = File.Create(file); await resp.Content.CopyToAsync(fs);
+            }
+            await Log("App update: installing the new player…");
+            var exe = Application.ExecutablePath;
+            // Setup closes this player, installs over it, then the player starts again (also if setup fails).
+            var cmd = $"/c \"\"{file}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS & start \"\" \"{exe}\"\"";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden });
+            await Task.Delay(500); Close();
+        }
+        catch (Exception ex) { _updating = false; await Log("App update failed: " + ex.Message); }
+    }
+    async Task Log(string text)
+    {
+        try { if (_web.CoreWebView2 != null) await _web.CoreWebView2.ExecuteScriptAsync("window.plog && plog(" + System.Text.Json.JsonSerializer.Serialize(text) + ")"); } catch { }
+    }
+
     void Waiting(string text) { _wait.Text = text; _wait.Visible = true; _wait.BringToFront(); _retry.Stop(); _retry.Start(); }
 
     void Go()
     {
         if (_base == null || _web.CoreWebView2 == null) { Ask(); return; }
-        try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win"); } catch { Waiting("Starting…"); }
+        // 15 Dec 2026: the version goes with the page address, so the console can show it and offer updates.
+        var ver = (Application.ProductVersion ?? "").Split('+')[0];
+        try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win&ver=" + Uri.EscapeDataString(ver)); } catch { Waiting("Starting…"); }
     }
 
     void OnKey(object? s, KeyEventArgs e)
