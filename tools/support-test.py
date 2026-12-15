@@ -59,6 +59,14 @@ s, x = wp("POST", "/api/licence", {"key": k}); ok(s == 200, "key added", x)
 sp = sup(); ok(all(sp[p]["state"] == "active" for p in ("videowall", "rooms", "booking", "signage")), "every product's plan is active", sp)
 ok(sp["videowall"]["until"] == yrs(1) and sp["signage"]["until"] == yrs(3), "the console gets each product's last day", sp)
 
+# An annual licence includes support while it is renewed (support runs to the licence's own last day).
+yr = (today + datetime.timedelta(days=200)).isoformat()
+k, body = key("--product", f"signage:standard:5:{yr}", "--product", f"videowall:pro:4:{yr}:sup={past}")
+ok(body["products"]["signage"]["sup"] == yr, "annual licence: the key's support date is the licence's last day", body["products"]["signage"])
+s, x = wp("POST", "/api/licence", {"key": k}); sp = sup()
+ok(sp["signage"]["until"] == yr and "Annual licence" in sp["signage"]["note"], "annual licence: support until the licence ends, renewed with it", sp["signage"])
+ok(sp["videowall"]["until"] == yr and sp["videowall"]["state"] == "active", "annual licence: an older support date never cuts support short", sp["videowall"])
+
 # One product's plan ended, another ending soon.
 k, _ = key("--product", f"videowall:pro:4::sup={past}", "--product", f"booking:pro:5::sup={soon}")
 s, x = wp("POST", "/api/licence", {"key": k}); ok(s == 200, "key with an ended and an ending plan added", x)

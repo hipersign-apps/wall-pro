@@ -161,6 +161,9 @@ public class Licence
     /// 1 year from the key's first day ("since", else "issued"). Null: no date known (no limit).</summary>
     public static string? SupportUntil(Key k, Line l)
     {
+        // 15 Dec 2026 (Adipoly): an annual (subscription) licence includes support for as long as it is renewed, like the
+        // AI plans: its support runs at least to the licence's own last day.
+        if (l.Until != null && DateTime.TryParse(l.Until, out var lu) && !(l.Sup != null && DateTime.TryParse(l.Sup, out var s0) && s0 > lu)) return lu.ToString("yyyy-MM-dd");
         if (l.Sup != null && DateTime.TryParse(l.Sup, out var s)) return s.ToString("yyyy-MM-dd");
         var start = k.Since ?? k.Issued;
         return start != null && DateTime.TryParse(start, out var st) ? st.Date.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd") : null;
@@ -174,6 +177,8 @@ public class Licence
         if (u == null) return new(id, "active", null, null, "Support and updates included.");
         var days = DaysTo(u) ?? 0;
         if (days <= 0) return new(id, "ended", u, 0, $"The support plan ended on {DateTime.Parse(u):d MMM yyyy}. Everything keeps working; updates released after that day and Hipersign's remote help need a renewed plan.");
+        if (l.Until != null && u == DateTime.Parse(l.Until).ToString("yyyy-MM-dd"))
+            return new(id, days <= 60 ? "ending" : "active", u, days, $"Annual licence: support and updates are included while it is renewed (this year until {DateTime.Parse(u):d MMM yyyy}).");
         return new(id, days <= 60 ? "ending" : "active", u, days, $"Support and updates until {DateTime.Parse(u):d MMM yyyy} ({days} day{(days == 1 ? "" : "s")} left).");
     }
     /// <summary>Why this update may not be installed (null: it may). It needs every licensed product's plan to cover the

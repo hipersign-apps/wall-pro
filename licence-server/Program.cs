@@ -109,7 +109,7 @@ string MakeKey(Order o, string keyId, string machine)
     // 1 year for Standard, Plus and Workplace, 3 years for Enterprise. "since" lets the controller count the same way
     // for keys from before support dates.
     body["since"] = DateTime.TryParse(o.Created, out var cr) ? cr.ToString("yyyy-MM-dd") : null;
-    if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines.Select(l => l.Sup == null ? l with { Sup = DefaultSup(o.Created, l.Tier) } : l).ToList(), false);
+    if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines.Select(l => l.Sup == null ? l with { Sup = l.Until ?? DefaultSup(o.Created, l.Tier) } : l).ToList(), false);   // annual licences: support while renewed
     if (PartnerOf(o) is { } pa) body["partner"] = pa;
     return Sign(body);   // IEEE P1363, as Wall Pro expects
 }
