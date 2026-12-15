@@ -1,0 +1,5 @@
+# Sign Pro Cloud: one site file per customer in sites/ (written by new-customer.sh).
+{
+	email {$ACME_EMAIL}
+}
+import /etc/caddy/sites/*.caddy

@@ -219,6 +219,14 @@ if (!recovery)
 app.UseWebSockets();
 // 1.4: everything on the remote-console port goes to a controller's console.
 var remote = app.Services.GetRequiredService<RemoteConsole>();
+// 15 Dec 2026 (Sign Pro Cloud): in Hipersign's cloud the container is updated and run by Hipersign, so the customer's
+// console cannot install updates, stop the engine or change the server's own network and maintenance settings.
+app.Use(async (c, next) =>
+{
+    if (ServerRole.Cloud && c.Request.Method != "GET" && ServerRole.CloudBlocked(c.Request.Path.Value ?? ""))
+    { c.Response.StatusCode = 403; await c.Response.WriteAsJsonAsync(new { error = "Hipersign runs this part of Sign Pro Cloud for you." }); return; }
+    await next();
+});
 app.Use(async (c, next) => { if (RemoteConsole.Port > 0 && c.Connection.LocalPort == RemoteConsole.Port) await remote.Handle(c); else await next(); });
 // 1.2 QA: a request in the wrong shape (an array instead of an object, a number instead of text, a missing field)
 // is the caller's mistake: answer 400 with a plain message, never a bare 500. Real faults are logged.
@@ -415,7 +423,7 @@ object StateFor(Actor a)
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
     licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null, lic.Tier, lic.Pro },
-    products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
+    products = licence.Products(ServerRole.Only),
     addons = new { operatorPcs = licence.Seats("operator").Allowed, displayNodes = licence.Seats("nodes").Allowed, share = licence.ShareOn(), shareInfo = licence.Share() },
     security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
         store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
@@ -461,7 +469,8 @@ object StateFor(Actor a)
         // How other computers on the network reach this console (the installer opens port 8080 in the firewall).
         lan = Room.LanAddresses().Select(ip => $"http://{ip}:{EngineLink.HttpPort}").ToList(), centralOn = store.Settings.CentralOn,
         // 1.9: "booking" = a RoomBook server only (Linux, on-premise or in Hipersign's cloud): no wall, no meeting room PC.
-        role = Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking" ? "booking" : "controller" }
+        // 15 Dec 2026: "signage" = a Sign Pro server only; cloud = one customer's container in Hipersign's cloud.
+        role = ServerRole.Only ?? "controller", cloud = ServerRole.Cloud }
     };
 }
 object LockedView(Source s) => new { s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.State, s.Fmt, locked = true, s.Items, Addr = "" };
@@ -632,7 +641,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
     return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
         ai = licence.Ai(), support = SupportList(),
-        products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
+        products = licence.Products(ServerRole.Only),
         seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn(), shareInfo = licence.Share() }, supplier = licence.Supplier(), aiNeeds = Ai.VisionNeeds,
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
 });
@@ -2826,6 +2835,7 @@ app.MapGet("/app/sign-player.exe", (HttpContext c) =>
     if (!File.Exists(signWin)) return Results.NotFound("The Sign Pro player for Windows is not installed with this server.");
     var h = c.Request.Host.Host; var port = c.Request.Host.Port ?? (c.Request.IsHttps ? 443 : 80);
     if (c.Request.IsHttps) port = EngineLink.HttpPort;   // the player uses the plain address
+    if (ServerRole.Cloud) port = 443;   // 15 Dec 2026: Sign Pro Cloud is reached over https through Hipersign's proxy
     var name = System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$") ? $"HipersignSignPlayer-Setup [{h} {port}].exe" : "HipersignSignPlayer-Setup.exe";
     return Results.File(signWin, "application/octet-stream", name);
 });

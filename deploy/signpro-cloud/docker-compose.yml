@@ -1,0 +1,24 @@
+# Sign Pro Cloud host: one Caddy in front (HTTPS for every customer), customers added with ./new-customer.sh.
+# Run on a NEW server bought for Sign Pro Cloud only — never on the server that hosts the ERP customers.
+#   1. DNS: *.signpro.<domain> → this server's public IP (wildcard A record). Open ports 80 and 443 only.
+#   2. cp host.env.example host.env and fill it in.
+#   3. docker compose --env-file host.env up -d      (starts Caddy and the shared network)
+#   4. ./new-customer.sh acme "Acme Foods" Asia/Dubai  → https://acme.signpro.<domain>
+services:
+  caddy:
+    image: caddy:2
+    container_name: signpro-caddy
+    restart: unless-stopped
+    ports: [ "80:80", "443:443" ]
+    environment: [ "ACME_EMAIL=${ACME_EMAIL:?set ACME_EMAIL in host.env}" ]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [ signpro ]
+networks:
+  signpro: { name: signpro }
+volumes:
+  caddy-data:
+  caddy-config:

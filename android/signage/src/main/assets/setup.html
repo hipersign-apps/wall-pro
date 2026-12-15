@@ -13,7 +13,7 @@ button:focus{outline:4px solid #fff}
 small{opacity:.7;font-size:2vmin}
 </style></head><body><main>
 <h1>Hipersign Sign Pro player</h1>
-<p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>).</p>
+<p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>, or for Sign Pro Cloud <b>https://yourname.signpro.hipersign.cloud</b>).</p>
 <input id="a" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
 <div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div>
 <p id="msg"></p>
@@ -31,7 +31,7 @@ document.getElementById('back').style.display = P && P.server() ? '' : 'none';
 document.getElementById('back').onclick = () => P && P.back();
 const go = async () => {
   let v = a.value.trim(); if (!v) { msg.textContent = 'Type the server address.'; return; }
-  const url = (/^https?:\/\//.test(v) ? v : 'http://' + v).replace(/\/+$/, '');
+  const url = (/^https?:\/\//.test(v) ? v : (/:443(\/|$)/.test(v) ? 'https://' : 'http://') + v).replace(/\/+$/, '').replace(/^(https:\/\/[^/]+):443/, '$1');
   msg.textContent = 'Checking ' + url + '…';
   try { await fetch(url + '/signage', { mode: 'no-cors', cache: 'no-store' }); }
   catch (e) { msg.textContent = 'Cannot reach ' + url + ' (' + e.message + '). Check the address and the network, then try again.'; return; }

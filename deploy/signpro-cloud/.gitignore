@@ -1,0 +1,5 @@
+host.env
+customers/*.env*
+sites/*.caddy
+apps/android/*.apk
+apps/connect/*.exe

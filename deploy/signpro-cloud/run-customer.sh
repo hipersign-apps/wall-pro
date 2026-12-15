@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Usage: ./run-customer.sh <name> [image]  — (re)creates a customer's container from customers/<name>.env.
+# Used by new-customer.sh and update-all.sh; the data volume is never touched.
+set -euo pipefail; cd "$(dirname "$0")"; set -a; . ./host.env; set +a
+n="${1:?name}"; c="signpro-$n"; f="customers/$n.env"; [ -f "$f" ] || { echo "No $f"; exit 1; }
+set -a; . "$f"; set +a; img="${2:-${CUST_IMAGE:-$IMAGE}}"
+docker rm -f "$c" >/dev/null 2>&1 || true
+docker run -d --name "$c" --restart unless-stopped --network signpro \
+  --memory "${CUST_MEMORY:-$MEMORY}" --cpus "${CUST_CPUS:-$CPUS}" --pids-limit 512 \
+  --label hipersign.customer="$n" --label hipersign.company="$COMPANY" --label hipersign.region="$REGION" --label hipersign.created="$CREATED" \
+  -e TZ="$CUST_TZ" -v "$c-data:/data" "$img" >/dev/null
+sed -i "s|^CUST_IMAGE=.*|CUST_IMAGE=$img|" "$f"

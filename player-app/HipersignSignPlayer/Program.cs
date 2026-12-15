@@ -50,16 +50,19 @@ sealed class Settings
     {
         try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Hipersign\SignPlayer"); return k?.GetValue("Server") as string; } catch { return null; }
     }
-    /// <summary>"192.168.20.8:8080", "http://192.168.20.8:8080/signage" or "player.local" → "http://host:port".</summary>
+    /// <summary>"192.168.20.8:8080", "http://192.168.20.8:8080/signage", "player.local" → "http://host:port";
+    /// "customer.signpro.hipersign.cloud:443" or "https://…" → "https://host:443".</summary>
     public static string? Normalise(string? s)
     {
         s = (s ?? "").Trim(); if (s.Length == 0) return null;
-        if (!s.Contains("://")) s = "http://" + s;
+        // 15 Dec 2026: "name:443" without a scheme is Sign Pro Cloud (or any https server on the standard port).
+        if (!s.Contains("://")) s = (System.Text.RegularExpressions.Regex.IsMatch(s, @":443(/|$)") ? "https://" : "http://") + s;
         if (!Uri.TryCreate(s, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) return null;
         // No port typed: the controller's own (8080, or 8446 for https).
         var auth = s[(s.IndexOf("://") + 3)..]; var slash = auth.IndexOf('/'); if (slash >= 0) auth = auth[..slash];
         var typed = auth.LastIndexOf(':') > auth.LastIndexOf(']');
-        var port = typed ? u.Port : u.Scheme == "https" ? 8446 : 8080;
+        // https with a DNS name and no port is Sign Pro Cloud (443); an IP address is a controller (8446).
+        var port = typed ? u.Port : u.Scheme == "https" ? (u.HostNameType == UriHostNameType.Dns && u.Host.Contains('.') && !u.Host.EndsWith(".local") ? 443 : 8446) : 8080;
         return $"{u.Scheme}://{u.Host}:{port}";
     }
 }

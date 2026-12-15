@@ -85,7 +85,12 @@ function curProduct() {
 // 1.0: the Sites page exists only on a central console.
 const BOOKING_ONLY = ['booking', 'users', 'features', 'logs', 'system', 'api'];
 const bookingRole = () => D && D.server && D.server.role === 'booking';
-const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && (!bookingRole() || BOOKING_ONLY.includes(n[0]));
+// 15 Dec 2026: a server that runs one product only: a RoomBook server ("booking") or a Sign Pro server, on-premise or one
+// customer's container in Hipersign's cloud ("signage"). D.server.cloud = hosted by Hipersign (updates are Hipersign's).
+const soleRole = () => D && D.server && ['booking', 'signage'].includes(D.server.role) ? D.server.role : null;
+const cloudMode = () => !!(D && D.server && D.server.cloud);
+const soleNav = id => { const r = soleRole(); if (!r) return true; if (r === 'booking') return BOOKING_ONLY.includes(id); return SHARED.includes(id) || (PRODUCTS.find(p => p.id === r) || { nav: [] }).nav.includes(id); };
+const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && soleNav(n[0]);
 
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
@@ -225,7 +230,7 @@ async function start() {
   if (!U.active || !lay(U.active)) U.active = D.onWall;
   if (U.live) U.active = D.onWall;
   connectWs();
-  go(location.hash.slice(1) || (bookingRole() ? 'booking' : (PRODUCTS.find(x => x.id === curProduct()).nav[0])));
+  go(location.hash.slice(1) || (soleRole() || (PRODUCTS.find(x => x.id === curProduct()).nav[0])));
 }
 async function reload(what) {
   // 4 Dec 2026: never swap the data under a window being moved or resized (the drag kept changing the old copy, so
@@ -302,7 +307,7 @@ function renderTop() {
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   mtBanner();
   { const g = $('#gsBtn'), lab = `Search ${gsProdName()}`; if (g && g.dataset.l !== lab) { g.dataset.l = lab; g.innerHTML = `${ic('search')}<span>${esc(lab)}</span><kbd>Ctrl K</kbd>`; g.title = lab + ' (Ctrl+K or /)'; } }
-  $('#stats').innerHTML = bookingRole() ? `<span class="stat"><i></i>RoomBook server</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
+  $('#stats').innerHTML = soleRole() ? `<span class="stat"><i></i>${bookingRole() ? 'RoomBook server' : cloudMode() ? 'Sign Pro Cloud' : 'Sign Pro server'}</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
@@ -372,12 +377,12 @@ function renderSwitch() {
 }
 function prodMenu() {
   const old = $('#prodPop'); if (old) { old.remove(); return; }
-  const pr = curProduct(), own = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking'), more = PRODUCTS.filter(p => !own.includes(p));
+  const pr = curProduct(), own = PRODUCTS.filter(p => prodOn(p.id) && !soleRole() || soleRole() === p.id), more = PRODUCTS.filter(p => !own.includes(p));
   // 14 Dec 2026: in the person's order; hidden products stay out (the one in use always shows).
   const PA = menuArrange(own.map(p => p.id), menuPref(), 'p:'), mine = PA.all.filter(id => id === pr || !PA.hidden.includes(id)).map(id => own.find(p => p.id === id));
   const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · trial' : ''}</small></span></button>`;
   const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
-  pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}${bookingRole() ? '' : `<button type="button" class="pcust" data-act="menucust" data-tab="prods">Customise this list and the menu</button>`}
+  pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}${soleRole() ? '' : `<button type="button" class="pcust" data-act="menucust" data-tab="prods">Customise this list and the menu</button>`}
     ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}</small>
       ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px">${(D.products || []).find(x => x.id === p.id)?.state === 'trial-ended' ? '<em class="pill bad">Trial ended</em>' : `<button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button>`}<button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
   document.body.append(pop);
@@ -408,7 +413,7 @@ function go(p) {
   // A shared page (#wall, #sources…) opened while in a product that has it under its own name stays in that product.
   if (!p.includes(':')) { const cp = PRODUCTS.find(x => x.id === (U.product || curProduct())); const alias = cp?.nav.find(n => n.endsWith(':' + p)); if (alias && (cp.id !== 'videowall') && (!prodOn(prodOf(p) || '') || U.product === cp.id)) p = alias; }
   const item = NAV.find(n => n[0] === p), prod = prodOf(p);
-  if (!item || !navOk(item) || (prod && !prodOn(prod) && !(bookingRole() && prod === 'booking'))) {
+  if (!item || !navOk(item) || (prod && !prodOn(prod) && !(soleRole() === prod))) {
     const P = PRODUCTS.find(x => x.id === curProduct());
     p = P.nav.find(n => { const it = NAV.find(x => x[0] === n); return it && navOk(it); }) || 'system';
   }
@@ -2972,7 +2977,7 @@ function supLine(list) {
 // 14 Dec 2026: System → Maintenance. A red band on every page while the walls are in maintenance or the engine is stopped.
 const mtUntil = e => e.stoppedUntil ? new Date(e.stoppedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 function mtBanner() {
-  const e = D.engine || {}, m = e.maintenance || {}, on = !bookingRole() && (m.on || e.stopped);
+  const e = D.engine || {}, m = e.maintenance || {}, on = !soleRole() && (m.on || e.stopped);
   let b = $('#mtBan');
   if (!on) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'mtBan'; b.className = 'mtban'; document.body.prepend(b); }
@@ -3045,12 +3050,13 @@ function renderSystem(v) {
   // how many things Diagnose found and jumps down to it.
   v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div>${can(2) ? '<div class="row"><button type="button" class="diagchip" id="diagChip" title="Go to Diagnose at the end of this page">🩺 Checking…</button></div>' : ''}</div>
   <div class="cards">
-  <div class="panel card" id="engineCard">${engineCard()}</div>
-  <div class="panel card" id="hwCard">${hwCard()}</div>
-  ${adm ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
+  ${soleRole() === 'signage' ? '' : `<div class="panel card" id="engineCard">${engineCard()}</div>`}
+  ${cloudMode() ? '' : `<div class="panel card" id="hwCard">${hwCard()}</div>`}
+  ${cloudMode() ? '<div class="panel card"><h3>Updates</h3><p class="muted" style="margin:0">Hipersign keeps this Sign Pro Cloud account up to date. New versions arrive by themselves; the screens get their new player app from here.</p></div>' : ''}
+  ${adm && !cloudMode() ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
   ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
     <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
-  ${adm ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
+  ${adm && !soleRole() ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}<div class="muted small" style="margin-top:4px">The browser says "Not secure" on these plain addresses. <a href="/trust" target="_blank" rel="noopener">Remove the warning</a>: trust this controller once on a PC, then use the https address.</div></dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
     <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
@@ -3086,7 +3092,10 @@ function renderSystem(v) {
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}
   <h2 class="syssec" id="diagSec">Diagnose and maintenance</h2>
   ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
-  ${bookingRole() ? '' : `<div class="cards"><div class="panel card" id="mtCard">${mtCard()}</div></div>`}`;
+  ${soleRole() ? '' : `<div class="cards"><div class="panel card" id="mtCard">${mtCard()}</div></div>`}`;
+  // 15 Dec 2026: a Sign Pro server has no wall to control; in Hipersign's cloud the server's own branding and SNMP are Hipersign's.
+  if (soleRole() === 'signage') ['#ctlf', '#crf'].forEach(x => { const el = $(x); if (el) el.remove(); });
+  if (cloudMode()) ['#brandCard', '#snf'].forEach(x => { const el = $(x); if (el) el.remove(); });
   const chip = $('#diagChip'); if (chip) chip.onclick = () => { const c = $('#diagCard'); if (c) { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); c.classList.remove('gsflash'); void c.offsetWidth; c.classList.add('gsflash'); } };
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
   if ($('#brandCard')) loadBrand();
@@ -6005,10 +6014,10 @@ fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(j
 // role = null: my own menu. role = 'Operator'…: the menu everyone with that role starts from.
 function menuEditor(role, tab) {
   const lvl = role ? ({ Administrator: 3, Editor: 2, Operator: 1, 'API client': 1 }[role] ?? 1) : D.me.level;
-  const okFor = n => n && n[2] <= lvl && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && (!bookingRole() || BOOKING_ONLY.includes(n[0]));
+  const okFor = n => n && n[2] <= lvl && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && soleNav(n[0]);
   const start = role ? (D.me.roleMenus || {})[role] : menuPref();
   const order = [...((start && start.order) || [])], hidden = new Set((start && start.hidden) || []);
-  const prods = PRODUCTS.filter(p => prodOn(p.id) && !bookingRole() || bookingRole() && p.id === 'booking');
+  const prods = PRODUCTS.filter(p => prodOn(p.id) && !soleRole() || soleRole() === p.id);
   const tabs = [...(prods.length > 1 ? [['prods', 'Products']] : []), ...prods.map(p => [p.id, p.name]), ['shared', 'Settings']];
   const sec = {   // each list in its arranged order (ids, prefix, label)
     prods: { pre: 'p:', ids: menuArrange(prods.map(p => p.id), start, 'p:').all, name: id => PRODUCTS.find(p => p.id === id).name },
@@ -6169,7 +6178,7 @@ async function gsIndex() {
   const pr = curProduct(), P = PRODUCTS.find(x => x.id === pr), out = [];
   const okPage = p => { const n = NAV.find(x => x[0] === p); return n && navOk(n); };
   for (const id of [...P.nav, ...SHARED]) { const n = NAV.find(x => x[0] === id); if (n && navOk(n)) out.push({ k: 'Page', t: n[1], w: '', page: id }); }
-  for (const f of GS_FEAT) if ((f[0] === '*' || f[0].split(' ').includes(pr)) && okPage(f[3]) && !(bookingRole() && f[0] !== '*' && f[0] !== 'booking')) out.push({ k: 'Feature', t: f[1], w: f[2], page: f[3], h: f[4], act: f[5] });
+  for (const f of GS_FEAT) if ((f[0] === '*' || f[0].split(' ').includes(pr)) && okPage(f[3]) && !(soleRole() && f[0] !== '*' && !f[0].split(' ').includes(soleRole()))) out.push({ k: 'Feature', t: f[1], w: f[2], page: f[3], h: f[4], act: f[5] });
   if (pr === 'videowall' || pr === 'rooms') {
     const pre = pr === 'rooms' ? 'rooms:' : '';
     for (const l of D.layouts || []) out.push({ k: 'Layout', t: l.name, w: l.desc || '', page: pre + 'layouts', h: l.name, recall: l.id });

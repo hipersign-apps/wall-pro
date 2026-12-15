@@ -253,8 +253,8 @@ public class Licence
     public int? ShareTrialDays() => Share() is { From: "rooms-trial" } s ? s.DaysLeft ?? 0 : null;
 
     public static bool On(SuiteProduct p) => p.State is "licensed" or "trial";
-    public List<SuiteProduct> Products(bool bookingOnly) =>
-        ProductIds.Select(id => bookingOnly && id != "booking" ? new SuiteProduct(id, "off", null) : ProductState(id)).ToList();
+    public List<SuiteProduct> Products(string? only) =>
+        ProductIds.Select(id => only != null && id != only ? new SuiteProduct(id, "off", null) : ProductState(id)).ToList();
 
     /// <summary>Starts this PC's 90-day trial of a product on Hipersign's licence server (once per PC and product).</summary>
     public async Task<string?> StartTrial(string product)
