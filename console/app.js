@@ -5289,7 +5289,7 @@ function dgDevLine(p) {
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
   if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
   // 15 Dec 2026: an Android box where the player may not reopen itself after an app update.
-  if (d.app && d.app.startsWith('1.0.') && d.home === false && d.overlay === false && d.owner === false) bits.push('⚠ may not reopen after app updates (on the box: Back ×3 → Allow “Display over other apps”)');
+
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
   const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
   const co = Math.abs(d.clockOffSec || 0), coTxt = co >= 120 ? `clock ${co >= 3600 ? (co / 3600).toFixed(1) + ' h' : Math.round(co / 60) + ' min'} off` : '';
