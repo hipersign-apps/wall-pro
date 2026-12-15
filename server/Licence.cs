@@ -153,7 +153,7 @@ public class Licence
         return new(id, "off", null, CanTry: true);
     }
     // ---------- 15 Dec 2026: support and updates plan, per product ----------
-    // A licence is for ever; the plan (included: 1 year Standard/Plus, 3 years Enterprise/Workplace; renewals 15% a year)
+    // A licence is for ever; the plan (included: 1 year, 3 years for Enterprise; renewals 15% a year)
     // covers updates released up to its last day, new player and panel apps, and Hipersign's remote help. When it ends
     // everything keeps working; only newer updates are refused (security fixes never are), and going back always works.
     public record SupportInfo(string Product, string State, string? Until, int? DaysLeft, string Note);

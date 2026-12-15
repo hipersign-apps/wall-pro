@@ -70,10 +70,10 @@ def make(a):
                 line["share"] = True
             elif extra: datetime.date.fromisoformat(extra); line["until"] = extra
         if "ai" in line and p not in ("videowall", "rooms"): sys.exit("Only videowall and rooms have the AI add-on.")
-        # 15 Dec 2026: the support and updates plan included with a purchase: 1 year for Standard and Plus, 3 years for
-        # Enterprise and Workplace, from today (sup=LAST-DAY sets it; renewals add a year at 15% of the licence price).
+        # 15 Dec 2026: the support and updates plan included with a purchase: 1 year for Standard, Plus and Workplace, 3 years for
+        # Enterprise, from today (sup=LAST-DAY sets it; renewals add a year at 15% of the licence price).
         if "sup" not in line:
-            t = datetime.date.today(); y = 3 if tier in ("enterprise", "workplace") else 1
+            t = datetime.date.today(); y = 3 if tier == "enterprise" else 1
             try: end = t.replace(year=t.year + y)
             except ValueError: end = t.replace(year=t.year + y, day=28)   # 29 Feb
             line["sup"] = (end - datetime.timedelta(days=1)).isoformat()

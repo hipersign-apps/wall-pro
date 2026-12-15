@@ -56,7 +56,7 @@ List<Line> Lines(Order o)
     if (string.IsNullOrEmpty(o.Products)) return new();
     try { return JsonSerializer.Deserialize<List<Line>>(o.Products, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); } catch { return new(); }
 }
-static string DefaultSup(string created, string tier) => (DateTime.TryParse(created, out var c) ? c : DateTime.UtcNow).Date.AddYears(tier is "enterprise" or "workplace" ? 3 : 1).AddDays(-1).ToString("yyyy-MM-dd");
+static string DefaultSup(string created, string tier) => (DateTime.TryParse(created, out var c) ? c : DateTime.UtcNow).Date.AddYears(tier == "enterprise" ? 3 : 1).AddDays(-1).ToString("yyyy-MM-dd");
 string? Latest(IEnumerable<string?> days) { var l = days.ToList(); if (l.Count == 0 || l.Any(d => d == null)) return null; return l.Max(); }
 void PutProducts(JsonObject body, List<Line> lines, bool trial)
 {
@@ -106,7 +106,7 @@ string MakeKey(Order o, string keyId, string machine)
     if (o.Ai is { Length: > 0 }) body["ai"] = o.Ai;   // 1.6: last day of the yearly meeting-room AI add-on
     if (o.Doors > 0) body["doors"] = o.Doors;           // 1.9: RoomBook door panels
     // 15 Dec 2026: a line with no support date gets the plan included with the purchase, counted from the order's day:
-    // 1 year for Standard and Plus, 3 years for Enterprise and Workplace. "since" lets the controller count the same way
+    // 1 year for Standard, Plus and Workplace, 3 years for Enterprise. "since" lets the controller count the same way
     // for keys from before support dates.
     body["since"] = DateTime.TryParse(o.Created, out var cr) ? cr.ToString("yyyy-MM-dd") : null;
     if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines.Select(l => l.Sup == null ? l with { Sup = DefaultSup(o.Created, l.Tier) } : l).ToList(), false);

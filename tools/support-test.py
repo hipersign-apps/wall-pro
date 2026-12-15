@@ -4,8 +4,7 @@ packages signed with the update key. Run by Hipersign on its own machine (the pr
 
   python support-test.py --base http://127.0.0.1:8096 --master hipersign-licence-private.pem --update-key hipersign-update-private.pem
 
-Checks: the plan per product (active / ending / ended), its default length by tier (Standard and Plus 1 year,
-Enterprise and Workplace 3 years), keys without support dates (1 year from the key's first day), an update released
+Checks: the plan per product (active / ending / ended), its default length by tier (1 year; Enterprise 3 years), keys without support dates (1 year from the key's first day), an update released
 after the plan ended refused (listing the product), a security update installs anyway, an update allowed after renewal,
 and the support-plan renewal request. Exits 1 on the first failure.
 """
@@ -54,8 +53,8 @@ today = datetime.date.today(); past = (today - datetime.timedelta(days=10)).isof
 # Default plan length by tier (make-licence.py, and the licence server the same way).
 k, body = key("--product", "videowall:standard:4", "--product", "signage:enterprise:10", "--product", "booking:workplace:5", "--product", "rooms:pro:1")
 def yrs(y): t = today; e = t.replace(year=t.year + y) if not (t.month == 2 and t.day == 29) else t.replace(year=t.year + y, day=28); return (e - datetime.timedelta(days=1)).isoformat()
-ok(body["products"]["videowall"]["sup"] == yrs(1) and body["products"]["rooms"]["sup"] == yrs(1), "Standard and Plus: 1 year of support included", body["products"])
-ok(body["products"]["signage"]["sup"] == yrs(3) and body["products"]["booking"]["sup"] == yrs(3), "Enterprise and Workplace: 3 years of support included", body["products"])
+ok(all(body["products"][p]["sup"] == yrs(1) for p in ("videowall", "rooms", "booking")), "Standard, Plus and Workplace: 1 year of support included", body["products"])
+ok(body["products"]["signage"]["sup"] == yrs(3), "Enterprise: 3 years of support included", body["products"])
 s, x = wp("POST", "/api/licence", {"key": k}); ok(s == 200, "key added", x)
 sp = sup(); ok(all(sp[p]["state"] == "active" for p in ("videowall", "rooms", "booking", "signage")), "every product's plan is active", sp)
 ok(sp["videowall"]["until"] == yrs(1) and sp["signage"]["until"] == yrs(3), "the console gets each product's last day", sp)
