@@ -17,7 +17,7 @@ mkdir -p /srv/signpro-backups licence/data licence/keys
 echo "building the Sign Pro image (a few minutes)…"
 docker build -q -f Dockerfile -t hipersign/signpro-cloud:local ../.. >/dev/null
 docker compose --env-file host.env up -d caddy
-( crontab -l 2>/dev/null | grep -v signpro-cloud/backup.sh; echo "30 3 * * * $(pwd)/backup.sh >> /var/log/signpro-backup.log 2>&1" ) | crontab -
+{ crontab -l 2>/dev/null | grep -v signpro-cloud/backup.sh || true; echo "30 3 * * * $(pwd)/backup.sh >> /var/log/signpro-backup.log 2>&1"; } | crontab -
 [ -f customers/demo.env ] || ./new-customer.sh demo "Hipersign demo" Asia/Kolkata
 ./customers.sh
 echo "BOOTSTRAP-DONE"
