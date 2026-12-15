@@ -8,3 +8,6 @@ for c in $(docker ps -a --filter label=hipersign.customer --format '{{.Names}}')
   mem=$(docker stats --no-stream --format '{{.MemUsage}}' "$c" 2>/dev/null | cut -d/ -f1)
   printf "%-22s %-28s %-10s %-10s %s\n" "$n" "${co:0:28}" "$st" "${mem:--}" "$cr"
 done
+# 15 Dec 2026: the whole server's memory, to see when it is time for a bigger plan (upgrade above about 75% used).
+free -m | awk '/^Mem:/ { u=$2-$7; printf "\nServer memory: %d of %d MB in use (%d%%)%s\n", u, $2, u*100/$2, (u*100/$2 > 75 ? "  ← time to upgrade the server" : "") }'
+df -h / | awk 'NR==2 { printf "Disk: %s of %s used (%s)\n", $3, $2, $5 }'
