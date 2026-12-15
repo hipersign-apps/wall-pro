@@ -28,7 +28,7 @@ One server serves every region for now. A Gulf server can be added later, and cu
 - Ubuntu 24.04 LTS, 4 vCPU / 8 GB RAM / 160 GB SSD to start. That is roughly 40–60 customers at about 75 MB idle each, plus their media. Grow by adding servers.
 - Install Docker Engine with the compose plugin, and a firewall that allows only 22 (from Hipersign's IPs), 80 and 443.
 - The licence server and Caddy together use well under 1 GB of memory. The support service later will be capped at 1 GB.
-- DNS: a wildcard A record `*.<CUSTOMER_DOMAIN>` (for example `*.sign.hipersign.com`) pointing to the server's public IP (one region per server). For a second region, use a second name, e.g. `*.sign-ae.hipersign.com`, and set `CUSTOMER_DOMAIN`/`REGION` to match.
+- DNS: a wildcard A record `*.<CUSTOMER_DOMAIN>` (for example `*.signpro.hipersign.com`) pointing to the server's public IP (one region per server). For a second region, use a second name, e.g. `*.signpro-ae.hipersign.com`, and set `CUSTOMER_DOMAIN`/`REGION` to match.
 
 ## Setting up the host
 
