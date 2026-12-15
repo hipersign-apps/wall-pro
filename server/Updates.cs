@@ -44,6 +44,8 @@ public static class Updates
         public string Product { get; set; } = "";
         public string Version { get; set; } = "";
         public string? Built { get; set; }
+        /// <summary>15 Dec 2026: a security update installs even without a support plan.</summary>
+        public bool Security { get; set; }
         public List<FileEntry> Files { get; set; } = new();
     }
 

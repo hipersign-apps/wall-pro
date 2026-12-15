@@ -10,7 +10,7 @@ Make a key for one customer PC:
 Licence key v2 (10 Dec 2026): one key for every Hipersign product the customer bought, one --product each:
   python make-licence.py --key hipersign-licence-private.pem --customer "Acme" --machine ABCDE-FGHIJ-KLMNO-PQRST \
       --product videowall:pro:16:2027-12-31:ai=2027-12-31 --product booking:pro:20
-  PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY][:ops=N][:nodes=N][:share]
+  PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY][:sup=LAST-DAY][:ops=N][:nodes=N][:share]
     videowall  standard|pro             QTY = displays (0 = any). Paid add-ons (none included in Standard or Pro):
                                         ops = operator PCs, nodes = display nodes (-1 = any), share = wireless share
     rooms      standard|pro             QTY = rooms
@@ -50,7 +50,7 @@ def make(a):
     if a.trial:
         until = (datetime.date.today() + datetime.timedelta(days=a.days - 1)).isoformat()
         tier = {"booking": "workplace"}.get(a.trial, "pro")
-        a.product = [f"{a.trial}:{tier}:0:{until}" + (f":ai={until}" if a.trial in ("videowall", "rooms") else "")]
+        a.product = [f"{a.trial}:{tier}:0:{until}" + (f":ai={until}" if a.trial in ("videowall", "rooms") else "") + f":sup={until}"]
         a.customer = a.customer or "Trial"
     lines = {}
     for spec in a.product or []:
@@ -61,6 +61,7 @@ def make(a):
         line = {"tier": tier, "qty": qty}
         for extra in parts[3:]:
             if extra.startswith("ai="): datetime.date.fromisoformat(extra[3:]); line["ai"] = extra[3:]
+            elif extra.startswith("sup="): datetime.date.fromisoformat(extra[4:]); line["sup"] = extra[4:]
             elif extra.startswith("ops=") or extra.startswith("nodes="):
                 if p != "videowall": sys.exit("ops= and nodes= go on the videowall line.")
                 k, v = extra.split("=", 1); line[k] = int(v)
@@ -69,12 +70,19 @@ def make(a):
                 line["share"] = True
             elif extra: datetime.date.fromisoformat(extra); line["until"] = extra
         if "ai" in line and p not in ("videowall", "rooms"): sys.exit("Only videowall and rooms have the AI add-on.")
+        # 15 Dec 2026: the support and updates plan included with a purchase: 1 year for Standard and Plus, 3 years for
+        # Enterprise and Workplace, from today (sup=LAST-DAY sets it; renewals add a year at 15% of the licence price).
+        if "sup" not in line:
+            t = datetime.date.today(); y = 3 if tier in ("enterprise", "workplace") else 1
+            try: end = t.replace(year=t.year + y)
+            except ValueError: end = t.replace(year=t.year + y, day=28)   # 29 Feb
+            line["sup"] = (end - datetime.timedelta(days=1)).isoformat()
         lines[p] = line
     if a.expires: datetime.date.fromisoformat(a.expires)
     if a.ai: datetime.date.fromisoformat(a.ai)
     body = {"id": "L-" + uuid.uuid4().hex[:10].upper(), "customer": a.customer, "edition": a.edition, "tier": a.tier,
             "displays": a.displays, "expires": a.expires, "machine": machine,
-            "issued": datetime.date.today().isoformat()}
+            "issued": datetime.date.today().isoformat(), "since": datetime.date.today().isoformat()}
     if lines:
         body["products"] = lines
         if a.trial: body["trial"] = 1

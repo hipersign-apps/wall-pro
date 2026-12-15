@@ -260,6 +260,8 @@ public static class RemoteUpdate
         return r;
     }
 
+    /// <summary>15 Dec 2026: why this controller may not install a package (its support plan), or null.</summary>
+    public static Func<Updates.Manifest, string?>? Gate;
     /// <summary>Starts the work and answers at once; progress goes to the central console as "upd" messages.</summary>
     public static object Start(JsonNode m, string baseUrl, string? pin, string device, string token, string folder, Func<string?> busy,
                                Func<object, Task> send, Store store, Actor central)
@@ -305,6 +307,7 @@ public static class RemoteUpdate
                 }
                 var man = Updates.Open(path, out var err) ?? throw new InvalidOperationException(err ?? "The package cannot be read.");
                 if (man.Version != version) throw new InvalidOperationException($"The package is version {man.Version}, not {version}.");
+                if (Gate?.Invoke(man) is string no) { await Say("refused", no); return; }   // 15 Dec 2026: the support plan
                 if (busy() is string why2) { await Say("busy", why2); return; }
                 await Say("installing", "Installing; the wall restarts for about a minute");
                 store.Log(central, "System", $"Installing update {version} sent by the central console (from {Updates.Installed()?.Version ?? "?"}); the wall restarts");

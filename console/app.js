@@ -522,9 +522,10 @@ function renderLocked(v, id) {
 }
 // 11 Dec 2026: renewals go to the partner who supplied the products (on the licence key, or the white-label brand),
 // never to Hipersign's own contact.
-function reqText(id, contact = '', note = '') {
-  const P = PRODUCTS.find(x => x.id === id), ps = (D.products || []).find(x => x.id === id) || {};
-  return [`Licence renewal request: Hipersign ${P.name}`, `Customer: ${LIC?.customer || ''}`, `Machine ID: ${LIC?.machine || ''}`, `Licence key ID: ${LIC?.keyId || LIC?.id || ''}`,
+function reqText(id, contact = '', note = '', kind = '') {
+  const P = PRODUCTS.find(x => x.id === id), ps = (D.products || []).find(x => x.id === id) || {}, sp = (LIC?.support || []).find(x => x.product === id);
+  return [kind === 'support' ? `Support plan renewal request: Hipersign ${P.name}` : `Licence renewal request: Hipersign ${P.name}`,
+    kind === 'support' && sp ? `Support and updates plan: ${sp.state === 'ended' ? 'ended on ' : 'until '}${sp.until || ''}` : '', `Customer: ${LIC?.customer || ''}`, `Machine ID: ${LIC?.machine || ''}`, `Licence key ID: ${LIC?.keyId || LIC?.id || ''}`,
     `State: ${ps.state || ''}${ps.note ? ' (' + ps.note + ')' : ''}`, `Server: ${D.server?.name || location.host}`, contact && `Contact: ${contact}`, note && `Note: ${note}`].filter(Boolean).join('\n');
 }
 function lockContact(id) {
@@ -1588,18 +1589,19 @@ const ACT = {
     async () => { await api('PUT', '/api/licence/server', { url: $('#lsU').value }); toast('Saved'); await loadLicence(); }, 'Save'),
   // Request renewal: sent through the licence server when it can be reached, and always shown as text to copy and send
   // by hand (WhatsApp, email, letter) to the supplier: the manual way works without any licence server.
-  renewreq: (id) => { const P = PRODUCTS.find(x => x.id === id);
-    modal(`Request renewal: Hipersign ${P.name}`, `<p class="muted" style="margin:0">Your supplier${CONTACT?.company ? ' (' + esc(CONTACT.company) + ')' : ''} renews it; the new licence then arrives here by itself (online activation) or as a key to add.</p>
+  supreq: (id, b) => ACT.renewreq(id, b, 'support'),
+  renewreq: (id, b, kind) => { const P = PRODUCTS.find(x => x.id === id);
+    modal(kind === 'support' ? `Renew the support plan: Hipersign ${P.name}` : `Request renewal: Hipersign ${P.name}`, `<p class="muted" style="margin:0">Your supplier${CONTACT?.company ? ' (' + esc(CONTACT.company) + ')' : ''} renews it; the new licence then arrives here by itself (online activation) or as a key to add.</p>
       <label class="f"><span>Your name and phone or email</span><input type="text" id="rqC" maxlength="200" required></label>
       <label class="f"><span>Note (optional)</span><textarea id="rqN" maxlength="1000" rows="2" placeholder="e.g. renew for one year, add 2 operator PCs"></textarea></label>
-      <label class="f"><span>Request (to copy and send by hand if needed)</span><textarea id="rqT" rows="7" readonly style="font:12px Consolas,monospace">${esc(reqText(id))}</textarea></label>
+      <label class="f"><span>Request (to copy and send by hand if needed)</span><textarea id="rqT" rows="7" readonly style="font:12px Consolas,monospace">${esc(reqText(id, '', '', kind))}</textarea></label>
       <div class="row"><button type="button" class="btn sm" id="rqCopy">Copy request</button><span class="muted small" id="rqMsg"></span></div>`,
       async () => {
         if (!$('#rqC').value.trim()) throw new Error('Type how your supplier can reach you.');
-        try { await api('POST', '/api/licence/renewal', { product: id, contact: $('#rqC').value, note: $('#rqN').value }); toast('Request sent to your supplier'); }
+        try { await api('POST', '/api/licence/renewal', { product: id, contact: $('#rqC').value, note: $('#rqN').value, kind: kind === 'support' ? 'support' : undefined }); toast('Request sent to your supplier'); }
         catch (e) { $('#rqMsg').textContent = ''; throw new Error('The licence server could not be reached (' + e.message + '). Copy the request and send it to your supplier by WhatsApp or email.'); }
       }, 'Send request');
-    const upd = () => $('#rqT').value = reqText(id, $('#rqC').value, $('#rqN').value);
+    const upd = () => $('#rqT').value = reqText(id, $('#rqC').value, $('#rqN').value, kind);
     $('#rqC').oninput = upd; $('#rqN').oninput = upd;
     $('#rqCopy').onclick = async () => { upd(); try { await navigator.clipboard.writeText($('#rqT').value); $('#rqMsg').textContent = 'Copied'; } catch (e) { $('#rqT').select(); document.execCommand('copy'); $('#rqMsg').textContent = 'Copied'; } };
   },
@@ -2849,9 +2851,11 @@ function updCard() {
     ${u.recovery ? `<div class="tbad"><b>Recovery mode.</b> The control server stopped several times in a row, so it started without the wall engine, schedules and alarms. Go back to the earlier version, restore a backup, or look at the event log, then restart normally.<div class="row" style="margin-top:8px">${back ? `<button class="btn sm" data-act="updback">Go back to ${esc(back.from)}</button>` : ''}<button class="btn sm pri" data-act="recexit">Restart normally</button></div></div>` : ''}
     ${u.helper ? '' : `<div class="tbad" style="margin-bottom:6px"><b>The Wall Pro helper service is not running.</b> Updates cannot be installed or undone until it runs.<div class="row" style="margin-top:6px"><button class="btn sm pri" data-act="updhelper">Start the helper</button></div></div>`}
     <dl class="kv"><dt>Installed</dt><dd>${esc(u.package || u.version)}${u.built ? ` <span class="muted">built ${esc(fmtTime(u.built))}</span>` : ''} ${u.package ? (u.signed ? '<span class="pill ok" title="The installed files are listed in a manifest signed by Hipersign">Signed</span>' : '<span class="pill" title="Installed without a signed manifest (a test build)">Not signed</span>') : ''}</dd></dl>
+    ${supLine(u.support)}
     ${line}
-    <div class="fclist">${(u.packages || []).map(p => `<div class="row" style="justify-content:space-between;gap:8px"><span><b>${esc(p.version || p.name)}</b> <span class="muted">${esc(p.name)} · ${fmtBytes(p.bytes)}${p.error ? '' : ` · ${p.files} files`}</span>${p.error ? `<br><span class="tbad">${esc(p.error)}</span>` : ''}</span>
+    <div class="fclist">${(u.packages || []).map(p => `<div class="row" style="justify-content:space-between;gap:8px"><span><b>${esc(p.version || p.name)}</b> <span class="muted">${esc(p.name)} · ${fmtBytes(p.bytes)}${p.error ? '' : ` · ${p.files} files`}</span>${p.security ? ' <span class="pill ok" title="Security updates install even when the support plan has ended">Security update</span>' : ''}${p.error ? `<br><span class="tbad">${esc(p.error)}</span>` : ''}${!p.error && p.blocked && verCmp(p.version, u.package || u.version) > 0 ? `<br><span class="twarn small">🔒 ${esc(p.blocked)}</span>` : ''}</span>
       <span class="row" style="gap:6px">${p.error ? '' : (() => { const c = verCmp(p.version, u.package || u.version);
+        if (p.blocked && c > 0) return `<button class="btn sm pri" data-act="supreq" data-id="${esc((u.support || []).find(x => x.state === 'ended')?.product || 'videowall')}">Renew support</button>`;
         return `<button class="btn sm${c > 0 ? ' pri' : ''}" data-act="updapply" data-id="${esc(p.name)}" title="${c > 0 ? 'Install this newer version' : c === 0 ? 'Install the same version again (repairs changed or missing files)' : 'Install this older version'}">${c > 0 ? 'Install' : c === 0 ? 'Reinstall' : 'Go back to ' + esc(p.version)}</button>`; })()}<button class="btn sm ghost" data-act="upddel" data-id="${esc(p.name)}" title="Remove the package">×</button></span></div>`).join('')}</div>
     <div id="updProg"></div>
     ${UPDERR ? `<div class="tbad" style="margin-top:6px"><b>The last upload did not work:</b> ${esc(UPDERR)}</div>` : ''}
@@ -2937,6 +2941,8 @@ function licCard() {
   ${(LIC?.proFeatures || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">${l.state === 'licensed' ? (l.tier === 'standard' ? 'Standard licence: the Plus features below are off' : 'Plus licence: includes') : 'During the trial everything is on, including the Plus features'}</span>
     <ul class="profeat">${LIC.proFeatures.map(f => `<li class="${l.pro ? 'on' : 'off'}">${l.pro ? '✓' : '🔒'} ${esc(f.name)}</li>`).join('')}</ul></div>` : ''}
   ${LIC?.products ? licProducts(LIC.products) : ''}
+  ${(LIC?.support || []).length ? `<div class="f"><span class="muted" style="font-size:12.5px">Support &amp; updates plan (per product)</span><div class="lsup">${LIC.support.map(x => supRow(x, can(3))).join('')}</div>
+    <p class="muted small" style="margin:4px 0 0">Your licence is for ever. The plan covers updates released until its last day, new player and panel apps, and remote help. When it ends everything keeps working; security updates always install.</p></div>` : ''}
   ${LIC?.products?.some(p => p.ai && ['licensed', 'trial'].includes(p.state)) && LIC.aiNeeds ? `<div class="note" style="margin-top:8px"><b>Private AI is on this licence.</b> Phase 1 runs on most controllers (an 8 GB NVIDIA card and 32 GB of memory recommended). ${esc(LIC.aiNeeds)}</div>` : ''}
   ${LIC?.seats ? `<div class="f"><span class="muted" style="font-size:12.5px">Wall Pro add-ons (not included in Standard, Plus or the trial)</span><div class="lprods">${[['operatorPcs', 'Operator PCs (connected at once)'], ['displayNodes', 'Display nodes']].map(([k, l]) => { const x = LIC.seats[k], any = x.allowed > 100000; return `<div class="lprod"><b>${l}</b><span class="pill ${x.allowed === 0 ? (x.used ? 'bad' : 'off') : !any && x.used > x.allowed ? 'bad' : 'ok'}">${x.allowed === 0 ? `🔒 Add-on${x.used ? ` · ${x.used} waiting` : ''}` : `${x.used} of ${any ? 'any number' : x.allowed}`}</span></div>`; }).join('')}${shareRow(LIC.seats.shareInfo, LIC.seats.share)}</div></div>` : ''}
   <p class="small" style="margin:6px 0 0"><a href="#features">Licence &amp; features: everything included, purchased and available →</a></p>
@@ -2948,6 +2954,21 @@ function licCard() {
   </div>
   <p class="muted" style="margin:0;font-size:12.5px">Hipersign sends an activation code (HSWP-…) or a licence key. Licence server: <code class="k">${esc(LIC?.server || '')}</code> <a href="#" data-act="licsrv">change</a></p>`;
 }
+// 15 Dec 2026: support and updates plan, per product.
+const SUP_PN = { videowall: 'Wall Pro', rooms: 'Meet Pro', booking: 'Book Pro', signage: 'Sign Pro' };
+const fDay = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+function supRow(x, adm) {
+  const cls = x.state === 'ended' ? 'bad' : x.state === 'ending' ? (x.daysLeft <= 30 ? 'warn' : 'info') : 'ok';
+  const txt = x.state === 'trial' ? 'Included during the trial' : x.state === 'ended' ? `Ended on ${fDay(x.until)}` : x.until ? `Until ${fDay(x.until)} · ${x.daysLeft} day${x.daysLeft === 1 ? '' : 's'} left` : 'Included';
+  return `<div class="lsr ${cls}"><b>${esc(SUP_PN[x.product] || x.product)}</b><span>${esc(txt)}</span>${adm && (x.state === 'ended' || x.state === 'ending') ? `<button type="button" class="btn sm${x.state === 'ended' ? ' pri' : ''}" data-act="supreq" data-id="${esc(x.product)}">Renew support</button>` : ''}</div>`;
+}
+function supLine(list) {
+  if (!list || !list.length) return '';
+  const worst = list.find(x => x.state === 'ended') || list.filter(x => x.state === 'ending').sort((a, b) => a.daysLeft - b.daysLeft)[0];
+  if (!worst) { const first = list.filter(x => x.until).sort((a, b) => a.until < b.until ? -1 : 1)[0]; return `<p class="muted small" style="margin:4px 0">Support &amp; updates: ${first ? 'until ' + fDay(first.until) + (list.length > 1 ? ' (earliest of your products)' : '') : 'included'}.</p>`; }
+  return `<p class="${worst.state === 'ended' ? 'twarn' : 'muted'} small" style="margin:4px 0">Support &amp; updates for ${esc(SUP_PN[worst.product])}: ${worst.state === 'ended' ? `ended on ${fDay(worst.until)}. Updates released after that day need a renewed plan; security updates always install.` : `${worst.daysLeft} days left (until ${fDay(worst.until)}).`} <a href="#" data-act="supreq" data-id="${esc(worst.product)}">Renew support</a></p>`;
+}
+
 // 14 Dec 2026: System → Maintenance. A red band on every page while the walls are in maintenance or the engine is stopped.
 const mtUntil = e => e.stoppedUntil ? new Date(e.stoppedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 function mtBanner() {
@@ -5915,6 +5936,7 @@ const GS_FEAT = [
   ['*', 'Updates', 'update upgrade wpu package install version rollback', 'system', '#updCard'],
   ['*', 'Branding', 'logo white label partner hwb colours', 'system', '#brandCard'],
   ['*', 'Language', 'arabic english translation', 'system', '#langCard'],
+  ['*', 'Support & updates plan', 'support plan renew renewal updates subscription amc maintenance contract days left', 'system', '#licCard'],
   ['*', 'Licence key', 'licence license activation trial machine id key buy', 'features'],
   ['*', 'Users and roles', 'user password operator admin role access account', 'users'],
   ['*', 'Two-factor sign-in', '2fa authenticator code otp totp security', 'users'],

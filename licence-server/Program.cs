@@ -56,6 +56,7 @@ List<Line> Lines(Order o)
     if (string.IsNullOrEmpty(o.Products)) return new();
     try { return JsonSerializer.Deserialize<List<Line>>(o.Products, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); } catch { return new(); }
 }
+static string DefaultSup(string created, string tier) => (DateTime.TryParse(created, out var c) ? c : DateTime.UtcNow).Date.AddYears(tier is "enterprise" or "workplace" ? 3 : 1).AddDays(-1).ToString("yyyy-MM-dd");
 string? Latest(IEnumerable<string?> days) { var l = days.ToList(); if (l.Count == 0 || l.Any(d => d == null)) return null; return l.Max(); }
 void PutProducts(JsonObject body, List<Line> lines, bool trial)
 {
@@ -65,6 +66,8 @@ void PutProducts(JsonObject body, List<Line> lines, bool trial)
         var j = new JsonObject { ["tier"] = l.Tier, ["qty"] = l.Qty };
         if (l.Until is { Length: > 0 }) j["until"] = l.Until;
         if (l.Ai is { Length: > 0 }) j["ai"] = l.Ai;
+        // 15 Dec 2026: support and updates plan, per product: updates released after this day need a renewed plan.
+        if (l.Sup is { Length: > 0 }) j["sup"] = l.Sup;
         // 10 Dec 2026: paid add-ons on the Video Wall line, none included in Standard or Pro: operator PCs and display
         // nodes (a number, -1 = any) and wireless share.
         if (l.Ops is { } ops && ops != 0) j["ops"] = ops;
@@ -87,10 +90,10 @@ void PutProducts(JsonObject body, List<Line> lines, bool trial)
 string Sign(JsonObject body) { var data = Encoding.UTF8.GetBytes(body.ToJsonString()); return "HWP1." + B64u(data) + "." + B64u(signer.SignData(data, HashAlgorithmName.SHA256)); }
 string TrialKey(string machine, string product, string until) {
     var body = new JsonObject { ["id"] = "T-" + Rand(10), ["customer"] = "Trial", ["machine"] = machine, ["issued"] = DateTime.UtcNow.ToString("yyyy-MM-dd"), ["online"] = 1, ["trial"] = 1 };
-    PutProducts(body, new() { new Line(product, Tiers[product][^1], 0, until, product is "videowall" or "rooms" ? until : null) }, true);
+    PutProducts(body, new() { new Line(product, Tiers[product][^1], 0, until, product is "videowall" or "rooms" ? until : null, Sup: until) }, true);
     return Sign(body);
 }
-string Describe(Order o) { var l = Lines(o); return l.Count == 0 ? $"{o.Edition} {o.Tier}, {o.Displays} displays" : string.Join("; ", l.Select(x => $"{x.P} {x.Tier} ×{x.Qty}{(x.Until != null ? " until " + x.Until : "")}{(x.Ai != null ? ", AI until " + x.Ai : "")}{(x.Ops is int o && o != 0 ? $", {(o < 0 ? "any" : o)} operator PCs" : "")}{(x.Nodes is int nn && nn != 0 ? $", {(nn < 0 ? "any" : nn)} nodes" : "")}{(x.Share == true ? ", wireless share" : "")}")); }
+string Describe(Order o) { var l = Lines(o); return l.Count == 0 ? $"{o.Edition} {o.Tier}, {o.Displays} displays" : string.Join("; ", l.Select(x => $"{x.P} {x.Tier} ×{x.Qty}{(x.Until != null ? " until " + x.Until : "")}{(x.Sup != null ? ", support until " + x.Sup : "")}{(x.Ai != null ? ", AI until " + x.Ai : "")}{(x.Ops is int o && o != 0 ? $", {(o < 0 ? "any" : o)} operator PCs" : "")}{(x.Nodes is int nn && nn != 0 ? $", {(nn < 0 ? "any" : nn)} nodes" : "")}{(x.Share == true ? ", wireless share" : "")}")); }
 
 string MakeKey(Order o, string keyId, string machine)
 {
@@ -102,7 +105,11 @@ string MakeKey(Order o, string keyId, string machine)
     if (o.Brand is { Length: > 0 }) body["brand"] = o.Brand;
     if (o.Ai is { Length: > 0 }) body["ai"] = o.Ai;   // 1.6: last day of the yearly meeting-room AI add-on
     if (o.Doors > 0) body["doors"] = o.Doors;           // 1.9: RoomBook door panels
-    if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines, false);
+    // 15 Dec 2026: a line with no support date gets the plan included with the purchase, counted from the order's day:
+    // 1 year for Standard and Plus, 3 years for Enterprise and Workplace. "since" lets the controller count the same way
+    // for keys from before support dates.
+    body["since"] = DateTime.TryParse(o.Created, out var cr) ? cr.ToString("yyyy-MM-dd") : null;
+    if (Lines(o) is { Count: > 0 } lines) PutProducts(body, lines.Select(l => l.Sup == null ? l with { Sup = DefaultSup(o.Created, l.Tier) } : l).ToList(), false);
     if (PartnerOf(o) is { } pa) body["partner"] = pa;
     return Sign(body);   // IEEE P1363, as Wall Pro expects
 }
@@ -294,8 +301,8 @@ Order? FromBody(JsonElement b, Order? old)
             string? D(string n) => S(ln, n) is { } x && x.Trim().Length > 0 ? x.Trim() : null;
             int? N(string n) => p == "videowall" && ln.TryGetProperty(n, out var nv) && nv.TryGetInt32(out var ni) && ni >= -1 ? ni : null;
             bool? Sh() => p == "videowall" && ln.TryGetProperty("share", out var sv) && sv.ValueKind == JsonValueKind.True ? true : null;
-            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh());
-            if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _)) return null;
+            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh(), D("sup"));
+            if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _) || l.Sup != null && !DateTime.TryParse(l.Sup, out _)) return null;
             lines.Add(l);
         }
         o = o with { Products = lines.Count == 0 ? null : JsonSerializer.Serialize(lines, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }) };
@@ -366,7 +373,7 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 // contact is what a locked product's page offers for renewal (never Hipersign's own).
 record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null, string? Partner = null);
 /// <summary>10 Dec 2026: one product of an order: videowall (qty = displays), rooms (rooms), booking (door panels), signage (players).</summary>
-record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool? Share = null);
+record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool? Share = null, string? Sup = null);
 record Trial(string Machine, string Product, string Started, string Until, string Key, string Note, string How);
 record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
 

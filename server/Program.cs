@@ -631,7 +631,7 @@ app.MapGet("/api/licence", (HttpContext c) =>
     var k = store.Settings.LicenceKey is { Length: > 0 } t ? Licence.Parse(t, out _) : null;
     return Results.Ok(new { st.State, st.Message, st.Watermark, st.Edition, st.Customer, st.Displays, st.Expires, st.DaysLeft, st.Machine, st.Id, st.Tier, st.Pro,
         proFeatures = Licence.ProFeatures.Select(f => new { id = f.Id, name = f.Name }),
-        ai = licence.Ai(),
+        ai = licence.Ai(), support = SupportList(),
         products = licence.Products(Environment.GetEnvironmentVariable("WALLPRO_ROLE") == "booking"),
         seats = new { operatorPcs = new { allowed = licence.Seats("operator").Allowed, used = app.Services.GetRequiredService<Operators>().Machines() }, displayNodes = new { allowed = licence.Seats("nodes").Allowed, used = store.Nodes.Count(x => x.Approved) }, share = licence.ShareOn(), shareInfo = licence.Share() }, supplier = licence.Supplier(), aiNeeds = Ai.VisionNeeds,
         online = k?.Online == true, code = k?.Online == true ? store.Settings.LicenceCode : null, @checked = store.Settings.LicenceChecked, server = licence.Server });
@@ -653,10 +653,11 @@ app.MapPost("/api/licence/renewal", async (HttpContext c, JsonElement b, Brand b
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var product = Str(b, "product") ?? "";
-    var quote = Str(b, "kind") == "quote";
-    var err = await licence.RequestRenewal(product, Str(b, "contact") ?? "", Str(b, "note") ?? "", quote);
+    var quote = Str(b, "kind") == "quote"; var support = Str(b, "kind") == "support";   // 15 Dec 2026: support plan renewals
+    var note = support ? ("SUPPORT PLAN RENEWAL (support and updates, 15% of the licence price a year). " + (Str(b, "note") ?? "")).Trim() : Str(b, "note") ?? "";
+    var err = await licence.RequestRenewal(product, Str(b, "contact") ?? "", note, quote);
     if (err != null) return Bad(err);
-    store.Log(a, "System", quote ? $"Asked the supplier for a quote ({product}): {Str(b, "note")}" : $"Asked the supplier to renew {product}");
+    store.Log(a, "System", quote ? $"Asked the supplier for a quote ({product}): {Str(b, "note")}" : support ? $"Asked the supplier to renew the support plan of {product}" : $"Asked the supplier to renew {product}");
     return Results.Ok(new { ok = true });
 });
 // 12 Dec 2026: Licence & features, for everyone signed in (read-only).
@@ -765,6 +766,9 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
 // ---------- 1.4 updates and recovery ----------
 // Packages are uploaded into the data folder, checked here for quick feedback, and installed by the helper service, which
 // checks them again itself. Administrators only.
+// 15 Dec 2026: the support and updates plan of each product bought or on trial here.
+object SupportList() => new[] { "videowall", "rooms", "booking", "signage" }.Select(licence.Support).Where(x => x.State != "none").Select(x => new { product = x.Product, state = x.State, until = x.Until, daysLeft = x.DaysLeft, note = x.Note }).ToList();
+RemoteUpdate.Gate = m => licence.UpdateBlock(m.Built, m.Security);
 string UpdIn() { var d = Path.Combine(dataDir, "updates"); Directory.CreateDirectory(d); return d; }
 app.MapGet("/api/updates", async (HttpContext c) =>
 {
@@ -773,13 +777,15 @@ app.MapGet("/api/updates", async (HttpContext c) =>
     var files = new DirectoryInfo(UpdIn()).GetFiles("*.wpu").OrderByDescending(f => f.LastWriteTimeUtc).Select(f =>
     {
         var m = Updates.Open(f.FullName, out var err);
-        return new { name = f.Name, bytes = f.Length, at = f.LastWriteTimeUtc, version = m?.Version, built = m?.Built, files = m?.Files.Count, error = err };
+        return new { name = f.Name, bytes = f.Length, at = f.LastWriteTimeUtc, version = m?.Version, built = m?.Built, files = m?.Files.Count, error = err,
+            security = m?.Security == true, blocked = m == null ? null : licence.UpdateBlock(m.Built, m.Security) };
     }).ToList();
     var inst = Updates.Installed();
     return Results.Ok(new
     {
         version = typeof(Store).Assembly.GetName().Version?.ToString(3), package = inst?.Version, built = inst?.Built, signed = Updates.InstalledSigned(),
         status = Updates.ReadStatus(), backups = Updates.Backups(), recovery, packages = files,
+        support = SupportList(),
         helper = hs["error"] == null, helperError = (string?)hs["error"], now = DateTime.UtcNow,
     });
 });
@@ -1258,6 +1264,8 @@ app.MapPost("/api/updates/apply", async (HttpContext c, JsonObject body) =>
     var p = Path.Combine(UpdIn(), Path.GetFileName((string?)body["file"] ?? ""));
     var m = Updates.Open(p, out var err);
     if (m == null) return Bad(err ?? "Choose a package.");
+    // 15 Dec 2026: updates released after the support plan ended need a renewed plan (security updates never do).
+    if (licence.UpdateBlock(m.Built, m.Security) is string no) { store.Log(a, "System", $"Update {m.Version} not installed: the support plan has ended", "Warning"); return Bad(no); }
     if (recorder.Busy) return Bad("A recording or an export is running. Stop it first: the update restarts the wall.");
     return await HandOver(a, new { op = "update.apply", package = p }, $"Installing update {m.Version} (from {Updates.Installed()?.Version ?? "?"}); the wall restarts");
 });

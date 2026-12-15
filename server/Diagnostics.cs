@@ -38,6 +38,15 @@ public class Diagnostics
         Add("licence", "suite", li.State is "valid" ? (li.DaysLeft is < 30 ? "warn" : "ok") : li.State is "trial" ? "info" : "bad", "Licence",
             li.State is "valid" ? (li.DaysLeft is < 30 ? $"Licence ends in {li.DaysLeft} days" : "Licence is valid") : li.State is "trial" ? $"Trial{(li.DaysLeft is int d ? $", {d} days left" : "")}" : "Licence problem",
             li.Message, page: "features");
+        // 15 Dec 2026: the support and updates plan of each product (per product, from the licence key).
+        var pn = new Dictionary<string, (string Name, string Prod)> { ["videowall"] = ("Wall Pro", "wall"), ["rooms"] = ("Meet Pro", "meet"), ["booking"] = ("Book Pro", "book"), ["signage"] = ("Sign Pro", "sign") };
+        foreach (var (pid, (pname, pprod)) in pn)
+        {
+            var sp = lic.Support(pid); if (sp.State is "none" or "trial") continue;
+            if (sp.State == "ended") Add("support-" + pid, pprod, "warn", "Support plan", $"{pname}: the support and updates plan has ended", sp.Note + " Ask your supplier to renew it (System → Licence → Renew support).", page: "features");
+            else if (sp.State == "ending") Add("support-" + pid, pprod, sp.DaysLeft <= 30 ? "warn" : "info", "Support plan", $"{pname}: support and updates end in {sp.DaysLeft} day{(sp.DaysLeft == 1 ? "" : "s")}", sp.Note + " Renew before then so updates keep coming.", page: "features");
+            else Add("support-" + pid, pprod, "ok", "Support plan", $"{pname}: support and updates active", sp.Note);
+        }
         var hs = await HelperClient.Call(new { op = "status" }, 2500);
         if (OperatingSystem.IsWindows())
             Add("helper", "suite", hs["error"] == null ? "ok" : "bad", "Helper service", hs["error"] == null ? "The helper service is running" : "The helper service is not running",

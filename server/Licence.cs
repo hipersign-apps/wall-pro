@@ -25,13 +25,13 @@ public class Licence
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
-    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false, Partner? Supplier = null);
+    public record Key(string Id, string Customer, string Edition, int Displays, string? Expires, string Machine, string? Issued, string Tier = "pro", bool Online = false, string? Brand = null, string? Ai = null, int Doors = 0, Dictionary<string, Line>? Prods = null, bool Trial = false, Partner? Supplier = null, string? Since = null);
     /// <summary>11 Dec 2026: the partner who supplied the products to this customer, offered for renewals (never Hipersign's own contact).</summary>
     public record Partner(string Name, string Phone, string Email);
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
     /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Wall Pro line
     /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Plus, and trials do not include them.</summary>
-    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false);
+    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false, string? Sup = null);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Plus features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -110,7 +110,7 @@ public class Licence
             string? S(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null;
             int? I(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(-1, v.GetInt32()) : null;
             bool B(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
-            d[e.Name] = new Line(S("tier") ?? "pro", Math.Max(0, I("qty") ?? 0), S("until"), S("ai"), I("ops"), I("nodes"), B("share"));
+            d[e.Name] = new Line(S("tier") ?? "pro", Math.Max(0, I("qty") ?? 0), S("until"), S("ai"), I("ops"), I("nodes"), B("share"), S("sup"));
         }
         return d;
     }
@@ -152,6 +152,47 @@ public class Licence
         if (_store.Settings.LicenceKey is not { Length: > 0 }) return new(id, "unlicensed", "The trial has ended: ask Hipersign for a licence", CanTry: true);
         return new(id, "off", null, CanTry: true);
     }
+    // ---------- 15 Dec 2026: support and updates plan, per product ----------
+    // A licence is for ever; the plan (included: 1 year Standard/Plus, 3 years Enterprise/Workplace; renewals 15% a year)
+    // covers updates released up to its last day, new player and panel apps, and Hipersign's remote help. When it ends
+    // everything keeps working; only newer updates are refused (security fixes never are), and going back always works.
+    public record SupportInfo(string Product, string State, string? Until, int? DaysLeft, string Note);
+    /// <summary>The plan's last day for a product of the main key: its "sup" date, or for keys from before support dates,
+    /// 1 year from the key's first day ("since", else "issued"). Null: no date known (no limit).</summary>
+    public static string? SupportUntil(Key k, Line l)
+    {
+        if (l.Sup != null && DateTime.TryParse(l.Sup, out var s)) return s.ToString("yyyy-MM-dd");
+        var start = k.Since ?? k.Issued;
+        return start != null && DateTime.TryParse(start, out var st) ? st.Date.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd") : null;
+    }
+    public SupportInfo Support(string id)
+    {
+        var ps = ProductState(id); var main = MainKey();
+        if (ps.State == "trial") return new(id, "trial", ps.Until, ps.DaysLeft, "Updates are included during the trial.");
+        if (ps.State != "licensed" || main == null || !LinesOf(main).TryGetValue(id, out var l)) return new(id, "none", null, null, "");
+        var u = SupportUntil(main, l);
+        if (u == null) return new(id, "active", null, null, "Support and updates included.");
+        var days = DaysTo(u) ?? 0;
+        if (days <= 0) return new(id, "ended", u, 0, $"The support plan ended on {DateTime.Parse(u):d MMM yyyy}. Everything keeps working; updates released after that day and Hipersign's remote help need a renewed plan.");
+        return new(id, days <= 60 ? "ending" : "active", u, days, $"Support and updates until {DateTime.Parse(u):d MMM yyyy} ({days} day{(days == 1 ? "" : "s")} left).");
+    }
+    /// <summary>Why this update may not be installed (null: it may). It needs every licensed product's plan to cover the
+    /// day the update was released. Security updates and trials are never refused.</summary>
+    public string? UpdateBlock(string? built, bool security)
+    {
+        if (security || built == null || !DateTime.TryParse(built, out var rel)) return null;
+        var main = MainKey(); if (main == null) return null;
+        var late = new List<string>();
+        foreach (var (id, l) in LinesOf(main))
+        {
+            if (ProductState(id).State != "licensed") continue;
+            var u = SupportUntil(main, l);
+            if (u != null && rel.ToUniversalTime().Date > DateTime.Parse(u).Date) late.Add($"{Names.GetValueOrDefault(id, id)} (plan ended {DateTime.Parse(u):d MMM yyyy})");
+        }
+        return late.Count == 0 ? null : $"This update was released on {rel:d MMM yyyy}, after the support plan ended for {string.Join(", ", late)}. Renew the support plan to install it. Everything else keeps working, and updates released before that day can still be installed.";
+    }
+    static readonly Dictionary<string, string> Names = new() { ["videowall"] = "Wall Pro", ["rooms"] = "Meet Pro", ["booking"] = "Book Pro", ["signage"] = "Sign Pro" };
+
     SuiteProduct? TrialLine(string id)
     {
         foreach (var k in TrialKeys())
@@ -286,7 +327,8 @@ public class Licence
                 S("ai") is { Length: > 0 } ai ? ai : null,
                 r.TryGetProperty("doors", out var dr) && dr.ValueKind == JsonValueKind.Number ? dr.GetInt32() : 0,
                 ReadProducts(r), r.TryGetProperty("trial", out var tr) && tr.ValueKind == JsonValueKind.Number && tr.GetInt32() == 1,
-                r.TryGetProperty("partner", out var pa) && pa.ValueKind == JsonValueKind.Object ? new Partner(P(pa, "name"), P(pa, "phone"), P(pa, "email")) : null);
+                r.TryGetProperty("partner", out var pa) && pa.ValueKind == JsonValueKind.Object ? new Partner(P(pa, "name"), P(pa, "phone"), P(pa, "email")) : null,
+                S("since") is { Length: > 0 } sn ? sn : null);
             static string P(JsonElement o, string n) => o.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "").Trim() : "";
         }
         catch { error = "The licence key could not be read. Copy the whole key again."; return null; }

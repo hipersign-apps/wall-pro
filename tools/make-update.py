@@ -76,6 +76,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dist"); ap.add_argument("--version"); ap.add_argument("--out"); ap.add_argument("--key")
     ap.add_argument("--manifest-only", action="store_true"); ap.add_argument("--sign", metavar="PACKAGE")
+    ap.add_argument("--security", action="store_true", help="mark the package as a security update: it installs even when the customer's support plan has ended")
     ap.add_argument("--ai-pack", metavar="DIR", help="make an AI pack (.wpa) of every file in DIR")
     a = ap.parse_args()
 
@@ -102,13 +103,15 @@ def main():
         if not a.key: sys.exit("--sign needs --key")
         with zipfile.ZipFile(a.sign) as z:
             items = {n: z.read(n) for n in z.namelist() if n != "manifest.sig"}
+        if a.security:   # 15 Dec 2026: security updates install without a support plan
+            m = json.loads(items["manifest.json"]); m["security"] = True; items["manifest.json"] = json.dumps(m, indent=1).encode()
         sig = sign(items["manifest.json"], a.key)
         tmp = a.sign + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json", items.pop("manifest.json")); z.writestr("manifest.sig", sig)
             for n, b in items.items(): z.writestr(n, b)
         os.replace(tmp, a.sign)
-        print("signed", a.sign); return
+        print("signed", a.sign + (" (security update)" if a.security else "")); return
 
     if not a.dist or not a.version: sys.exit("--dist and --version are needed")
     files = collect(a.dist)
