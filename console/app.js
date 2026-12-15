@@ -4400,7 +4400,7 @@ function dgStart() {
     ${step(3, s3, 'Publish', 'Choose what every screen plays when nothing is scheduled (below), or schedule content by day and hour.', '')}</div></div>`;
 }
 function dgScreens() {
-  const groups = DG.groups, list = DG.players.filter(p => (!dgGroup || p.groups.includes(dgGroup)) && (!dgQ || (p.name + ' ' + p.groups.join(' ') + ' ' + p.notes).toLowerCase().includes(dgQ.toLowerCase())));
+  const groups = DG.groups, list = DG.players.filter(p => (!dgGroup || p.groups.includes(dgGroup)) && (!dgQ || (p.name + ' ' + p.groups.join(' ') + ' ' + p.notes + ' ' + (p.ip || '')).toLowerCase().includes(dgQ.toLowerCase())) && dgStatOk(p));
   const on = DG.players.filter(p => p.online).length;
   // 14 Dec 2026: what is playing now over the schedule, with Stop.
   const pn = DG.events.filter(e => e.priority === 11 && (!e.until || new Date(e.until) > new Date()));
@@ -4409,12 +4409,15 @@ function dgScreens() {
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
-      <span class="sp"></span><label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button><button class="btn sm" data-dg="phone" data-id="" title="Screens, Play now, Alert and approvals on a phone">📱 On your phone</button>' : ''}</div>` : ''}
-    <div class="dggrid">${list.map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
+      <select data-dgstat title="Show" style="width:auto"><option value="">All screens</option><option value="on"${dgStat === 'on' ? ' selected' : ''}>Online</option><option value="off"${dgStat === 'off' ? ' selected' : ''}>Offline</option><option value="prob"${dgStat === 'prob' ? ' selected' : ''}>Needing attention</option><option value="pn"${dgStat === 'pn' ? ' selected' : ''}>On Play now</option></select>
+      <span class="dgvt" role="group" aria-label="View"><button class="chip${dgView === 'cards' ? ' on' : ''}" data-dg="view" data-id="cards" title="Cards with pictures">▦ Cards</button><button class="chip${dgView === 'list' ? ' on' : ''}" data-dg="view" data-id="list" title="A list, for many screens">☰ List</button></span>
+      <span class="sp"></span>${dgView === 'cards' ? `<label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>` : ''}${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button><button class="btn sm" data-dg="phone" data-id="" title="Screens, Play now, Alert and approvals on a phone">📱 On your phone</button>' : ''}</div>` : ''}
+    ${dgView === 'list' ? dgList(list) : ''}<div class="dggrid"${dgView === 'list' ? ' hidden' : ''}>${(dgView === 'list' ? [] : list).map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span></div>
       <div class="muted small">${p.online ? (p.showing ? 'Showing ' + esc(p.showing) : 'Waiting') + (p.content ? ' · ' + esc(dgContent(p.content)) : '') : 'Last seen ' + esc(dgAgo(p.lastSeen))}</div>
+      <button type="button" class="dgwhy" data-dg="plan" data-id="${esc(p.id)}" title="What this screen plays, why, and what comes next">${dgWhyTxt(p)} <span class="muted">· What's playing ›</span></button>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
       <div class="muted small">${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
       ${dgDevLine(p)}
@@ -4424,6 +4427,114 @@ function dgScreens() {
         ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button><button class="btn sm" data-dg="restart" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Restart player</button>` : ''}<button class="btn sm" data-dg="log" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Log</button>
         ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && DG.playerApp && p.dev && p.dev.app && p.dev.app !== DG.playerApp ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This box has ${esc(p.dev.app)}">Update app to ${esc(DG.playerApp)}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
+}
+
+// ---------- 15 Dec 2026: Screens as a list, and what each screen plays and why ----------
+let dgView = (() => { try { return localStorage.getItem('dg.view') || 'cards'; } catch (e) { return 'cards'; } })(), dgStat = '', dgSort = 'name', dgSortUp = true;
+const dgSel = new Set();
+const DG_SRC = { playnow: ['▶ Play now', 'pn'], schedule: ['🗓 Schedule', 'sc'], 'screen-default': ['This screen’s default', 'sd'], default: ['Default for all', 'df'], nothing: ['Nothing set', 'no'] };
+const dgProb = p => !p.online || !!p.error || !!p.mark || (p.dev && ((p.dev.freeMb >= 0 && p.dev.freeMb < 1024) || p.dev.tempC >= 75 || Math.abs(p.dev.clockOffSec || 0) >= 120));
+const dgStatOk = p => !dgStat || (dgStat === 'on' ? p.online : dgStat === 'off' ? !p.online : dgStat === 'prob' ? dgProb(p) : dgStat === 'pn' ? (p.why || {}).source === 'playnow' : true);
+function dgWhyTxt(p) {
+  const w = p.why || {}, [lab, cls] = DG_SRC[w.source] || ['', ''];
+  return lab ? `<span class="dgsrc ${cls}">${lab}</span>${w.name && w.source !== 'playnow' ? ' ' + esc(w.name) : ''}` : '';
+}
+function dgAt(t) {   // "18:00", "tomorrow 09:00", "Mon 09:00"
+  if (!t) return ''; const d = new Date(t), n = new Date(), hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 864e5);
+  return days === 0 ? hm : days === 1 ? 'tomorrow ' + hm : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + hm;
+}
+function dgList(list) {
+  const key = { name: p => p.name.toLowerCase(), status: p => (p.online ? 0 : 1) + (dgProb(p) ? 0 : 2), playing: p => dgContent((p.why || {}).content || p.content || '').toLowerCase(), why: p => (p.why || {}).source || '', seen: p => p.lastSeen || '' }[dgSort] || (p => p.name);
+  const rows = list.slice().sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * (dgSortUp ? 1 : -1); });
+  const th = (k, t) => `<th><button type="button" class="dgsort${dgSort === k ? ' on' : ''}" data-dg="sort" data-id="${k}">${t}${dgSort === k ? (dgSortUp ? ' ▲' : ' ▼') : ''}</button></th>`;
+  const sel = rows.filter(p => dgSel.has(p.id)).length, ed = can(2);
+  return `${ed && dgSel.size ? `<div class="panel card dgbulk row"><b>${dgSel.size} selected</b>
+      <button class="btn sm pri" data-dg="bulk" data-id="playnow">Play now…</button><button class="btn sm" data-dg="bulk" data-id="default">Set what they play…</button>
+      <button class="btn sm" data-dg="bulk" data-id="group">Add to group…</button><button class="btn sm" data-dg="bulk" data-id="ungroup">Remove from group…</button>
+      <button class="btn sm" data-dg="bulk" data-id="restart">Restart players</button><button class="btn sm" data-dg="bulk" data-id="update" title="Players on an older app get the newest one">Update app</button><button class="btn sm" data-dg="bulk" data-id="ident">Identify</button><button class="btn sm ghost" data-dg="bulk" data-id="none">Clear selection</button></div>` : ''}
+    <div class="panel dglist"><table class="tbl"><thead><tr>${ed ? `<th style="width:28px"><input type="checkbox" data-dgall aria-label="Select all"${rows.length && sel === rows.length ? ' checked' : ''}></th>` : ''}${th('name', 'Screen')}${th('status', 'Status')}${th('playing', 'Playing now')}${th('why', 'Why')}<th>Next change</th><th>Device</th>${th('seen', 'Last seen')}<th></th></tr></thead><tbody>
+    ${rows.map(p => { const w = p.why || {}, c = w.content || p.content || '';
+      return `<tr data-pid="${esc(p.id)}"${dgSel.has(p.id) ? ' class="sel"' : ''}>${ed ? `<td><input type="checkbox" data-dgsel="${esc(p.id)}"${dgSel.has(p.id) ? ' checked' : ''} aria-label="Select ${esc(p.name)}"></td>` : ''}
+        <td><b>${esc(p.name)}</b>${p.groups.length ? `<div class="small muted">${p.groups.map(esc).join(', ')}</div>` : ''}${p.sync ? `<div class="small muted">In step: ${esc(p.sync)}</div>` : ''}</td>
+        <td><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span>${dgProb(p) && p.online ? ' <span title="Needs attention: see the card">⚠</span>' : ''}</td>
+        <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
+        <td>${dgWhyTxt(p)}${w.source === 'playnow' ? `<div class="small muted">${w.until ? 'until ' + esc(dgAt(w.until)) : 'until stopped'}</div>` : ''}</td>
+        <td class="small">${w.next ? esc(dgAt(w.next)) : '<span class="muted">—</span>'}</td>
+        <td class="small muted">${esc([p.dev && p.dev.app ? 'app ' + p.dev.app : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}</td>
+        <td class="small muted">${p.online ? 'now' : esc(dgAgo(p.lastSeen))}</td>
+        <td class="acts"><button class="btn sm" data-dg="plan" data-id="${esc(p.id)}">What's playing</button>${ed ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button>` : ''}</td></tr>`; }).join('')}
+    </tbody></table>${rows.length ? '' : '<p class="muted" style="padding:12px">No screens match.</p>'}</div>`;
+}
+// What a screen plays, why, every schedule entry that reaches it (with the ways to change each), its default, alerts
+// on it now, and the next changes over 7 days.
+async function dgPlan(id) {
+  const p = DG.players.find(x => x.id === id); if (!p) return;
+  modal('What’s playing: ' + p.name, '<div id="plB" class="muted">Loading…</div>', null); $('#mform').classList.add('wide');
+  const draw = async () => {
+    let r; try { r = await api('GET', `/api/ds/players/${id}/plan`); } catch (e) { const b = $('#plB'); if (b) b.textContent = e.message; return; }
+    const b = $('#plB'); if (!b) return; const ed = can(2), pl = r.playing || {}, [lab, cls] = DG_SRC[pl.source] || ['', ''];
+    const ev = x => DG.events.find(e => e.id === x.id) || { days: x.days || [], from: x.from, to: x.to, startDate: x.start, endDate: x.end, players: [], groups: [] };
+    const how = x => x.how === 'screen' ? 'this screen' + (x.others ? ` and ${x.others} more` : '') : x.how.startsWith('group:') ? 'group ' + x.how.slice(6) : 'every screen';
+    const st = { playing: ['Playing now', 'ok'], hidden: ['On now, under a higher entry', 'off'], waiting: ['Waiting for its time', 'off'], off: ['Switched off', 'off'] };
+    b.className = ''; b.innerHTML = `
+      <div class="dgplnow"><div class="dgsrc ${cls}">${lab}</div><div class="dgplc">${pl.content ? esc(dgContent(pl.content)) : 'Nothing: a waiting screen'}</div>
+        <div class="small muted">${pl.source === 'playnow' ? 'Play now, over everything scheduled' : pl.source === 'schedule' ? 'A schedule entry for this time' : pl.source === 'screen-default' ? 'Nothing is scheduled now, so the screen plays its own default' : pl.source === 'default' ? 'Nothing is scheduled now, so it plays the default for every screen' : 'Nothing is scheduled and no default is set'}${r.player.online && r.player.showing ? ' · on screen: ' + esc(r.player.showing) : r.player.online ? '' : ' · the screen is offline'}</div></div>
+      ${r.alerts.length ? `<h4>Alerts on this screen now</h4>${r.alerts.map(a => `<div class="row dgplrow"><span class="pill ${a.style === 'emergency' ? 'bad' : 'warn'}">${esc(a.style)}</span><span style="flex:1">${esc(a.text)}</span>${ed ? `<button class="btn sm" data-pl="clearal" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}` : ''}
+      <h4>Schedule entries for this screen <span class="muted small">(highest first: the first one on now plays)</span></h4>
+      ${r.entries.length ? `<table class="tbl"><thead><tr><th>Entry</th><th>Plays</th><th>When</th><th>Reaches it through</th><th>Now</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${r.entries.map(x => `<tr>
+        <td><b>${esc(x.name || '(no name)')}</b>${x.playNow ? ' <span class="dgsrc pn">▶ Play now</span>' : ''}<div class="small muted">priority ${x.priority}</div></td>
+        <td>${esc(dgContent(x.content))}</td>
+        <td class="small">${x.playNow ? (x.until ? 'until ' + esc(dgAt(x.until)) : 'until stopped') : esc(dgEvWhen(ev(x)))}</td>
+        <td class="small">${esc(how(x))}</td>
+        <td><span class="pill ${st[x.state][1]}">${st[x.state][0]}</span></td>
+        ${ed ? `<td class="acts">${x.how === 'screen' && x.others ? `<button class="btn sm" data-pl="unplayer" data-id="${esc(x.id)}" title="The other screens keep it">Remove this screen</button>` : ''}
+          ${x.how.startsWith('group:') ? `<button class="btn sm" data-pl="ungroup" data-id="${esc(x.how.slice(6))}" title="Takes this screen out of the group; the group keeps the entry">Take screen out of group</button>` : ''}
+          ${x.how === 'all' ? `<button class="btn sm" data-pl="exclude" data-id="${esc(x.id)}" title="Keeps the entry on every other screen (new screens added later will not get it)">Remove this screen</button>` : ''}
+          ${!x.playNow ? `<button class="btn sm" data-pl="editev" data-id="${esc(x.id)}">Edit</button>` : ''}<button class="btn sm dan" data-pl="delev" data-id="${esc(x.id)}">${x.playNow ? 'Stop' : 'Delete'}${x.how !== 'screen' || x.others ? ' for all' : ''}</button></td>` : ''}</tr>`).join('')}</tbody></table>`
+        : '<p class="muted small" style="margin:0">No schedule entries reach this screen.</p>'}
+      <h4>When nothing is scheduled</h4>
+      <div class="row dgplrow" style="flex-wrap:wrap"><span style="flex:1">${r.screenDefault ? 'This screen plays <b>' + esc(dgContent(r.screenDefault)) + '</b> (its own default)' : r.allDefault ? 'It plays the default for every screen: <b>' + esc(dgContent(r.allDefault)) + '</b>' : 'Nothing is set: it shows a waiting screen'}</span>
+        ${ed ? `<select id="plDef">${dgContentOpts(r.screenDefault, 'the default for every screen')}</select>${r.screenDefault ? '<button class="btn sm" data-pl="cleardef">Use the default for every screen</button>' : ''}` : ''}</div>
+      ${r.player.sync ? `<p class="small muted">Plays in step with the other screens of “${esc(r.player.sync)}”.</p>` : ''}
+      <h4>Next changes <span class="muted small">(7 days)</span></h4>
+      ${r.changes.length ? `<div class="dgplnext">${r.changes.map(c => `<div class="row dgplrow"><span class="nowrap" style="min-width:110px"><b>${esc(dgAt(c.at))}</b></span><span>${c.isDefault ? 'back to the default: ' + esc(dgContent(c.content) || 'nothing') : esc(c.name || '') + ': ' + esc(dgContent(c.content))}</span></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">No change in the next 7 days.</p>'}
+      ${ed ? `<div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button class="btn sm pri" data-pl="playnow">Play now on this screen…</button><button class="btn sm" data-pl="schedule">Schedule for this screen…</button></div>` : ''}`;
+    const sd = $('#plDef'); if (sd) sd.onchange = async () => { try { await api('PUT', '/api/ds/players/' + id, { default: sd.value }); toast('Saved'); await dgLoad(); draw(); } catch (e) { fail(e); } };
+    b.onclick = async e => {
+      const t = e.target.closest('[data-pl]'); if (!t) return; const a = t.dataset.pl, x = t.dataset.id;
+      try {
+        const E = DG.events.find(v => v.id === x);
+        if (a === 'clearal') { await api('DELETE', '/api/ds/alerts/' + x); toast('Alert cleared'); }
+        else if (a === 'delev') { if (!confirm(E && E.priority === 11 ? 'Stop this Play now on every screen it plays on?' : `Delete the schedule entry “${E ? E.name : ''}” for every screen it reaches?`)) return; await api('DELETE', '/api/ds/schedule/' + x); toast(E && E.priority === 11 ? 'Stopped' : 'Deleted'); }
+        else if (a === 'unplayer' && E) { await api('PUT', '/api/ds/schedule', { ...E, players: E.players.filter(v => v !== id) }); toast('This screen is no longer in that entry'); }
+        else if (a === 'exclude' && E) { if (!confirm('Keep this entry on every other screen and take this one out? Screens added later will not get it.')) return; await api('PUT', '/api/ds/schedule', { ...E, players: DG.players.filter(v => v.id !== id).map(v => v.id), groups: [] }); toast('This screen is no longer in that entry'); }
+        else if (a === 'ungroup') { if (!confirm(`Take ${p.name} out of the group “${x}”? It also stops getting everything else scheduled for that group.`)) return; await api('PUT', '/api/ds/players/' + id, { groups: p.groups.filter(g => g !== x) }); toast('Taken out of the group'); }
+        else if (a === 'cleardef') { await api('PUT', '/api/ds/players/' + id, { default: '' }); toast('It now plays the default for every screen'); }
+        else if (a === 'editev' && E) { return dgEvEditor(E); }
+        else if (a === 'playnow') { return dgPlayNow('', id); }
+        else if (a === 'schedule') { return dgEvEditor({ id: '', name: '', content: '', players: [id], groups: [], days: [], from: '', to: '', startDate: '', endDate: '', priority: 5, on: true }); }
+        await dgLoad(); draw();
+      } catch (er) { fail(er); }
+    };
+  };
+  draw();
+}
+async function dgBulk(what) {
+  const ids = [...dgSel], ps = DG.players.filter(p => dgSel.has(p.id));
+  if (what === 'none') { dgSel.clear(); return dgDraw(); }
+  if (what === 'playnow') return dgPlayNow('', ids);
+  if (what === 'update') { let n = 0; for (const p of ps) if (p.online) { await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'update' }); n++; } return toast(n ? `Asked ${n} screen${n === 1 ? '' : 's'} to update` : 'None of them is online'); }
+  if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
+  if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
+    async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: $('#bkD').value }); toast('Saved'); dgLoad(); }, 'Save');
+  if (what === 'group' || what === 'ungroup') {
+    const opts = what === 'ungroup' ? [...new Set(ps.flatMap(p => p.groups))] : DG.groups;
+    return modal(what === 'group' ? 'Add to a group' : 'Remove from a group', `<label class="f"><span>Group</span><input id="bkG" list="bkGl" maxlength="60" placeholder="e.g. Kochi"><datalist id="bkGl">${opts.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>`,
+      async () => { const g = $('#bkG').value.trim(); if (!g) throw new Error('Type a group.');
+        for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { groups: what === 'group' ? [...new Set([...p.groups, g])] : p.groups.filter(x => x.toLowerCase() !== g.toLowerCase()) });
+        toast('Saved'); dgLoad(); }, 'Save');
+  }
 }
 
 // 12 Dec 2026: what a screen plays now, drawn from its playlist item (no screenshot needed). Layouts show the main part.
@@ -4830,7 +4941,7 @@ function dgConflicts(evs, P) {
 }
 function dgSchedList() {
   return DG.events.length ? `<div class="panel card"><table class="stack"><thead><tr><th>Plays</th><th>When</th><th>Where</th><th>Priority</th><th></th></tr></thead><tbody>${DG.events.map(e => `<tr${e.on ? '' : ' class="muted"'}><td data-l="Plays"><b>${esc(e.name)}</b><div class="muted small">${esc(dgContent(e.content))}</div></td>
-      <td data-l="When">${esc(dgWhen(e))}</td><td data-l="Where">${e.players.length || e.groups.length ? esc([...e.groups.map(g => 'Group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'}</td><td data-l="Priority">${e.until ? 'Play now' : e.priority}</td>
+      <td data-l="When">${esc(dgAt(e))}</td><td data-l="Where">${e.players.length || e.groups.length ? esc([...e.groups.map(g => 'Group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'}</td><td data-l="Priority">${e.until ? 'Play now' : e.priority}</td>
       <td class="acts"><button class="btn sm" data-dg="prev" data-id="${esc(e.content)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="editev" data-id="${esc(e.id)}">Edit</button><button class="btn sm dan" data-dg="delev" data-id="${esc(e.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
 }
 function dgWhen(e) {
@@ -5058,7 +5169,8 @@ function dgPlayNow(c, pid) {
       body.minutes = +$('#pnM').value;
       await api('POST', '/api/ds/playnow', body); toast(body.minutes ? 'Playing now' : 'Playing now, until you stop it'); dgLoad(); }, 'Play now');
   $$('[name=pnW]').forEach(r => r.onchange = () => { $('#pnSome').style.display = $$('[name=pnW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
-  if (pid) { $$('[name=pnW]').find(x => x.value === 'some').checked = true; $('#pnSome').style.display = ''; const b = $$('.pnP').find(x => x.value === pid); if (b) b.checked = true; }
+  const pids = Array.isArray(pid) ? pid : pid ? [pid] : [];   // 15 Dec 2026: several screens from the list view
+  if (pids.length) { $$('[name=pnW]').find(x => x.value === 'some').checked = true; $('#pnSome').style.display = ''; $$('.pnP').forEach(x => { if (pids.includes(x.value)) x.checked = true; }); }
 }
 const DG_ALERTS = [['Fire alarm: please leave the building by the nearest exit.', 'emergency'], ['Evacuate now. Do not use the lifts.', 'emergency'], ['Fire drill in progress. Please follow the wardens.', 'warning'], ['Severe weather warning: stay indoors.', 'warning'], ['The building closes in 15 minutes.', 'info']];
 function dgAlert() {
@@ -5164,6 +5276,10 @@ async function dgClick(ev) {
       const r = await api('POST', '/api/ds/counter', v == null ? { name: id, step: b.dataset.v } : { name: id, value: v }); DG.counters = { ...(DG.counters || {}), [id]: r.value }; toast(`${id}: ${r.value}`); return dgDraw(); }
     if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
     if (a === 'grp') { dgGroup = id; return dgDraw(); }
+    if (a === 'view') { dgView = id; try { localStorage.setItem('dg.view', id); } catch (e) { } return dgDraw(); }
+    if (a === 'sort') { if (dgSort === id) dgSortUp = !dgSortUp; else { dgSort = id; dgSortUp = true; } return dgDraw(); }
+    if (a === 'plan') return dgPlan(id);
+    if (a === 'bulk') return dgBulk(id);
     if (a === 'days') { DGR.days = +id; return dgReport(); }
     if (a === 'edit') return dgEdit(DG.players.find(p => p.id === id));
     if (a === 'shot') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'shot' }); toast('Asking the screen for a screenshot…'); setTimeout(dgLoad, 4000); setTimeout(dgLoad, 9000); return; }
@@ -5206,6 +5322,9 @@ document.addEventListener('change', async ev => {
   if (t.matches('[data-dgdef]')) { try { await api('PUT', '/api/ds/default', { content: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
   if (t.matches('[data-dgpdef]')) { try { await api('PUT', '/api/ds/players/' + t.dataset.dgpdef, { default: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
   if (t.matches('[data-dglive]')) { dgLive = t.checked; dgLiveTick(); }
+  if (t.matches('[data-dgstat]')) { dgStat = t.value; dgDraw(); }
+  if (t.matches('[data-dgsel]')) { t.checked ? dgSel.add(t.dataset.dgsel) : dgSel.delete(t.dataset.dgsel); dgDraw(); }
+  if (t.matches('[data-dgall]')) { $$('[data-dgsel]').forEach(x => t.checked ? dgSel.add(x.dataset.dgsel) : dgSel.delete(x.dataset.dgsel)); dgDraw(); }
 });
 document.addEventListener('input', ev => { if (ev.target.matches('[data-dgq]')) { dgQ = ev.target.value; const pos = ev.target.selectionStart; dgDraw(); const q = $('[data-dgq]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
 // Live pictures: while the Screens page is open and the box ticked, every online screen sends a screenshot every 30 s.

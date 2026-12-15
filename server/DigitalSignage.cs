@@ -176,6 +176,88 @@ public class DigitalSignage
     public static bool Targets(List<string> players, List<string> groups, DsPlayer p) =>
         (players.Count == 0 && groups.Count == 0) || players.Contains(p.Id) || groups.Any(g => p.Groups.Contains(g, StringComparer.OrdinalIgnoreCase));
 
+    // ---------- 15 Dec 2026: what a screen plays and why ----------
+    /// <summary>The same rule the player uses (signage.html entryOn), in the controller's time.</summary>
+    public static bool EntryOn(DsEvent e, DateTime local)
+    {
+        if (e.Until != null && local.ToUniversalTime() >= e.Until.Value) return false;
+        int day = (int)local.DayOfWeek, min = local.Hour * 60 + local.Minute; var date = local.ToString("yyyy-MM-dd");
+        static int? Hm(string s) => s.Length == 5 && int.TryParse(s[..2], out var h) && int.TryParse(s[3..], out var m) ? h * 60 + m : null;
+        int? f = Hm(e.From), t = Hm(e.To);
+        if (e.Days.Count > 0 && !e.Days.Contains(day))
+            if (!(f != null && t != null && f > t && min < t && e.Days.Contains((day + 6) % 7))) return false;
+        if (e.StartDate.Length > 0 && string.CompareOrdinal(date, e.StartDate) < 0) return false;
+        if (e.EndDate.Length > 0 && string.CompareOrdinal(date, e.EndDate) > 0) return false;
+        if (f == null || t == null || f == t) return true;
+        return f < t ? min >= f && min < t : min >= f || min < t;
+    }
+    /// <summary>The moments when what plays could change: every entry's start and end time on each day, each midnight,
+    /// and each Play now's end (exact, instead of steps).</summary>
+    static IEnumerable<DateTime> Moments(List<DsEvent> live, DateTime now, int days)
+    {
+        static int? Hm(string s) => s.Length == 5 && int.TryParse(s[..2], out var h) && int.TryParse(s[3..], out var m) ? h * 60 + m : null;
+        var set = new SortedSet<DateTime>();
+        for (var d = 0; d <= days; d++)
+        {
+            var day = now.Date.AddDays(d); set.Add(day);
+            foreach (var e in live) foreach (var hm in new[] { Hm(e.From), Hm(e.To) }) if (hm is int m) set.Add(day.AddMinutes(m));
+        }
+        foreach (var e in live) if (e.Until is DateTime u) set.Add(u.ToLocalTime());
+        return set.Where(t => t > now && t <= now.AddDays(days));
+    }
+    /// <summary>For the list of screens: why it plays what it plays now, and when that next changes (within 24 hours).</summary>
+    public object Why(DsPlayer p)
+    {
+        var now = DateTime.Now; var utc = DateTime.UtcNow;
+        var live = _store.DsEvents.Where(e => e.On && (e.Until == null || e.Until > utc) && Targets(e.Players, e.Groups, p)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
+        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t))?.Id ?? "";
+        var w = Win(now); var ev = live.FirstOrDefault(e => e.Id == w);
+        string? next = null;
+        foreach (var t in Moments(live, now, 1)) { if (t > now.AddHours(24)) break; if (Win(t) != w) { next = t.ToString("yyyy-MM-ddTHH:mm"); break; } }
+        var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
+        return new { source = ev != null ? (ev.Until != null ? "playnow" : "schedule") : def.Length == 0 ? "nothing" : p.Default.Length > 0 ? "screen-default" : "default",
+            entry = ev?.Id ?? "", name = ev?.Name ?? "", content = ev?.Content ?? def, until = ev?.Until?.ToString("o"), next, entries = live.Count };
+    }
+    /// <summary>Everything that decides what this screen plays: the entries that reach it (with how they reach it and
+    /// whether they play now), its default, the alerts on it and the next changes over 7 days.</summary>
+    public object Plan(DsPlayer p)
+    {
+        var now = DateTime.Now; var utc = DateTime.UtcNow;
+        var all = _store.DsEvents.Where(e => Targets(e.Players, e.Groups, p) && (e.Until == null || e.Until > utc)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
+        var live = all.Where(e => e.On).ToList();
+        var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
+        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t))?.Id ?? "";
+        var winNow = Win(now);
+        // Next changes: what plays, in 15-minute steps over the next 7 days (the first 24 changes).
+        var changes = new List<object>(); var last = winNow;
+        foreach (var t in Moments(live, now, 7))
+        {
+            if (changes.Count >= 14) break;
+            var w = Win(t); if (w == last) continue; last = w;
+            var ev = live.FirstOrDefault(e => e.Id == w);
+            changes.Add(new { at = t.ToString("yyyy-MM-ddTHH:mm"), entry = w, name = ev?.Name ?? "", content = ev?.Content ?? def, isDefault = ev == null });
+        }
+        var l = LiveOf(p.Id);
+        return new
+        {
+            player = new { p.Id, p.Name, p.Groups, p.Sync, online = l != null && l.Seen is DateTime se && utc - se < TimeSpan.FromSeconds(90), now = l?.Now, showing = l?.Showing, content = l?.Content },
+            serverTime = now.ToString("yyyy-MM-ddTHH:mm"),
+            playing = winNow.Length > 0 ? new { source = live.First(e => e.Id == winNow).Until != null ? "playnow" : "schedule", entry = winNow, content = live.First(e => e.Id == winNow).Content }
+                : (object)new { source = def.Length == 0 ? "nothing" : p.Default.Length > 0 ? "screen-default" : "default", entry = "", content = def },
+            entries = all.Select(e => new
+            {
+                e.Id, e.Name, e.Content, e.Priority, e.On, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, until = e.Until?.ToString("o"),
+                playNow = e.Until != null || e.Priority == 11,
+                how = e.Players.Contains(p.Id) ? "screen" : e.Groups.FirstOrDefault(g => p.Groups.Contains(g)) is string g ? "group:" + g : "all",
+                others = e.Players.Count(x => x != p.Id) + e.Groups.Count(x => !p.Groups.Contains(x)),
+                state = !e.On ? "off" : e.Id == winNow ? "playing" : EntryOn(e, now) ? "hidden" : "waiting",
+            }),
+            screenDefault = p.Default, allDefault = _store.Settings.DsDefault,
+            alerts = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, until = a.Until?.ToString("o") }),
+            changes,
+        };
+    }
+
     public IEnumerable<DsAlert> Alerts(DsPlayer p) => _store.DsAlerts.Where(a => (a.Until == null || a.Until > DateTime.UtcNow) && Targets(a.Players, a.Groups, p));
 
     Dictionary<string, object> kiosks = new(); readonly object _bundleLock = new();

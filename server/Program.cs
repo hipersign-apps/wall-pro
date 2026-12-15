@@ -2884,7 +2884,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb };
+            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p) };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
@@ -2981,6 +2981,13 @@ app.MapGet("/api/ds", (HttpContext c) =>
     return Results.Json(DsView(a), Json.Opts);
 });
 // 12 Dec 2026: "Play now" on chosen screens for a while, over the schedule.
+// 15 Dec 2026: what a screen plays now and why, every schedule entry that reaches it, and the next changes.
+app.MapGet("/api/ds/players/{id}/plan", (HttpContext c, string id, DigitalSignage ds) =>
+{
+    if (Who(c) is not { Level: >= 1 } a) return Deny(Who(c));
+    var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
+    return Results.Ok(ds.Plan(p));
+});
 app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

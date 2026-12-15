@@ -407,3 +407,16 @@ details.grp.pic>summary{cursor:pointer;list-style:none}details.grp.pic>summary::
 /* 15 Dec 2026: support & updates plan rows */
 .lsup{display:grid;gap:4px}.lsr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 10px;border-radius:8px;border:1px solid var(--line,#e4e7ec);font-size:13px}
 .lsr b{min-width:72px}.lsr span{flex:1 1 140px}.lsr.ok{background:#f6fef9}.lsr.info{background:#f5f8ff}.lsr.warn{background:#fffaeb;border-color:#fec84b}.lsr.bad{background:#fef3f2;border-color:#fda29b}
+/* 15 Dec 2026: Sign Pro screens as a list, and "What's playing" */
+.dgvt{display:inline-flex;gap:4px}
+.dglist{padding:0;overflow:auto}.dglist .tbl{width:100%;font-size:13.5px}.dglist td,.dglist th{vertical-align:top;padding:8px 10px}
+.dglist tr.sel td{background:var(--sel,#eef2ff)}.dglist .acts{white-space:nowrap;text-align:right}
+.dgsort{border:0;background:none;font:inherit;font-weight:600;color:inherit;cursor:pointer;padding:0}.dgsort.on{color:var(--accent,#2f5bd3)}
+.dgbulk{gap:6px;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:5}
+.dgsrc{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:#f2f4f7;color:#344054;white-space:nowrap}
+.dgsrc.pn{background:#fef3f2;color:#b42318}.dgsrc.sc{background:#eff8ff;color:#175cd3}.dgsrc.sd{background:#f4f3ff;color:#5925dc}.dgsrc.df{background:#f2f4f7;color:#344054}.dgsrc.no{background:#fffaeb;color:#b54708}
+.dgwhy{display:block;width:100%;text-align:left;border:1px dashed var(--line,#e4e7ec);background:none;border-radius:8px;padding:5px 8px;font:inherit;font-size:12.5px;cursor:pointer;color:inherit}
+.dgwhy:hover{border-color:var(--accent,#2f5bd3)}
+.dgplnow{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:12px 14px;display:grid;gap:4px;margin-bottom:6px}.dgplc{font-size:17px;font-weight:600}
+.dgplrow{gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line,#eef0f3)}
+#plB h4{margin:14px 0 6px}#plB .tbl{width:100%;font-size:13px}#plB .acts{white-space:nowrap;text-align:right}
