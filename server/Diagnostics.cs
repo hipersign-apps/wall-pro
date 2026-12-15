@@ -101,7 +101,7 @@ public class Diagnostics
             foreach (var p in _store.DsPlayers)
             {
                 var l = ds.LiveOf(p.Id); var online = l?.Seen is DateTime seen && now - seen < TimeSpan.FromSeconds(90);
-                if (!online) { if (SignageWatch.InHours(p, DateTime.Now)) off.Add(p.Name); continue; }
+                if (!online) { if (SignageWatch.InHours(p, DigitalSignage.LocalNow(p))) off.Add(p.Name); continue; }
                 if (!string.IsNullOrEmpty(l!.Error)) err.Add(p.Name);
                 if (l.Dev is JsonObject dv && (double?)dv["freeMb"] is double fm && fm >= 0 && fm < 1024) low.Add(p.Name);
                 if (l.Dev is JsonObject dw)

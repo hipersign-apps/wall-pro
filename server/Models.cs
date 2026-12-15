@@ -977,6 +977,9 @@ public class DsPlayer
     /// <summary>What plays when no schedule entry is on: "layout:ID", "playlist:ID" or "" (the default for all players).</summary>
     public string Default { get; set; } = "";
     public string Notes { get; set; } = "";
+    /// <summary>15 Dec 2026: the screen's own time zone (IANA, "Asia/Dubai"); "" = the account's (this server's). Its
+    /// schedule, on/off hours and daily restart run in this zone.</summary>
+    public string Tz { get; set; } = "";
     public DateTime Paired { get; set; } = DateTime.UtcNow;
     public DateTime? LastSeen { get; set; }
     public string Ip { get; set; } = "";

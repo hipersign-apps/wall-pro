@@ -2884,7 +2884,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p) };
+            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
@@ -2981,6 +2981,12 @@ app.MapGet("/api/ds", (HttpContext c) =>
     return Results.Json(DsView(a), Json.Opts);
 });
 // 12 Dec 2026: "Play now" on chosen screens for a while, over the schedule.
+// 15 Dec 2026: time zones a screen can be given, and the account's own (this server's).
+app.MapGet("/api/ds/timezones", (HttpContext c) =>
+{
+    if (Who(c) is not { Level: >= 0 }) return Deny(Who(c));
+    var z = TimeZoneInfo.Local; return Results.Ok(new { account = DigitalSignage.Iana(z), accountOff = (int)z.GetUtcOffset(DateTime.UtcNow).TotalMinutes, zones = DigitalSignage.Zones() });
+});
 // 15 Dec 2026: what a screen plays now and why, every schedule entry that reaches it, and the next changes.
 app.MapGet("/api/ds/players/{id}/plan", (HttpContext c, string id, DigitalSignage ds) =>
 {
@@ -3021,6 +3027,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
     if (b["audience"] != null) { try { p.Audience = (bool?)b["audience"] ?? false; } catch { return Bad("Audience: on or off."); } }
     if (b["sync"] != null) p.Sync = Clean((string?)b["sync"], 40);
+    if (b["tz"] != null) { var tz = ((string?)b["tz"] ?? "").Trim(); if (tz.Length > 0 && DigitalSignage.FindZone(tz) == null) return Bad("Unknown time zone."); p.Tz = tz.Length > 0 ? DigitalSignage.Iana(DigitalSignage.FindZone(tz)!) : ""; }
     if (b.ContainsKey("span"))
     {
         if (b["span"] is not JsonObject so) p.Span = null;

@@ -4451,7 +4451,7 @@ function dgList(list) {
   const sel = rows.filter(p => dgSel.has(p.id)).length, ed = can(2);
   return `${ed && dgSel.size ? `<div class="panel card dgbulk row"><b>${dgSel.size} selected</b>
       <button class="btn sm pri" data-dg="bulk" data-id="playnow">Play now…</button><button class="btn sm" data-dg="bulk" data-id="default">Set what they play…</button>
-      <button class="btn sm" data-dg="bulk" data-id="group">Add to group…</button><button class="btn sm" data-dg="bulk" data-id="ungroup">Remove from group…</button>
+      <button class="btn sm" data-dg="bulk" data-id="tz">Time zone…</button><button class="btn sm" data-dg="bulk" data-id="group">Add to group…</button><button class="btn sm" data-dg="bulk" data-id="ungroup">Remove from group…</button>
       <button class="btn sm" data-dg="bulk" data-id="restart">Restart players</button><button class="btn sm" data-dg="bulk" data-id="update" title="Players on an older app get the newest one">Update app</button><button class="btn sm" data-dg="bulk" data-id="ident">Identify</button><button class="btn sm ghost" data-dg="bulk" data-id="none">Clear selection</button></div>` : ''}
     <div class="panel dglist"><table class="tbl"><thead><tr>${ed ? `<th style="width:28px"><input type="checkbox" data-dgall aria-label="Select all"${rows.length && sel === rows.length ? ' checked' : ''}></th>` : ''}${th('name', 'Screen')}${th('status', 'Status')}${th('playing', 'Playing now')}${th('why', 'Why')}<th>Next change</th><th>Device</th>${th('seen', 'Last seen')}<th></th></tr></thead><tbody>
     ${rows.map(p => { const w = p.why || {}, c = w.content || p.content || '';
@@ -4461,7 +4461,7 @@ function dgList(list) {
         <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
         <td>${dgWhyTxt(p)}${w.source === 'playnow' ? `<div class="small muted">${w.until ? 'until ' + esc(dgAt(w.until)) : 'until stopped'}</div>` : ''}</td>
         <td class="small">${w.next ? esc(dgAt(w.next)) : '<span class="muted">—</span>'}</td>
-        <td class="small muted">${esc([p.dev && p.dev.app ? 'app ' + p.dev.app : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}</td>
+        <td class="small muted">${esc([p.dev && p.dev.app ? 'app ' + p.dev.app : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}${p.tz ? `<div title="This screen's own time zone">🕒 ${esc(dgClock(p))} ${esc(p.tz.split('/').pop().replace(/_/g, ' '))}</div>` : ''}</td>
         <td class="small muted">${p.online ? 'now' : esc(dgAgo(p.lastSeen))}</td>
         <td class="acts"><button class="btn sm" data-dg="plan" data-id="${esc(p.id)}">What's playing</button>${ed ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button>` : ''}</td></tr>`; }).join('')}
     </tbody></table>${rows.length ? '' : '<p class="muted" style="padding:12px">No screens match.</p>'}</div>`;
@@ -4479,7 +4479,7 @@ async function dgPlan(id) {
     const st = { playing: ['Playing now', 'ok'], hidden: ['On now, under a higher entry', 'off'], waiting: ['Waiting for its time', 'off'], off: ['Switched off', 'off'] };
     b.className = ''; b.innerHTML = `
       <div class="dgplnow"><div class="dgsrc ${cls}">${lab}</div><div class="dgplc">${pl.content ? esc(dgContent(pl.content)) : 'Nothing: a waiting screen'}</div>
-        <div class="small muted">${pl.source === 'playnow' ? 'Play now, over everything scheduled' : pl.source === 'schedule' ? 'A schedule entry for this time' : pl.source === 'screen-default' ? 'Nothing is scheduled now, so the screen plays its own default' : pl.source === 'default' ? 'Nothing is scheduled now, so it plays the default for every screen' : 'Nothing is scheduled and no default is set'}${r.player.online && r.player.showing ? ' · on screen: ' + esc(r.player.showing) : r.player.online ? '' : ' · the screen is offline'}</div></div>
+        <div class="small muted">🕒 ${esc(r.serverTime.slice(11))} at the screen${r.tzOwn ? ' (' + esc(r.tz.replace(/_/g, ' ')) + ')' : ''} · ${pl.source === 'playnow' ? 'Play now, over everything scheduled' : pl.source === 'schedule' ? 'A schedule entry for this time' : pl.source === 'screen-default' ? 'Nothing is scheduled now, so the screen plays its own default' : pl.source === 'default' ? 'Nothing is scheduled now, so it plays the default for every screen' : 'Nothing is scheduled and no default is set'}${r.player.online && r.player.showing ? ' · on screen: ' + esc(r.player.showing) : r.player.online ? '' : ' · the screen is offline'}</div></div>
       ${r.alerts.length ? `<h4>Alerts on this screen now</h4>${r.alerts.map(a => `<div class="row dgplrow"><span class="pill ${a.style === 'emergency' ? 'bad' : 'warn'}">${esc(a.style)}</span><span style="flex:1">${esc(a.text)}</span>${ed ? `<button class="btn sm" data-pl="clearal" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}` : ''}
       <h4>Schedule entries for this screen <span class="muted small">(highest first: the first one on now plays)</span></h4>
       ${r.entries.length ? `<table class="tbl"><thead><tr><th>Entry</th><th>Plays</th><th>When</th><th>Reaches it through</th><th>Now</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${r.entries.map(x => `<tr>
@@ -4497,7 +4497,7 @@ async function dgPlan(id) {
       <div class="row dgplrow" style="flex-wrap:wrap"><span style="flex:1">${r.screenDefault ? 'This screen plays <b>' + esc(dgContent(r.screenDefault)) + '</b> (its own default)' : r.allDefault ? 'It plays the default for every screen: <b>' + esc(dgContent(r.allDefault)) + '</b>' : 'Nothing is set: it shows a waiting screen'}</span>
         ${ed ? `<select id="plDef">${dgContentOpts(r.screenDefault, 'the default for every screen')}</select>${r.screenDefault ? '<button class="btn sm" data-pl="cleardef">Use the default for every screen</button>' : ''}` : ''}</div>
       ${r.player.sync ? `<p class="small muted">Plays in step with the other screens of “${esc(r.player.sync)}”.</p>` : ''}
-      <h4>Next changes <span class="muted small">(7 days)</span></h4>
+      <h4>Next changes <span class="muted small">(7 days, in the screen's time${r.tz ? ': ' + esc(r.tz.replace(/_/g, ' ')) + ' ' + dgOff(r.off) : ''})</span></h4>
       ${r.changes.length ? `<div class="dgplnext">${r.changes.map(c => `<div class="row dgplrow"><span class="nowrap" style="min-width:110px"><b>${esc(dgAt(c.at))}</b></span><span>${c.isDefault ? 'back to the default: ' + esc(dgContent(c.content) || 'nothing') : esc(c.name || '') + ': ' + esc(dgContent(c.content))}</span></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">No change in the next 7 days.</p>'}
       ${ed ? `<div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button class="btn sm pri" data-pl="playnow">Play now on this screen…</button><button class="btn sm" data-pl="schedule">Schedule for this screen…</button></div>` : ''}`;
     const sd = $('#plDef'); if (sd) sd.onchange = async () => { try { await api('PUT', '/api/ds/players/' + id, { default: sd.value }); toast('Saved'); await dgLoad(); draw(); } catch (e) { fail(e); } };
@@ -4524,6 +4524,10 @@ async function dgBulk(what) {
   const ids = [...dgSel], ps = DG.players.filter(p => dgSel.has(p.id));
   if (what === 'none') { dgSel.clear(); return dgDraw(); }
   if (what === 'playnow') return dgPlayNow('', ids);
+  if (what === 'tz') { modal(`Time zone of ${ids.length} screen${ids.length === 1 ? '' : 's'}`, `<label class="f"><span>Time zone</span><select id="bkZ"><option>Loading…</option></select></label>
+      <p class="muted small" style="margin:0">Their schedule, on/off hours and daily restart then run in this zone: a 09:00 entry plays at 09:00 where each screen is.</p>`,
+      async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { tz: $('#bkZ').value }); toast('Saved'); dgLoad(); }, 'Save');
+    return dgZoneSelect($('#bkZ'), ps.length && ps.every(p => p.tz === ps[0].tz) ? ps[0].tz || '' : ''); }
   if (what === 'update') { let n = 0; for (const p of ps) if (p.online) { await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'update' }); n++; } return toast(n ? `Asked ${n} screen${n === 1 ? '' : 's'} to update` : 'None of them is online'); }
   if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
   if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
@@ -4998,7 +5002,7 @@ function dgEvEditor(e, pre) {
       <div id="evSome" class="dgpicklist">${DG.groups.map(g => `<label class="ck small"><input type="checkbox" class="evG" value="${esc(g)}"${e.groups.includes(g) ? ' checked' : ''}> Group ${esc(g)}</label>`).join('')}${DG.players.map(p => `<label class="ck small"><input type="checkbox" class="evP" value="${esc(p.id)}"${e.players.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
     <div class="f"><span>Days (none ticked = every day)</span><div class="row" style="gap:4px;flex-wrap:wrap">${DG_DAYS.map((d, i) => `<label class="ck small"><input type="checkbox" class="evD" value="${i}"${e.days.includes(i) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
     <div class="row small" style="gap:4px;flex-wrap:wrap;align-items:center"><span class="muted">Quick:</span>${DG_PARTS.map(([n, f, t]) => `<button type="button" class="chip" data-part="${f}|${t}">${n}${f ? ` ${f}–${t}` : ''}</button>`).join('')}<button type="button" class="chip" data-wdays="1,2,3,4,5">Weekdays</button><button type="button" class="chip" data-wdays="0,6">Weekend</button><button type="button" class="chip" data-wdays="">Every day</button></div>
-    <div class="g2"><label class="f"><span>From (empty = all day)</span><input type="time" id="evF" value="${esc(e.from)}"></label><label class="f"><span>To</span><input type="time" id="evT" value="${esc(e.to)}"></label>
+    <div class="g2"><label class="f"><span title="Each screen plays it at this time in its own time zone">From (empty = all day; each screen's own time)</span><input type="time" id="evF" value="${esc(e.from)}"></label><label class="f"><span>To</span><input type="time" id="evT" value="${esc(e.to)}"></label>
       <label class="f"><span>First day (optional)</span><input type="date" id="evS" value="${esc(e.startDate)}"></label><label class="f"><span>Last day (optional)</span><input type="date" id="evE" value="${esc(e.endDate)}"></label>
       <label class="f"><span>Priority (higher wins)</span><select id="evPr">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option${e.priority === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="ck" style="align-self:end"><input type="checkbox" id="evOn"${e.on ? ' checked' : ''}> On</label></div>`,
     async () => {
@@ -5221,6 +5225,7 @@ function dgEdit(p) {
     <label class="f"><span>Screen mounted</span><select id="peO">${[['landscape', 'Landscape'], ['portrait', 'Portrait (turned clockwise)'], ['portrait-left', 'Portrait (turned anticlockwise)']].map(([k, l]) => `<option value="${k}"${p.orientation === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="f"><span>When nothing is scheduled, play</span><select id="peD">${dgContentOpts(p.default, 'the default for all screens')}</select></label>
     <label class="f"><span>Notes</span><input type="text" id="peNo" maxlength="300" value="${esc(p.notes)}" placeholder="Above the counter, HS-Media Box"></label>
+    <label class="f"><span>Time zone (its schedule, hours and daily restart follow it)</span><select id="peTz"><option value="">${esc(p.tz || 'Loading…')}</option></select></label>
     <div class="f"><span>Screen hours (outside them the screen goes black; none = always on)</span><div id="peH"></div><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="peHa">+ Add hours</button><button type="button" class="btn sm" data-hp="08:00|22:00|">Every day 08–22</button><button type="button" class="btn sm" data-hp="09:00|18:00|1,2,3,4,5">Office hours</button></div></div>
     <div class="g2"><label class="f"><span>Sound <b id="peVv">${p.volume}%</b></span><input type="range" id="peV" min="0" max="100" value="${p.volume}"></label>
       <label class="f"><span>Restart the player every day at (optional)</span><input type="time" id="peR" value="${esc(p.restartAt || '')}"></label></div>
@@ -5232,7 +5237,7 @@ function dgEdit(p) {
     <p class="muted small" style="margin:0 0 6px 24px">A USB camera at the screen (on the HS-Media Box, or the PC). The controller counts the faces looking at the screen and keeps only the numbers, never a picture; the reports show views and seconds looked per item, and rules can play an advert when someone watches. Put up a small notice that the screen counts viewers.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
     async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
-      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(),
+      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
       span: { cols: +$('#peScols').value, rows: +$('#peSrows').value, col: +$('#peScol').value, row: +$('#peSrow').value, bezel: (p.span || {}).bezel || 0 } }); toast('Saved'); dgLoad(); }, 'Save');
   const H = JSON.parse(JSON.stringify(p.hours || []));
   const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
@@ -5243,7 +5248,19 @@ function dgEdit(p) {
   $('#peHa').onclick = () => { syncH(); H.push({ on: '08:00', off: '22:00', days: [] }); drawH(); };
   $$('[data-hp]').forEach(b => b.onclick = () => { syncH(); const [on, off, d] = b.dataset.hp.split('|'); H.push({ on, off, days: d ? d.split(',').map(Number) : [] }); drawH(); });
   $('#peV').oninput = () => $('#peVv').textContent = $('#peV').value + '%';
+  dgZoneSelect($('#peTz'), p.tz || '');
 }
+// 15 Dec 2026: time zones. "" = the account's zone (this server's); a screen in another country gets its own.
+let dgZonesP = null;
+const dgZones = () => dgZonesP || (dgZonesP = api('GET', '/api/ds/timezones').catch(e => { dgZonesP = null; throw e; }));
+const dgOff = m => `UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
+async function dgZoneSelect(sel, cur) {
+  try { const z = await dgZones(); if (!sel.isConnected) return;
+    sel.innerHTML = `<option value="">The account's time zone: ${esc(z.account.replace(/_/g, ' '))} (${dgOff(z.accountOff)})</option>` + z.zones.map(x => `<option value="${esc(x.id)}"${x.id === cur ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+  } catch (e) { sel.innerHTML = `<option value="${esc(cur)}">${esc(cur || 'The account\u2019s time zone')}</option>`; }
+}
+// The screen's clock now, as "14:05", from its zone offset (sent with why).
+function dgClock(p) { const w = p.why || {}; if (w.off == null) return ''; const t = new Date(Date.now() + w.off * 60000); return String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0'); }
 // 13 Dec 2026: what the box says about itself.
 function dgDevLine(p) {
   const d = p.dev; if (!d || !p.online) return '';

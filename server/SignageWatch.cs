@@ -61,10 +61,10 @@ public class SignageWatch : BackgroundService
             var l = _ds.LiveOf(p.Id); var seen = l?.Seen > p.LastSeen ? l.Seen : p.LastSeen;
             if (seen == null) continue;   // never connected yet
             var gone = now - seen.Value;
-            if (!st.Off && gone > Minutes(Math.Clamp(n.OfflineMin, 2, 1440)) && InHours(p, local))
+            if (!st.Off && gone > Minutes(Math.Clamp(n.OfflineMin, 2, 1440)) && InHours(p, DigitalSignage.LocalNow(p)))
             {
                 st.Off = true; st.OffSince = seen.Value;
-                await Send(p, $"⚠ Sign Pro: screen \"{p.Name}\"{Where(p)} is offline since {seen.Value.ToLocalTime():HH:mm} ({Mins(gone)}).{(l?.Showing is { Length: > 0 } sh ? " It was showing " + sh + "." : "")}");
+                await Send(p, $"⚠ Sign Pro: screen \"{p.Name}\"{Where(p)} is offline since {DigitalSignage.ToZone(p, seen.Value):HH:mm} ({Mins(gone)}).{(l?.Showing is { Length: > 0 } sh ? " It was showing " + sh + "." : "")}");
             }
             else if (st.Off && seen > st.OffSince)
             {

@@ -160,7 +160,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { tzId = Iana(Zone(p)), hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
         };
@@ -168,7 +168,7 @@ public class DigitalSignage
         {
             bundle["v"] = Version(p);
             bundle["now"] = DateTime.UtcNow.ToString("o");
-            bundle["tz"] = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes;
+            bundle["tz"] = (int)Zone(p).GetUtcOffset(DateTime.UtcNow).TotalMinutes;
         }
         return bundle;
     }
@@ -178,9 +178,27 @@ public class DigitalSignage
 
     // ---------- 15 Dec 2026: what a screen plays and why ----------
     /// <summary>The same rule the player uses (signage.html entryOn), in the controller's time.</summary>
-    public static bool EntryOn(DsEvent e, DateTime local)
+    // ---------- 15 Dec 2026: time zones. Each screen can have its own; "" = the account's (this server's) zone. ----------
+    public static TimeZoneInfo Zone(DsPlayer p) => FindZone(p.Tz) ?? TimeZoneInfo.Local;
+    public static TimeZoneInfo? FindZone(string id) { if (string.IsNullOrWhiteSpace(id)) return null; try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { return null; } }
+    /// <summary>The IANA name ("Asia/Dubai") a player can use with Intl; Windows names are converted.</summary>
+    public static string Iana(TimeZoneInfo z) => z.HasIanaId ? z.Id : TimeZoneInfo.TryConvertWindowsIdToIanaId(z.Id, out var i) ? i! : "";
+    public static DateTime LocalNow(DsPlayer p) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Zone(p));
+    public static DateTime ToZone(DsPlayer p, DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : utc, DateTimeKind.Utc), Zone(p));
+    static DateTime ToUtc(TimeZoneInfo z, DateTime local) { try { return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), z); } catch { return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local.AddHours(1), DateTimeKind.Unspecified), z); } }
+    /// <summary>Every zone a screen can be given, with its offset now (for the console's list).</summary>
+    public static List<object> Zones()
     {
-        if (e.Until != null && local.ToUniversalTime() >= e.Until.Value) return false;
+        var u = DateTime.UtcNow;
+        return TimeZoneInfo.GetSystemTimeZones().Select(z => (z, id: Iana(z))).Where(x => x.id.Length > 0 && x.id.Contains('/') && !x.id.StartsWith("Etc/")).GroupBy(x => x.id).Select(g => g.First())
+            .Select(x => (x.id, off: (int)x.z.GetUtcOffset(u).TotalMinutes)).OrderBy(x => x.off).ThenBy(x => x.id)
+            .Select(x => (object)new { id = x.id, off = x.off, label = $"(UTC{(x.off < 0 ? "−" : "+")}{Math.Abs(x.off) / 60:00}:{Math.Abs(x.off) % 60:00}) {x.id.Replace('_', ' ')}" }).ToList();
+    }
+
+    public static bool EntryOn(DsEvent e, DateTime local) => EntryOn(e, local, null);
+    public static bool EntryOn(DsEvent e, DateTime local, DateTime? utc)
+    {
+        if (e.Until != null && (utc ?? local.ToUniversalTime()) >= e.Until.Value) return false;
         int day = (int)local.DayOfWeek, min = local.Hour * 60 + local.Minute; var date = local.ToString("yyyy-MM-dd");
         static int? Hm(string s) => s.Length == 5 && int.TryParse(s[..2], out var h) && int.TryParse(s[3..], out var m) ? h * 60 + m : null;
         int? f = Hm(e.From), t = Hm(e.To);
@@ -193,7 +211,7 @@ public class DigitalSignage
     }
     /// <summary>The moments when what plays could change: every entry's start and end time on each day, each midnight,
     /// and each Play now's end (exact, instead of steps).</summary>
-    static IEnumerable<DateTime> Moments(List<DsEvent> live, DateTime now, int days)
+    static IEnumerable<DateTime> Moments(List<DsEvent> live, DateTime now, int days, TimeZoneInfo z)
     {
         static int? Hm(string s) => s.Length == 5 && int.TryParse(s[..2], out var h) && int.TryParse(s[3..], out var m) ? h * 60 + m : null;
         var set = new SortedSet<DateTime>();
@@ -202,35 +220,36 @@ public class DigitalSignage
             var day = now.Date.AddDays(d); set.Add(day);
             foreach (var e in live) foreach (var hm in new[] { Hm(e.From), Hm(e.To) }) if (hm is int m) set.Add(day.AddMinutes(m));
         }
-        foreach (var e in live) if (e.Until is DateTime u) set.Add(u.ToLocalTime());
+        foreach (var e in live) if (e.Until is DateTime u) set.Add(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u.Kind == DateTimeKind.Local ? u.ToUniversalTime() : u, DateTimeKind.Utc), z));
         return set.Where(t => t > now && t <= now.AddDays(days));
     }
     /// <summary>For the list of screens: why it plays what it plays now, and when that next changes (within 24 hours).</summary>
     public object Why(DsPlayer p)
     {
-        var now = DateTime.Now; var utc = DateTime.UtcNow;
+        var z = Zone(p); var utc = DateTime.UtcNow; var now = TimeZoneInfo.ConvertTimeFromUtc(utc, z);
         var live = _store.DsEvents.Where(e => e.On && (e.Until == null || e.Until > utc) && Targets(e.Players, e.Groups, p)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
-        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t))?.Id ?? "";
+        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t, ToUtc(z, t)))?.Id ?? "";
         var w = Win(now); var ev = live.FirstOrDefault(e => e.Id == w);
         string? next = null;
-        foreach (var t in Moments(live, now, 1)) { if (t > now.AddHours(24)) break; if (Win(t) != w) { next = t.ToString("yyyy-MM-ddTHH:mm"); break; } }
+        foreach (var t in Moments(live, now, 1, z)) { if (t > now.AddHours(24)) break; if (Win(t) != w) { next = t.ToString("yyyy-MM-ddTHH:mm"); break; } }
         var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
         return new { source = ev != null ? (ev.Until != null ? "playnow" : "schedule") : def.Length == 0 ? "nothing" : p.Default.Length > 0 ? "screen-default" : "default",
-            entry = ev?.Id ?? "", name = ev?.Name ?? "", content = ev?.Content ?? def, until = ev?.Until?.ToString("o"), next, entries = live.Count };
+            entry = ev?.Id ?? "", name = ev?.Name ?? "", content = ev?.Content ?? def, until = ev?.Until?.ToString("o"), next, entries = live.Count,
+            tz = Iana(z), local = now.ToString("yyyy-MM-ddTHH:mm"), off = (int)z.GetUtcOffset(utc).TotalMinutes };
     }
     /// <summary>Everything that decides what this screen plays: the entries that reach it (with how they reach it and
     /// whether they play now), its default, the alerts on it and the next changes over 7 days.</summary>
     public object Plan(DsPlayer p)
     {
-        var now = DateTime.Now; var utc = DateTime.UtcNow;
+        var z = Zone(p); var utc = DateTime.UtcNow; var now = TimeZoneInfo.ConvertTimeFromUtc(utc, z);
         var all = _store.DsEvents.Where(e => Targets(e.Players, e.Groups, p) && (e.Until == null || e.Until > utc)).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Created).ToList();
         var live = all.Where(e => e.On).ToList();
         var def = p.Default.Length > 0 ? p.Default : _store.Settings.DsDefault;
-        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t))?.Id ?? "";
+        string Win(DateTime t) => live.FirstOrDefault(e => EntryOn(e, t, ToUtc(z, t)))?.Id ?? "";
         var winNow = Win(now);
         // Next changes: what plays, in 15-minute steps over the next 7 days (the first 24 changes).
         var changes = new List<object>(); var last = winNow;
-        foreach (var t in Moments(live, now, 7))
+        foreach (var t in Moments(live, now, 7, z))
         {
             if (changes.Count >= 14) break;
             var w = Win(t); if (w == last) continue; last = w;
@@ -241,7 +260,7 @@ public class DigitalSignage
         return new
         {
             player = new { p.Id, p.Name, p.Groups, p.Sync, online = l != null && l.Seen is DateTime se && utc - se < TimeSpan.FromSeconds(90), now = l?.Now, showing = l?.Showing, content = l?.Content },
-            serverTime = now.ToString("yyyy-MM-ddTHH:mm"),
+            serverTime = now.ToString("yyyy-MM-ddTHH:mm"), tz = Iana(z), tzOwn = p.Tz.Length > 0, off = (int)z.GetUtcOffset(utc).TotalMinutes,
             playing = winNow.Length > 0 ? new { source = live.First(e => e.Id == winNow).Until != null ? "playnow" : "schedule", entry = winNow, content = live.First(e => e.Id == winNow).Content }
                 : (object)new { source = def.Length == 0 ? "nothing" : p.Default.Length > 0 ? "screen-default" : "default", entry = "", content = def },
             entries = all.Select(e => new
@@ -250,7 +269,7 @@ public class DigitalSignage
                 playNow = e.Until != null || e.Priority == 11,
                 how = e.Players.Contains(p.Id) ? "screen" : e.Groups.FirstOrDefault(g => p.Groups.Contains(g)) is string g ? "group:" + g : "all",
                 others = e.Players.Count(x => x != p.Id) + e.Groups.Count(x => !p.Groups.Contains(x)),
-                state = !e.On ? "off" : e.Id == winNow ? "playing" : EntryOn(e, now) ? "hidden" : "waiting",
+                state = !e.On ? "off" : e.Id == winNow ? "playing" : EntryOn(e, now, utc) ? "hidden" : "waiting",
             }),
             screenDefault = p.Default, allDefault = _store.Settings.DsDefault,
             alerts = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, until = a.Until?.ToString("o") }),

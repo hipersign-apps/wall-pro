@@ -243,6 +243,17 @@ s, pn2 = r('PUT', '/api/ds/schedule', {**ev1, 'players': []}); s, pn2 = r('GET',
 ok(all(e['id'] != ev1['id'] for e in pn2['entries']) or any(e['id'] == ev1['id'] and e['how'] == 'all' for e in pn2['entries']), 'taking the screen out of an entry changes its plan')
 r('DELETE', '/api/ds/schedule/' + ev1['id'])
 s, x = r('GET', '/api/ds/players/nope/plan'); ok(s == 404, 'plan of an unknown screen: 404', s)
+# 15 Dec 2026: time zones per screen.
+s, zz = r('GET', '/api/ds/timezones'); ok(s == 200 and zz['account'] and any(z['id'] == 'Asia/Dubai' for z in zz['zones']), 'the list of time zones', (zz or {}).get('account'))
+s, x = r('PUT', '/api/ds/players/' + pl['id'], {'tz': 'Mars/Base'}); ok(s == 400, 'an unknown time zone is refused')
+s, x = r('PUT', '/api/ds/players/' + pl['id'], {'tz': 'Asia/Dubai'}); s, bz = r('GET', '/signage/api/bundle?k=' + K, jar=False)
+ok(bz['screen']['tzId'] == 'Asia/Dubai' and bz['tz'] == 240, 'the screen gets its own zone and offset', (bz['screen'].get('tzId'), bz.get('tz')))
+s, pz = r('GET', f"/api/ds/players/{pl['id']}/plan"); ok(pz['tz'] == 'Asia/Dubai' and pz['tzOwn'] and pz['off'] == 240, 'its plan is in its own time')
+uae = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=4)); f0 = uae.strftime('%H:00'); t0 = (uae + dt.timedelta(hours=1)).strftime('%H:00')
+s, evz = r('PUT', '/api/ds/schedule', {'name': 'ZZ tz', 'content': 'playlist:' + p1['id'], 'players': [pl['id']], 'groups': [], 'days': [], 'from': f0, 'to': t0, 'priority': 9, 'on': True})
+s, pz = r('GET', f"/api/ds/players/{pl['id']}/plan"); ok(pz['playing']['entry'] == evz['id'], 'an entry for this hour in Dubai plays on the Dubai screen', pz['playing'])
+r('DELETE', '/api/ds/schedule/' + evz['id']); s, x = r('PUT', '/api/ds/players/' + pl['id'], {'tz': ''}); s, bz = r('GET', '/signage/api/bundle?k=' + K, jar=False)
+ok(bz['screen']['tzId'] == zz['account'] or bz['tz'] == zz['accountOff'], 'back to the account zone', bz['screen'].get('tzId'))
 # Removing the screen: its key stops working.
 s, x = r('DELETE', '/api/ds/players/' + pl['id']); s, b5 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(s == 401, 'a removed screen gets nothing (it shows a new code)')
 s, pg = r('GET', '/signage', jar=False); ok(s == 200 and b'Hipersign' in pg, 'the player page is served')
