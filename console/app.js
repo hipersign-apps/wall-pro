@@ -6089,6 +6089,8 @@ const GS_FEAT = [
   ['booking', 'Booking reports', 'usage report no-show', 'booking/reports'],
   ['signage', 'Add a screen', 'pair code tv player android smart qr', 'signage'],
   ['signage', 'Play now', 'play immediately takeover until stopped always', 'signage'],
+  ['signage', 'Screens as a list', 'list view table many screens bulk select sort filter offline', 'signage'],
+  ['signage', 'What\u2019s playing on a screen', 'why now playing schedule remove delete entry next change default', 'signage'],
   ['signage', 'Playlists', 'playlist slides order duration', 'signage/playlists'],
   ['signage', 'Layouts', 'zones ticker template design', 'signage/layouts'],
   ['signage', 'Touch kiosks', 'kiosk touch buttons menu', 'signage/kiosks'],
