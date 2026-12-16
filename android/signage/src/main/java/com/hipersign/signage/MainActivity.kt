@@ -278,16 +278,18 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); immersive() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
-    // 14 Dec 2026: Back once does nothing on a signage screen (a passer-by cannot stop it), but Back three times within
-    // two seconds opens the setup page, for remotes without a Menu key.
+    // 14 Dec 2026: Back once does nothing on a signage screen (a passer-by cannot stop it), but Back five times within
+    // three seconds opens the setup page, for remotes without a Menu key. 16 Dec 2026: five, not three (Adipoly: a mouse's
+    // right click is Back, and two or three clicks opened the setup by accident). One Back takes a kiosk to its home page.
     @Volatile private var shotUrl = ""
     private var backs = 0
     private var lastBack = 0L
     @Deprecated("Back does nothing on a signage screen")
     override fun onBackPressed() {
         val now = System.currentTimeMillis()
-        backs = if (now - lastBack < 2000) backs + 1 else 1; lastBack = now
-        if (backs >= 3) { backs = 0; setup() }
+        backs = if (now - lastBack < 3000) backs + 1 else 1; lastBack = now
+        if (backs >= 5) { backs = 0; setup(); return }
+        try { web.evaluateJavascript("window.hsBack && hsBack()", null) } catch (_: Exception) { }
     }
     /** True when this app is the box's home app (the Home key then comes back here). */
     private fun isHomeApp(): Boolean = try {

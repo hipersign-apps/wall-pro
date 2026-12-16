@@ -634,6 +634,8 @@ function kioskView(st, k, content) {
     else if (k2 === 'Enter' && root.querySelector('.khome-btn')) { root.querySelector('.khome-btn').focus(); }
   };
   const focusBtn = i => { const b = root.querySelectorAll('.kbtn')[i]; if (b) b.focus(); };
+  // The Android app passes Back (a remote's Back key, a mouse's right click) here: back to the kiosk's home page.
+  window.hsBack = () => { if (!stopped && root.isConnected && mode !== 'home' && mode !== 'attract') { home(); focusBtn(0); } };
   addEventListener('keydown', onKey, true);
   function attract() {
     clear(); mode = 'attract'; clearTimeout(idleT);
