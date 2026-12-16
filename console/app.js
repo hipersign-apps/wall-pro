@@ -179,6 +179,29 @@ $('#loginForm').onsubmit = async e => {
     if (r.mustChange && !D.me.setup2fa) changePassword(true);
   } catch (err) { $('#lerr').textContent = err.message; }
 };
+// 16 Dec 2026: "Forgot password?" sends a reset link to the account's email; the link opens the page with ?reset=…
+$('#forgotLink').onclick = e => {
+  e.preventDefault();
+  modal('Forgot your password?', `<p class="muted" style="margin:0">Type your user name or email address. If the account has an email address, a link to choose a new password is sent there (valid 30 minutes).</p>
+    <label class="f"><span>User name or email</span><input type="text" id="fgW" value="${esc($('#lu').value.trim())}" autocomplete="username"></label>
+    <p class="muted" style="margin:0;font-size:12.5px">No email on the account? An administrator can set a new password on the Users page${location.host.includes('.signpro.') ? ', and Hipersign support can set a new admin password' : ''}.</p>`,
+    async () => { const r = await api('POST', '/api/login/forgot', { who: $('#fgW').value.trim() }); toast(r.message, 'info'); }, 'Send the link');
+  setTimeout(() => $('#fgW') && $('#fgW').focus(), 50);
+};
+(function resetFromLink() {
+  const t = new URLSearchParams(location.search).get('reset'); if (!t) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  setTimeout(() => {
+    modal('Choose a new password', `<label class="f"><span>New password (8 or more characters)</span><input type="password" id="rsP" autocomplete="new-password"></label>
+      <label class="f"><span>Type it again</span><input type="password" id="rsP2" autocomplete="new-password"></label>`,
+      async () => {
+        if ($('#rsP').value !== $('#rsP2').value) throw new Error('The two passwords are not the same.');
+        const r = await api('POST', '/api/login/reset', { token: t, password: $('#rsP').value });
+        toast('Password changed. Sign in with the new password.'); if (r.username) $('#lu').value = r.username; setTimeout(() => $('#lp').focus(), 50);
+      }, 'Save the new password');
+    setTimeout(() => $('#rsP') && $('#rsP').focus(), 50);
+  }, 300);
+})();
 // Two-step sign-in: scan the code with Google or Microsoft Authenticator (or any TOTP app), then type its first code.
 async function twoStepSetup(forced) {
   let k; try { k = await api('POST', '/api/me/2fa/start'); } catch (e) { return fail(e); }
@@ -2764,10 +2787,10 @@ function userModal(u) {
   const ed = !!u;
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
-  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>
+  modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><label class="f"><span>Email (for "Forgot password?"; optional)</span><input type="email" id="uE" value="${esc(u?.email || '')}" autocomplete="off"></label><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>
     <div class="f" id="uSignw"><span>Sign Pro</span><div class="g2"><label class="f"><span>Screens (empty = every screen; or only these groups)</span><input type="text" id="uSg" value="${esc((u?.signGroups || []).join(', '))}" placeholder="every screen"></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="uSa"${u?.signApprover ? ' checked' : ''}> May approve what others publish</label></div></div>${ed ? `<label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>` : ''}`,
-    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u'), noRecord: !adm && !$('#uRec').checked, signGroups: adm ? null : $('#uSg').value.split(',').map(x => x.trim()).filter(Boolean), signApprover: $('#uSa').checked }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
+    async () => { const adm = $('#uR').value === 'Administrator'; await api('POST', '/api/users', { id: u?.id, name: $('#uN').value, username: $('#uU').value, email: $('#uE').value.trim(), password: $('#uP').value, role: $('#uR').value, group: $('#uG').value, on: ed ? $('#uA').checked : true, sources: adm ? null : pickerVal('uS'), layouts: adm ? null : pickerVal('uL'), walls: adm ? null : wallsVal('u'), noRecord: !adm && !$('#uRec').checked, signGroups: adm ? null : $('#uSg').value.split(',').map(x => x.trim()).filter(Boolean), signApprover: $('#uSa').checked }); toast(ed ? 'Saved' : 'User added'); }, ed ? 'Save' : 'Add user');
   wireRights('u');
 }
 function wireRights(p) {

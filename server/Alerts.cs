@@ -132,16 +132,22 @@ public class Alerts : BackgroundService
     {
         var st = _store.Settings; var list = to.Where(x => x.Contains('@')).Distinct().ToList();
         if (list.Count == 0) return "";
-        if (string.IsNullOrWhiteSpace(st.SmtpHost)) return "email not sent: no mail server is set (System → Alerts)";
+        // 16 Dec 2026: Sign Pro Cloud customers use Hipersign's mailbox (SMTP_* from the host) unless they set their own.
+        string E(string n) => Environment.GetEnvironmentVariable(n) ?? "";
+        var useHost = string.IsNullOrWhiteSpace(st.SmtpHost) && E("SMTP_HOST").Length > 0;
+        var host = useHost ? E("SMTP_HOST") : st.SmtpHost; var port = useHost ? (int.TryParse(E("SMTP_PORT"), out var hp) ? hp : 587) : st.SmtpPort;
+        var tls = useHost ? E("SMTP_TLS") != "0" : st.SmtpTls; var user = useHost ? E("SMTP_USER") : st.SmtpUser;
+        var pass = useHost ? E("SMTP_PASS") : Secrets.Unprotect(st.SmtpSecret) ?? ""; var from = useHost ? (E("SMTP_FROM") is { Length: > 0 } sf ? sf : user) : st.AlertFrom;
+        if (string.IsNullOrWhiteSpace(host)) return "email not sent: no mail server is set (System → Alerts)";
         try
         {
-            using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(st.AlertFrom) ? (string.IsNullOrWhiteSpace(st.SmtpUser) ? "signpro@localhost" : st.SmtpUser) : st.AlertFrom, "Hipersign Sign Pro"), Subject = subject, Body = body };
+            using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(from) ? (string.IsNullOrWhiteSpace(user) ? "signpro@localhost" : user) : from, "Hipersign Sign Pro"), Subject = subject, Body = body };
             foreach (var t in list) msg.To.Add(t);
             foreach (var f in files ?? Array.Empty<(string, byte[], string)>()) msg.Attachments.Add(new Attachment(new MemoryStream(f.data), f.name, f.type));
 #pragma warning disable SYSLIB0014
-            using var smtp = new SmtpClient(st.SmtpHost, st.SmtpPort > 0 ? st.SmtpPort : 587) { EnableSsl = st.SmtpTls, Timeout = 30000 };
+            using var smtp = new SmtpClient(host, port > 0 ? port : 587) { EnableSsl = tls, Timeout = 30000 };
 #pragma warning restore SYSLIB0014
-            if (!string.IsNullOrWhiteSpace(st.SmtpUser)) smtp.Credentials = new NetworkCredential(st.SmtpUser, Secrets.Unprotect(st.SmtpSecret) ?? "");
+            if (!string.IsNullOrWhiteSpace(user)) smtp.Credentials = new NetworkCredential(user, pass);
             await smtp.SendMailAsync(msg);
             return "email sent to " + string.Join(", ", list);
         }

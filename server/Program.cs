@@ -457,7 +457,7 @@ object StateFor(Actor a)
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
     screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
-    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls, u.NoRecord, u.SignGroups, u.SignApprover }) : null,
+    users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Email, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls, u.NoRecord, u.SignGroups, u.SignApprover }) : null,
     settings = new
     {
         store.Settings.AutoStart, store.Settings.Kiosk, store.Settings.Ntp, store.Settings.Lang, store.Settings.TelnetPort,
@@ -556,6 +556,39 @@ IResult LoginReply(HttpContext c, Auth.LoginResult r)
     var user = r.User!;
     return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind != "directory", setup2fa = r.Setup2fa });
 }
+// ---------- 16 Dec 2026: "Forgot password?" ----------
+// A reset link by email to the address set for the account (Users page), valid 30 minutes and once. The answer is the
+// same whether the account exists or not. No email or no mail server: the person is told to ask an administrator
+// (or, on Sign Pro Cloud, Hipersign support, who can set a new admin password from the portal).
+var resets = new System.Collections.Concurrent.ConcurrentDictionary<string, (string uid, DateTime exp)>();
+var resetAsks = new System.Collections.Concurrent.ConcurrentDictionary<string, List<DateTime>>();
+app.MapPost("/api/login/forgot", async (HttpContext c, JsonElement b, Alerts alerts) =>
+{
+    var ip = Ip(c); var asks = resetAsks.GetOrAdd(ip, _ => new());
+    lock (asks) { asks.RemoveAll(t => t < DateTime.UtcNow.AddHours(-1)); if (asks.Count >= 5) return Results.Json(new { error = "Too many requests. Try again in an hour." }, statusCode: 429); asks.Add(DateTime.UtcNow); }
+    var who = (Str(b, "who") ?? "").Trim();
+    const string generic = "If that account has an email address, a link to choose a new password is on its way (valid 30 minutes). No email? Ask your administrator to set a new password on the Users page.";
+    if (who.Length == 0) return Bad("Type your user name or email address.");
+    var u = store.Users.FirstOrDefault(x => x.On && x.Kind == "local" && (x.Username.Equals(who, StringComparison.OrdinalIgnoreCase) || (x.Email.Length > 0 && x.Email.Equals(who, StringComparison.OrdinalIgnoreCase))));
+    if (u == null || u.Email.Length == 0) { store.Log(Actor.System, "User", $"Password reset asked for '{who[..Math.Min(who.Length, 40)]}' from {ip}: no account with an email"); return Results.Ok(new { message = generic, cloud = ServerRole.Cloud }); }
+    var t = Store.NewKey() + Store.NewKey(); resets[t] = (u.Id, DateTime.UtcNow.AddMinutes(30));
+    var link = $"{c.Request.Scheme}://{c.Request.Host}/?reset={t}";
+    var r = await alerts.Mail(new[] { u.Email }, "Hipersign: choose a new password",
+        $"Hello {u.Name},\n\nSomeone (hopefully you) asked to reset the password of '{u.Username}' on {c.Request.Host}.\n\nChoose a new password here (valid 30 minutes, once):\n{link}\n\nIf you did not ask, ignore this email; your password stays as it is.\n\nHipersign");
+    store.Log(Actor.System, "User", $"Password reset link for {u.Username} from {ip}: {r}");
+    return Results.Ok(new { message = generic, cloud = ServerRole.Cloud });
+});
+app.MapPost("/api/login/reset", (HttpContext c, JsonElement b) =>
+{
+    var t = Str(b, "token") ?? ""; var pw = Str(b, "password") ?? "";
+    if (!resets.TryGetValue(t, out var r) || r.exp < DateTime.UtcNow) return Bad("This link has expired or was already used. Ask for a new one.");
+    var u = store.Users.FirstOrDefault(x => x.Id == r.uid && x.On); if (u == null) return Bad("This account is switched off.");
+    if (Auth.PasswordProblem(pw, store.Settings, u.Username) is string pp) return Bad(pp);
+    resets.TryRemove(t, out _);
+    u.Hash = Auth.Hash(pw); u.MustChange = false; u.PwChanged = DateTime.UtcNow; store.SaveUser(u); auth.EndSessionsFor(u.Id);
+    store.Log(Actor.System, "User", $"{u.Username} chose a new password with an emailed reset link ({Ip(c)})");
+    return Results.Ok(new { ok = true, username = u.Username });
+});
 app.MapGet("/api/session", (HttpContext c) => Results.Ok(new { signedIn = Who(c) != null }));
 app.MapPost("/api/logout", (HttpContext c) =>
 {
@@ -752,8 +785,10 @@ app.MapPost("/api/cloud/admin-password", (HttpContext c, JsonElement b) =>
     if (!CloudOk(c)) return Results.NotFound();
     var pw = Str(b, "password") ?? ""; if (pw.Length < 12) return Bad("At least 12 characters.");
     var u = store.Users.FirstOrDefault(x => x.Username == "admin" && x.Kind != "support"); if (u == null) return Bad("No admin account.");
-    u.Hash = Auth.Hash(pw); u.MustChange = true; u.On = true; store.SaveUser(u);
-    store.Log(Actor.System, "User", "The admin account's first password was set by the Hipersign portal");
+    u.Hash = Auth.Hash(pw); u.MustChange = true; u.On = true;
+    var em = (Str(b, "email") ?? "").Trim(); if (em.Contains('@') && em.Length <= 120) u.Email = em;
+    store.SaveUser(u); auth.EndSessionsFor(u.Id);
+    store.Log(Actor.System, "User", "The admin account's password was set by the Hipersign portal");
     return Results.Ok(new { ok = true });
 });
 app.MapPost("/api/cloud/activate", async (HttpContext c, JsonElement b) =>
@@ -4455,6 +4490,12 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     u.Username = Clean(b.GetProperty("username").GetString(), 40);
     u.Role = b.GetProperty("role").GetString() ?? Roles.Operator;
     u.Group = Clean(b.TryGetProperty("group", out var g) ? g.GetString() : "All access", 60);
+    if (b.TryGetProperty("email", out var em) && em.ValueKind == JsonValueKind.String)
+    {
+        var e = Clean(em.GetString(), 120);
+        if (e.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(e, @"^[^@\s]+@[^@\s]+\.[^@\s]+$")) return Bad("That email address does not look right.");
+        u.Email = e;
+    }
     if (u.Name.Length == 0 || u.Username.Length == 0) return Bad("Enter a name and a sign-in name.");
     if (!Roles.All.Contains(u.Role)) return Bad("Unknown role.");
     if (store.Users.Any(x => x.Id != u.Id && x.Username.Equals(u.Username, StringComparison.OrdinalIgnoreCase))) return Bad("That sign-in name is taken.");

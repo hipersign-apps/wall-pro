@@ -202,7 +202,7 @@ app.MapPost("/api/clients", async (HttpContext c, JsonElement b) =>
     var pw = NewPassword(); var setPw = false;
     for (var i = 0; i < 30 && !setPw; i++)
     {
-        var x = await Call(name, "POST", "/api/cloud/admin-password", new { password = pw });
+        var x = await Call(name, "POST", "/api/cloud/admin-password", new { password = pw, email = plan.Email });
         if ((int?)x?["status"] == 200) setPw = true; else await Task.Delay(2000);
     }
     if (!setPw) notes.Add("The server took too long to start: the first sign-in is admin / admin until you set it again from the customer's page.");
@@ -222,7 +222,7 @@ app.MapPost("/api/clients", async (HttpContext c, JsonElement b) =>
 app.MapPost("/api/clients/{name}/admin-password", async (HttpContext c, string name) =>
 {
     var me = Me(c)!; var pw = NewPassword();
-    var x = await Call(name, "POST", "/api/cloud/admin-password", new { password = pw }); if (Err(x) is { } e) return Bad(e);
+    var x = await Call(name, "POST", "/api/cloud/admin-password", new { password = pw, email = clients.TryGetValue(name, out var cp) ? cp.Email : "" }); if (Err(x) is { } e) return Bad(e);
     if ((int?)x!["status"] != 200) return Bad("The customer's server did not answer.");
     Audit(me, $"Reset the admin password of {name}"); return Results.Ok(new { password = pw });
 });

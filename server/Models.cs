@@ -478,6 +478,8 @@ public class User
     public string Hash { get; set; } = "";
     public bool On { get; set; } = true;
     public string? Last { get; set; }
+    /// <summary>16 Dec 2026: for "Forgot password?" (a reset link by email). Optional.</summary>
+    public string Email { get; set; } = "";
     public bool MustChange { get; set; }
     /// <summary>0.8: sources and layouts this person may use (null = all). Administrators always have all.</summary>
     public List<string>? Sources { get; set; }
