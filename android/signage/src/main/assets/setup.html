@@ -11,11 +11,20 @@ button{font-size:3vmin;padding:1.4vmin 4vmin;border-radius:1.2vmin;border:0;back
 button:focus{outline:4px solid #fff}
 .sec{background:transparent;border:2px solid #ffffff55}
 small{opacity:.7;font-size:2vmin}
+/* 16 Dec 2026: on a phone or small tablet the on-screen keyboard covers most of a landscape screen. While typing, only the
+   address box and Connect stay, side by side at the top, so both are above the keyboard. */
+body.typing main{justify-content:flex-start;padding-top:2vmin;gap:2vmin}
+body.typing main>*:not(#row):not(#msg){display:none}
+body.typing #row{display:flex;gap:2vmin;align-items:center;justify-content:center;width:100%}
+body.typing #row input{font-size:max(18px,2.2vw);padding:10px 14px;width:min(60vw,900px)}
+body.typing #go{font-size:max(16px,1.8vw);padding:10px 24px}
+body.typing #back{display:none}
+#row{display:contents}
 </style></head><body><main>
 <h1>Hipersign Sign Pro player</h1>
 <p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>, or for Sign Pro Cloud <b>https://yourname.signpro.hipersign.com</b>).</p>
-<input id="a" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
-<div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div>
+<div id="row"><input id="a" inputmode="url" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
+<div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div></div>
 <p id="msg"></p>
 <div style="display:flex;gap:2vmin;justify-content:center;margin-top:2vmin"><button id="diagB" class="sec">🩺 Diagnose</button></div><pre id="diagOut" style="display:none;text-align:left;white-space:pre-wrap;background:#0006;padding:2vmin;border-radius:1vmin;font-size:2.2vmin;max-height:40vh;overflow:auto"></pre>
 <div id="usb" style="display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center"><button id="usbPick" class="sec">No network? Play from a USB stick…</button><button id="usbPlay" class="sec" style="display:none">Play the USB content again</button></div>
@@ -39,6 +48,7 @@ const go = async () => {
   if (P) P.setServer(url); else location.href = url + '/signage';
 };
 document.getElementById('go').onclick = go;
+document.getElementById('go').addEventListener('pointerdown', e => e.preventDefault());   // tapping Connect keeps the typing layout until it connects
 // 14 Dec 2026: the way out to the box's own menu.
 if (P && P.exitToAndroid) {
   document.getElementById('leave').style.display = 'flex';
@@ -54,6 +64,10 @@ if (P && P.canComeBack && !P.canComeBack()) {
   document.getElementById('homeB').onclick = () => P.askHome();
 }
 a.onkeydown = e => { if (e.key === 'Enter') go(); };
+// Touch screens only: a TV remote or keyboard opens no on-screen keyboard, so the full page stays there.
+const touch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+a.addEventListener('focus', () => { if (touch) document.body.classList.add('typing'); setTimeout(() => a.scrollIntoView({block:'start'}), 50); });
+a.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== a) document.body.classList.remove('typing'); }, 150));
 if (P && P.usbPick) { document.getElementById('usbPick').onclick = () => { msg.textContent = 'Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).'; P.usbPick(); };
   if (P.usbHas && P.usbHas()) { const b = document.getElementById('usbPlay'); b.style.display = ''; b.onclick = () => P.usbPlay(); } }
 else document.getElementById('usb').style.display = 'none';
