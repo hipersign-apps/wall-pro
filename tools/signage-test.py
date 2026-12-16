@@ -223,6 +223,25 @@ ub = json.loads(zf.read('hipersign-signage/bundle.json')) if zf else {}
 mu = ub.get('media', {}).get(src['id'], {}).get('url', '')
 ok(ub.get('def') == 'playlist:' + p1['id'] and ub['player']['orientation'] == 'portrait' and mu.startswith('/media/' + src['id']) and ('hipersign-signage' + mu) in names, 'USB bundle: the playlist and its picture, from the stick', (ub.get('def'), mu))
 ok('?k=' not in json.dumps(ub) and ub.get('mark') is None, 'no screen key in a USB bundle')
+# 16 Dec 2026 (R1): the stick is signed by this controller: every file listed with its SHA-256, and the key the screens know.
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+except ImportError:
+    print('(python cryptography not installed: USB signature not checked)'); zf_sig = False
+else: zf_sig = True
+if zf and zf_sig:
+    import hashlib, base64 as b64
+    man = zf.read('hipersign-signage/manifest.json'); mj = json.loads(man); sig = b64.b64decode(zf.read('hipersign-signage/manifest.sig'))
+    pub = serialization.load_der_public_key(b64.b64decode(mj['key']))
+    try: pub.verify(sig, man, ec.ECDSA(hashes.SHA256())); good = True
+    except Exception: good = False
+    names = [n[len('hipersign-signage/'):] for n in zf.namelist() if not n.endswith('/') and not n.endswith(('manifest.json', 'manifest.sig'))]
+    ok(good and sorted(names) == sorted(mj['files']) and all(hashlib.sha256(zf.read('hipersign-signage/' + n)).hexdigest() == mj['files'][n] for n in names), 'the USB stick is signed: every file listed with its hash', mj.get('v'))
+    try: pub.verify(sig, man.replace(b'"v"', b'"V"'), ec.ECDSA(hashes.SHA256())); bad = False
+    except Exception: bad = True
+    ok(bad, 'a changed manifest fails the signature check')
+    s, bb = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(bb.get('usbKey') == mj['key'], 'the screens get the controller\'s USB key in their bundle (to refuse other sticks)')
 s, z = r('GET', '/api/ds/usb?player=' + pl['id']); ok(s == 200 and json.loads(zipfile.ZipFile(io.BytesIO(z)).read('hipersign-signage/bundle.json'))['player']['name'] == 'Reception', 'USB zip of one screen\'s own content')
 s, x = r('GET', '/api/ds/usb?content=playlist:nope'); ok(s == 400, 'USB zip of nothing is refused')
 # 14 Dec 2026: Play now until stopped.

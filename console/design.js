@@ -45,14 +45,15 @@
     if (e.type === 'text') {
       const t = document.createElement('div');
       t.style.cssText = `width:100%;height:100%;box-sizing:border-box;padding:${e.fill ? '.25em .45em' : '0'};display:flex;flex-direction:column;justify-content:${{ top: 'flex-start', bottom: 'flex-end' }[e.valign] || 'center'};` +
-        `text-align:${e.align || 'left'};color:${color};font-family:${font};font-weight:${e.weight || 600};line-height:1.12;white-space:pre-wrap;overflow-wrap:anywhere;` + (e.shadow ? 'text-shadow:0 .04em .12em rgba(0,0,0,.55);' : '');
-      const tx = document.createElement('div'); tx.textContent = e.text || ''; t.appendChild(tx); d.appendChild(t); d._fit = () => shrink(t, num(e.size, 6), tx);
+        `text-align:${e.align || 'left'};color:${color};font-family:${font};font-weight:${e.weight || 600};line-height:1.12;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;` + (e.shadow ? 'text-shadow:0 .04em .12em rgba(0,0,0,.55);' : '');
+      const tx = document.createElement('div'); tx.textContent = e.text || ''; tx.style.unicodeBidi = 'plaintext'; t.appendChild(tx); d.appendChild(t); d._fit = () => shrink(t, num(e.size, 6), tx);
       t.style.fontSize = num(e.size, 6) + 'em';
     } else if (e.type === 'prices') {
       const t = document.createElement('div');
       t.style.cssText = `width:100%;height:100%;box-sizing:border-box;padding:${e.fill ? '.3em .5em' : '0'};display:flex;flex-direction:column;justify-content:center;color:${color};font-family:${font};line-height:1.1`;
       const tx = document.createElement('div'); tx.style.cssText = 'display:grid;height:100%;align-content:space-evenly;gap:.3em'; t.appendChild(tx);
-      tx.innerHTML = (e.rows || []).map(r => `<div style="display:flex;align-items:baseline;gap:.35em"><div style="min-width:0"><div style="font-weight:${e.weight || 600}">${esc(r.name)}</div>${r.note ? `<div style="font-size:.55em;opacity:.8;font-weight:400">${esc(r.note)}</div>` : ''}</div>` +
+      // 16 Dec 2026: rows in Arabic (or Hebrew, Urdu) read right to left: name on the right, price on the left.
+      tx.innerHTML = (e.rows || []).map(r => `<div style="display:flex;align-items:baseline;gap:.35em${/[\u0590-\u08ff]/.test(r.name || '') ? ';direction:rtl' : ''}"><div style="min-width:0"><div style="font-weight:${e.weight || 600}">${esc(r.name)}</div>${r.note ? `<div style="font-size:.55em;opacity:.8;font-weight:400">${esc(r.note)}</div>` : ''}</div>` +
         `<div style="flex:1;border-bottom:.08em dotted currentColor;opacity:.45;transform:translateY(-.25em)"></div><div style="font-weight:800;color:${e.accent || color};white-space:nowrap">${esc(r.price)}</div></div>`).join('');
       d.appendChild(t); d._fit = () => shrink(t, num(e.size, 4.5), tx); t.style.fontSize = num(e.size, 4.5) + 'em';
     } else if (e.type === 'image' || e.type === 'logo') {

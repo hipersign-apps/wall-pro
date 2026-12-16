@@ -17,6 +17,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
+      - /run/hipersign-wake:/run/hipersign-wake   # 16 Dec 2026: the host agent's wake socket (free accounts that sleep)
       - caddy-data:/data
       - caddy-config:/config
     networks: [ signpro, licence, portal ]

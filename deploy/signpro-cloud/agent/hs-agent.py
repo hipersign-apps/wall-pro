@@ -48,7 +48,7 @@ def customers():
         n = f[:-4]; e = envfile(n) or {}; c = "signpro-" + n
         st = docker_json(["inspect", "-f", "{{.State.Status}}", c]).strip() or "missing"
         s = stats.get(c, {})
-        out.append({"name": n, "company": e.get("COMPANY", ""), "tz": e.get("CUST_TZ", ""), "created": e.get("CREATED", ""),
+        out.append({"name": n, "company": e.get("COMPANY", ""), "tz": e.get("CUST_TZ", ""), "created": e.get("CREATED", ""), "plan": e.get("PLAN", "paid"), "asleep": st == "exited" and e.get("PLAN") == "free" and not e.get("SUSPENDED"),
                     "image": e.get("CUST_IMAGE", ""), "state": st, "mem": s.get("MemUsage", "").split("/")[0].strip(), "cpu": s.get("CPUPerc", "")})
     return out
 
@@ -84,7 +84,7 @@ def handle(req):
     op = req.get("op"); n = str(req.get("name", ""))
     if op == "list": return {"customers": customers(), "host": host()}
     if op == "host": return {"host": host()}
-    if op in ("create", "suspend", "resume", "remove", "call"):
+    if op in ("create", "suspend", "resume", "remove", "call", "plan"):
         if not NAME.match(n): return {"error": "Name: 3 to 30 of a-z, 0-9 and -, not starting or ending with -"}
     if op == "create":
         if n in RESERVED: return {"error": "That name is reserved."}
@@ -92,7 +92,8 @@ def handle(req):
         if not company or len(company) > 80 or any(ch in company for ch in '"\\$`\n'): return {"error": "Give the company name (no quotes)."}
         if not re.match(r"^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$", tz) or not os.path.exists("/usr/share/zoneinfo/" + tz): return {"error": "Unknown time zone."}
         if envfile(n) is not None: return {"error": "That name is taken."}
-        with LOCK: rc, out = run(["./new-customer.sh", n, company, tz])
+        plan = "free" if req.get("plan") == "free" else "paid"
+        with LOCK: rc, out = run(["./new-customer.sh", n, company, tz, plan])
         return {"ok": rc == 0, "log": out} if rc == 0 else {"error": out.strip().splitlines()[-1] if out.strip() else "failed"}
     if op in ("suspend", "resume"):
         if envfile(n) is None: return {"error": "No such customer."}
@@ -104,6 +105,12 @@ def handle(req):
         with LOCK: rc, out = run(["./remove-customer.sh", n])
         return {"ok": rc == 0, "log": out}
     if op == "call": return call(n, str(req.get("method", "GET")), str(req.get("path", "")), req.get("body"))
+    # 16 Dec 2026 (R1): a customer moves between the free plan and a paid one (the container is made again, data kept).
+    if op == "plan":
+        if envfile(n) is None: return {"error": "No such customer."}
+        plan = "free" if req.get("plan") == "free" else "paid"
+        with LOCK: rc, out = run(["./set-plan.sh", n, plan])
+        return {"ok": rc == 0, "log": out} if rc == 0 else {"error": out.strip().splitlines()[-1] if out.strip() else "failed"}
     return {"error": "unknown operation"}
 
 def serve(conn):
@@ -118,7 +125,72 @@ def serve(conn):
         conn.sendall(json.dumps(reply).encode() + b"\n")
     finally: conn.close()
 
+# ---------- 16 Dec 2026 (R1): free accounts sleep when nobody uses them, and wake on the next visit ----------
+# Memory, not disk, is what a customer costs: each is its own container. A free customer's container is stopped after
+# SLEEP_AFTER minutes with no screen and no person connected (its /api/cloud/status says how long), and Caddy sends the
+# next visit to the wake socket below, which starts it again (a few seconds; screens keep playing from their cache).
+SLEEP_AFTER = int(os.environ.get("HS_SLEEP_AFTER_MIN", "1440"))
+WAKE_SOCK = os.environ.get("HS_WAKE_SOCK", "/run/hipersign-wake/wake.sock")
+_woke = {}
+
+def sleeper():
+    while True:
+        time.sleep(int(os.environ.get("HS_SLEEP_CHECK_SEC", "600")))
+        try:
+            for f in os.listdir(os.path.join(KIT, "customers")):
+                if not f.endswith(".env"): continue
+                n = f[:-4]; e = envfile(n) or {}
+                if e.get("PLAN") != "free" or e.get("SUSPENDED"): continue
+                if docker_json(["inspect", "-f", "{{.State.Status}}", "signpro-" + n]).strip() != "running": continue
+                if time.time() - _woke.get(n, 0) < 3600: continue       # just woken: give it an hour
+                st = call(n, "GET", "/api/cloud/status", None)
+                idle = ((st.get("body") or {}).get("idleMinutes")) if st.get("status") == 200 else None
+                if isinstance(idle, int) and idle >= SLEEP_AFTER:
+                    subprocess.run(["docker", "stop", "-t", "20", "signpro-" + n], capture_output=True, timeout=120)
+        except Exception: pass
+
+WAKE_PAGE = """<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="6"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starting Sign Pro…</title><body style="font:18px system-ui,sans-serif;display:grid;place-items:center;height:90vh;margin:0;color:#0f2a5c">
+<div style="text-align:center"><div style="font-size:42px">⏳</div><h1 style="font-size:24px">Your Sign Pro is starting</h1><p>It was resting after a day without use. This page opens by itself in a few seconds.</p></div>"""
+
+def wake_serve(conn):
+    try:
+        conn.settimeout(10); data = b""
+        while b"\r\n\r\n" not in data and len(data) < 16384:
+            ch = conn.recv(4096)
+            if not ch: break
+            data += ch
+        head = data.split(b"\r\n\r\n")[0].decode("latin-1", "replace")
+        name = ""
+        for line in head.split("\r\n")[1:]:
+            k, _, v = line.partition(":")
+            if k.strip().lower() == "x-hs-wake": name = v.strip()
+        ok = False
+        if NAME.match(name):
+            e = envfile(name)
+            if e and e.get("PLAN") == "free" and not e.get("SUSPENDED") and time.time() - _woke.get(name, 0) > 15:
+                _woke[name] = time.time()
+                subprocess.Popen(["docker", "start", "signpro-" + name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); ok = True
+            elif e: ok = True
+        api = " /api/" in head.split("\r\n")[0] or " /signage/api/" in head.split("\r\n")[0]
+        body = (json.dumps({"error": "Starting, try again in a few seconds.", "starting": True}) if api else WAKE_PAGE).encode() if ok else b"Not found"
+        status = "503 Service Unavailable" if ok else "404 Not Found"
+        conn.sendall((f"HTTP/1.1 {status}\r\nContent-Type: {'application/json' if api else 'text/html; charset=utf-8'}\r\nRetry-After: 5\r\nCache-Control: no-store\r\n"
+                      f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body)
+    except Exception: pass
+    finally: conn.close()
+
+def waker():
+    os.makedirs(os.path.dirname(WAKE_SOCK), exist_ok=True)
+    if os.path.exists(WAKE_SOCK): os.unlink(WAKE_SOCK)
+    w = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); w.bind(WAKE_SOCK); os.chmod(WAKE_SOCK, 0o666)   # only "start this free customer", nothing else
+    w.listen(32)
+    while True:
+        c, _ = w.accept(); threading.Thread(target=wake_serve, args=(c,), daemon=True).start()
+
 def main():
+    threading.Thread(target=sleeper, daemon=True).start()
+    threading.Thread(target=waker, daemon=True).start()
     os.makedirs(os.path.dirname(SOCK), exist_ok=True)
     if os.path.exists(SOCK): os.unlink(SOCK)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind(SOCK); os.chmod(SOCK, 0o660)

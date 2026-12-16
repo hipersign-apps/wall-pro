@@ -37,6 +37,10 @@ static class Program
 sealed class Settings
 {
     public string Server { get; set; } = "";
+    /// <summary>16 Dec 2026 (R1): "usb" while content from a USB stick plays; the controller's USB signing key; the stick's version.</summary>
+    public string Mode { get; set; } = "";
+    public string UsbKey { get; set; } = "";
+    public string UsbV { get; set; } = "";
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hipersign", "SignPlayer");
     static string File => Path.Combine(Dir, "settings.json");
     public static string DataDir => Dir;
@@ -152,7 +156,7 @@ sealed class PlayerForm : Form
             if (await Answers(c)) { found = c; break; }
         }
         if (found == null) { _askMsg.Text = "Cannot reach " + string.Join(" or ", list) + ". Check the address and the network, then try again."; return; }
-        _base = found; _set.Server = found; _set.Save(); _ask.Visible = false; Go();
+        _base = found; _set.Server = found; _set.Mode = ""; _set.Save(); _ask.Visible = false; Go();
     }
 
     /// <summary>16 Dec 2026: an update link must come from this player's own server ("https://x" and "https://x:443"
@@ -242,6 +246,11 @@ sealed class PlayerForm : Form
                 if (cmd == "shot") { BeginInvoke(new Action(async () => await Shot())); return; }
                 if (cmd == "diagnose") { BeginInvoke(new Action(() => { _ = Diagnose(); })); return; }
                 if (cmd == "quit") { BeginInvoke(new Action(() => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q)))); return; }
+                // 16 Dec 2026 (R1): the controller's USB signing key, from its own page (never from USB content).
+                if (cmd == "usbkey" && _set.Mode != "usb" && _base != null && Uri.TryCreate(e.Source, UriKind.Absolute, out var src) && Uri.TryCreate(_base, UriKind.Absolute, out var bu)
+                    && src.Scheme == bu.Scheme && string.Equals(src.Host, bu.Host, StringComparison.OrdinalIgnoreCase) && src.Port == bu.Port
+                    && doc.RootElement.TryGetProperty("key", out var uk) && uk.GetString() is { Length: >= 60 and <= 400 } k && k != _set.UsbKey)
+                { BeginInvoke(new Action(() => { _set.UsbKey = k; _set.Save(); })); return; }
                 if (doc.RootElement.TryGetProperty("cmd", out var c) && c.GetString() == "update" && doc.RootElement.TryGetProperty("url", out var u)
                     && _base != null && SameServer(u.GetString() ?? ""))
                     _ = SelfUpdate(u.GetString()!);
@@ -267,7 +276,11 @@ sealed class PlayerForm : Form
             Waiting("The player page stopped. Starting it again…");
         };
         _mouse.Start();
-        if (_base == null) Ask(); else Go();
+        // 16 Dec 2026 (R1): content from a USB stick (sites without a network), as on the Android boxes.
+        try { Directory.CreateDirectory(UsbDir); cw.SetVirtualHostNameToFolderMapping(UsbHost, UsbDir, CoreWebView2HostResourceAccessKind.Allow); } catch { }
+        _usb.Tick += (_, _) => _ = ScanUsb(); _usb.Start(); _ = ScanUsb();
+        if (_set.Mode == "usb" && File.Exists(Path.Combine(UsbDir, "bundle.json"))) PlayUsb();
+        else if (_base == null) Ask(); else Go();
     }
 
     bool _updating;
@@ -301,10 +314,86 @@ sealed class PlayerForm : Form
 
     void Go()
     {
+        if (_set.Mode == "usb" && _web.CoreWebView2 != null && File.Exists(Path.Combine(UsbDir, "bundle.json"))) { PlayUsb(); return; }
         if (_base == null || _web.CoreWebView2 == null) { Ask(); return; }
         // 15 Dec 2026: the version goes with the page address, so the console can show it and offer updates.
         var ver = (Application.ProductVersion ?? "").Split('+')[0];
         try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win&ver=" + Uri.EscapeDataString(ver)); } catch { Waiting("Starting…"); }
+    }
+
+    // ---------- 16 Dec 2026 (R1): USB sticks ----------
+    // The console makes a folder hipersign-signage (player page, bundle.json, media) signed by the controller. A stick
+    // with a newer one is copied to the PC, checked (signed by this player's controller, every file as made) and played;
+    // the stick can then go. Typing a controller address (Ctrl+Shift+S) goes back to the controller.
+    const string UsbHost = "usb.hipersign.local";
+    static string UsbDir => Path.Combine(Settings.DataDir, "usb", "hipersign-signage");
+    readonly System.Windows.Forms.Timer _usb = new() { Interval = 15000 };
+    bool _scanning;
+    async Task ScanUsb()
+    {
+        if (_scanning) return; _scanning = true;
+        try
+        {
+            foreach (var d in DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Removable))
+            {
+                if (!d.IsReady) continue;
+                var dir = Path.Combine(d.RootDirectory.FullName, "hipersign-signage"); var b = Path.Combine(dir, "bundle.json");
+                if (!File.Exists(b)) continue;
+                string v; try { using var j = JsonDocument.Parse(await File.ReadAllTextAsync(b)); v = j.RootElement.TryGetProperty("v", out var vv) ? vv.GetString() ?? "" : ""; } catch { continue; }
+                if (v.Length == 0 || (v == _set.UsbV && _set.Mode == "usb")) return;
+                await Log("USB stick found: copying its content…");
+                var tmp = Path.Combine(Settings.DataDir, "usb", "incoming");
+                var why = await Task.Run(() =>
+                {
+                    try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Copy(dir, tmp); return UsbCheck(tmp, _set.UsbKey); }
+                    catch (Exception ex) { return "The USB stick could not be read: " + ex.Message; }
+                });
+                if (why != null) { try { Directory.Delete(tmp, true); } catch { } await Log(why); Waiting(why + "\n\nThe screen keeps its last content."); return; }
+                var key = ManifestKey(tmp);
+                if (Directory.Exists(UsbDir)) Directory.Delete(UsbDir, true);
+                Directory.Move(tmp, UsbDir);
+                _set.Mode = "usb"; _set.UsbV = v; if (_set.UsbKey.Length == 0 && key != null) _set.UsbKey = key; _set.Save();
+                PlayUsb(); return;
+            }
+        }
+        catch { }
+        finally { _scanning = false; }
+        static void Copy(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.EnumerateFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            foreach (var d in Directory.EnumerateDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
+        }
+    }
+    static string? ManifestKey(string dir) { try { using var j = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, "manifest.json"))); return j.RootElement.GetProperty("key").GetString(); } catch { return null; } }
+    /// <summary>Signed by the controller this player knows (any signer when it knows none yet), every file as made,
+    /// nothing added. Unsigned folders (older consoles) only while the player knows no key. Null when good.</summary>
+    static string? UsbCheck(string dir, string pinned)
+    {
+        var mp = Path.Combine(dir, "manifest.json"); var sp = Path.Combine(dir, "manifest.sig");
+        if (!File.Exists(mp) || !File.Exists(sp)) return pinned.Length == 0 ? null : "This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console.";
+        var m = File.ReadAllBytes(mp);
+        using var doc = JsonDocument.Parse(m);
+        var key = doc.RootElement.GetProperty("key").GetString() ?? "";
+        if (pinned.Length > 0 && key != pinned) return "This USB stick was made by another Sign Pro: not played.";
+        using var pub = System.Security.Cryptography.ECDsa.Create(); pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+        if (!pub.VerifyData(m, Convert.FromBase64String(File.ReadAllText(sp).Trim()), System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence))
+            return "This USB stick's signature is wrong: not played.";
+        var files = doc.RootElement.GetProperty("files").EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetString());
+        var have = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dir, f).Replace('\\', '/')).Where(f => f is not ("manifest.json" or "manifest.sig")).ToList();
+        if (have.Count != files.Count || have.Any(f => !files.ContainsKey(f))) return "Files on this USB stick were added or removed after it was made: not played.";
+        foreach (var f in have)
+        {
+            using var fs = File.OpenRead(Path.Combine(dir, f));
+            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs)).ToLowerInvariant() != files[f]) return "A file on this USB stick was changed after it was made: not played.";
+        }
+        return null;
+    }
+    void PlayUsb()
+    {
+        if (_web.CoreWebView2 == null) return;
+        _ask.Visible = false; _wait.Visible = false;
+        try { _web.CoreWebView2.Navigate($"https://{UsbHost}/signage.html?usb=1&app=win&platform=" + Uri.EscapeDataString("Windows-PC (USB)")); } catch { }
     }
 
     void OnKey(object? s, KeyEventArgs e)

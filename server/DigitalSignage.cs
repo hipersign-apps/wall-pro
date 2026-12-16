@@ -204,6 +204,8 @@ public class DigitalSignage
             ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { tzId = Iana(Zone(p)), hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
+            // 16 Dec 2026 (R1): the controller's USB signing key, so the box takes only this controller's sticks.
+            ["usbKey"] = UsbSigning.PublicKey(_store.DataDir),
         };
         if (withVersion)
         {
@@ -424,6 +426,8 @@ public class DigitalSignage
                 var rank = _store.DsPlayers.OrderBy(x => x.Paired).ThenBy(x => x.Id).ToList().FindIndex(x => x.Id == p.Id);
                 if (rank >= st.Qty) return ($"Not licensed: this licence covers {st.Qty} screen{(st.Qty == 1 ? "" : "s")}", false);
             }
+            // 16 Dec 2026 (R1): the free plan shows a small mark in a corner.
+            if (st.Tier == "free") return ("free:Hipersign Sign Pro · free", false);
             return (null, false);
         }
         return (st.State == "expired" ? "Licence expired" : "Unlicensed copy", true);

@@ -111,7 +111,7 @@ async Task<JsonNode?> Licence(HttpMethod m, string path, object body)
     return JsonNode.Parse(txt);
 }
 static object Products(string tier, int screens, string? until) => new[] { new { p = "signage", tier, qty = screens, until } };
-static bool TierOk(string t) => t is "standard" or "pro" or "enterprise";
+static bool TierOk(string t) => t is "free" or "standard" or "pro" or "enterprise";
 static bool DateOk(string? d) => d == null || DateTime.TryParseExact(d, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _);
 
 // ---------- sign-in ----------
@@ -178,7 +178,7 @@ app.MapGet("/api/clients", async () =>
     var r = await Agent(new { op = "list" }, 60); if (Err(r) is { } e) return Bad(e);
     var list = r!["customers"]!.AsArray().Select(x => { var n = x!["name"]!.GetValue<string>(); clients.TryGetValue(n, out var m);
         return new { name = n, url = $"https://{n}.{domain}", company = x["company"]?.GetValue<string>(), tz = x["tz"]?.GetValue<string>(), created = x["created"]?.GetValue<string>(),
-            state = x["state"]?.GetValue<string>(), mem = x["mem"]?.GetValue<string>(), cpu = x["cpu"]?.GetValue<string>(), plan = m }; }).ToList();
+            state = x["state"]?.GetValue<string>(), asleep = x["asleep"]?.GetValue<bool>() ?? false, mem = x["mem"]?.GetValue<string>(), cpu = x["cpu"]?.GetValue<string>(), plan = m }; }).ToList();
     return Results.Ok(new { clients = list, host = r["host"] });
 });
 app.MapGet("/api/clients/{name}/status", async (string name) =>
@@ -191,10 +191,12 @@ app.MapPost("/api/clients", async (HttpContext c, JsonElement b) =>
     var me = Me(c)!;
     var name = (S(b, "name") ?? "").Trim().ToLowerInvariant(); var company = (S(b, "company") ?? "").Trim(); var tz = S(b, "tz") ?? "Asia/Kolkata";
     var tier = S(b, "tier") ?? "standard"; var screens = I(b, "screens", 0); var until = S(b, "until") is { Length: > 0 } u0 ? u0 : null;
+    // 16 Dec 2026 (R1): the free plan: 3 screens and 1 GB for good, no licence order (the host runs it with PLAN=free).
+    if (tier == "free") { screens = 3; until = null; }
     var plan = new PClient { Tier = tier, Screens = screens, Until = until, Contact = (S(b, "contact") ?? "").Trim(), Email = (S(b, "email") ?? "").Trim(), Phone = (S(b, "phone") ?? "").Trim(), Note = (S(b, "note") ?? "").Trim(), By = me.Name, Created = DateTime.UtcNow.ToString("o") };
     if (!TierOk(tier) || screens is < 1 or > 5000 || !DateOk(until)) return Bad("Choose the edition, the number of screens (1 or more) and an end date like 2027-12-31.");
     if (plan.Contact.Length > 80 || plan.Email.Length > 120 || plan.Phone.Length > 40 || plan.Note.Length > 300) return Bad("Contact details are too long.");
-    var r = await Agent(new { op = "create", name, company, tz }, 300); if (Err(r) is { } e) return Bad(e);
+    var r = await Agent(new { op = "create", name, company, tz, plan = tier == "free" ? "free" : "paid" }, 300); if (Err(r) is { } e) return Bad(e);
     Audit(me, $"Created customer {name} ({company}, {tz})");
     clients[name] = plan; SaveClients();
     var notes = new List<string>();
@@ -206,7 +208,8 @@ app.MapPost("/api/clients", async (HttpContext c, JsonElement b) =>
         if ((int?)x?["status"] == 200) setPw = true; else await Task.Delay(2000);
     }
     if (!setPw) notes.Add("The server took too long to start: the first sign-in is admin / admin until you set it again from the customer's page.");
-    if (LicenceOn())
+    if (tier == "free") notes.Add("Free plan: 3 screens and 1 GB of content, no licence needed. It rests after a day with no screen or person connected and wakes on the next visit. Change the plan on the customer's page when they upgrade.");
+    else if (LicenceOn())
         try
         {
             var o = await Licence(HttpMethod.Post, "/admin/api/orders", new { customer = company, seats = 1, products = Products(tier, screens, until), note = $"Sign Pro Cloud: {name}.{domain} (by {me.Name})" });
@@ -239,7 +242,14 @@ app.MapPost("/api/clients/{name}/plan", async (HttpContext c, string name, JsonE
 {
     var me = Me(c)!; if (!clients.TryGetValue(name, out var plan)) return Results.NotFound();
     var tier = S(b, "tier") ?? plan.Tier; var screens = I(b, "screens", plan.Screens); var until = S(b, "until") is { } u0 ? (u0.Length > 0 ? u0 : null) : plan.Until;
+    if (tier == "free") { screens = 3; until = null; }
     if (!TierOk(tier) || screens is < 1 or > 5000 || !DateOk(until)) return Bad("Choose the edition, the number of screens and an end date like 2027-12-31.");
+    // 16 Dec 2026 (R1): moving to or from the free plan remakes the customer's container with the plan (data kept).
+    if ((tier == "free") != (plan.Tier == "free"))
+    {
+        var pr = await Agent(new { op = "plan", name, plan = tier == "free" ? "free" : "paid" }, 300); if (Err(pr) is { } pe) return Bad(pe);
+    }
+    if (tier == "free") { plan.Tier = tier; plan.Screens = screens; plan.Until = null; SaveClients(); Audit(me, $"Moved {name} to the free plan"); return Results.Ok(new { ok = true, note = "Now on the free plan: 3 screens, 1 GB." }); }
     if (plan.OrderId != null && LicenceOn())
         try { await Licence(HttpMethod.Put, "/admin/api/orders/" + plan.OrderId, new { products = Products(tier, screens, until) }); }
         catch (Exception ex) { return Bad(ex.Message); }

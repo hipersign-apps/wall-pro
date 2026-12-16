@@ -11,7 +11,7 @@ public static class LicenceFeatures
     public record Section(string Id, string Name, string State, string StateText, string? Tier, string? Amount, string? Until, int? DaysLeft,
         List<Item> Included, List<Item> Pro, List<Item> Addons, bool Quote);
 
-    static string TierName(string? t) => t switch { "standard" => "Standard", "workplace" => "Workplace", "enterprise" => "Enterprise", null => "", _ => "Plus" };
+    static string TierName(string? t) => t switch { "free" => "Free plan", "standard" => "Standard", "workplace" => "Workplace", "enterprise" => "Enterprise", null => "", _ => "Plus" };
     static string Date(string? d) => d != null && DateTime.TryParse(d, out var x) ? x.ToString("d MMM yyyy") : "";
 
     public static object View(Licence lic, Store store)
@@ -105,7 +105,11 @@ public static class LicenceFeatures
                         ("alerts", "Alerts", "Emergency, warning and notice messages over everything, within seconds"),
                         ("offline", "Offline playback", "Screens keep playing from their own storage when the network is down"),
                         ("reports", "Proof of play", "What played where and how long, and screen uptime, with CSV export"),
-                    }) included.Add(new(fid, name, Inc(), det));
+                    }) included.Add(fid is "alerts" or "reports" && p.Tier == "free" ? new(fid, name, "not", det + ". Not in the free plan: upgrade to Standard or higher.", true) : new(fid, name, Inc(), det));
+                    // 16 Dec 2026 (R1): what the Sign Pro Cloud free plan leaves out.
+                    if (p.Tier == "free")
+                        foreach (var (fid, name) in new[] { ("sync", "Screens in step and video walls"), ("kiosks", "Touch kiosks"), ("users", "More console users and branches"), ("approval", "Approval before publishing"), ("api", "API"), ("storage", "More than 1 GB of content") })
+                            included.Add(new(fid, name, "not", "Not in the free plan: upgrade to Standard or higher.", true));
                     break;
             }
             list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" },

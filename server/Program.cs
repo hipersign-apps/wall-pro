@@ -91,6 +91,8 @@ builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, ala
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
 builder.Services.AddSingleton<SignageFeeds>();
+// 16 Dec 2026 (R1): emergency alert feeds (CAP).
+builder.Services.AddSingleton<SignageAlertFeeds>(); if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<SignageAlertFeeds>());
 builder.Services.AddSingleton<SignageRights>();
 builder.Services.AddSingleton<SignageAi>();
 builder.Services.AddSingleton<SignageAudience>();
@@ -239,6 +241,10 @@ app.Use(async (c, next) =>
     { c.Response.StatusCode = 403; await c.Response.WriteAsJsonAsync(new { error = "Hipersign runs this part of Sign Pro Cloud for you." }); return; }
     await next();
 });
+// 16 Dec 2026 (R1): when anyone (a screen, a person) last used this server; the cloud host lets a free account sleep
+// after a day without any (it wakes on the next visit).
+var lastUse = DateTime.UtcNow;
+app.Use(async (c, next) => { if (!c.Request.Path.StartsWithSegments("/api/cloud")) lastUse = DateTime.UtcNow; await next(); });
 app.Use(async (c, next) => { if (RemoteConsole.Port > 0 && c.Connection.LocalPort == RemoteConsole.Port) await remote.Handle(c); else await next(); });
 // 1.2 QA: a request in the wrong shape (an array instead of an object, a number instead of text, a missing field)
 // is the caller's mistake: answer 400 with a plain message, never a bare 500. Real faults are logged.
@@ -384,7 +390,7 @@ if (Directory.Exists(consoleDir))
 }
 
 // ---------- helpers ----------
-Actor? Who(HttpContext c) => c.Items.TryGetValue("hs.actor", out var ha) && ha is Actor hx ? hx : auth.Resolve(c);   // 13 Dec 2026: an approved change runs in the approver's name
+Actor? Who(HttpContext c) { var w = c.Items.TryGetValue("hs.actor", out var ha) && ha is Actor hx ? hx : auth.Resolve(c); return w is { Role: Roles.Api } && licence.SignFree ? null : w; }   // 13 Dec 2026: an approved change runs in the approver's name; 16 Dec 2026 (R1): no API on the free plan
 var owners = app.Services.GetRequiredService<WallOwners>();
 // 1.4 control room: a wall taken by someone else answers 423 with who has it.
 IResult Taken(string why) => Results.Json(new { error = why, taken = true }, statusCode: 423);
@@ -760,6 +766,7 @@ app.MapGet("/api/cloud/status", (HttpContext c, DigitalSignage ds) =>
         version = typeof(Store).Assembly.GetName().Version?.ToString(3),
         screens = players.Count, online = players.Count(p => ds.LiveOf(p.Id)?.Seen is DateTime t && DateTime.UtcNow - t < TimeSpan.FromSeconds(90)),
         dataMb = dataBytes / 1048576, users = store.Users.Count(u => u.Kind != "support"),
+        idleMinutes = (int)(DateTime.UtcNow - lastUse).TotalMinutes, plan = licence.SignFree ? "free" : "paid",
         lastSignIn = store.Users.Where(u => u.Kind != "support" && u.Last != null).Select(u => u.Last).OrderByDescending(x => x).FirstOrDefault(),
         licence = new { state = st.State, message = st.Message, signage = sp == null ? null : new { sp.State, sp.Tier, sp.Qty, sp.Until } },
         timeZone = DigitalSignage.Iana(TimeZoneInfo.Local)
@@ -2872,6 +2879,29 @@ app.MapGet("/signage/api/feed", async (HttpContext c, string u) =>
     if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
     try { return Results.Ok(await feeds.Feed(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
 });
+// 16 Dec 2026 (R1): exchange and gold rates, calendar events and Book Pro rooms for the newer widgets.
+app.MapGet("/signage/api/rates", async (HttpContext c, string b) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    try { return Results.Ok(await feeds.Rates(b)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
+app.MapGet("/signage/api/events", async (HttpContext c, string u) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    try { return Results.Ok(await feeds.Events(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
+app.MapGet("/signage/api/rooms", (HttpContext c, Spaces spaces) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    if (!store.DsPlaylists.SelectMany(p => p.Items).Any(i => i.Kind == "widget" && i.Widget?.Type == "rooms")) return Results.Json(new { error = "No rooms widget." }, statusCode: 403);
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { rooms = store.Spaces.OrderBy(s => s.Site).ThenBy(s => s.Floor).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Select(s =>
+    {
+        var b = spaces.Of(s.Id); var now = DateTime.UtcNow; var cur = b?.Current(now); var nx = b?.Next(now);
+        return new { s.Name, s.Site, s.Floor, s.Capacity, state = b == null ? "off" : Spaces.State(b), now = cur == null ? null : new { title = b!.Title(cur), start = cur.Start.ToString("o"), end = cur.End.ToString("o") },
+            next = nx == null ? null : new { title = b!.Title(nx), start = nx.Start.ToString("o"), end = nx.End.ToString("o") } };
+    }).ToList() });
+});
 // 13 Dec 2026, smart content: what rules on items look at (weather where the screens are, people watching this screen).
 app.MapGet("/signage/api/facts", async (HttpContext c) =>
 {
@@ -2966,6 +2996,7 @@ app.MapGet("/api/ds/changes", (HttpContext c) =>
 app.MapPut("/api/ds/approval", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (((bool?)b["on"] ?? false) && FreeOff("approval") is IResult foP) return foP;
     var s = store.Settings; s.DsApproval = (bool?)b["on"] ?? false; store.SaveSettings(s); store.Touch("signage");
     store.Log(a, "Signage", s.DsApproval ? "Switched on approval of what editors publish" : "Switched off approval"); return Results.Ok(new { on = s.DsApproval });
 });
@@ -3015,6 +3046,9 @@ object DsView(Actor a) => new
     alerts = store.DsAlerts.Where(x => x.Until == null || x.Until > DateTime.UtcNow),
     templates = DigitalSignage.Templates,
     def = store.Settings.DsDefault,
+    // 16 Dec 2026 (R1): the free plan and content storage on Sign Pro Cloud, for the console's meter and "Upgrade" marks.
+    plan = licence.SignFree ? "free" : null,
+    storage = CloudStorage() is var (sUsed, sLimit, sFile) && sLimit > 0 ? new { used = sUsed, limit = sLimit, perFile = sFile } : null,
     brand = store.Settings.DsBrand,
     counters = store.Settings.DsCounters,
     // 12 Dec 2026: this server's addresses on the network, for the Add screen dialog (a console opened as localhost
@@ -3143,7 +3177,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
     if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
     if (b["audience"] != null) { try { p.Audience = (bool?)b["audience"] ?? false; } catch { return Bad("Audience: on or off."); } }
-    if (b["sync"] != null) p.Sync = Clean((string?)b["sync"], 40);
+    if (b["sync"] != null) { var sy = Clean((string?)b["sync"], 40); if (sy.Length > 0 && sy != p.Sync && FreeOff("sync") is IResult fo1) return fo1; p.Sync = sy; }
     if (b["tz"] != null) { var tz = ((string?)b["tz"] ?? "").Trim(); if (tz.Length > 0 && DigitalSignage.FindZone(tz) == null) return Bad("Unknown time zone."); p.Tz = tz.Length > 0 ? DigitalSignage.Iana(DigitalSignage.FindZone(tz)!) : ""; }
     if (b.ContainsKey("span"))
     {
@@ -3154,6 +3188,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
             var sp = new DsSpan { Cols = Math.Clamp(I("cols", 1), 1, 8), Rows = Math.Clamp(I("rows", 1), 1, 8) };
             sp.Col = Math.Clamp(I("col", 1), 1, sp.Cols); sp.Row = Math.Clamp(I("row", 1), 1, sp.Rows);
             try { sp.Bezel = Math.Clamp((double?)so["bezel"] ?? 0, 0, 20); } catch { }
+            if (sp.Cols * sp.Rows > 1 && FreeOff("wall") is IResult fo2) return fo2;
             p.Span = sp.Cols * sp.Rows > 1 ? sp : null;
         }
     }
@@ -3248,10 +3283,25 @@ DsWhen? DsCleanWhen(DsWhen w)
     }
     return r;
 }
+// 16 Dec 2026 (R1): what the Sign Pro Cloud free plan leaves out answers 402 with the reason and "upgrade".
+IResult? FreeOff(string feature) => licence.FreeBlock(feature) is string m ? Results.Json(new { error = m, upgrade = true }, statusCode: 402) : null;
+// Content storage on Sign Pro Cloud: (used, limit, largest file); no limit off the cloud.
+(long used, long limit, long perFile) CloudStorage()
+{
+    if (!ServerRole.Cloud) return (0, 0, 0);
+    var used = Directory.Exists(store.MediaDir) ? new DirectoryInfo(store.MediaDir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(x => x.Length) : 0;
+    if (licence.SignFree) return (used, ServerRole.FreeBytes, ServerRole.FreeFileBytes);
+    var st = licence.ProductState("signage");
+    return (used, st.State == "licensed" && st.Qty > 0 ? st.Qty * ServerRole.CloudBytesPerScreen : 0, 0);
+}
+var DsWidgetTypes = new HashSet<string> { "clock", "countdown", "weather", "rss", "sheet", "youtube", "qr", "counter",
+    "dashboard", "prayer", "dates", "rates", "ticker", "events", "rooms", "slides", "social", "people", "menu", "worldclock", "safety", "notices", "schedule" };
 (DsWidget?, string?) DsCleanWidget(DsWidget? w)
 {
-    if (w == null || w.Type is not ("clock" or "countdown" or "weather" or "rss" or "sheet" or "youtube" or "qr" or "counter")) return (null, "Choose what the widget shows.");
+    if (w == null || !DsWidgetTypes.Contains(w.Type)) return (null, "Choose what the widget shows.");
     var o = new DsWidget { Type = w.Type, Title = Clean(w.Title, 120), Bg = DsColor(w.Bg, "#0f2a5c"), Fg = DsColor(w.Fg, "#ffffff"), Accent = DsColor(w.Accent, "#f2a20c"), H24 = w.H24, Sound = w.Type == "youtube" && w.Sound, Caption = Clean(w.Caption, 200) };
+    // 16 Dec 2026 (R1): the newer widgets have their own checks.
+    if (DsWidgetsR1.Clean(w, o) is string bad) return (null, bad);
     bool Web(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http");
     switch (o.Type)
     {
@@ -3338,6 +3388,7 @@ app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
 app.MapPut("/api/ds/kiosks", (HttpContext c, DsKiosk b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("kiosk") is IResult foK) return foK;
     var name = Clean(b.Name, 80); if (name.Length == 0) return Bad("Name the kiosk.");
     var old = string.IsNullOrEmpty(b.Id) ? null : store.DsKiosks.FirstOrDefault(x => x.Id == b.Id);
     if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
@@ -3484,6 +3535,7 @@ app.MapPut("/api/ds/brand", (HttpContext c, DsBrand b) =>
 app.MapPost("/api/ds/alerts", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    if (FreeOff("alerts") is IResult foA) return foA;
     var text = Clean((string?)b["text"], 300); if (text.Length == 0) return Bad("Type the alert.");
     var mins = (int?)b["minutes"] ?? 0;
     var al = new DsAlert { Id = Store.NewId("al"), Text = text, Style = (string?)b["style"] is "warning" or "info" ? (string)b["style"]! : "emergency", Pos = (string?)b["pos"] == "band" ? "band" : "full",
@@ -3498,7 +3550,56 @@ app.MapDelete("/api/ds/alerts/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var al = store.DsAlerts.FirstOrDefault(x => x.Id == id); if (al == null) return Results.NotFound();
     store.DeleteDs("dsalert", id); store.Log(a, "Signage", $"Cleared the alert \"{al.Text}\"");
+    // 16 Dec 2026 (R1): an alert from a feed, cleared by hand, is not put back by the feed.
+    if (al.Feed.Length > 0 && store.Settings.DsAlertFeeds.FirstOrDefault(f => f.Id == al.Feed) is DsAlertFeed af && !af.Dismissed.Contains(al.Key))
+    { af.Dismissed.Add(al.Key); if (af.Dismissed.Count > 200) af.Dismissed.RemoveRange(0, af.Dismissed.Count - 200); store.SaveSettings(store.Settings); }
     return Results.Ok(new { ok = true });
+});
+// 16 Dec 2026 (R1): emergency alert feeds (CAP 1.2, RSS or Atom). Administrators set them up.
+object FeedView(DsAlertFeed f) => new { f.Id, f.Name, f.Url, f.On, f.MinSeverity, f.Area, f.Tests, f.Pos, f.Groups, f.Players, @checked = f.Checked?.ToString("o"), f.Error, f.Active };
+app.MapGet("/api/ds/alertfeeds", (HttpContext c) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(store.Settings.DsAlertFeeds.Select(FeedView)));
+app.MapPut("/api/ds/alertfeeds", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("alerts") is IResult foF) return foF;
+    var id = (string?)b["id"] ?? ""; var list = store.Settings.DsAlertFeeds;
+    var f = id.Length > 0 ? list.FirstOrDefault(x => x.Id == id) : null; if (id.Length > 0 && f == null) return Results.NotFound();
+    var url = Clean((string?)b["url"], 1000);
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http")) return Bad("Paste the feed's address, starting with https://");
+    if (f == null && list.Count >= 10) return Bad("Up to 10 alert feeds.");
+    f ??= new DsAlertFeed { Id = Store.NewId("af") };
+    f.Name = Clean((string?)b["name"], 80); if (f.Name.Length == 0) f.Name = u.Host;
+    if (f.Url != url) f.Dismissed.Clear();
+    f.Url = url; f.On = (bool?)b["on"] ?? true; f.Tests = (bool?)b["tests"] ?? false;
+    f.MinSeverity = (string?)b["minSeverity"] is "Extreme" or "Severe" or "Moderate" or "Minor" ? (string)b["minSeverity"]! : "Severe";
+    f.Area = Clean((string?)b["area"], 300); f.Pos = (string?)b["pos"] == "band" ? "band" : "full";
+    f.Groups = DsGroups(b["groups"]); f.Players = DsIds(b["players"]);
+    if (!list.Contains(f)) list.Add(f);
+    store.SaveSettings(store.Settings); store.Log(a, "Signage", $"Alert feed \"{f.Name}\" ({(f.On ? "on" : "off")}, {f.MinSeverity} and above{(f.Area.Length > 0 ? ", area " + f.Area : "")})");
+    return Results.Ok(FeedView(f));
+});
+app.MapDelete("/api/ds/alertfeeds/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var f = store.Settings.DsAlertFeeds.FirstOrDefault(x => x.Id == id); if (f == null) return Results.NotFound();
+    store.Settings.DsAlertFeeds.Remove(f); store.SaveSettings(store.Settings);
+    foreach (var al in store.DsAlerts.Where(x => x.Feed == id).ToList()) store.DeleteDs("dsalert", al.Id);
+    store.Log(a, "Signage", $"Removed the alert feed \"{f.Name}\""); return Results.Ok(new { ok = true });
+});
+// Test: read the feed now and say what it has and what would show (nothing goes on the screens).
+app.MapPost("/api/ds/alertfeeds/test", async (HttpContext c, JsonObject b, SignageAlertFeeds af) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var url = Clean((string?)b["url"], 1000);
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http")) return Bad("Paste the feed's address, starting with https://");
+    var f = new DsAlertFeed { MinSeverity = (string?)b["minSeverity"] ?? "Severe", Area = Clean((string?)b["area"], 300), Tests = (bool?)b["tests"] ?? false };
+    try
+    {
+        var list = await af.Read(url);
+        var cancelled = list.Where(x => x.MsgType.Equals("Cancel", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Refs).ToHashSet();
+        return Results.Ok(new { count = list.Count, alerts = list.Take(30).Select(x => new { x.Id, x.Severity, x.Status, x.MsgType, text = SignageAlertFeeds.Text(x), x.Area, expires = x.Expires?.ToString("o"), show = SignageAlertFeeds.Matches(f, x, cancelled) }) });
+    }
+    catch (Exception e) { return Bad("The feed could not be read: " + e.Message); }
 });
 // 13 Dec 2026, Sign Pro 2d (Private AI for signage): Write my slide, and the words of a slide in another language.
 app.MapGet("/api/ds/ai", (HttpContext c) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(app.Services.GetRequiredService<SignageAi>().Status()));
@@ -3548,6 +3649,7 @@ HashSet<string>? DsReportScope(Actor a, string? player, string? group)
 }
 app.MapGet("/api/ds/reports", (HttpContext c, string? from, string? to, string? player, string? group, string? q, string? tag) =>
 {
+    if (FreeOff("reports") is IResult foR) return foR;
     if (Who(c) is not { Level: >= 0 } a) return Deny(Who(c));
     var t = DateTime.TryParse(to, out var tt) ? tt : DateTime.Now; var f = DateTime.TryParse(from, out var ff) ? ff : t.AddDays(-6);
     if (f > t || (t - f).TotalDays > 400) return Bad("Choose up to a year.");
@@ -3619,8 +3721,11 @@ app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content,
     await using (var fs = File.Create(tmp))
     using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create))
     {
-        void Add(string zpath, string file, bool stored) { var e = zip.CreateEntry(zpath, stored ? System.IO.Compression.CompressionLevel.NoCompression : System.IO.Compression.CompressionLevel.Fastest); using var o = e.Open(); using var i = File.OpenRead(file); i.CopyTo(o); }
-        void Text(string zpath, string text) { var e = zip.CreateEntry(zpath); using var w = new StreamWriter(e.Open(), new UTF8Encoding(false)); w.Write(text); }
+        // 16 Dec 2026 (R1): every file's SHA-256 goes into the signed manifest.
+        var hashes = new Dictionary<string, string>();
+        const string top = "hipersign-signage/";
+        void Add(string zpath, string file, bool stored) { var e = zip.CreateEntry(zpath, stored ? System.IO.Compression.CompressionLevel.NoCompression : System.IO.Compression.CompressionLevel.Fastest); using (var o = e.Open()) using (var i = File.OpenRead(file)) i.CopyTo(o); using var h = File.OpenRead(file); hashes[zpath[top.Length..]] = UsbSigning.Sha256(h); }
+        void Text(string zpath, string text) { var bytes = new UTF8Encoding(false).GetBytes(text); var e = zip.CreateEntry(zpath); using (var w = e.Open()) w.Write(bytes); hashes[zpath[top.Length..]] = UsbSigning.Sha256(bytes); }
         Text("hipersign-signage/bundle.json", json.ToJsonString(Json.Opts));
         foreach (var f in new[] { "signage.html", "design.js" }) if (File.Exists(Path.Combine(consoleDir, f))) Add("hipersign-signage/" + f, Path.Combine(consoleDir, f), false);
         foreach (var d in new[] { "vendor/fonts", "vendor/pdfjs", "vendor/qrcode" })
@@ -3634,7 +3739,11 @@ app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content,
             "1. Copy the folder hipersign-signage to the top of a USB stick (FAT32 or exFAT).\r\n" +
             "2. Plug the stick into the HS-Media Box (Hipersign Sign Pro player app). It copies the content and plays it; the stick can then be taken out.\r\n" +
             "3. To change the content, make a new stick from the console (Sign Pro, Screens, USB) and plug it in again.\r\n\r\n" +
-            $"Made {DateTime.Now:d MMM yyyy HH:mm} by {a.Name}: {(string.IsNullOrEmpty(player) ? content : "the content of screen " + p.Name)}.\r\n");
+            $"Made {DateTime.Now:d MMM yyyy HH:mm} by {a.Name}: {(string.IsNullOrEmpty(player) ? content : "the content of screen " + p.Name)}.\r\n" +
+            "\r\nThe stick is signed by this controller (manifest.sig): players that know this controller refuse a stick that was changed or made elsewhere.\r\n");
+        var (manifest, sig) = UsbSigning.Sign(store.DataDir, (string?)json["v"] ?? "", hashes);
+        { var e = zip.CreateEntry(top + "manifest.json"); using var w = e.Open(); w.Write(manifest); }
+        { var e = zip.CreateEntry(top + "manifest.sig"); using var w = new StreamWriter(e.Open(), new UTF8Encoding(false)); w.Write(sig); }
     }
     store.Log(a, "Signage", $"Content for a USB stick: {(string.IsNullOrEmpty(player) ? content : "screen " + p.Name)} ({files.Count} files)");
     var outFs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
@@ -4239,6 +4348,12 @@ app.MapPost("/api/media", async (HttpContext c) =>
     if (!c.Request.HasFormContentType) return Bad("Send the file as a form upload.");
     var form = await c.Request.ReadFormAsync();
     var f = form.Files.FirstOrDefault(); if (f == null || f.Length == 0) return Bad("Choose a file.");
+    // 16 Dec 2026 (R1): Sign Pro Cloud storage: 1 GB and 100 MB a file on the free plan, 5 GB per screen on paid plans.
+    if (CloudStorage() is var (used, limit, perFile) && limit > 0)
+    {
+        if (perFile > 0 && f.Length > perFile) return Results.Json(new { error = $"The free plan takes files up to {perFile >> 20} MB; this one is {f.Length / 1048576.0:0} MB. " + Licence.FreeUpgrade, upgrade = true }, statusCode: 402);
+        if (used + f.Length > limit) return Results.Json(new { error = $"Your storage is full: {used / 1073741824.0:0.00} GB of {limit / 1073741824.0:0.#} GB used. Remove files you no longer play, or upgrade for more space.", upgrade = true }, statusCode: 402);
+    }
     var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
     var video = new[] { ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mpg", ".mpeg" };
     var image = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff" };
@@ -4468,6 +4583,7 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var id = b.TryGetProperty("id", out var i) ? i.GetString() : null;
+    if (id == null && store.Users.Count(x => x.Kind != "support") >= 1 && FreeOff("users") is IResult foU) return foU;
     var u = id == null ? new User { Id = Store.NewId("u") } : store.Users.FirstOrDefault(x => x.Id == id);
     if (u == null) return Results.NotFound();
     // Rights: null (or absent) = all sources / layouts.
@@ -4650,7 +4766,7 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("labelColor", out var l2) && Hex(l2.GetString())) s.LabelColor = l2.GetString()!;
     if (b.TryGetProperty("labelBg", out var l3) && Hex(l3.GetString())) s.LabelBg = l3.GetString()!;
     if (b.TryGetProperty("labelBgOpacity", out var l4)) s.LabelBgOpacity = Math.Clamp(l4.GetInt32(), 0, 100);
-    if (b.TryGetProperty("newApiKey", out var x10) && x10.GetBoolean()) s.ApiKey = Store.NewKey();
+    if (b.TryGetProperty("newApiKey", out var x10) && x10.GetBoolean()) { if (FreeOff("api") is IResult foK2) return foK2; s.ApiKey = Store.NewKey(); }
     store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
     link.SendScene();
     return Results.Ok(new { ok = true, restartNeeded = b.TryGetProperty("telnetPort", out _) || b.TryGetProperty("serialPort", out _) });

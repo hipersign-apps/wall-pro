@@ -14,5 +14,5 @@ docker rm -f "$c" >/dev/null 2>&1 || true
 docker run -d --name "$c" --restart unless-stopped --network signpro \
   --memory "${CUST_MEMORY:-$MEMORY}" --cpus "${CUST_CPUS:-$CPUS}" --pids-limit 512 \
   --label hipersign.customer="$n" --label hipersign.company="$COMPANY" --label hipersign.region="$REGION" --label hipersign.created="$CREATED" \
-  -e TZ="$CUST_TZ" -e CLOUD_TOKEN="${CLOUD_TOKEN:-}" -e SMTP_HOST="${SMTP_HOST:-}" -e SMTP_PORT="${SMTP_PORT:-}" -e SMTP_USER="${SMTP_USER:-}" -e SMTP_PASS="${SMTP_PASS:-}" -e SMTP_FROM="${SMTP_FROM:-}" -e SMTP_TLS="${SMTP_TLS:-}" -v "$c-data:/data" "${mounts[@]}" "$img" >/dev/null
+  -e TZ="$CUST_TZ" -e CLOUD_TOKEN="${CLOUD_TOKEN:-}" -e SMTP_HOST="${SMTP_HOST:-}" -e SMTP_PORT="${SMTP_PORT:-}" -e SMTP_USER="${SMTP_USER:-}" -e SMTP_PASS="${SMTP_PASS:-}" -e SMTP_FROM="${SMTP_FROM:-}" -e SMTP_TLS="${SMTP_TLS:-}" -e SIGNPRO_PLAN="${PLAN:-}" -v "$c-data:/data" "${mounts[@]}" "$img" >/dev/null
 sed -i "s|^CUST_IMAGE=.*|CUST_IMAGE=$img|" "$f"

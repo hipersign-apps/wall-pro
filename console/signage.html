@@ -39,6 +39,20 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .wtab{width:100%;border-collapse:collapse;font-size:4.6em;text-align:left}.wtab th{padding:.45em .6em;font-weight:700}.wtab td{padding:.4em .6em;border-bottom:.06em solid currentColor;border-color:rgba(255,255,255,.25)}.wtab tr:nth-child(even) td{background:rgba(255,255,255,.06)}
 .wpg{font-size:3.4em;opacity:.7}
 .wqr{display:grid;justify-items:center;gap:2em;height:70%}.wqrb{background:#fff;padding:2em;border-radius:2em;height:100%;aspect-ratio:1;box-sizing:border-box}.nofg .wqrb{width:30vmin;height:30vmin}.wqrb svg{width:100%;height:100%}
+.wstale{position:absolute;right:1.5em;bottom:1.5em;background:rgba(0,0,0,.7);color:#fff;font-size:3.4em;padding:.3em .7em;border-radius:.4em;z-index:2}
+.wsoc{position:relative;flex:1;width:100%;min-height:0}.wsoc iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;border-radius:1.5em;transition:opacity .5s}
+.wpray{display:grid;grid-template-columns:repeat(3,1fr);gap:1.6em;width:100%}.wpray div{display:flex;flex-direction:column;gap:.4em;padding:1.4em;border-radius:1.2em;background:rgba(255,255,255,.08)}.wpray span{font-size:4.6em;font-weight:600;display:flex;justify-content:space-between;gap:.4em}.wpray i{font-style:normal;opacity:.75}.wpray b{font-size:9em;font-weight:800;font-variant-numeric:tabular-nums}.wpray .on b,.wpray .on span{color:#111}
+.wdates{display:grid;gap:1.2em}.wdates div{font-size:5em;display:flex;flex-direction:column;gap:.15em}.wdates div.big{font-size:7em;font-weight:700}.wdates span{font-size:.7em;font-weight:600}
+.wgold{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5em;width:100%}.wgold div{display:flex;flex-direction:column;gap:.3em;padding:1.4em;border-radius:1.2em;background:rgba(255,255,255,.1)}.wgold span{font-size:4.4em;font-weight:600}.wgold b{font-size:9em;font-weight:800}.wgold i{font-size:3.4em;opacity:.8;font-style:normal}
+.wfx{display:grid;grid-template-columns:repeat(auto-fit,minmax(44em,1fr));gap:1.4em;width:100%}.wfx div{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.9em 1.4em;border-radius:1em;background:rgba(255,255,255,.08)}.wfx span{font-size:4.4em;font-weight:700;color:#111;padding:.1em .5em;border-radius:.3em}.wfx b{font-size:5.6em;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wsm{font-size:3.4em;opacity:.75}
+.wdg.wtick{flex-direction:row;padding:0;gap:0}.wtk-t{flex:none;align-self:stretch;display:flex;align-items:center;padding:0 .6em;font-weight:800;color:#111;white-space:nowrap}.wtk{flex:1;min-width:0;overflow:hidden;align-self:stretch;display:flex;align-items:center}.wtk-in{display:flex;white-space:nowrap;font-weight:600}.wtk-in span{padding-right:2em}@keyframes wtk{to{transform:translateX(-50%)}}
+.wev{display:grid;gap:1.2em;width:100%;text-align:left}.wev div{display:flex;flex-direction:column;gap:.2em;padding:1em 1.4em;border-left:.9em solid transparent;border-radius:.6em;background:rgba(255,255,255,.07)}.wev div.past{opacity:.5}.wev span{font-size:4em;opacity:.85}.wev b{font-size:5.8em;font-weight:700;line-height:1.15}.wev .on{background:rgba(255,255,255,.18)}
+.wrooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(48em,1fr));gap:1.4em;width:100%;text-align:left}.wrooms div{display:grid;grid-template-columns:auto 1fr;gap:.2em 1em;align-items:center;padding:1.2em 1.4em;border-radius:1em;background:rgba(255,255,255,.08)}.wrooms i{width:3.2em;height:3.2em;border-radius:50%;grid-row:span 3}.wrooms b{font-size:5.6em}.wrooms span{font-size:4em}.wrooms em{font-size:3.6em;opacity:.8;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wppl{display:grid;grid-template-columns:repeat(auto-fit,minmax(60em,1fr));gap:1.6em;width:100%;text-align:left}.wppl>div{display:flex;gap:1.2em;align-items:center;padding:1.4em;border-radius:1.2em;background:rgba(255,255,255,.08)}.wppl b{font-size:12em}.wppl span{display:flex;flex-direction:column;gap:.3em}.wppl strong{font-size:6.4em}.wppl i{font-size:4em;opacity:.8;font-style:normal}.wppl em{font-size:4.4em;font-style:normal;font-weight:600}
+.wmenu{width:100%;column-gap:5em;text-align:left;flex:1;min-height:0}.wmenu section{break-inside:avoid;margin-bottom:2em}.wmenu h3{font-size:6em;margin:0 0 .3em}.wmenu div{display:flex;justify-content:space-between;gap:1em;font-size:4.8em;padding:.25em 0;border-bottom:.04em dotted rgba(255,255,255,.35)}.wmenu div i{opacity:.7;font-size:.75em}.wmenu b{font-variant-numeric:tabular-nums;white-space:nowrap}.wmenu .off{opacity:.45;text-decoration:line-through}
+.wwc{display:grid;gap:2em;width:100%}.wwc div{display:flex;flex-direction:column;gap:.2em}.wwc span{font-size:5em;font-weight:600}.wwc b{font-size:9em;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}.wwc i{font-size:4em;opacity:.75;font-style:normal}
+.wnote{display:flex;flex-direction:column;gap:1.4em;text-align:left;width:100%}.wnote b{font-size:9em;line-height:1.1;border-left:.12em solid;padding-left:.5em}.wnote p{font-size:5.4em;line-height:1.35;margin:0}.wdots{display:flex;gap:1em}.wdots i{width:2em;height:2em;border-radius:50%;background:rgba(255,255,255,.3)}
 .wctr{font-size:34em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.wctr.flash{animation:wfl 1s ease 3}@keyframes wfl{50%{transform:scale(1.08);opacity:.6}}
 .slide-text{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:6%;box-sizing:border-box;gap:.4em}
 .slide-text h1{margin:0;font-size:1em;line-height:1.1;font-weight:700}.slide-text p{margin:0;font-size:.5em;line-height:1.35;white-space:pre-wrap;opacity:.92}
@@ -53,6 +67,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 #alert.emergency{background:#c4131a}#alert.warning{background:#f2a20c;color:#1a1203}#alert.info{background:#0f2a5c}
 #alert.blink{animation:blink 1.2s steps(1) infinite}@keyframes blink{70%{opacity:.25}}
 #alert small{font-size:.35em;font-weight:600;opacity:.9;letter-spacing:.2em;text-transform:uppercase}
+#mark.free{top:auto;left:auto;right:1.2vmin;bottom:1.2vmin;transform:none;font-size:1.6vmin;padding:.4vmin 1vmin;background:rgba(0,0,0,.45);color:#fff;opacity:.85;border-radius:.6vmin;animation:none}
 #mark{position:absolute;right:1.2%;bottom:1.4%;z-index:60;color:#fff;background:#0009;padding:.3em .7em;border-radius:.4em;font-size:1.6vmin;display:none}
 #ident{position:absolute;top:0;right:0;bottom:0;left:0;z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;background:#0f2a5ce6;color:#fff;font-size:7vmin;font-weight:800;text-align:center}
 #ident small{font-size:.35em;font-weight:500;opacity:.85}
@@ -360,8 +375,177 @@ function renderWidget(layer, w, el) {
     let last = null;
     every(() => { const v = (B && B.counters && B.counters[w.name]) || '–'; if (v === last) return; const fresh = last !== null; last = v;
       box.innerHTML = `<div class="wt">${wEsc(w.title || 'Now serving')}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(v)}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
-  }
+  } else renderWidgetR1(box, w, el, title, err, acc, tm, every);
   return () => { tm.forEach(clearInterval); if (ro) ro.disconnect(); };
+}
+// ---------- 16 Dec 2026 (R1, competitor plan): 15 newer widgets ----------
+const wLines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
+const wTime = (d, h24) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !h24 });
+// The controller's local time of a UTC moment (screens show the controller's time zone, whatever the box is set to).
+const wAt = iso => { const t = new Date(iso).getTime(); return new Date(t + (zoneOff(t) + new Date(t).getTimezoneOffset()) * 60000); };
+const wDay = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+function wSocial(u) {
+  let m = /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/([A-Za-z0-9_-]+)/.exec(u); if (m) return `https://www.instagram.com/${m[2]}/${m[3]}/embed/captioned/`;
+  if (/^https:\/\/(www\.|m\.)?facebook\.com\/\S+/.test(u)) return 'https://www.facebook.com/plugins/post.php?show_text=true&width=500&href=' + encodeURIComponent(u);
+  m = /^https:\/\/(www\.)?(twitter|x)\.com\/[^/]+\/status\/(\d+)/.exec(u); if (m) return `https://platform.twitter.com/embed/Tweet.html?id=${m[3]}&theme=light&dnt=true`;
+  return null;
+}
+// Prayer times, worked out on the screen (no internet): the PrayTimes.org method.
+function wPrayTimes(y, mo, d, lat, lon, tz, method, hanafi) {
+  const R = Math.PI / 180, sin = x => Math.sin(x * R), cos = x => Math.cos(x * R), tan = x => Math.tan(x * R), asin = x => Math.asin(x) / R, acos = x => Math.acos(x) / R, atan2 = (a, b) => Math.atan2(a, b) / R, acot = x => Math.atan(1 / x) / R;
+  const fix = (a, b) => { a = a - b * Math.floor(a / b); return a < 0 ? a + b : a; };
+  const M = { karachi: [18, 18], mwl: [18, 17], isna: [15, 15], egypt: [19.5, 17.5], makkah: [18.5, 'm90'], dubai: [18.2, 18.2], kuwait: [18, 17.5], qatar: [18, 'm90'] }[method] || [18, 18];
+  if (mo <= 2) { y--; mo += 12; }
+  const A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4), jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (mo + 1)) + d + B - 1524.5 - lon / (15 * 24);
+  const sun = t => { const D = jd + t - 2451545, g = fix(357.529 + 0.98560028 * D, 360), q = fix(280.459 + 0.98564736 * D, 360), L = fix(q + 1.915 * sin(g) + 0.020 * sin(2 * g), 360), e = 23.439 - 0.00000036 * D;
+    const RA = atan2(cos(e) * sin(L), cos(L)) / 15; return { decl: asin(sin(e) * sin(L)), eqt: q / 15 - fix(RA, 24) }; };
+  const mid = t => fix(12 - sun(t).eqt, 24);
+  const ang = (a, t, ccw) => { const s = sun(t), T = acos((-sin(a) - sin(s.decl) * sin(lat)) / (cos(s.decl) * cos(lat))) / 15; return mid(t) + (ccw ? -T : T); };
+  const asr = (f, t) => ang(-acot(f + tan(Math.abs(lat - sun(t).decl))), t);
+  const out = { fajr: ang(M[0], 5 / 24, true), sunrise: ang(0.833, 6 / 24, true), dhuhr: mid(12 / 24), asr: asr(hanafi ? 2 : 1, 13 / 24), maghrib: ang(0.833, 18 / 24) };
+  out.isha = typeof M[1] === 'string' ? out.maghrib + (+M[1].slice(1)) / 60 : ang(M[1], 18 / 24);
+  for (const k in out) out[k] += tz - lon / 15;
+  out.dhuhr += 1 / 60;   // a minute after noon, as the timetables do
+  return out;
+}
+function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
+  const T = w.type;
+  if (T === 'dashboard') {
+    // A dashboard page full size, zoomed and moved to the part to show, reloaded every so many minutes. When the
+    // internet is down the last picture stays, with "Last updated" so nobody takes old numbers for new ones.
+    box.style.padding = '0'; box.style.background = '#fff';
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    f.style.cssText = 'position:absolute;left:0;top:0;border:0;transform-origin:0 0'; box.appendChild(f);
+    const badge = document.createElement('div'); badge.className = 'wstale'; box.appendChild(badge);
+    const z = (w.zoom || 100) / 100, sc = w.scroll || 0, lf = w.left || 0;
+    const lay = () => { const W = el.clientWidth, H = el.clientHeight; Object.assign(f.style, { width: (W / z + lf) + 'px', height: (H / z + sc) + 'px', transform: `scale(${z}) translate(${-lf}px, ${-sc}px)` }); };
+    lay(); tm.push(setInterval(lay, 5000));
+    let at = Date.now(); f.src = w.url; badge.style.display = 'none';
+    if (w.refresh > 0) tm.push(setInterval(async () => {
+      try { await fetch(w.url, { mode: 'no-cors', cache: 'no-store' }); f.src = w.url; at = Date.now(); badge.style.display = 'none'; }
+      catch (e) { badge.textContent = 'Last updated ' + wTime(wAt(new Date(at).toISOString()), true); badge.style.display = ''; }
+    }, w.refresh * 60000));
+    return;
+  }
+  if (T === 'slides') { box.style.padding = '0'; box.style.background = '#000'; box.innerHTML = `<iframe src="${wEsc(w.url)}" allow="autoplay; fullscreen" referrerpolicy="strict-origin-when-cross-origin" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></iframe>`; return; }
+  if (T === 'social') {
+    const links = wLines(w.text).map(wSocial).filter(Boolean); let i = 0;
+    box.innerHTML = `${title}<div class="wsoc"></div>`; const host = box.querySelector('.wsoc');
+    const show = () => { if (!links.length) return; const f = document.createElement('iframe'); f.src = links[i % links.length]; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      f.style.opacity = '0'; f.onload = () => { f.style.opacity = '1'; [...host.querySelectorAll('iframe')].filter(x => x !== f).forEach(x => setTimeout(() => x.remove(), 600)); }; host.appendChild(f); i++; };
+    show(); if (links.length > 1) tm.push(setInterval(show, (w.every || 15) * 1000)); return;
+  }
+  if (T === 'prayer') {
+    const names = [['fajr', 'Fajr', 'فجر'], ['sunrise', 'Sunrise', 'شروق'], ['dhuhr', 'Dhuhr', 'ظهر'], ['asr', 'Asr', 'عصر'], ['maghrib', 'Maghrib', 'مغرب'], ['isha', 'Isha', 'عشاء']];
+    const adj = (w.text || '').split(/\s+/).map(Number);
+    every(() => {
+      const now = wLocal(), tz = zoneOff(serverNow().getTime()) / 60, p = wPrayTimes(now.getFullYear(), now.getMonth() + 1, now.getDate(), w.lat, w.lon, tz, w.mode, w.opt === 'hanafi');
+      const mins = names.map(([k], i) => Math.round(((p[k] % 24) + 24) % 24 * 60) + (adj[i] || 0)), nowM = now.getHours() * 60 + now.getMinutes();
+      let nx = mins.findIndex((m, i) => i !== 1 && m > nowM); const left = nx < 0 ? mins[0] + 1440 - nowM : mins[nx] - nowM; if (nx < 0) nx = 0;
+      const hm = m => { const d = new Date(2000, 0, 1, Math.floor(m / 60) % 24, m % 60); return wTime(d, w.h24); };
+      box.innerHTML = `<div class="wt">${wEsc(w.title || ('Prayer times · ' + (w.place || '')))}</div><div class="wpray">${names.map(([k, en, ar], i) => `<div class="${i === nx ? 'on' : ''}" style="${i === nx ? 'background:' + acc : ''}"><span>${en}<i>${ar}</i></span><b>${hm(mins[i])}</b></div>`).join('')}</div>
+        <div class="wcap">${names[nx][1]} in ${Math.floor(left / 60) ? Math.floor(left / 60) + ' h ' : ''}${left % 60} min${w.caption ? ' · ' + wEsc(w.caption) : ''}</div>`;
+    }, 20000); return;
+  }
+  if (T === 'dates') {
+    const want = (w.opt || 'gregorian,hijri,indian').split(',');
+    const fmt = (loc, cal) => { try { return new Intl.DateTimeFormat(loc + (cal ? '-u-ca-' + cal : ''), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(wLocal()); } catch (e) { return ''; } };
+    const hijri = () => { try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(wLocal()); } catch (e) { return fmt('en', 'islamic'); } };
+    const rows = { gregorian: () => ['', fmt('en-GB')], hijri: () => ['Hijri', hijri()], indian: () => ['Indian national (Saka)', (() => { try { return new Intl.DateTimeFormat('en-u-ca-indian', { day: 'numeric', month: 'long', year: 'numeric' }).format(wLocal()); } catch (e) { return ''; } })()],
+      malayalam: () => ['മലയാളം', fmt('ml-IN')], tamil: () => ['தமிழ்', fmt('ta-IN')], hindi: () => ['हिन्दी', fmt('hi-IN')], arabic: () => ['العربية', fmt('ar-AE')] };
+    every(() => { const t = wLocal();
+      box.innerHTML = `<div class="wclock"><b>${wTime(t, w.h24)}</b></div><div class="wdates">${want.filter(k => rows[k]).map((k, i) => { const [l, v] = rows[k](); return `<div class="${i ? '' : 'big'}">${l ? `<span style="color:${acc}">${wEsc(l)}</span>` : ''}${wEsc(v)}</div>`; }).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 30000);
+    return;
+  }
+  if (T === 'rates') {
+    const sym = { INR: '₹', AED: 'AED ', SAR: 'SAR ', QAR: 'QAR ', KWD: 'KWD ', OMR: 'OMR ', BHD: 'BHD ', USD: '$', EUR: '€', GBP: '£' }[w.base] || (w.base + ' ');
+    const n = (v, dp) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    every(async () => {
+      try { const j = await wGet('/signage/api/rates?b=' + encodeURIComponent(w.base)), cur = (w.text || '').split(',').filter(Boolean);
+        const g = j.gold && w.opt ? `<div class="wgold"><div><span>Gold 24K</span><b>${sym}${n(j.gold.k24, 0)}</b><i>per gram</i></div><div><span>Gold 22K</span><b>${sym}${n(j.gold.k22, 0)}</b><i>${w.base === 'INR' ? `per gram · ${sym}${n(j.gold.k22 * 8, 0)} per pavan (8 g)` : 'per gram'}</i></div><div><span>Gold 18K</span><b>${sym}${n(j.gold.k18, 0)}</b><i>per gram</i></div></div>` : '';
+        const fx = w.opt === 'gold-only' ? '' : `<div class="wfx">${cur.filter(c => j.rates[c]).map(c => `<div><span style="background:${acc}">${c}</span><b>${sym}${n(j.rates[c], j.rates[c] < 1 ? 4 : 2)}</b></div>`).join('')}</div>`;
+        box.innerHTML = `${title}${g}${fx}<div class="wsm">${w.caption ? wEsc(w.caption) + ' · ' : ''}Indicative rates${j.stale ? ' (last known)' : ''}</div>`; }
+      catch (e) { box.innerHTML = err('Rates are not available right now'); }
+    }, 30 * 60000); return;
+  }
+  if (T === 'ticker') {
+    box.classList.add('wtick'); box.style.justifyContent = 'center';
+    box.innerHTML = `${w.title ? `<div class="wtk-t" style="background:${acc}">${wEsc(w.title)}</div>` : ''}<div class="wtk"><div class="wtk-in"></div></div>`;
+    const inner = box.querySelector('.wtk-in'); let text = '';
+    // The ticker's letters follow the height of its bar, but stay readable when it fills a whole screen.
+    const tfs = () => { const px = Math.max(12, Math.min(el.clientHeight * 0.5, el.clientWidth * 0.045)); inner.style.fontSize = px + 'px'; const tt = box.querySelector('.wtk-t'); if (tt) tt.style.fontSize = px * 0.9 + 'px'; }; tfs(); tm.push(setInterval(tfs, 5000));
+    const run = parts => { const t = parts.filter(Boolean).map(wEsc).join(`<i style="color:${acc}"> ◆ </i>`); if (!t || t === text) return; text = t;
+      inner.innerHTML = `<span>${t}</span><span>${t}</span>`; const wpx = inner.firstChild.offsetWidth; const pxs = parseFloat(inner.style.fontSize) * (0.7 + (w.every || 6) * 0.25);
+      inner.style.animation = 'none'; void inner.offsetWidth; inner.style.animation = `wtk ${Math.max(4, wpx / pxs)}s linear infinite`; };
+    if (w.mode === 'text') run(wLines(w.text));
+    else every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url));
+        run(w.mode === 'rss' ? (j.items || []).map(x => x.title) : (j.rows || []).slice(1).map(r => r.filter(Boolean).join('  '))); } catch (e) { if (!text) run(['…']); } }, 5 * 60000);
+    return;
+  }
+  if (T === 'events') {
+    every(async () => {
+      try { const j = await wGet('/signage/api/events?u=' + encodeURIComponent(w.url)), now = wLocal(), today = wDay(now), end = w.mode === 'week' ? today + 7 : today;
+        const ev = (j.events || []).map(e => ({ ...e, s: wAt(e.start), e2: wAt(e.end) })).filter(e => e.e2 > now && wDay(e.s) <= end + (w.mode === 'week' ? 100 : 0) && (w.mode === 'week' ? true : wDay(e.s) <= today)).slice(0, Math.max(2, Math.floor(el.clientHeight * .8 / ((parseFloat(box.style.fontSize) || 8) * 14))));
+        const allDay = e => e.s.getHours() === 0 && e.s.getMinutes() === 0 && (e.e2 - e.s) % 86400000 === 0;
+        box.innerHTML = `${title}<div class="wev">${ev.length ? ev.map(e => { const on = e.s <= now && e.e2 > now; return `<div class="${on ? 'on' : ''}" style="${on ? 'border-color:' + acc : ''}"><span>${w.mode === 'week' ? e.s.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' · ' : ''}${allDay(e) ? 'All day' : wTime(e.s, w.h24) + ' – ' + wTime(e.e2, w.h24)}</span><b>${wEsc(e.title)}</b></div>`; }).join('') : `<div class="wmsg">${w.mode === 'week' ? 'Nothing this week' : 'Nothing more today'}</div>`}</div>`; }
+      catch (e) { box.innerHTML = err('The calendar is not available right now'); }
+    }, 60000); return;
+  }
+  if (T === 'rooms') {
+    const col = { free: '#16a34a', soon: '#d97706', busy: '#dc2626', checkin: '#d97706', off: '#6b7280' }, word = { free: 'Free', soon: 'Starting soon', busy: 'In use', checkin: 'Waiting for check-in', off: 'Not set up' };
+    every(async () => {
+      try { const j = await wGet('/signage/api/rooms'), rooms = (j.rooms || []).filter(r => !w.text || (r.site || '').toLowerCase() === w.text.toLowerCase());
+        box.innerHTML = `${title}<div class="wrooms">${rooms.map(r => `<div><i style="background:${col[r.state] || '#6b7280'}"></i><b>${wEsc(r.name)}</b><span>${word[r.state] || ''}${r.now ? ' · until ' + wTime(wAt(r.now.end), w.h24) : r.next ? ' · next ' + wTime(wAt(r.next.start), w.h24) : ''}</span><em>${wEsc(r.now ? r.now.title : r.next ? r.next.title : '')}</em></div>`).join('') || '<div class="wmsg">No rooms yet</div>'}</div>`; }
+      catch (e) { box.innerHTML = err('Room bookings are not available right now'); }
+    }, 30000); return;
+  }
+  if (T === 'people') {
+    let list = [], pg = 0;
+    const word = { birthday: ['🎂', 'Happy birthday'], anniversary: ['🎉', 'Happy work anniversary'], welcome: ['👋', 'Welcome to the team'] };
+    const parse = rows => rows.map(r => { const [name, date, kind, dept] = r.map(x => String(x || '').trim()); const m = /^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?$/.exec(date || '') || /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date || '');
+      if (!name || !m) return null; const iso = /^\d{4}/.test(date); return { name, d: +(iso ? m[3] : m[1]), mo: +(iso ? m[2] : m[2]), y: iso ? +m[1] : m[3] ? +m[3] : 0, kind: /anniv/i.test(kind) ? 'anniversary' : /welc|join|new/i.test(kind) ? 'welcome' : 'birthday', dept: dept || '' }; }).filter(Boolean);
+    const show = () => { const now = wLocal(), n = w.opt === 'week' ? 7 : 1, days = Array.from({ length: n }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() + i); return [d.getDate(), d.getMonth() + 1]; });
+      const hits = list.filter(p => days.some(([d, mo]) => p.d === d && p.mo === mo)), per = 4, pages = Math.max(1, Math.ceil(hits.length / per)); pg %= pages; const part = hits.slice(pg * per, pg * per + per); pg++;
+      box.innerHTML = `${title}${part.length ? `<div class="wppl">${part.map(p => `<div><b>${word[p.kind][0]}</b><span><strong>${wEsc(p.name)}</strong>${p.dept ? `<i>${wEsc(p.dept)}</i>` : ''}<em style="color:${acc}">${word[p.kind][1]}${p.kind === 'anniversary' && p.y ? ' · ' + (now.getFullYear() - p.y) + ' years' : ''}${n > 1 ? ' · ' + p.d + '/' + p.mo : ''}</em></span></div>`).join('')}</div>` : `<div class="wmsg">${wEsc(w.caption || 'No celebrations today')}</div>`}`; };
+    if (w.mode === 'sheet') every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)); list = parse((j.rows || []).slice(1)); show(); } catch (e) { box.innerHTML = err('The sheet could not be read'); } }, 10 * 60000);
+    else { list = parse(wLines(w.text).map(l => l.split(','))); show(); }
+    tm.push(setInterval(show, (w.every || 8) * 1000)); tm.push(setInterval(show, 3600000)); return;
+  }
+  if (T === 'menu') {
+    let cats = [], pg = 0;
+    const show = () => { if (!cats.length) return; const H = el.clientHeight, fs = parseFloat(box.style.fontSize) || 8, rowsFit = Math.max(4, Math.floor(H * .78 / (fs * 7.2))), cols = el.clientWidth > el.clientHeight * 1.2 ? 2 : 1, cap = rowsFit * cols;
+      const pages = []; let cur = [], used = 0; for (const c of cats) { const need = c.items.length + 1; if (used && used + need > cap) { pages.push(cur); cur = []; used = 0; } cur.push(c); used += need; } if (cur.length) pages.push(cur);
+      pg %= pages.length; const part = pages[pg++];
+      box.innerHTML = `${title}<div class="wmenu" style="column-count:${cols}">${part.map(c => `<section><h3 style="color:${acc}">${wEsc(c.name)}</h3>${c.items.map(i => `<div class="${i.off ? 'off' : ''}"><span>${wEsc(i.name)}${i.note ? ` <i>${wEsc(i.note)}</i>` : ''}</span><b>${i.off ? 'Sold out' : wEsc(w.base || '') + wEsc(i.price)}</b></div>`).join('')}</section>`).join('')}</div>${pages.length > 1 ? `<div class="wpg">${pg} / ${pages.length}</div>` : ''}`; };
+    every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)), rows = (j.rows || []).slice(1), by = new Map();
+        for (const r of rows) { const [cat, name, price, note, av] = r.map(x => String(x || '').trim()); if (!name) continue; const k = cat || 'Menu'; if (!by.has(k)) by.set(k, []); by.get(k).push({ name, price, note, off: /^(no|n|0|false|sold)/i.test(av || '') }); }
+        cats = [...by].map(([name, items]) => ({ name, items })); pg = 0; if (!cats.length) box.innerHTML = err('The menu sheet is empty'); else show(); } catch (e) { box.innerHTML = err('The menu could not be read: share the sheet with "Anyone with the link"'); } }, 2 * 60000);
+    tm.push(setInterval(show, (w.every || 12) * 1000)); return;
+  }
+  if (T === 'worldclock') {
+    const zs = wLines(w.text).map(l => { const [id, name] = l.split('='); return { id: id.trim(), name: (name || id.split('/').pop().replace(/_/g, ' ')).trim() }; });
+    every(() => { const t = serverNow();
+      box.innerHTML = `${title}<div class="wwc" style="grid-template-columns:repeat(${Math.min(zs.length, el.clientWidth > el.clientHeight ? 4 : 2)},1fr)">${zs.map(z => { let tt = '', dd = ''; try { tt = new Intl.DateTimeFormat([], { timeZone: z.id, hour: '2-digit', minute: '2-digit', hour12: !w.h24 }).format(t); dd = new Intl.DateTimeFormat([], { timeZone: z.id, weekday: 'short' }).format(t); } catch (e) { }
+        return `<div><span style="color:${acc}">${wEsc(z.name)}</span><b>${tt}</b><i>${dd}</i></div>`; }).join('')}</div>`; }, 10000); return;
+  }
+  if (T === 'safety') {
+    every(() => { const now = wLocal(), [y, m, d] = (w.to || '').split('-').map(Number), days = Math.max(0, Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(y, m - 1, d)) / 86400000));
+      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Days without an accident')}</div><div class="wctr" style="color:${acc}">${days}</div>${w.text ? `<div class="wcap">Best record: ${wEsc(w.text)} days</div>` : ''}${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 60000); return;
+  }
+  if (T === 'notices') {
+    const blocks = String(w.text || '').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean); let i = 0;
+    const show = () => { if (!blocks.length) return; const [h, ...rest] = blocks[i % blocks.length].split('\n'); i++;
+      box.innerHTML = `${title}<div class="wnote"><b style="border-color:${acc}">${wEsc(h)}</b>${rest.length ? `<p>${rest.map(wEsc).join('<br>')}</p>` : ''}</div>${blocks.length > 1 ? `<div class="wdots">${blocks.map((_, k) => `<i style="${k === (i - 1) % blocks.length ? 'background:' + acc : ''}"></i>`).join('')}</div>` : ''}`; };
+    show(); if (blocks.length > 1) tm.push(setInterval(show, (w.every || 10) * 1000)); return;
+  }
+  if (T === 'schedule') {
+    const rows = wLines(w.text).map(l => { const m = /^(\d{1,2})[:.](\d{2})(?:\s*[-–]\s*(\d{1,2})[:.](\d{2}))?\s+(.*)$/.exec(l); return m ? { a: +m[1] * 60 + +m[2], b: m[3] ? +m[3] * 60 + +m[4] : null, t: m[5] } : null; }).filter(Boolean);
+    rows.forEach((r, i) => { if (r.b == null) r.b = rows[i + 1] ? rows[i + 1].a : r.a + 60; });
+    const hm = m => wTime(new Date(2000, 0, 1, Math.floor(m / 60), m % 60), w.h24);
+    every(() => { const t = wLocal(), n = t.getHours() * 60 + t.getMinutes(), cur = rows.findIndex(r => r.a <= n && r.b > n), nx = rows.findIndex(r => r.a > n), from = cur < 0 && nx < 0 ? Math.max(0, rows.length - 5) : Math.max(0, (cur >= 0 ? cur : nx) - 1);
+      const fit = Math.max(2, Math.floor(el.clientHeight * (title ? .8 : .9) / ((parseFloat(box.style.fontSize) || 8) * 14)));
+      box.innerHTML = `${title}<div class="wev">${rows.slice(from, from + fit).map((r, k) => { const i = from + k, on = i === cur, nextOne = i === nx && cur < 0; return `<div class="${on ? 'on' : ''}${r.b <= n ? ' past' : ''}" style="${on || nextOne ? 'border-color:' + acc : ''}"><span>${hm(r.a)} – ${hm(r.b)}${on ? ' · now' : nextOne ? ' · next' : ''}</span><b>${wEsc(r.t)}</b></div>`; }).join('')}</div>`; }, 30000); return;
+  }
 }
 // ---------- 13 Dec 2026 (phase 2c): screen control ----------
 // A short log the console can ask for (what happened on this screen, newest last).
@@ -702,7 +886,9 @@ function drawAlert() {
   const t = document.createElement('div'); t.textContent = a.text; el.appendChild(t);
   el.style.fontSize = Math.max(16, Math.min(a.pos === 'band' ? h * .18 * .42 : h * .12, w / Math.max(8, a.text.length * .55))) + 'px';
 }
-function drawMark() { const m = $('mark') || (() => { const d = document.createElement('div'); d.id = 'mark'; document.body.appendChild(d); return d; })(); m.textContent = (B && B.mark) || ''; m.style.display = B && B.mark ? 'block' : 'none'; }
+// 16 Dec 2026 (R1): "free:…" is the free plan's small corner mark, not the big licence warning.
+function drawMark() { const m = $('mark') || (() => { const d = document.createElement('div'); d.id = 'mark'; document.body.appendChild(d); return d; })(); const t = (B && B.mark) || '', free = t.startsWith('free:');
+  m.textContent = free ? t.slice(5) : t; m.className = free ? 'free' : ''; m.style.display = t ? 'block' : 'none'; }
 function identify() {
   const d = $('ident') || (() => { const x = document.createElement('div'); x.id = 'ident'; document.body.appendChild(x); return x; })();
   d.innerHTML = ''; const n = document.createElement('div'); n.textContent = (B && B.player.name) || 'This screen'; const s = document.createElement('small'); s.textContent = location.host + ' · ' + PLATFORM; d.append(n, s);
@@ -739,6 +925,8 @@ async function loadBundle() {
   const wasSync = B && B.screen && B.screen.sync;
   if (!(nb.screen && nb.screen.sync && clockAt)) skew = new Date(nb.now).getTime() - Date.now();
   B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
+  // 16 Dec 2026 (R1): the player app keeps the controller's USB signing key and then takes only its sticks.
+  if (nb.usbKey && !USB) try { if (window.HipersignPlayer && window.HipersignPlayer.usbTrust) window.HipersignPlayer.usbTrust(nb.usbKey); else if (window.chrome && window.chrome.webview && Q.get('app') === 'win') window.chrome.webview.postMessage({ cmd: 'usbkey', key: nb.usbKey }); } catch (e) { }
   if (nb.screen && nb.screen.sync && !wasSync) syncClock();
   fitStage();
   setTimeout(factsTick, 0);

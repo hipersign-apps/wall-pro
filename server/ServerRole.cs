@@ -13,6 +13,14 @@ public static class ServerRole
     /// <summary>The one product this server runs, or null for the whole suite.</summary>
     public static string? Only => Raw switch { "booking" or "booking-cloud" => "booking", "signage" or "signage-cloud" => "signage", _ => null };
     public static bool Cloud => Raw.EndsWith("-cloud");
+    /// <summary>16 Dec 2026 (R1): a Sign Pro Cloud customer on the free plan (3 screens, 1 GB, Standard features without
+    /// the paid ones), set by the host (customers/&lt;name&gt;.env PLAN=free). A bought licence key replaces it.</summary>
+    public static bool CloudFree => Cloud && (Environment.GetEnvironmentVariable("SIGNPRO_PLAN") ?? "").Trim().ToLowerInvariant() == "free";
+    public const int FreeScreens = 3;
+    public const long FreeBytes = 1L << 30;           // 1 GB of content
+    public const long FreeFileBytes = 100L << 20;     // 100 MB per file
+    /// <summary>Paid cloud plans: 5 GB of content per screen.</summary>
+    public const long CloudBytesPerScreen = 5L << 30;
     static readonly string[] Blocked = { "/api/updates", "/api/engine", "/api/maintenance", "/api/rollouts", "/api/central", "/api/firewall", "/api/hw", "/api/snmp", "/api/system/power", "/api/security/cert", "/api/brand" };
     public static bool CloudBlocked(string path) => Blocked.Any(b => path.StartsWith(b, StringComparison.OrdinalIgnoreCase));
 }

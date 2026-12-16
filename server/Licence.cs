@@ -142,6 +142,8 @@ public class Licence
             // An ended product falls back to a running trial of it, if there is one.
             if (TrialLine(id) is not { } tl) return new(id, "expired", $"Ended on {DateTime.Parse(l.Until!):d MMM yyyy}", l.Tier, l.Qty, l.Until, 0, l.Ai);
         }
+        // 16 Dec 2026 (R1): Sign Pro Cloud's free plan, when no licence for Sign Pro was bought.
+        if (id == "signage" && ServerRole.CloudFree) return new(id, "licensed", "Free plan", "free", ServerRole.FreeScreens, null, null, null);
         if (TrialLine(id) is { } t) return t;
         var ended = TrialKeys().FirstOrDefault(k => LinesOf(k).ContainsKey(id));
         if (ended != null) { var u = LinesOf(ended)[id].Until; return new(id, "trial-ended", $"The 90-day trial ended on {(u != null ? DateTime.Parse(u).ToString("d MMM yyyy") : "")}", Until: u, DaysLeft: 0); }
@@ -208,6 +210,22 @@ public class Licence
     /// <summary>11 Dec 2026: a product whose licence or trial has ended (or that was never bought) is locked at once, no
     /// grace days: its pages show the lock screen and its API refuses changes. The wall keeps its last layout with the mark.</summary>
     public bool Locked(string id) => ProductState(id).State is "expired" or "trial-ended" or "unlicensed" or "off";
+    /// <summary>16 Dec 2026 (R1): Sign Pro on the free plan (cloud).</summary>
+    public bool SignFree => ProductState("signage").Tier == "free";
+    public const string FreeUpgrade = "Upgrade from the free plan to Standard or higher to use it (Licence & features, or ask Hipersign).";
+    /// <summary>What the free plan leaves out: a message for the person, or null when the feature may be used.</summary>
+    public string? FreeBlock(string feature) => SignFree ? feature switch
+    {
+        "sync" => "Screens playing in step are not in the free plan. " + FreeUpgrade,
+        "wall" => "One picture across several screens (video wall) is not in the free plan. " + FreeUpgrade,
+        "kiosk" => "Touch kiosks are not in the free plan. " + FreeUpgrade,
+        "alerts" => "Alerts on the screens are not in the free plan. " + FreeUpgrade,
+        "reports" => "Proof-of-play reports are not in the free plan. " + FreeUpgrade,
+        "users" => "The free plan has one console user. " + FreeUpgrade,
+        "approval" => "Approval before publishing is not in the free plan. " + FreeUpgrade,
+        "api" => "The API is not in the free plan. " + FreeUpgrade,
+        _ => null
+    } : null;
     public static string LockedMessage(string name) => $"The {name} licence has ended, so changes are locked. Renew it under System → Licence, or ask Hipersign.";
 
     /// <summary>10 Dec 2026: how many operator PCs ("operator") or display nodes ("nodes") may be used at once. They are
@@ -369,6 +387,8 @@ public class Licence
         var machine = MachineId();
         var displays = Math.Max(1, _store.Walls.Sum(w => w.Cols * w.Rows));
         var key = _store.Settings.LicenceKey is { Length: > 0 } k ? Parse(k, out _) : null;
+        if (key == null && ServerRole.CloudFree)
+            return new Info("licensed", $"Sign Pro Cloud free plan: {ServerRole.FreeScreens} screens and 1 GB of content. Upgrade for more screens, storage and every feature.", null, "free", "Free plan", ServerRole.FreeScreens, null, null, machine, null, "free", false);
         if (key == null)
         {
             var start = TrialStart();

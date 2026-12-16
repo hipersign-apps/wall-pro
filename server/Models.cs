@@ -635,6 +635,8 @@ public class Settings
     /// <summary>13 Dec 2026: the proof-of-play report emailed every week.</summary>
     public DsReportMail DsReportMail { get; set; } = new();
     public DsPlace DsPlace { get; set; } = new();
+    /// <summary>16 Dec 2026 (R1): emergency alert feeds (CAP).</summary>
+    public List<DsAlertFeed> DsAlertFeeds { get; set; } = new();
     public Maintenance Maintenance { get; set; } = new();
     /// <summary>12 Dec 2026: the last wireless-share trial notice given (ShareWatch), so each is given once.</summary>
     public string ShareNotice { get; set; } = "";
@@ -1121,6 +1123,22 @@ public class DsWidget
     public bool H24 { get; set; }
     /// <summary>16 Dec 2026: YouTube with sound (the player apps allow it; browsers start it muted).</summary>
     public bool Sound { get; set; }
+    // 16 Dec 2026 (R1): fields of the newer widgets.
+    /// <summary>Lines of text: ticker messages, notices, people, post links, world clocks, the day's schedule.</summary>
+    public string Text { get; set; } = "";
+    /// <summary>A choice that depends on the widget: ticker source (text, rss, sheet), prayer method, people source…</summary>
+    public string Mode { get; set; } = "";
+    /// <summary>A second choice: prayer Asr school (hanafi), date calendars, rates gold on/off…</summary>
+    public string Opt { get; set; } = "";
+    /// <summary>Rates: the home currency (INR, AED…).</summary>
+    public string Base { get; set; } = "";
+    /// <summary>Dashboard: reload every N minutes, zoom %, scroll down and right (pixels).</summary>
+    public int Refresh { get; set; }
+    public int Zoom { get; set; } = 100;
+    public int Scroll { get; set; }
+    public int Left { get; set; }
+    /// <summary>Seconds per page or post (slides, social, notices).</summary>
+    public int Every { get; set; }
 }
 
 /// <summary>12 Dec 2026: a slide from the Sign Pro designer. Positions in percent of the slide; sizes of text and corners
@@ -1274,4 +1292,31 @@ public class DsAlert
     public DateTime Since { get; set; } = DateTime.UtcNow;
     public DateTime? Until { get; set; }
     public string By { get; set; } = "";
+    /// <summary>16 Dec 2026 (R1): started by an alert feed (its id) and the CAP message's identifier; empty when typed.</summary>
+    public string Feed { get; set; } = "";
+    public string Key { get; set; } = "";
+}
+
+/// <summary>16 Dec 2026 (R1): an emergency alert feed (CAP 1.2, or RSS/Atom carrying CAP) that puts alerts on the screens
+/// by itself and takes them down when the feed cancels them or they expire.</summary>
+public class DsAlertFeed
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool On { get; set; } = true;
+    /// <summary>The least severe alert shown: Extreme, Severe, Moderate or Minor.</summary>
+    public string MinSeverity { get; set; } = "Severe";
+    /// <summary>Words of the area (comma between them); an alert is shown when its area mentions one. Empty = any area.</summary>
+    public string Area { get; set; } = "";
+    /// <summary>Also show messages marked Test or Exercise (for trying the set-up).</summary>
+    public bool Tests { get; set; }
+    public string Pos { get; set; } = "full";
+    public List<string> Groups { get; set; } = new();
+    public List<string> Players { get; set; } = new();
+    public DateTime? Checked { get; set; }
+    public string Error { get; set; } = "";
+    public int Active { get; set; }
+    /// <summary>Messages someone cleared by hand: not shown again by this feed.</summary>
+    public List<string> Dismissed { get; set; } = new();
 }

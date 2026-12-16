@@ -80,8 +80,10 @@ public class SignageFeeds
 
     public async Task<object> Feed(string url)
     {
-        if (!Widgets().Any(w => (w.Type is "rss" or "sheet") && w.Url == url)) throw new UnauthorizedAccessException("No widget uses that address.");
-        var sheet = Widgets().Any(w => w.Type == "sheet" && w.Url == url);
+        // 16 Dec 2026 (R1): the ticker, people and menu widgets read feeds and sheets too.
+        bool Uses(DsWidget w) => w.Url == url && (w.Type is "rss" or "sheet" or "menu" || (w.Type == "ticker" && w.Mode is "rss" or "sheet") || (w.Type == "people" && w.Mode == "sheet"));
+        if (!Widgets().Any(Uses)) throw new UnauthorizedAccessException("No widget uses that address.");
+        var sheet = Widgets().Any(w => Uses(w) && (w.Type is "sheet" or "menu" or "people" || w.Mode == "sheet"));
         return await Cached("f|" + url, TimeSpan.FromMinutes(sheet ? 2 : 10), async () =>
         {
             using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -89,6 +91,54 @@ public class SignageFeeds
             if (r.Content.Headers.ContentLength > 3_000_000) throw new Exception("The file is too big for a screen.");
             var text = await r.Content.ReadAsStringAsync(); if (text.Length > 3_000_000) text = text[..3_000_000];
             return sheet ? new { rows = Csv(text).Take(200).Select(x => x.Take(12).ToList()).ToList() } : Rss(text);
+        });
+    }
+
+    // ---------- 16 Dec 2026 (R1) ----------
+    static string Fx => Environment.GetEnvironmentVariable("WALLPRO_FX") ?? "https://open.er-api.com";
+    static string Gold => Environment.GetEnvironmentVariable("WALLPRO_GOLD") ?? "https://api.gold-api.com";
+
+    /// <summary>Exchange rates against the widget's home currency (open.er-api.com, no key, daily), and the gold price
+    /// (gold-api.com, no key) as 24 and 22 carat per gram in that currency.</summary>
+    public async Task<object> Rates(string bas)
+    {
+        if (!Widgets().Any(w => w.Type == "rates" && w.Base == bas)) throw new UnauthorizedAccessException("No rates widget for that currency.");
+        var fx = await Cached("fx|USD", TimeSpan.FromMinutes(60), async () =>
+        {
+            var j = JsonNode.Parse(await Http.GetStringAsync($"{Fx}/v6/latest/USD"))!;
+            if ((string?)j["result"] is string res && res != "success") throw new Exception("The rates service answered " + res);
+            return new { rates = j["rates"], updated = (string?)j["time_last_update_utc"] ?? "" };
+        });
+        var fxn = System.Text.Json.JsonSerializer.SerializeToNode(fx)!; var fxd = fxn["data"] ?? fxn;
+        var usd = fxd["rates"] as JsonObject ?? new();
+        double R(string c) => usd[c] is JsonNode n ? (double)n : double.NaN;
+        var perBase = R(bas);
+        var list = DsWidgetsR1.Currencies.Where(c => c != bas && !double.IsNaN(R(c))).ToDictionary(c => c, c => Math.Round(perBase / R(c), 4));   // 1 unit of c in the home currency
+        object? gold = null;
+        if (Widgets().Any(w => w.Type == "rates" && w.Base == bas && w.Opt is "gold" or "gold-only"))
+            try
+            {
+                var g = await Cached("gold", TimeSpan.FromMinutes(30), async () => { var j = JsonNode.Parse(await Http.GetStringAsync($"{Gold}/price/XAU"))!; return new { usdOz = (double?)j["price"] ?? double.NaN, at = (string?)j["updatedAt"] ?? "" }; });
+                var gn = System.Text.Json.JsonSerializer.SerializeToNode(g)!; var gd = gn["data"] ?? gn;
+                var oz = (double?)gd["usdOz"] ?? double.NaN;
+                if (double.IsFinite(oz) && oz > 0) { var g24 = oz / 31.1035 * perBase; gold = new { k24 = Math.Round(g24, 2), k22 = Math.Round(g24 * 0.916, 2), k18 = Math.Round(g24 * 0.75, 2), stale = gn["stale"] != null }; }
+            }
+            catch { }
+        return new { @base = bas, rates = list, gold, updated = (string?)fxd["updated"] ?? "", stale = fxn["stale"] != null };
+    }
+
+    /// <summary>A calendar's events (ICS), today and the next 7 days.</summary>
+    public async Task<object> Events(string url)
+    {
+        if (!Widgets().Any(w => w.Type == "events" && w.Url == url)) throw new UnauthorizedAccessException("No calendar widget uses that address.");
+        return await Cached("ics|" + url, TimeSpan.FromMinutes(5), async () =>
+        {
+            using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            r.EnsureSuccessStatusCode();
+            var text = await r.Content.ReadAsStringAsync(); if (text.Length > 5_000_000) text = text[..5_000_000];
+            if (!text.Contains("BEGIN:VCALENDAR")) throw new Exception("That address is not a calendar (ICS) file.");
+            var from = DateTime.UtcNow.Date.AddDays(-1); var to = from.AddDays(9);
+            return new { events = Ics.Parse(text, from, to).OrderBy(m => m.Start).Take(200).Select(m => new { title = m.Private ? "Busy" : m.Title, start = m.Start.ToString("o"), end = m.End.ToString("o") }).ToList() };
         });
     }
 

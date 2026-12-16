@@ -171,9 +171,37 @@ class MainActivity : Activity() {
             notify("Copying content from the USB stick…")
             val tmp = File(filesDir, "usb/incoming"); tmp.deleteRecursively()
             if (!dir.copyRecursively(tmp, overwrite = true)) { notify("The USB stick could not be read"); return false }
+            // 16 Dec 2026 (R1): the copy is checked, not the stick, so it cannot change between the check and the copy.
+            val why = usbCheck(tmp)
+            if (why != null) { tmp.deleteRecursively(); notify(why); return false }
             usbDir.deleteRecursively(); tmp.renameTo(usbDir)
         }
         usePlayUsb(); return true
+    }
+    // 16 Dec 2026 (R1): a stick is taken only if it is signed by this box's controller. The controller's key comes with
+    // its bundle (online) or, on a box that never was online, from the first signed stick. Unsigned sticks (made by
+    // controllers before this) are taken only by a box that knows no key yet. Returns null when good, else the reason.
+    private fun usbCheck(dir: File): String? {
+        val pinned = prefs.getString("usbKey", "") ?: ""
+        val mf = File(dir, "manifest.json"); val sf = File(dir, "manifest.sig")
+        if (!mf.isFile || !sf.isFile) return if (pinned.isEmpty()) null else "This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console."
+        return try {
+            val bytes = mf.readBytes(); val m = JSONObject(String(bytes, Charsets.UTF_8)); val key = m.getString("key")
+            if (pinned.isNotEmpty() && key != pinned) return "This USB stick was made by another Sign Pro: not played."
+            val pub = java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(Base64.decode(key, Base64.DEFAULT)))
+            val sig = java.security.Signature.getInstance("SHA256withECDSA"); sig.initVerify(pub); sig.update(bytes)
+            if (!sig.verify(Base64.decode(sf.readText().trim(), Base64.DEFAULT))) return "This USB stick's signature is wrong: not played."
+            val files = m.getJSONObject("files"); val base = dir.canonicalPath.length + 1
+            val have = dir.walkTopDown().filter { it.isFile }.map { it.canonicalPath.substring(base).replace('\\', '/') }.filter { it != "manifest.json" && it != "manifest.sig" }.toList()
+            if (have.size != files.length() || have.any { !files.has(it) }) return "Files on this USB stick were added or removed after it was made: not played."
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            for (f in have) {
+                md.reset(); FileInputStream(File(dir, f)).use { i -> val buf = ByteArray(1 shl 16); while (true) { val n = i.read(buf); if (n <= 0) break; md.update(buf, 0, n) } }
+                if (md.digest().joinToString("") { "%02x".format(it) } != files.getString(f)) return "A file on this USB stick was changed after it was made: not played."
+            }
+            if (pinned.isEmpty()) prefs.edit().putString("usbKey", key).apply()
+            null
+        } catch (e: Exception) { "This USB stick could not be checked: " + (e.message ?: "") }
     }
     private fun usePlayUsb() {
         prefs.edit().putString("mode", "usb").apply()
@@ -201,6 +229,7 @@ class MainActivity : Activity() {
                 copyTree(tree, DocumentsContract.getTreeDocumentId(tree), tmp)
                 val dir = if (File(tmp, "bundle.json").exists()) tmp else File(tmp, "hipersign-signage")
                 if (!File(dir, "bundle.json").exists()) { notify("That folder has no Hipersign content (choose the hipersign-signage folder)"); return@Thread }
+                usbCheck(dir)?.let { why -> tmp.deleteRecursively(); notify(why); return@Thread }
                 usbDir.deleteRecursively(); usbDir.parentFile?.mkdirs(); dir.renameTo(usbDir); tmp.deleteRecursively(); usePlayUsb()
             } catch (e: Exception) { notify("The USB stick could not be read: " + (e.message ?: "")) }
         }.start()
@@ -365,6 +394,11 @@ class MainActivity : Activity() {
         }
         /** "" while still taking it, "-" when it failed, otherwise the picture. */
         @JavascriptInterface fun shotGet(): String = shotUrl
+        /** 16 Dec 2026 (R1): the controller's USB signing key, from its bundle (not from USB content). */
+        @JavascriptInterface fun usbTrust(key: String) {
+            if (prefs.getString("mode", "") == "usb" || key.length !in 60..400 || !Regex("^[A-Za-z0-9+/=]+$").matches(key)) return
+            if (prefs.getString("usbKey", "") != key) prefs.edit().putString("usbKey", key).apply()
+        }
         @JavascriptInterface fun homeApp(): Boolean = isHomeApp()
         /** 15 Dec 2026: may the player start itself from the background (after an update, from a schedule)? */
         @JavascriptInterface fun canComeBack(): Boolean = isHomeApp() || canDrawOverlay(this@MainActivity) || isOwner()
