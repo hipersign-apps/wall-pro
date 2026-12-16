@@ -97,8 +97,8 @@ public class Diagnostics
             var now = DateTime.UtcNow; var off = new List<string>(); var err = new List<string>(); var low = new List<string>(); var oldWv = new List<string>(); var oldApp = new List<string>(); var badClock = new List<string>(); var noBack = new List<string>();
             // 14 Dec 2026: the Android player app the controller has, to spot boxes running an older one.
             var apk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
-            var appNow = File.Exists(apk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null;
-            var winNow = File.Exists(Path.Combine(Path.GetDirectoryName(apk) ?? "", "..", "connect", "HipersignSignPlayer-Setup.exe")) ? "0.9." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null;
+            var appNow = File.Exists(apk) ? "1.0." + DigitalSignage.AppsBuild : null;
+            var winNow = File.Exists(Path.Combine(Path.GetDirectoryName(apk) ?? "", "..", "connect", "HipersignSignPlayer-Setup.exe")) ? "0.9." + DigitalSignage.AppsBuild : null;
             foreach (var p in _store.DsPlayers)
             {
                 var l = ds.LiveOf(p.Id); var online = l?.Seen is DateTime seen && now - seen < TimeSpan.FromSeconds(90);

@@ -1117,6 +1117,8 @@ public class DsWidget
     public string Fg { get; set; } = "#ffffff";
     public string Accent { get; set; } = "#f2a20c";
     public bool H24 { get; set; }
+    /// <summary>16 Dec 2026: YouTube with sound (the player apps allow it; browsers start it muted).</summary>
+    public bool Sound { get; set; }
 }
 
 /// <summary>12 Dec 2026: a slide from the Sign Pro designer. Positions in percent of the slide; sizes of text and corners

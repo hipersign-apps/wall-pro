@@ -118,6 +118,17 @@ After `new-customer.sh`:
 `LICENCE_ADMIN_API_KEY` on the licence server, then `docker compose --env-file host.env --profile portal up -d portal`.
 Without it, make the order on the licence server and press **Activate** on the customer's page.
 
+## Moving to a new release (16 Dec 2026)
+
+`./upgrade.sh` does everything in turn:
+1. `git pull`.
+2. `./update-player-apps.sh`: the newest Android APK and Windows setup, from the repository's `player-apps` branch, go into `/srv/signpro-apps`. Every customer container mounts that folder read-only, so "Update players" in each console hands out those apps.
+3. Builds the image `hipersign/signpro-cloud:0.9.<build>`.
+4. Moves every customer to it with roll-back (`update-all.sh`).
+5. Rebuilds the portal.
+
+Customers' screens then show their real public IP: the server trusts X-Forwarded-For from Caddy (the Docker networks) only.
+
 ## Checked on 15 Dec 2026 (test machine, not a real server)
 
 - The image builds and runs: role "signage", cloud on, the time zone from `TZ`, blocked parts refused, about 73 MB of memory.

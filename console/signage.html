@@ -352,7 +352,7 @@ function renderWidget(layer, w, el) {
     tm.push(setInterval(show, 8000));
   } else if (w.type === 'youtube') {
     const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(w.url || ''); box.style.background = '#000';
-    box.innerHTML = m ? `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=1&loop=1&playlist=${m[1]}&controls=0&modestbranding=1&rel=0&playsinline=1" allow="autoplay; encrypted-media" style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;border:0"></iframe>` : err('Not a YouTube link');
+    box.innerHTML = m ? `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=${w.sound && !Q.get('preview') ? 0 : 1}&loop=1&playlist=${m[1]}&controls=0&modestbranding=1&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;border:0"></iframe>` : err('Not a YouTube link');
   } else if (w.type === 'qr') {
     let svg = ''; try { const q = qrcode(0, 'M'); q.addData(w.url); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
     box.innerHTML = `${title}<div class="wqr"><div class="wqrb">${svg}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}</div>`;
@@ -833,5 +833,20 @@ async function start() {
   if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ', page ' + VERSION + (BR && BR.info ? (() => { try { return ', app ' + JSON.parse(BR.info()).app; } catch (e) { return ''; } })() : '') + ')'); }
 }
 if (!PREVIEW && !USB && !KEY) pair(); else start();
+// 16 Dec 2026: the Windows player's own settings. While the signage plays the keyboard and mouse are inside this page,
+// so it passes them on: Ctrl+Shift+S (settings), Ctrl+Shift+D (diagnose file), Ctrl+Shift+Q (close), five right-clicks
+// within 3 s, or five taps in the top-left corner (touch screens). One right-click is "back" (kiosk home), as on Android.
+if (window.chrome && window.chrome.webview) {
+  const tell = cmd => { try { window.chrome.webview.postMessage({ cmd }); } catch (e) { } };
+  addEventListener('keydown', e => {
+    if (!(e.ctrlKey && e.shiftKey)) return;
+    const k = (e.key || '').toLowerCase(), cmd = k === 's' ? 'settings' : k === 'd' ? 'diagnose' : k === 'q' ? 'quit' : '';
+    if (cmd) { e.preventDefault(); e.stopPropagation(); tell(cmd); }
+  }, true);
+  let clicks = [], taps = [];
+  const five = (arr, cmd) => { const now = Date.now(); arr.push(now); while (arr.length && now - arr[0] > 3000) arr.shift(); if (arr.length >= 5) { arr.length = 0; tell(cmd); return true; } return false; };
+  addEventListener('contextmenu', e => { e.preventDefault(); if (!five(clicks, 'settings') && window.hsBack) window.hsBack(); }, true);
+  addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.clientX < 80 && e.clientY < 80) five(taps, 'settings'); }, true);
+}
 </script>
 </body></html>

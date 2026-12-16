@@ -5,7 +5,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY server/ server/
-RUN dotnet publish server/WallPro.Server.csproj -c Release -o /out -p:UseAppHost=false
+ARG VERSION=0.9.0
+RUN dotnet publish server/WallPro.Server.csproj -c Release -o /out -p:UseAppHost=false -p:Version=$VERSION
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 # tzdata: the account's time zone comes from TZ (set per customer by new-customer.sh).

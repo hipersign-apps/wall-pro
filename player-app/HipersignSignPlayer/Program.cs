@@ -50,20 +50,34 @@ sealed class Settings
     {
         try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Hipersign\SignPlayer"); return k?.GetValue("Server") as string; } catch { return null; }
     }
-    /// <summary>"192.168.20.8:8080", "http://192.168.20.8:8080/signage", "player.local" → "http://host:port";
-    /// "customer.signpro.hipersign.cloud:443" or "https://…" → "https://host:443".</summary>
-    public static string? Normalise(string? s)
+    /// <summary>16 Dec 2026, one rule for every Hipersign app that takes a server address:
+    /// a typed scheme or port is kept; an IP address, "localhost", "name.local" or a one-word PC name is a controller on
+    /// the LAN (http, port 8080); a DNS name with a dot ("adipoly.signpro.hipersign.com", "signage.company.com") is
+    /// Sign Pro Cloud or a company domain (https, port 443). "192.168.20.8:8080" → "http://192.168.20.8:8080".</summary>
+    public static string? Normalise(string? s) => Candidates(s).FirstOrDefault();
+    /// <summary>The address to try first, then the other scheme when nothing was typed (tried if the first does not answer).</summary>
+    public static List<string> Candidates(string? s)
     {
-        s = (s ?? "").Trim(); if (s.Length == 0) return null;
-        // 15 Dec 2026: "name:443" without a scheme is Sign Pro Cloud (or any https server on the standard port).
-        if (!s.Contains("://")) s = (System.Text.RegularExpressions.Regex.IsMatch(s, @":443(/|$)") ? "https://" : "http://") + s;
-        if (!Uri.TryCreate(s, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) return null;
-        // No port typed: the controller's own (8080, or 8446 for https).
-        var auth = s[(s.IndexOf("://") + 3)..]; var slash = auth.IndexOf('/'); if (slash >= 0) auth = auth[..slash];
-        var typed = auth.LastIndexOf(':') > auth.LastIndexOf(']');
-        // https with a DNS name and no port is Sign Pro Cloud (443); an IP address is a controller (8446).
-        var port = typed ? u.Port : u.Scheme == "https" ? (u.HostNameType == UriHostNameType.Dns && u.Host.Contains('.') && !u.Host.EndsWith(".local") ? 443 : 8446) : 8080;
-        return $"{u.Scheme}://{u.Host}:{port}";
+        var list = new List<string>();
+        s = (s ?? "").Trim().TrimEnd('/'); if (s.Length == 0) return list;
+        var schemeTyped = s.Contains("://");
+        var probe = schemeTyped ? s : "http://" + s;
+        if (!Uri.TryCreate(probe, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) return list;
+        var auth = probe[(probe.IndexOf("://") + 3)..]; var slash = auth.IndexOf('/'); if (slash >= 0) auth = auth[..slash];
+        var portTyped = auth.LastIndexOf(':') > auth.LastIndexOf(']');
+        var host = u.Host;
+        var lan = u.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 || host == "localhost" || host.EndsWith(".local") || !host.Contains('.');
+        string H(string scheme, int port) => $"{scheme}://{(u.HostNameType == UriHostNameType.IPv6 ? "[" + host.Trim('[', ']') + "]" : host)}:{port}";
+        if (schemeTyped) { list.Add(H(u.Scheme, portTyped ? u.Port : u.Scheme == "https" ? (lan ? 8446 : 443) : (lan ? 8080 : 80))); if (!portTyped && !lan && u.Scheme == "http") list.Add(H("http", 8080)); return list; }
+        if (portTyped)
+        {
+            if (u.Port == 443) list.Add(H("https", 443));
+            else { list.Add(H("http", u.Port)); list.Add(H("https", u.Port)); }
+            return list;
+        }
+        if (lan) { list.Add(H("http", 8080)); list.Add(H("https", 8446)); }
+        else { list.Add(H("https", 443)); list.Add(H("http", 8080)); }
+        return list;
     }
 }
 
@@ -81,6 +95,8 @@ sealed class PlayerForm : Form
     readonly System.Windows.Forms.Timer _retry = new() { Interval = 10000 }, _mouse = new() { Interval = 1000 };
     Point _lastMouse; DateTime _moved = DateTime.UtcNow; bool _hidden, _ready;
     string? _base;
+    Button _backBtn = null!;
+    readonly Label _ver = new() { AutoSize = true, ForeColor = Color.FromArgb(120, 130, 150), Font = new Font("Segoe UI", 9.5f), Margin = new Padding(0, 10, 0, 0) };
 
     public PlayerForm(string? server)
     {
@@ -90,7 +106,7 @@ sealed class PlayerForm : Form
         _base = Settings.Normalise(server) ?? Settings.Normalise(_set.Server) ?? Settings.Normalise(Settings.FromInstaller());
         BuildAsk();
         Controls.Add(_web); Controls.Add(_wait); Controls.Add(_ask);
-        KeyDown += OnKey;
+        KeyDown += OnKey; _web.KeyDown += OnKey;
         _retry.Tick += (_, _) => { _retry.Stop(); Go(); };
         _mouse.Tick += (_, _) => MouseTick();
         Load += async (_, _) => await Init();
@@ -104,31 +120,64 @@ sealed class PlayerForm : Form
         var box = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
         var title = new Label { Text = "Hipersign Sign Pro player", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 26f) };
         var help = new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Color.FromArgb(200, 208, 222), Font = new Font("Segoe UI", 12f),
-            Text = "Type the address of the Hipersign controller (it is shown in the console under Sign Pro → Screens → Add screen), for example 192.168.20.8:8080." };
+            Text = "Type the address of the Hipersign controller (it is shown in the console under Sign Pro → Screens → Add screen), for example 192.168.20.8:8080, or for Sign Pro Cloud yourname.signpro.hipersign.com." };
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 16, 0, 6) };
         var start = new Button { Text = "Start", AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(61, 99, 241), ForeColor = Color.White, Padding = new Padding(14, 2, 14, 2), Margin = new Padding(10, 0, 0, 0) };
         start.FlatAppearance.BorderSize = 0;
         start.Click += (_, _) => UseTyped();
         _addr.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; UseTyped(); } };
+        // 16 Dec 2026: the same choices as the Android player's settings page, for a mouse or a touch screen.
+        Button Btn(string t, Action a) { var x = new Button { Text = t, AutoSize = true, Font = new Font("Segoe UI", 12f), FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(40, 48, 66), Padding = new Padding(10, 2, 10, 2), Margin = new Padding(0, 0, 10, 0) }; x.FlatAppearance.BorderColor = Color.FromArgb(90, 100, 120); x.Click += (_, _) => a(); return x; }
+        var more = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 14, 0, 0) };
+        _backBtn = Btn("◀ Back to the player", () => { if (_base != null) { _ask.Visible = false; Go(); } });
+        more.Controls.AddRange(new Control[] { _backBtn, Btn("🩺 Diagnose file", () => { _ = Diagnose(); }), Btn("Close the player", () => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q))) });
+        _ver.Text = $"Player {(Application.ProductVersion ?? "").Split('+')[0]} · {Environment.MachineName}";
         row.Controls.AddRange(new Control[] { _addr, start });
         var keys = new Label { AutoSize = true, ForeColor = Color.FromArgb(140, 150, 170), Font = new Font("Segoe UI", 10f), Margin = new Padding(0, 18, 0, 0),
-            Text = "While playing: Ctrl+Shift+S changes this address, Ctrl+Shift+D saves a diagnose file on the Desktop, Ctrl+Shift+Q closes the player." };
-        box.Controls.AddRange(new Control[] { title, help, row, _askMsg, keys });
+            Text = "While playing: five quick right-clicks (or five taps in the top-left corner) or Ctrl+Shift+S open this page, Ctrl+Shift+D saves a diagnose file on the Desktop, Ctrl+Shift+Q closes the player." };
+        box.Controls.AddRange(new Control[] { title, help, row, _askMsg, more, keys, _ver });
         _ask.Controls.Add(box);
         _ask.Resize += (_, _) => box.Location = new Point(Math.Max(20, (_ask.Width - box.Width) / 2), Math.Max(20, (_ask.Height - box.Height) / 2 - 40));
     }
 
-    void UseTyped()
+    async void UseTyped()
     {
-        var b = Settings.Normalise(_addr.Text);
-        if (b == null) { _askMsg.Text = "That is not an address. Example: 192.168.20.8:8080"; return; }
-        _base = b; _set.Server = b; _set.Save(); _ask.Visible = false; Go();
+        var list = Settings.Candidates(_addr.Text);
+        if (list.Count == 0) { _askMsg.Text = "That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com"; return; }
+        // 16 Dec 2026: try the likely address, then the other scheme; say which one answered (or which were tried).
+        string? found = null;
+        foreach (var c in list)
+        {
+            _askMsg.Text = "Checking " + c + " …"; Application.DoEvents();
+            if (await Answers(c)) { found = c; break; }
+        }
+        if (found == null) { _askMsg.Text = "Cannot reach " + string.Join(" or ", list) + ". Check the address and the network, then try again."; return; }
+        _base = found; _set.Server = found; _set.Save(); _ask.Visible = false; Go();
+    }
+
+    /// <summary>16 Dec 2026: an update link must come from this player's own server ("https://x" and "https://x:443"
+    /// are the same server) and from its /app/ folder.</summary>
+    bool SameServer(string url) =>
+        _base != null && Uri.TryCreate(url, UriKind.Absolute, out var a) && Uri.TryCreate(_base, UriKind.Absolute, out var b)
+        && a.Scheme == b.Scheme && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) && a.Port == b.Port && a.AbsolutePath.StartsWith("/app/", StringComparison.OrdinalIgnoreCase);
+
+    static async Task<bool> Answers(string b)
+    {
+        try
+        {
+            using var h = new System.Net.Http.HttpClientHandler();
+            if (b.EndsWith(":8446")) h.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;   // a controller's own certificate on the LAN
+            using var http = new System.Net.Http.HttpClient(h) { Timeout = TimeSpan.FromSeconds(6) };
+            using var r = await http.GetAsync(b + "/signage");
+            return (int)r.StatusCode < 500;
+        }
+        catch { return false; }
     }
 
     void Ask(string? msg = null)
     {
-        _retry.Stop(); _addr.Text = _base?.Replace("http://", "") ?? ""; _askMsg.Text = msg ?? "";
-        _ask.Visible = true; _ask.BringToFront(); ShowMouse(); _addr.Focus(); _addr.SelectAll();
+        _retry.Stop(); _addr.Text = _base == null ? "" : _base.EndsWith(":443") ? _base.Replace("https://", "").Replace(":443", "") : _base.Replace("http://", ""); _askMsg.Text = msg ?? "";
+        _backBtn.Visible = _base != null; _ask.Visible = true; _ask.BringToFront(); ShowMouse(); _addr.Focus(); _addr.SelectAll();
     }
 
     async Task Init()
@@ -163,8 +212,14 @@ sealed class PlayerForm : Form
             try
             {
                 using var doc = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+                var cmd = doc.RootElement.TryGetProperty("cmd", out var cc) ? cc.GetString() : null;
+                // 16 Dec 2026: the keyboard is inside the browser while the signage plays, so the page passes the
+                // shortcuts (Ctrl+Shift+S/Q/D) and the five right-clicks / corner taps on to the player.
+                if (cmd == "settings") { BeginInvoke(new Action(() => Ask())); return; }
+                if (cmd == "diagnose") { BeginInvoke(new Action(() => { _ = Diagnose(); })); return; }
+                if (cmd == "quit") { BeginInvoke(new Action(() => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q)))); return; }
                 if (doc.RootElement.TryGetProperty("cmd", out var c) && c.GetString() == "update" && doc.RootElement.TryGetProperty("url", out var u)
-                    && _base != null && (u.GetString() ?? "").StartsWith(_base + "/app/", StringComparison.OrdinalIgnoreCase))
+                    && _base != null && SameServer(u.GetString() ?? ""))
                     _ = SelfUpdate(u.GetString()!);
             }
             catch { }

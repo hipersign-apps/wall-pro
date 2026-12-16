@@ -75,9 +75,25 @@ public class DigitalSignage
     public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
     /// <summary>15 Dec 2026: is this screen's player app older than the one this controller hands out? Android app 1.0.N,
     /// Windows player 0.9.N (N is the controller's build number); browsers have no app.</summary>
+    /// <summary>16 Dec 2026: the build number of the player apps this server hands out. The apps folder (next to the
+    /// server, or mounted from the Sign Pro Cloud host) may carry a VERSION file ("222") when the apps are newer or older
+    /// than the server itself; otherwise the server's own build number.</summary>
+    public static int AppsBuild
+    {
+        get
+        {
+            try
+            {
+                var f = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "VERSION"));
+                if (File.Exists(f) && int.TryParse(File.ReadAllText(f).Trim().Split('.').Last(), out var v) && v > 0) return v;
+            }
+            catch { }
+            return typeof(Store).Assembly.GetName().Version?.Build ?? 0;
+        }
+    }
     public static bool AppIsOld(string app)
     {
-        var n = typeof(Store).Assembly.GetName().Version?.Build ?? 0;
+        var n = AppsBuild;
         foreach (var pre in new[] { "1.0.", "0.9." })
             if (app.StartsWith(pre) && int.TryParse(app[pre.Length..], out var v)) return v < n;
         return false;

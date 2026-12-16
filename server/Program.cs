@@ -148,6 +148,17 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 var app = builder.Build();
 var cloudSso = new System.Collections.Concurrent.ConcurrentDictionary<string, (string who, DateTime exp)>();
+// 16 Dec 2026: in Sign Pro Cloud every request comes through Caddy, so the real address of a screen or a person is in
+// X-Forwarded-For. Trusted only from the Docker networks (Caddy), never from the internet; Caddy replaces any
+// X-Forwarded-For a client sends. Screens' IPs, sign-in brakes and the event log then see the real address.
+if (ServerRole.Cloud)
+{
+    var fwd = new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions { ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto, ForwardLimit = 1 };
+    fwd.KnownNetworks.Clear(); fwd.KnownProxies.Clear();
+    fwd.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
+    fwd.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("::ffff:172.16.0.0"), 108));
+    app.UseForwardedHeaders(fwd);
+}
 app.Services.GetRequiredService<Nodes>();   // 1.5: ready before the engine asks for its display node streams
 var auth = app.Services.GetRequiredService<Auth>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
@@ -2957,8 +2968,8 @@ object DsView(Actor a) => new
             p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
-    playerApp = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
-    playerWin = File.Exists(signWin) ? "0.9." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null,
+    playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
+    playerWin = File.Exists(signWin) ? "0.9." + DigitalSignage.AppsBuild : null,
     groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).Where(g => rights.Groups(a)?.Contains(g) ?? true).OrderBy(g => g),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
@@ -3152,7 +3163,7 @@ app.MapPost("/api/ds/players/update", (HttpContext c, JsonObject b, DigitalSigna
     var ids = (b["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToList();
     var (sent, ask) = ds.UpdatePlayers(ids is { Count: > 0 } ? ids : null);
     store.Log(a, "Signage", $"Sent the player app update to {sent} screen{(sent == 1 ? "" : "s")}");
-    return Results.Ok(new { sent, ask, android = File.Exists(signApk) ? "1.0." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null, windows = File.Exists(signWin) ? "0.9." + (typeof(Store).Assembly.GetName().Version?.Build ?? 0) : null });
+    return Results.Ok(new { sent, ask, android = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null, windows = File.Exists(signWin) ? "0.9." + DigitalSignage.AppsBuild : null });
 });
 app.MapGet("/api/ds/players/{id}/log", (HttpContext c, string id) =>
 {
@@ -3205,7 +3216,7 @@ DsWhen? DsCleanWhen(DsWhen w)
 (DsWidget?, string?) DsCleanWidget(DsWidget? w)
 {
     if (w == null || w.Type is not ("clock" or "countdown" or "weather" or "rss" or "sheet" or "youtube" or "qr" or "counter")) return (null, "Choose what the widget shows.");
-    var o = new DsWidget { Type = w.Type, Title = Clean(w.Title, 120), Bg = DsColor(w.Bg, "#0f2a5c"), Fg = DsColor(w.Fg, "#ffffff"), Accent = DsColor(w.Accent, "#f2a20c"), H24 = w.H24, Caption = Clean(w.Caption, 200) };
+    var o = new DsWidget { Type = w.Type, Title = Clean(w.Title, 120), Bg = DsColor(w.Bg, "#0f2a5c"), Fg = DsColor(w.Fg, "#ffffff"), Accent = DsColor(w.Accent, "#f2a20c"), H24 = w.H24, Sound = w.Type == "youtube" && w.Sound, Caption = Clean(w.Caption, 200) };
     bool Web(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http");
     switch (o.Type)
     {

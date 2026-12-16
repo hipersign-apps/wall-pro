@@ -22,7 +22,7 @@ body.typing #back{display:none}
 #row{display:contents}
 </style></head><body><main>
 <h1>Hipersign Sign Pro player</h1>
-<p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>, or for Sign Pro Cloud <b>https://yourname.signpro.hipersign.com</b>).</p>
+<p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>, or for Sign Pro Cloud <b>yourname.signpro.hipersign.com</b>).</p>
 <div id="row"><input id="a" inputmode="url" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
 <div style="display:flex;gap:2vmin"><button id="go">Connect</button><button id="back" class="sec">Back to the player</button></div></div>
 <p id="msg"></p>
@@ -36,15 +36,32 @@ body.typing #back{display:none}
 </main>
 <script>
 const P = window.HipersignPlayer, a = document.getElementById('a'), msg = document.getElementById('msg');
-if (P) { a.value = P.server().replace(/^http:\/\//, ''); try { const i = JSON.parse(P.info()); document.getElementById('info').textContent = `Player ${i.app} · ${i.device} · ${i.os}`; } catch (e) { } }
+if (P) { a.value = P.server().replace(/^https:\/\/([^/:]+)$/, '$1').replace(/^http:\/\//, ''); try { const i = JSON.parse(P.info()); document.getElementById('info').textContent = `Player ${i.app} · ${i.device} · ${i.os}`; } catch (e) { } }
 document.getElementById('back').style.display = P && P.server() ? '' : 'none';
 document.getElementById('back').onclick = () => P && P.back();
+// 16 Dec 2026, the same rule as the Windows player: a typed scheme or port is kept; an IP address, localhost, name.local
+// or a one-word PC name is a controller on the LAN (http, 8080); a name with a dot is Sign Pro Cloud or a company
+// domain (https, 443). The other scheme is tried next.
+function candidates(v) {
+  v = v.trim().replace(/\/+$/, ''); if (!v || /\s/.test(v)) return [];
+  const m = /^(?:(https?):\/\/)?(\[[0-9a-fA-F:]+\]|[^/:]+)(?::(\d+))?(\/.*)?$/.exec(v); if (!m) return [];
+  const scheme = m[1], host = m[2].toLowerCase(), port = m[3] ? +m[3] : 0;
+  const lan = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.startsWith('[') || host === 'localhost' || host.endsWith('.local') || !host.includes('.');
+  const H = (s, p) => s + '://' + host + ((s === 'https' && p === 443) || (s === 'http' && p === 80) ? '' : ':' + p);
+  if (scheme) return [H(scheme, port || (scheme === 'https' ? (lan ? 8446 : 443) : (lan ? 8080 : 80)))];
+  if (port) return port === 443 ? [H('https', 443)] : [H('http', port), H('https', port)];
+  return lan ? [H('http', 8080), H('https', 8446)] : [H('https', 443), H('http', 8080)];
+}
 const go = async () => {
   let v = a.value.trim(); if (!v) { msg.textContent = 'Type the server address.'; return; }
-  const url = (/^https?:\/\//.test(v) ? v : (/:443(\/|$)/.test(v) ? 'https://' : 'http://') + v).replace(/\/+$/, '').replace(/^(https:\/\/[^/]+):443/, '$1');
-  msg.textContent = 'Checking ' + url + '…';
-  try { await fetch(url + '/signage', { mode: 'no-cors', cache: 'no-store' }); }
-  catch (e) { msg.textContent = 'Cannot reach ' + url + ' (' + e.message + '). Check the address and the network, then try again.'; return; }
+  const list = candidates(v); if (!list.length) { msg.textContent = 'That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com'; return; }
+  // 16 Dec 2026: the likely address first, then the other scheme; the message says what was tried.
+  let url = null;
+  for (const c of list) {
+    msg.textContent = 'Checking ' + c + '…';
+    try { await fetch(c + '/signage', { mode: 'no-cors', cache: 'no-store' }); url = c; break; } catch (e) { }
+  }
+  if (!url) { msg.textContent = 'Cannot reach ' + list.join(' or ') + '. Check the address and the network, then try again.'; return; }
   if (P) P.setServer(url); else location.href = url + '/signage';
 };
 document.getElementById('go').onclick = go;

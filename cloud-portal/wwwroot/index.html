@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hipersign Sign Pro Cloud · Customers</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" href="/favicon.svg">
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#0f1b33;--mut:#5b6780;--line:#e3e8f2;--pri:#1d4ed8;--ok:#047857;--warn:#b45309;--dan:#b42318}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
@@ -102,28 +103,42 @@ function newClient() {
   const until = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
   const m = modal(`<h2>New Sign Pro Cloud customer</h2>
   <div class="grid" style="grid-template-columns:1fr 1fr">
-    <label class="f">Company<input id="co" maxlength="80" required></label>
-    <label class="f">Web address<span class="row" style="gap:4px"><input id="nm" maxlength="30" pattern="[a-z0-9][a-z0-9-]{1,28}[a-z0-9]" style="flex:1"><span class="small">.${esc(S.domain)}</span></span></label>
+    <label class="f">Company<input id="co" name="hs-company" maxlength="80" required autocomplete="off"></label>
+    <label class="f">Web address <a href="#" id="nmr" class="small" style="margin-left:6px">↺ from company name</a><span class="row" style="gap:4px"><input id="nm" name="hs-subdomain" maxlength="30" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[a-z0-9][a-z0-9-]{1,28}[a-z0-9]" style="flex:1"><span class="small">.${esc(S.domain)}</span></span></label>
+    <div style="grid-column:1/-1" class="small">The console will be at <b id="nmShow">https://….${esc(S.domain)}</b> <span id="nmWarn" style="color:var(--warn)"></span></div>
     <label class="f">Time zone<select id="tz">${ZONES.map(z => `<option>${z}</option>`).join('')}</select></label>
     <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label class="f">Screens<input id="sc" type="number" min="1" max="5000" value="5"></label>
     <label class="f">Plan ends<input id="un" type="date" value="${until}"></label>
-    <label class="f">Contact person<input id="cp" maxlength="80"></label>
-    <label class="f">Contact email<input id="em" type="email" maxlength="120"></label>
-    <label class="f">Phone<input id="ph" maxlength="40"></label>
-    <label class="f">Note<input id="no" maxlength="300"></label>
+    <label class="f">Contact person<input id="cp" autocomplete="off" maxlength="80"></label>
+    <label class="f">Contact email<input id="em" autocomplete="off" type="email" maxlength="120"></label>
+    <label class="f">Phone<input id="ph" autocomplete="off" maxlength="40"></label>
+    <label class="f">Note<input id="no" autocomplete="off" maxlength="300"></label>
   </div>
   <p class="small muted">${S.licence ? 'The licence order is made and activated for you.' : 'The licence server is not connected to the portal yet: make the order there and activate it from this customer\'s page.'}</p>
   <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Create</button></div>`);
   const co = m.querySelector('#co'), nm = m.querySelector('#nm'); let typed = false;
-  nm.oninput = () => typed = true; co.oninput = () => { if (!typed) nm.value = co.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); };
+  // 16 Dec 2026: the address follows the company name until someone types in it, is shown in full, and the button
+  // says where the customer will be. Browser autofill is off (it once put an unrelated word here).
+  const slug = () => co.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+  const show = () => {
+    const v = nm.value.trim(), ok = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v);
+    m.querySelector('#nmShow').textContent = ok ? `https://${v}.${S.domain}` : '(3 to 30 of a-z, 0-9 and -)';
+    const c = slug().replace(/-/g, ''), w = v.replace(/-/g, '');
+    m.querySelector('#nmWarn').textContent = ok && c.length > 2 && ![...w].some((ch, i) => i + 3 <= w.length && c.includes(w.slice(i, i + 3))) ? '⚠ This does not look like the company name.' : '';
+    m.querySelector('#ok').textContent = ok && co.value.trim() ? `Create ${co.value.trim()} at ${v}.${S.domain}` : 'Create';
+  };
+  nm.oninput = () => { typed = true; nm.value = nm.value.toLowerCase(); show(); };
+  co.oninput = () => { if (!typed) nm.value = slug(); show(); };
+  m.querySelector('#nmr').onclick = e => { e.preventDefault(); typed = false; nm.value = slug(); show(); };
+  nm.value = ''; show();
   m.querySelector('#ok').onclick = async ev => {
     const b = ev.target; b.disabled = true; b.textContent = 'Creating… (about a minute)'; m.querySelector('#e').textContent = '';
     try {
       const r = await api('POST', '/api/clients', { name: nm.value.trim(), company: co.value.trim(), tz: m.querySelector('#tz').value, tier: m.querySelector('#ti').value, screens: +m.querySelector('#sc').value, until: m.querySelector('#un').value,
         contact: m.querySelector('#cp').value, email: m.querySelector('#em').value, phone: m.querySelector('#ph').value, note: m.querySelector('#no').value });
       m.remove(); welcome(co.value.trim(), m.querySelector('#cp').value.trim(), r); clients();
-    } catch (x) { m.querySelector('#e').textContent = x.message; b.disabled = false; b.textContent = 'Create'; }
+    } catch (x) { m.querySelector('#e').textContent = x.message; b.disabled = false; show(); }
   };
 }
 function welcome(company, contact, r) {
