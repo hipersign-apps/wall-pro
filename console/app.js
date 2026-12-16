@@ -4625,7 +4625,9 @@ function dgPlEditor(p) {
     <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
       <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
-    <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>`,
+    <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>
+    <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and video:</span><select id="plFitAll" style="width:auto">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plFitB">Apply</button>
+      <span class="muted" style="margin-left:8px">Every item appears with:</span><select id="plTrAll" style="width:auto">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plTrB">Apply</button></div>`,
     async () => { await save(); toast('Playlist saved'); dgLoad(); }, 'Save');
   $('#mform').classList.add('wide');
   // The Save button closes; "Save and preview" keeps it saved and shows it playing.
@@ -4665,6 +4667,9 @@ function dgPlEditor(p) {
   dz.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); dz.classList.add('over'); } };
   dz.ondragleave = () => dz.classList.remove('over');
   dz.ondrop = e => { dz.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); upload([...e.dataTransfer.files]); } };
+  // 16 Dec 2026: one choice for the whole playlist instead of changing each item (PDFs and widgets keep their own).
+  $('#plFitB').onclick = () => { sync(); const v = $('#plFitAll').value; let n = 0; p.items.forEach(i => { if (i.kind === 'media' && mType(i.src) !== 'pdf') { i.fit = v; n++; } }); draw(); toast(n ? `${n} item${n === 1 ? '' : 's'} set to "${$('#plFitAll').selectedOptions[0].text}". Save to keep it.` : 'No pictures or videos in this playlist.'); };
+  $('#plTrB').onclick = () => { sync(); const v = $('#plTrAll').value; p.items.forEach(i => { i.transition = v; }); draw(); toast('Every item set to "' + $('#plTrAll').selectedOptions[0].text + '". Save to keep it.'); };
   $('#plAllB').onclick = () => { sync(); const v = +$('#plAll').value || 10; p.items.forEach(i => { if (i.kind === 'text' || (i.kind === 'media' && mType(i.src) === 'image')) i.secs = v; }); draw(); };
   $$('[data-add]').forEach(bt => bt.onclick = () => { sync(); const k = bt.dataset.add;
     if (k === 'media') return mediaPick(ids => { ids.forEach(id => addMedia({ id, ...DG.media.find(x => x.id === id), type: { video: 'media', pdf: 'document', image: 'image' }[mType(id)] })); draw(); });
