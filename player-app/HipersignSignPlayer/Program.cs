@@ -161,6 +161,29 @@ sealed class PlayerForm : Form
         _base != null && Uri.TryCreate(url, UriKind.Absolute, out var a) && Uri.TryCreate(_base, UriKind.Absolute, out var b)
         && a.Scheme == b.Scheme && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) && a.Port == b.Port && a.AbsolutePath.StartsWith("/app/", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>16 Dec 2026: a real picture of what the screen shows, for the console (as the Android app does), about
+    /// 960 px wide JPEG, sent back to the page.</summary>
+    async Task Shot()
+    {
+        try
+        {
+            var cw = _web.CoreWebView2; if (cw == null) return;
+            using var ms = new MemoryStream();
+            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+            ms.Position = 0;
+            using var full = new Bitmap(ms);
+            var w = Math.Min(960, full.Width); var h = Math.Max(1, full.Height * w / Math.Max(1, full.Width));
+            using var small = new Bitmap(w, h);
+            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(full, 0, 0, w, h); }
+            using var outMs = new MemoryStream();
+            var enc = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+            using var ep = new System.Drawing.Imaging.EncoderParameters(1); ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 70L);
+            small.Save(outMs, enc, ep);
+            cw.PostWebMessageAsJson(JsonSerializer.Serialize(new { shot = "data:image/jpeg;base64," + Convert.ToBase64String(outMs.ToArray()) }));
+        }
+        catch { }
+    }
+
     static async Task<bool> Answers(string b)
     {
         try
@@ -216,6 +239,7 @@ sealed class PlayerForm : Form
                 // 16 Dec 2026: the keyboard is inside the browser while the signage plays, so the page passes the
                 // shortcuts (Ctrl+Shift+S/Q/D) and the five right-clicks / corner taps on to the player.
                 if (cmd == "settings") { BeginInvoke(new Action(() => Ask())); return; }
+                if (cmd == "shot") { BeginInvoke(new Action(async () => await Shot())); return; }
                 if (cmd == "diagnose") { BeginInvoke(new Action(() => { _ = Diagnose(); })); return; }
                 if (cmd == "quit") { BeginInvoke(new Action(() => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q)))); return; }
                 if (doc.RootElement.TryGetProperty("cmd", out var c) && c.GetString() == "update" && doc.RootElement.TryGetProperty("url", out var u)

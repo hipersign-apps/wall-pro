@@ -369,7 +369,16 @@ const PLOG = (() => { try { return JSON.parse(LS.get('log') || '[]'); } catch (e
 // 14 Dec 2026: log times in the controller's time and time zone (some boxes' own clocks were hours off).
 function plog(m) { let t = new Date(); try { t = new Date(serverNow().getTime() + (zoneOff(serverNow().getTime()) + new Date().getTimezoneOffset()) * 60000); } catch (e) { } const z = n => String(n).padStart(2, '0'); PLOG.push(`${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
 window.plog = plog;
-const BR = window.HipersignPlayer || null;
+// 16 Dec 2026: the Windows player takes a real picture of the screen too (WebView2 CapturePreview), like the Android app;
+// before, Windows screens only had the drawn approximation.
+let winShot = '';
+if (!window.HipersignPlayer && window.chrome && window.chrome.webview) {
+  try { window.chrome.webview.addEventListener('message', e => { if (e.data && e.data.shot) winShot = e.data.shot; }); } catch (e) { }
+}
+const BR = window.HipersignPlayer || (window.chrome && window.chrome.webview && Q.get('app') === 'win' ? {
+  shotStart() { winShot = ''; try { window.chrome.webview.postMessage({ cmd: 'shot' }); } catch (e) { } },
+  shotGet() { return winShot || '-'; }
+} : null);
 let asleep = false, wakeUntil = 0, wantLog = false;
 const t0 = Date.now();
 const hmOf = s => { const m = /^(\d\d):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
@@ -753,7 +762,7 @@ async function report() {
     if (res.v && B && res.v !== B.v) await refresh();
     for (const c of res.cmds || []) {
       if (c === 'reload') { LS.set('plays', JSON.stringify(plays)); location.reload(); }
-      else if (c === 'shot') { wantShot = true; try { if (BR && BR.shotStart) BR.shotStart(); } catch (e) { } setTimeout(report, 1500); }
+      else if (c === 'shot') { wantShot = true; try { if (BR && BR.shotStart) BR.shotStart(); } catch (e) { } setTimeout(report, 2500); }
       else if (c === 'identify') identify();
       else if (c === 'log') { wantLog = true; setTimeout(report, 300); }
       else if (c === 'restart') { plog('Restart from the console'); restartPlayer(); }
