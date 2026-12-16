@@ -15,6 +15,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .khead{display:flex;align-items:center;gap:3vmin;justify-content:center;text-align:center}.khead img{max-height:12vmin;max-width:30vw}.khead h1{margin:0;font-size:6vmin;line-height:1.1}.khead p{margin:.4em 0 0;font-size:3vmin;opacity:.85}
 .kgrid{flex:1;display:grid;gap:2.2vmin;align-content:center;min-height:0}
 .kbtn{border:0;border-radius:2.2vmin;color:#fff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.25em;padding:1em .6em;min-height:0;box-shadow:0 .6vmin 1.8vmin rgba(0,0,0,.25);cursor:pointer;transition:transform .08s}
+.kbtn:focus{outline:.7vmin solid #fff;outline-offset:.5vmin;transform:scale(1.04)}
 .kbtn:active{transform:scale(.96)}.kbtn i{font-style:normal;font-size:2.2em;line-height:1}.kbtn b{font-size:1.15em}.kbtn small{font-size:.62em;opacity:.9}
 .khome-btn{position:absolute;left:2.5vmin;bottom:2.5vmin;border:0;border-radius:999px;color:#fff;font:700 3.4vmin system-ui,sans-serif;padding:.5em 1.1em;box-shadow:0 .5vmin 1.6vmin rgba(0,0,0,.35);z-index:5}
 .zone{position:absolute;overflow:hidden}
@@ -616,11 +617,29 @@ function kioskView(st, k, content) {
   const idle = (mult = 1) => { clearTimeout(idleT); if (stopped) return; if (mode !== 'attract' && (mode !== 'home' || k.attract)) idleT = setTimeout(() => k.attract ? attract() : home(), Math.max(10, k.idleSecs || 60) * 1000 * mult); };
   const touched = () => { if (mode === 'attract') home(); else idle(mode === 'web' ? 3 : 1); };
   root.addEventListener('pointerdown', touched, true);
+  // 16 Dec 2026: boxes without a touch screen: the remote (or a keyboard) works too. Any key wakes the loop; on the
+  // home page the arrows move between buttons and OK opens one; Back/Esc returns to the home page.
+  const onKey = e => {
+    if (stopped || !root.isConnected) return;
+    const k2 = e.key;
+    if (mode === 'attract') { home(); focusBtn(0); e.preventDefault(); return; }
+    idle(mode === 'web' ? 3 : 1);
+    if (mode === 'home') {
+      const bs = [...root.querySelectorAll('.kbtn')], i = Math.max(0, bs.indexOf(document.activeElement)), cols = (root.querySelector('.kgrid').style.gridTemplateColumns.match(/repeat\((\d+)/) || [0, 1])[1] * 1;
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols }[k2];
+      if (to != null) { focusBtn(Math.min(bs.length - 1, Math.max(0, to))); e.preventDefault(); }
+      else if ((k2 === 'Enter' || k2 === ' ') && document.activeElement && document.activeElement.classList.contains('kbtn')) { document.activeElement.click(); e.preventDefault(); }
+      else if (!bs.includes(document.activeElement)) focusBtn(0);
+    } else if (k2 === 'Escape' || k2 === 'Backspace' || k2 === 'GoBack' || k2 === 'BrowserBack') { home(); focusBtn(0); e.preventDefault(); }
+    else if (k2 === 'Enter' && root.querySelector('.khome-btn')) { root.querySelector('.khome-btn').focus(); }
+  };
+  const focusBtn = i => { const b = root.querySelectorAll('.kbtn')[i]; if (b) b.focus(); };
+  addEventListener('keydown', onKey, true);
   function attract() {
     clear(); mode = 'attract'; clearTimeout(idleT);
     const z = document.createElement('div'); z.className = 'kfull'; root.appendChild(z);
     sub = playlistZone(z, { id: 'kiosk', name: 'Kiosk loop', playlist: k.attract }, content);
-    const hint = document.createElement('div'); hint.className = 'khint'; hint.textContent = '👆 Touch the screen'; root.appendChild(hint);
+    const hint = document.createElement('div'); hint.className = 'khint'; hint.textContent = '👆 Touch the screen or press OK'; root.appendChild(hint);
   }
   function home() {
     clear(); mode = 'home'; showing.kiosk = (k.title || k.name) + ' (home)'; idle();
@@ -651,7 +670,7 @@ function kioskView(st, k, content) {
     const bar = document.createElement('button'); bar.className = 'khome-btn'; bar.innerHTML = '⌂ <span></span>'; bar.querySelector('span').textContent = 'Home'; bar.style.background = k.accent; bar.onclick = e => { e.stopPropagation(); home(); }; root.appendChild(bar);
   }
   k.attract ? attract() : home();
-  return { stop() { stopped = true; clearTimeout(idleT); clear(); root.remove(); delete showing.kiosk; }, resize() { if (mode === 'home') home(); }, draw(g, r) { g.fillStyle = k.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, showing.kiosk || k.name, r, k.fg, .08); } };
+  return { stop() { stopped = true; clearTimeout(idleT); removeEventListener('keydown', onKey, true); clear(); root.remove(); delete showing.kiosk; }, resize() { if (mode === 'home') home(); }, draw(g, r) { g.fillStyle = k.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, showing.kiosk || k.name, r, k.fg, .08); } };
 }
 
 // ---------- alerts, licence mark, identify ----------
