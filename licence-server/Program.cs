@@ -9,6 +9,7 @@
 // later trust both. Settings (environment):
 //   LICENCE_SIGNING_KEY     path of the online signing key (PEM, P-256)            default /keys/hipersign-online-private.pem
 //   LICENCE_ADMIN_PASSWORD  password of the admin page (required)
+//   LICENCE_ADMIN_API_KEY   optional, 32+ characters: lets the Hipersign cloud portal manage orders (header X-Admin-Key)
 //   LICENCE_DATA            folder for the database                                 default /data
 //   ASPNETCORE_URLS         where to listen                                          default http://+:8080 (put HTTPS in front)
 using System.Collections.Concurrent;
@@ -249,7 +250,12 @@ app.MapPost("/offline", async (HttpContext c) =>
 app.MapGet("/offline/licence.hwl", (string key) => Results.File(Encoding.UTF8.GetBytes(key + "\n"), "application/octet-stream", "wallpro-licence.hwl"));
 
 // ---------- admin (Hipersign staff) ----------
-bool Admin(HttpContext c) => c.Request.Cookies["hlsid"] is { } t && sessions.TryGetValue(t, out var exp) && exp > DateTime.UtcNow;
+// 16 Dec 2026: the Hipersign cloud portal creates and changes orders with an API key (LICENCE_ADMIN_API_KEY, 32+
+// characters) sent as "X-Admin-Key"; no key set = only the admin page's sign-in works.
+var adminApiKey = Environment.GetEnvironmentVariable("LICENCE_ADMIN_API_KEY") ?? "";
+bool ApiKeyOk(HttpContext c) => adminApiKey.Length >= 32 && c.Request.Headers["X-Admin-Key"].ToString() is { Length: > 0 } k
+    && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(k)), System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(adminApiKey)));
+bool Admin(HttpContext c) => ApiKeyOk(c) || c.Request.Cookies["hlsid"] is { } t && sessions.TryGetValue(t, out var exp) && exp > DateTime.UtcNow;
 app.MapGet("/admin", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "admin.html"), "text/html; charset=utf-8"));
 app.MapPost("/admin/api/login", async (HttpContext c, JsonElement b) =>
 {

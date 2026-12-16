@@ -93,6 +93,31 @@ After `new-customer.sh`:
 
    Each screen then shows a pairing code, which is typed under Screens → Add screen.
 
+## The Hipersign portal (Phase C, 16 Dec 2026)
+
+`./enable-portal.sh` (once) starts **https://<CUSTOMER_DOMAIN>** (e.g. https://signpro.hipersign.com) for Hipersign staff:
+- **Customers:** create one (company, web address, time zone, edition, screens, end date, contact). The portal makes the
+  customer's server and HTTPS site, gives its admin account a random first password (no admin/admin on the internet),
+  makes the licence order and activates it, and shows a welcome message to copy.
+- Per customer: screens online, data size, version, last sign-in, licence state, memory and CPU.
+  **Open console** signs in as "Hipersign support" with a one-time link (60 s). The visit shows in the customer's event log.
+  **More…:** change the plan, activate a code, new admin password, suspend/resume, and remove (owners only; type the name).
+- Server memory and disk with a warning above 75 %. Staff accounts (owner / staff) and an activity log.
+
+**How it is kept safe:**
+- The portal container has no Docker access. It talks to **hs-agent** (systemd, root, `agent/hs-agent.py`) over
+  `/run/hipersign/agent.sock` with a token from `/etc/hipersign/agent.token`.
+- The agent only knows list / create / suspend / resume / remove / host and calls to a customer's `/api/cloud/*`. It
+  checks names, company and time zone again.
+- Each customer server accepts `/api/cloud/*` only in the cloud role and with its own `CLOUD_TOKEN`, made by
+  `new-customer.sh` and given to the container by `run-customer.sh`. Customers made before 16 Dec get one when
+  `run-customer.sh` next runs, for example in `update-all.sh`.
+- Sign-in uses PBKDF2 passwords, Secure/HttpOnly/SameSite=Strict cookies and a brake after 8 failures in 10 minutes. Every action is logged.
+
+**Licence automation:** set `LICENCE_ADMIN_API_KEY` in `portal/.env` and the same key (32+ characters) as
+`LICENCE_ADMIN_API_KEY` on the licence server, then `docker compose --env-file host.env --profile portal up -d portal`.
+Without it, make the order on the licence server and press **Activate** on the customer's page.
+
 ## Checked on 15 Dec 2026 (test machine, not a real server)
 
 - The image builds and runs: role "signage", cloud on, the time zone from `TZ`, blocked parts refused, about 73 MB of memory.
@@ -102,5 +127,5 @@ After `new-customer.sh`:
 ## Not in Phase A yet
 
 - **Media in object storage with a CDN.** Today media stays in the customer's volume, which is fine for pilot customers. This waits for the hosting provider to be chosen.
-- **Zero-touch pairing** (Phase B), the **portal** (Phase C) and **billing** (Phase D): see `claude/sign-pro-cloud-plan.md` in the project.
+- **Zero-touch pairing** (Phase B), **partners in the portal** and **billing** (Phase D): see `claude/sign-pro-cloud-plan.md` in the project.
 - **Licence page and Machine ID.** The Licence page still shows wall features and the container's Machine ID. Cloud keys should be "any PC" so a container move needs no new key.

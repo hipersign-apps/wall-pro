@@ -10,7 +10,8 @@ name="${1:-}"; company="${2:-}"; tz="${3:-Asia/Kolkata}"
 [ -e "/usr/share/zoneinfo/$tz" ] || { echo "Unknown time zone: $tz"; exit 1; }
 c="signpro-$name"; host="$name.${CUSTOMER_DOMAIN:-signpro.$DOMAIN}"
 [ -f "customers/$name.env" ] && { echo "$name exists already"; exit 1; }
-printf 'COMPANY="%s"\nCUST_TZ=%s\nCREATED=%s\nCUST_IMAGE=%s\n' "$company" "$tz" "$(date -u +%FT%TZ)" "$IMAGE" > "customers/$name.env"
+umask 077   # customers/*.env hold each customer's portal token
+printf 'COMPANY="%s"\nCUST_TZ=%s\nCREATED=%s\nCUST_IMAGE=%s\nCLOUD_TOKEN=%s\n' "$company" "$tz" "$(date -u +%FT%TZ)" "$IMAGE" "$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 40)" > "customers/$name.env"
 docker volume create "$c-data" >/dev/null
 ./run-customer.sh "$name"
 cat > "sites/$name.caddy" <<SITE

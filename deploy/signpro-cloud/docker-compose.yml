@@ -19,7 +19,7 @@ services:
       - ./sites:/etc/caddy/sites:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks: [ signpro, licence ]
+    networks: [ signpro, licence, portal ]
 
   # The licence server (licence-server/ in the repository). It has its own network: customers' containers cannot reach it.
   licence:
@@ -36,12 +36,35 @@ services:
     pids_limit: 256
     networks: [ licence ]
 
+  # The Hipersign portal (cloud-portal/ in the repository) at https://<CUSTOMER_DOMAIN>: Hipersign staff create and look after
+  # customers. It reaches the host only through the host agent's socket (hs-agent.service), never Docker. Started by
+  # ./enable-portal.sh, which also writes portal/.env and the agent token.
+  portal:
+    build: { context: ../../cloud-portal }
+    image: hipersign-portal
+    container_name: hipersign-portal
+    restart: unless-stopped
+    env_file: ./portal/.env               # PORTAL_SETUP_CODE, CUSTOMER_DOMAIN, LICENCE_URL, LICENCE_ADMIN_API_KEY (chmod 600)
+    environment:
+      - AGENT_SOCK=/run/hipersign/agent.sock
+      - AGENT_TOKEN_FILE=/agent/agent.token
+    volumes:
+      - ./portal/data:/data               # staff accounts, customer plans, activity log
+      - /run/hipersign:/run/hipersign     # the host agent's socket
+      - /etc/hipersign/agent.token:/agent/agent.token:ro
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    networks: [ portal ]
+    profiles: [ portal ]
+
   # The support service (Claude support agent, claude/suite-support-agent-plan.md) is not built yet. When it is, it goes
   # here as its own container on its own network, capped at 1 CPU and 1 GB, with support.hipersign.com in the Caddyfile.
 
 networks:
   signpro: { name: signpro }
   licence: { name: licence }
+  portal: { name: portal }
 volumes:
   caddy-data:
   caddy-config:

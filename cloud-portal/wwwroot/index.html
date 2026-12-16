@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hipersign Sign Pro Cloud · Customers</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#0f1b33;--mut:#5b6780;--line:#e3e8f2;--pri:#1d4ed8;--ok:#047857;--warn:#b45309;--dan:#b42318}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:#0b1b3f;color:#fff}header b{font-size:16px}header .sp{flex:1}
+header a,header button{color:#cdd8f5;background:none;border:0;font:inherit;cursor:pointer;padding:6px 8px;border-radius:6px}header a.on,header a:hover,header button:hover{background:#ffffff1a;color:#fff}
+main{max-width:1200px;margin:0 auto;padding:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+h1{font-size:20px;margin:0 0 12px}h2{font-size:16px;margin:0 0 10px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;color:var(--ink)}.btn:hover{border-color:#b9c4dc}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.dan{color:var(--dan)}.btn.sm{padding:4px 9px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}label.f input,label.f select,label.f textarea{font:inherit;color:var(--ink);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.muted{color:var(--mut)}.small{font-size:12px}.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef2fa}.pill.ok{background:#e7f6ef;color:var(--ok)}.pill.warn{background:#fdf3e6;color:var(--warn)}.pill.dan{background:#fdecea;color:var(--dan)}
+.err{color:var(--dan);min-height:1.2em}.stat b{font-size:22px;display:block}
+.login{max-width:380px;margin:9vh auto}.login .card{padding:26px}
+.modal{position:fixed;inset:0;background:#0b1b3f88;display:flex;align-items:flex-start;justify-content:center;padding:6vh 14px;overflow:auto;z-index:9}.modal>div{background:#fff;border-radius:14px;padding:20px 22px;width:min(640px,100%)}
+pre.copy{white-space:pre-wrap;background:#f4f6fb;border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,Consolas,monospace}
+.bar{height:6px;background:#e3e8f2;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--pri)}
+</style></head><body>
+<div id="app"></div>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function api(m, p, b) {
+  const r = await fetch(p, { method: m, headers: { 'Content-Type': 'application/json', 'X-Portal': '1' }, body: b ? JSON.stringify(b) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && !p.startsWith('/api/login')) { boot(); throw new Error('Sign in again.'); }
+  if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').'); return j;
+}
+const TIERS = { standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise' };
+const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Riyadh', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Singapore', 'Europe/London', 'America/New_York'];
+let S = {}, view = 'clients';
+function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div>${html}</div>`; document.body.append(m); m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); }; return m; }
+function ago(t) { if (!t) return ''; const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; }
+function days(d) { if (!d) return null; return Math.ceil((new Date(d + 'T23:59:59') - Date.now()) / 86400000); }
+
+async function boot() {
+  S = await api('GET', '/api/state');
+  if (S.setup) return setup(); if (!S.me) return login(); shell();
+}
+function setup() {
+  $('#app').innerHTML = `<div class="login"><div class="card"><h1>Set up the Hipersign portal</h1><p class="muted">Create the first owner account. The setup code was given when the portal was installed.</p>
+  <form id="f" class="grid" style="grid-template-columns:1fr"><label class="f">Setup code<input id="c" autocomplete="off" required></label><label class="f">Your name<input id="n" required maxlength="60"></label>
+  <label class="f">Username<input id="u" required autocomplete="username" pattern="[a-z0-9._-]{3,30}"></label><label class="f">Password (12 or more characters)<input id="p" type="password" required minlength="12" autocomplete="new-password"></label>
+  <div class="err" id="e"></div><button class="btn pri">Create and sign in</button></form></div></div>`;
+  $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/setup', { code: $('#c').value.trim(), name: $('#n').value, username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
+}
+function login() {
+  $('#app').innerHTML = `<div class="login"><div class="card"><h1>Hipersign Sign Pro Cloud</h1><p class="muted">Staff sign-in</p>
+  <form id="f" class="grid" style="grid-template-columns:1fr"><label class="f">Username<input id="u" required autocomplete="username" autofocus></label><label class="f">Password<input id="p" type="password" required autocomplete="current-password"></label>
+  <div class="err" id="e"></div><button class="btn pri">Sign in</button></form></div></div>`;
+  $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/login', { username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
+}
+function shell() {
+  $('#app').innerHTML = `<header><b>Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
+  <span class="small">${esc(S.me.name)}</span><button id="pw">Password</button><button id="out">Sign out</button></header><main id="main"></main>`;
+  document.querySelectorAll('[data-v]').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.v; draw(); });
+  $('#out').onclick = async () => { await api('POST', '/api/logout'); boot(); };
+  $('#pw').onclick = () => { const m = modal(`<h2>Change your password</h2><div class="grid" style="grid-template-columns:1fr"><label class="f">Current password<input id="o" type="password"></label><label class="f">New password (12 or more)<input id="n" type="password" minlength="12"></label></div><div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Change</button></div>`);
+    m.querySelector('#ok').onclick = async () => { try { await api('POST', '/api/password', { old: m.querySelector('#o').value, password: m.querySelector('#n').value }); m.remove(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
+  draw();
+}
+function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, staff, audit })[view](); }
+
+// ---------- customers ----------
+async function clients() {
+  $('#main').innerHTML = '<p class="muted">Loading customers…</p>';
+  let d; try { d = await api('GET', '/api/clients'); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
+  const h = d.host || {}, memPct = h.memMb ? Math.round(100 * h.memUsedMb / h.memMb) : 0, diskPct = h.diskGb ? Math.round(100 * (h.diskGb - h.diskFreeGb) / h.diskGb) : 0;
+  const run = d.clients.filter(c => c.state === 'running').length;
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Customers</h1><span class="sp"></span><button class="btn pri" id="new">+ New customer</button></div>
+  <div class="grid" style="margin-bottom:16px">
+    <div class="card stat"><span class="muted small">Customers</span><b>${d.clients.length}</b><span class="small muted">${run} running${d.clients.length - run ? ` · ${d.clients.length - run} stopped` : ''}</span></div>
+    <div class="card stat"><span class="muted small">Server memory</span><b>${memPct}%</b><div class="bar"><i style="width:${memPct}%;background:${memPct > 75 ? 'var(--warn)' : ''}"></i></div><span class="small muted">${(h.memUsedMb / 1024).toFixed(1)} of ${(h.memMb / 1024).toFixed(1)} GB</span></div>
+    <div class="card stat"><span class="muted small">Server disk</span><b>${diskPct}%</b><div class="bar"><i style="width:${diskPct}%;background:${diskPct > 75 ? 'var(--warn)' : ''}"></i></div><span class="small muted">${h.diskFreeGb} GB free of ${h.diskGb} GB</span></div>
+    <div class="card stat"><span class="muted small">Region</span><b>${esc(h.region || '-')}</b><span class="small muted">${esc(S.domain)}</span></div>
+  </div>
+  ${memPct > 75 || diskPct > 75 ? '<div class="card" style="border-color:#f3c98b;background:#fffaf2">⚠ The server is getting full. Before adding more customers, move to a bigger plan (or add a second server).</div>' : ''}
+  <div class="card" style="padding:4px 10px"><table><thead><tr><th>Customer</th><th>Plan</th><th>State</th><th>Screens</th><th></th></tr></thead><tbody>
+  ${d.clients.length ? d.clients.map(c => { const p = c.plan || {}, left = days(p.until);
+    return `<tr data-n="${esc(c.name)}"><td><b>${esc(c.company || c.name)}</b><div class="small"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url.replace('https://', ''))}</a></div><div class="small muted">${esc(c.tz || '')} · created ${esc(ago(c.created))}</div></td>
+    <td>${p.tier ? `${TIERS[p.tier] || p.tier}, ${p.screens} screens` : '<span class="muted">-</span>'}<div class="small ${left != null && left < 30 ? '' : 'muted'}">${p.until ? (left < 0 ? `<span class="pill dan">ended ${esc(p.until)}</span>` : left < 30 ? `<span class="pill warn">ends in ${left} days</span>` : 'until ' + esc(p.until)) : p.tier ? 'no end date' : ''}</div>
+      <div class="small">${p.activated ? '<span class="pill ok">licence active</span>' : p.tier ? '<span class="pill warn">licence not activated</span>' : ''}</div></td>
+    <td>${c.state === 'running' ? '<span class="pill ok">running</span>' : c.state === 'exited' ? '<span class="pill warn">suspended</span>' : `<span class="pill dan">${esc(c.state)}</span>`}<div class="small muted">${esc(c.mem || '')}${c.cpu ? ' · ' + esc(c.cpu) : ''}</div></td>
+    <td class="st small muted">…</td>
+    <td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-a="open">Open console</button> <button class="btn sm" data-a="more">More…</button></td></tr>`; }).join('') : '<tr><td colspan="5" class="muted">No customers yet.</td></tr>'}
+  </tbody></table></div>`;
+  $('#new').onclick = () => newClient();
+  document.querySelectorAll('tr[data-n]').forEach(tr => {
+    const n = tr.dataset.n, c = d.clients.find(x => x.name === n);
+    tr.querySelector('[data-a="open"]').onclick = async e => { const w = window.open('about:blank', '_blank'); try { const r = await api('POST', `/api/clients/${n}/open`); if (w) w.location = r.url; else location.href = r.url; } catch (x) { if (w) w.close(); alert(x.message); } };
+    tr.querySelector('[data-a="more"]').onclick = () => more(c);
+    if (c.state === 'running') api('GET', `/api/clients/${n}/status`).then(s => { tr.querySelector('.st').innerHTML = `<b style="color:var(--ink)">${s.online}/${s.screens}</b> online<div>${s.dataMb} MB · v${esc(s.version)}</div><div>${s.lastSignIn ? 'signed in ' + esc(ago(s.lastSignIn)) : 'not signed in yet'}</div>`; }).catch(() => { tr.querySelector('.st').textContent = 'no answer'; });
+    else tr.querySelector('.st').textContent = '-';
+  });
+}
+function newClient() {
+  const until = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const m = modal(`<h2>New Sign Pro Cloud customer</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label class="f">Company<input id="co" maxlength="80" required></label>
+    <label class="f">Web address<span class="row" style="gap:4px"><input id="nm" maxlength="30" pattern="[a-z0-9][a-z0-9-]{1,28}[a-z0-9]" style="flex:1"><span class="small">.${esc(S.domain)}</span></span></label>
+    <label class="f">Time zone<select id="tz">${ZONES.map(z => `<option>${z}</option>`).join('')}</select></label>
+    <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label class="f">Screens<input id="sc" type="number" min="1" max="5000" value="5"></label>
+    <label class="f">Plan ends<input id="un" type="date" value="${until}"></label>
+    <label class="f">Contact person<input id="cp" maxlength="80"></label>
+    <label class="f">Contact email<input id="em" type="email" maxlength="120"></label>
+    <label class="f">Phone<input id="ph" maxlength="40"></label>
+    <label class="f">Note<input id="no" maxlength="300"></label>
+  </div>
+  <p class="small muted">${S.licence ? 'The licence order is made and activated for you.' : 'The licence server is not connected to the portal yet: make the order there and activate it from this customer\'s page.'}</p>
+  <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Create</button></div>`);
+  const co = m.querySelector('#co'), nm = m.querySelector('#nm'); let typed = false;
+  nm.oninput = () => typed = true; co.oninput = () => { if (!typed) nm.value = co.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); };
+  m.querySelector('#ok').onclick = async ev => {
+    const b = ev.target; b.disabled = true; b.textContent = 'Creating… (about a minute)'; m.querySelector('#e').textContent = '';
+    try {
+      const r = await api('POST', '/api/clients', { name: nm.value.trim(), company: co.value.trim(), tz: m.querySelector('#tz').value, tier: m.querySelector('#ti').value, screens: +m.querySelector('#sc').value, until: m.querySelector('#un').value,
+        contact: m.querySelector('#cp').value, email: m.querySelector('#em').value, phone: m.querySelector('#ph').value, note: m.querySelector('#no').value });
+      m.remove(); welcome(co.value.trim(), m.querySelector('#cp').value.trim(), r); clients();
+    } catch (x) { m.querySelector('#e').textContent = x.message; b.disabled = false; b.textContent = 'Create'; }
+  };
+}
+function welcome(company, contact, r) {
+  const txt = `Dear ${contact || company},
+
+Welcome to Hipersign Sign Pro Cloud. Your digital signage console is ready:
+
+  Address:   ${r.url}
+  Username:  admin
+  Password:  ${r.password || '(we will send it separately)'}
+
+At your first sign-in you will be asked to choose your own password.
+
+To add a screen, open Sign Pro → Screens → "Add screen" and follow the steps for an Android box, a Windows PC or a smart TV browser.
+
+For help, reply to this email or call Hipersign support.
+
+Hipersign`;
+  const m = modal(`<h2>Customer created</h2>${r.notes && r.notes.length ? `<div class="card" style="background:#fffaf2;border-color:#f3c98b">${r.notes.map(esc).join('<br>')}</div>` : ''}
+  <p class="muted small">Welcome message to send (the password is shown only now):</p><pre class="copy" id="t">${esc(txt)}</pre>
+  <div class="row"><span class="sp"></span><button class="btn" id="cp">Copy</button><button class="btn pri" data-close>Done</button></div>`);
+  m.querySelector('#cp').onclick = async e => { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copied ✓'; } catch { } };
+}
+function more(c) {
+  const p = c.plan || {}, owner = S.me.role === 'owner';
+  const m = modal(`<h2>${esc(c.company || c.name)}</h2><p class="small muted">${esc(c.url)} · ${esc(c.tz || '')}${p.contact ? ' · ' + esc(p.contact) : ''}${p.email ? ' · ' + esc(p.email) : ''}${p.phone ? ' · ' + esc(p.phone) : ''}${p.note ? '<br>' + esc(p.note) : ''}</p>
+  <h2 style="margin-top:14px">Plan</h2><div class="grid" style="grid-template-columns:1fr 1fr 1fr">
+    <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}"${p.tier === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="f">Screens<input id="sc" type="number" min="1" value="${p.screens || 1}"></label><label class="f">Plan ends<input id="un" type="date" value="${esc(p.until || '')}"></label></div>
+  <div class="row" style="margin:8px 0 14px"><button class="btn" id="plan">Save plan</button><span class="small muted">${p.orderId ? 'Order ' + esc(p.orderId) : 'No licence order linked'}</span></div>
+  <h2>Licence</h2><div class="row"><input id="code" placeholder="HSWP-…" value="${esc(p.code || '')}" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit"><button class="btn" id="act">Activate</button></div>
+  <h2 style="margin-top:14px">Look after</h2><div class="row"><button class="btn" id="pw">New admin password</button>
+    ${c.state === 'running' ? '<button class="btn" id="sus">Suspend</button>' : '<button class="btn" id="res">Resume</button>'}${owner ? '<button class="btn dan" id="rm">Remove…</button>' : ''}</div>
+  <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Close</button></div>`);
+  const E = x => m.querySelector('#e').textContent = x.message, q = s => m.querySelector(s);
+  q('#plan').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); alert(r.note); clients(); } catch (x) { E(x); } };
+  q('#act').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/activate`, { code: q('#code').value.trim() }); m.remove(); alert('Activated: ' + (r.message || 'ok')); clients(); } catch (x) { E(x); } };
+  q('#pw').onclick = async () => { if (!confirm('Give the admin account a new password? The customer\'s admin then has to use it and choose their own at sign-in.')) return; try { const r = await api('POST', `/api/clients/${c.name}/admin-password`); m.remove(); modal(`<h2>New admin password</h2><p>For <b>${esc(c.url)}</b>, username <b>admin</b>:</p><pre class="copy">${esc(r.password)}</pre><p class="small muted">Shown only now. They choose their own at sign-in.</p><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); } catch (x) { E(x); } };
+  if (q('#sus')) q('#sus').onclick = async () => { if (!confirm(`Suspend ${c.name}? Its console and screens stop until you resume it. Nothing is deleted.`)) return; try { await api('POST', `/api/clients/${c.name}/suspend`); m.remove(); clients(); } catch (x) { E(x); } };
+  if (q('#res')) q('#res').onclick = async () => { try { await api('POST', `/api/clients/${c.name}/resume`); m.remove(); clients(); } catch (x) { E(x); } };
+  if (q('#rm')) q('#rm').onclick = async () => { const t = prompt(`Remove ${c.name}? The server stops and its web address goes. Its data is kept on the server for a later restore.\n\nType ${c.name} to confirm:`); if (t !== c.name) return; try { await api('POST', `/api/clients/${c.name}/remove`, { confirm: t }); m.remove(); clients(); } catch (x) { E(x); } };
+}
+
+// ---------- staff and activity ----------
+async function staff() {
+  const u = await api('GET', '/api/users'), owner = S.me.role === 'owner';
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Staff</h1><span class="sp"></span>${owner ? '<button class="btn pri" id="add">+ Add a person</button>' : ''}</div>
+  <div class="card" style="padding:4px 10px"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th></th></tr></thead><tbody>${u.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.username)}</td><td>${x.role === 'owner' ? 'Owner' : 'Staff'}${x.on ? '' : ' <span class="pill dan">off</span>'}</td>
+  <td style="text-align:right">${owner && x.username !== S.me.username ? `<button class="btn sm" data-id="${esc(x.id)}" data-on="${x.on ? 0 : 1}">${x.on ? 'Switch off' : 'Switch on'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  <p class="small muted">Staff create, open and look after customers. Owners also add people and remove customers.</p>`;
+  document.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { await api('POST', `/api/users/${b.dataset.id}/on`, { on: b.dataset.on === '1' }); staff(); });
+  if ($('#add')) $('#add').onclick = () => { const m = modal(`<h2>Add a person</h2><div class="grid" style="grid-template-columns:1fr 1fr"><label class="f">Name<input id="n" maxlength="60"></label><label class="f">Username<input id="u" maxlength="30"></label><label class="f">Role<select id="r"><option value="staff">Staff</option><option value="owner">Owner</option></select></label></div><div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Add</button></div>`);
+    m.querySelector('#ok').onclick = async () => { try { const r = await api('POST', '/api/users', { name: m.querySelector('#n').value, username: m.querySelector('#u').value, role: m.querySelector('#r').value }); m.remove(); modal(`<h2>Added</h2><p>Their first password (shown only now; they can change it under Password):</p><pre class="copy">${esc(r.password)}</pre><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); staff(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
+}
+async function audit() {
+  const a = await api('GET', '/api/audit');
+  $('#main').innerHTML = `<h1>Activity</h1><div class="card" style="padding:4px 10px"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>${a.map(x => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }))} IST</td><td>${esc(x.who)}</td><td>${esc(x.what)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
+}
+boot();
+</script></body></html>

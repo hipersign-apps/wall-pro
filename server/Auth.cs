@@ -101,7 +101,7 @@ public class Auth
             return new(null, null, "Too many attempts. Try again in a few minutes.");
         var local = _store.Users.FirstOrDefault(x => x.Kind != "directory" && string.Equals(x.Username, username, StringComparison.OrdinalIgnoreCase));
         User? u = null; string? err = null;
-        if (local != null) { if (local.On && Verify(password, local.Hash)) u = local; }
+        if (local != null) { if (local.On && local.Kind != "support" && local.Hash.Length > 0 && Verify(password, local.Hash)) u = local; }
         else if (_store.Settings.DirOn && password.Length > 0)
         {
             var r = _dir.SignIn(username, password);
@@ -152,6 +152,25 @@ public class Auth
         _store.SaveUser(u);
         _store.Log(new Actor(u.Id, u.Name, u.Role), "User", $"Signed in from {ip}{(u.Kind == "directory" ? " (directory)" : "")}{(u.TotpOn ? " with a code" : "")}");
         return new(token, u, null, null, needs2fa && !u.TotpOn);
+    }
+
+    /// <summary>16 Dec 2026 (Sign Pro Cloud): Hipersign support opens a customer's console from the Hipersign portal. One
+    /// account named "Hipersign support" (kind "support", no password that works) is used, so the customer sees it under
+    /// Users and in the event log; each visit is logged with the person's name.</summary>
+    public string StartSupport(string who, string ip)
+    {
+        var u = _store.Users.FirstOrDefault(x => x.Kind == "support");
+        if (u == null)
+        {
+            u = new User { Id = Store.NewId("u"), Name = "Hipersign support", Username = "hipersign-support", Role = Roles.Admin, Kind = "support",
+                Hash = "", On = true, MustChange = false, PwChanged = DateTime.UtcNow };
+        }
+        u.On = true; u.MustChange = false;
+        var token = Store.NewKey();
+        _sessions[token] = new Session(u.Id, DateTime.UtcNow.AddHours(4), false, DateTime.UtcNow);
+        u.Last = DateTime.UtcNow.ToString("o"); _store.SaveUser(u);
+        _store.Log(new Actor(u.Id, u.Name, u.Role), "User", $"Hipersign support ({who}) opened this console from the Hipersign portal ({ip})");
+        return token;
     }
 
     /// <summary>Directory people get a Wall Pro account (no password here) that follows their directory groups at every sign-in.</summary>

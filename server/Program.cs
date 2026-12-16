@@ -147,6 +147,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 });
 
 var app = builder.Build();
+var cloudSso = new System.Collections.Concurrent.ConcurrentDictionary<string, (string who, DateTime exp)>();
 app.Services.GetRequiredService<Nodes>();   // 1.5: ready before the engine asks for its display node streams
 var auth = app.Services.GetRequiredService<Auth>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
@@ -692,6 +693,65 @@ app.MapPost("/api/licence/activate", async (HttpContext c, JsonElement b) =>
     store.Log(a, "System", $"Activated online: {st.Message}");
     link.SendScene(); store.Touch("all");
     return Results.Ok(st);
+});
+// ---------- 16 Dec 2026: Sign Pro Cloud: the Hipersign portal talks to each customer's server ----------
+// Only in the cloud role, and only with this container's own token (CLOUD_TOKEN, set by the host when the customer is
+// created; the portal gets it from the host agent). Customers' own users cannot reach these.
+bool CloudOk(HttpContext c)
+{
+    var tok = Environment.GetEnvironmentVariable("CLOUD_TOKEN") ?? "";
+    if (!ServerRole.Cloud || tok.Length < 24) return false;
+    var h = c.Request.Headers.Authorization.ToString();
+    var given = h.StartsWith("Bearer ") ? h[7..] : "";
+    return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(given)), System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(tok)));
+}
+app.MapGet("/api/cloud/status", (HttpContext c, DigitalSignage ds) =>
+{
+    if (!CloudOk(c)) return Results.NotFound();
+    var st = licence.Current(); var sp = licence.Products(ServerRole.Only).FirstOrDefault(p => p.Id == "signage");
+    long dataBytes = 0; try { dataBytes = new DirectoryInfo(store.DataDir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
+    var players = store.DsPlayers;
+    return Results.Ok(new
+    {
+        version = typeof(Store).Assembly.GetName().Version?.ToString(3),
+        screens = players.Count, online = players.Count(p => ds.LiveOf(p.Id)?.Seen is DateTime t && DateTime.UtcNow - t < TimeSpan.FromSeconds(90)),
+        dataMb = dataBytes / 1048576, users = store.Users.Count(u => u.Kind != "support"),
+        lastSignIn = store.Users.Where(u => u.Kind != "support" && u.Last != null).Select(u => u.Last).OrderByDescending(x => x).FirstOrDefault(),
+        licence = new { state = st.State, message = st.Message, signage = sp == null ? null : new { sp.State, sp.Tier, sp.Qty, sp.Until } },
+        timeZone = DigitalSignage.Iana(TimeZoneInfo.Local)
+    });
+});
+app.MapPost("/api/cloud/sso", (HttpContext c, JsonElement b) =>
+{
+    if (!CloudOk(c)) return Results.NotFound();
+    var who = (Str(b, "who") ?? "").Trim(); if (who.Length is 0 or > 80) return Bad("Who is opening it?");
+    var t = Store.NewKey(); cloudSso[t] = (who, DateTime.UtcNow.AddSeconds(60));
+    return Results.Ok(new { path = "/cloud-sso?t=" + t });
+});
+app.MapGet("/cloud-sso", (HttpContext c, string t) =>
+{
+    if (!ServerRole.Cloud || !cloudSso.TryRemove(t ?? "", out var s) || s.exp < DateTime.UtcNow) return Results.Content("<p style=\"font:16px system-ui;padding:24px\">This link has expired. Open the console again from the Hipersign portal.</p>", "text/html");
+    var token = auth.StartSupport(s.who, Ip(c));
+    c.Response.Cookies.Append(Auth.Cookie, token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, IsEssential = true, Secure = true });
+    return Results.Redirect("/#signage");
+});
+// The portal gives each new customer a random first password instead of admin/admin (they choose their own at first sign-in).
+app.MapPost("/api/cloud/admin-password", (HttpContext c, JsonElement b) =>
+{
+    if (!CloudOk(c)) return Results.NotFound();
+    var pw = Str(b, "password") ?? ""; if (pw.Length < 12) return Bad("At least 12 characters.");
+    var u = store.Users.FirstOrDefault(x => x.Username == "admin" && x.Kind != "support"); if (u == null) return Bad("No admin account.");
+    u.Hash = Auth.Hash(pw); u.MustChange = true; u.On = true; store.SaveUser(u);
+    store.Log(Actor.System, "User", "The admin account's first password was set by the Hipersign portal");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/cloud/activate", async (HttpContext c, JsonElement b) =>
+{
+    if (!CloudOk(c)) return Results.NotFound();
+    var err = await licence.ActivateOnline(Str(b, "code") ?? "");
+    if (err != null) return Bad(err);
+    var st = licence.Current(); lastMark = st.Watermark; store.Log(Actor.System, "System", $"Activated online by the Hipersign portal: {st.Message}");
+    store.Touch("all"); return Results.Ok(new { st.State, st.Message });
 });
 app.MapPost("/api/licence/checkin", async (HttpContext c) =>
 {

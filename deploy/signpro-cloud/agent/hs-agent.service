@@ -1,0 +1,13 @@
+[Unit]
+Description=Hipersign cloud host agent (the portal's only way to manage customers)
+After=docker.service
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/hipersign/wall-pro/deploy/signpro-cloud/agent/hs-agent.py
+Restart=always
+RestartSec=3
+Environment=HS_AGENT_GID=1654
+
+[Install]
+WantedBy=multi-user.target
