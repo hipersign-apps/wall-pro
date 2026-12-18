@@ -3237,6 +3237,40 @@ function renderApi(v) {
     <code class="blk">from wallpro import WallPro\nwall = WallPro("${esc(location.hostname)}", api_key="${can(3) ? esc(D.settings.apiKey) : '&lt;API key&gt;'}")\nwall.recall("${esc(lay(D.onWall)?.name || 'Operations')}")\nprint(wall.health()["status"])</code></div>`);
   renderTerm();
   $('#cmdf').onsubmit = e => { e.preventDefault(); runApi($('#cmdi').value); $('#cmdi').value = ''; };
+  if (can(3)) whPanel(v);
+}
+// ---------- 18 Dec 2026 (R3): outgoing webhooks ----------
+const WH_EV = { 'screen.offline': 'A screen goes offline', 'screen.online': 'A screen is back online', 'alert.started': 'An alert starts on the screens', 'alert.ended': 'An alert ends',
+  'proof_of_play.ready': 'Yesterday\'s proof of play is ready (each morning)', 'content.published': 'A playlist is saved' };
+async function whPanel(v) {
+  let w; try { w = await api('GET', '/api/webhooks'); } catch (e) { return; }
+  let box = v.querySelector('#whp'); if (!box) { box = document.createElement('div'); box.id = 'whp'; box.className = 'panel card'; box.style.marginTop = '16px'; v.append(box); }
+  const subName = id => (w.hooks.find(h => h.id === id) || {}).name || id;
+  box.innerHTML = `<h3>Webhooks</h3><p class="muted" style="margin:0">Tell another system (your ERP, helpdesk, Slack or Teams through Zapier or Power Automate) when something happens. Each call is a signed JSON POST; see <a href="/api.html#webhooks" target="_blank">how to check the signature</a>.</p>
+    ${w.hooks.length ? `<table class="stack"><thead><tr><th>Name</th><th>Address</th><th>Events</th><th></th></tr></thead><tbody>${w.hooks.map(h => `<tr><td><b>${esc(h.name)}</b>${h.on ? '' : ' <span class="pill off">Off</span>'}</td><td class="small" style="word-break:break-all">${esc(h.url)}</td><td class="small">${h.events.includes('*') ? 'All events' : h.events.map(e => esc(WH_EV[e] || e)).join('<br>')}</td>
+      <td class="acts"><button class="btn sm" data-wh="test" data-id="${esc(h.id)}">Send a test</button><button class="btn sm" data-wh="edit" data-id="${esc(h.id)}">Edit</button><button class="btn sm" data-wh="del" data-id="${esc(h.id)}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No webhooks yet.</p>'}
+    <div class="row"><button class="btn" data-wh="add">Add a webhook</button><button class="btn" data-wh="reload">Refresh</button></div>
+    ${w.recent.length ? `<h4 style="margin:8px 0 4px">Recent calls</h4><div class="glist">${w.recent.slice(0, 12).map(d => `<div class="row small"><span>${d.status >= 200 && d.status < 300 ? '✅' : '⚠'} <b>${esc(d.event)}</b> → ${esc(subName(d.sub))}</span><span class="sp"></span><span class="muted">${esc(d.result)}${d.tries > 1 ? ` · ${d.tries} tries` : ''} · ${esc(fmtTime(d.at))}</span></div>`).join('')}</div>` : ''}`;
+  box.querySelectorAll('[data-wh]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.wh, h = w.hooks.find(x => x.id === b.dataset.id);
+    try {
+      if (k === 'reload') return whPanel(v);
+      if (k === 'test') { await api('POST', `/api/webhooks/${encodeURIComponent(h.id)}/test`); toast('Test sent; see Recent calls in a few seconds'); setTimeout(() => whPanel(v), 2500); return; }
+      if (k === 'del') { if (!confirm(`Delete the webhook ${h.name}?`)) return; await api('DELETE', `/api/webhooks/${encodeURIComponent(h.id)}`); return whPanel(v); }
+      whEdit(h, w.events, () => whPanel(v));
+    } catch (e) { fail(e); }
+  });
+}
+function whEdit(h, events, done) {
+  const ev = h ? h.events : ['screen.offline', 'screen.online', 'alert.started', 'alert.ended'];
+  modal(h ? 'Edit webhook' : 'Add a webhook', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="whN" value="${esc(h?.name || '')}" placeholder="Helpdesk"></label><label class="f"><span>Address (https://…)</span><input type="url" id="whU" value="${esc(h?.url || '')}" placeholder="https://hooks.zapier.com/…"></label></div>
+    <div class="f"><span>Send when</span>${events.map(e => `<label class="ck"><input type="checkbox" class="whE" value="${e}"${ev.includes('*') || ev.includes(e) ? ' checked' : ''}> ${esc(WH_EV[e] || e)}</label>`).join('')}</div>
+    ${h ? `<label class="ck"><input type="checkbox" id="whO"${h.on ? ' checked' : ''}> On</label><label class="ck"><input type="checkbox" id="whS"> Make a new signing secret (the old one stops working)</label>` : ''}`,
+    async () => {
+      const r = await api('POST', '/api/webhooks', { id: h?.id, name: $('#whN').value.trim(), url: $('#whU').value.trim(), events: $$('.whE').filter(x => x.checked).map(x => x.value), on: h ? $('#whO').checked : true, newSecret: h ? $('#whS').checked : false });
+      if (r.secret) setTimeout(() => modal('Signing secret', `<p style="margin:0">Keep this secret in the receiving system to check that calls come from this console. It is shown only now.</p><code class="blk" style="user-select:all">${esc(r.secret)}</code>`, null, 'Close'), 50);
+      done();
+    }, h ? 'Save' : 'Add');
 }
 
 // ---------- soft KVM: keyboard and mouse on a VNC, RDP or web source ----------
@@ -4672,7 +4706,7 @@ function dgShapeWarn(p) {
 }
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
-const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'live' ? (it.title || 'Live input') : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? (/canva\.com\/design\//.test(it.url || '') ? '🎨 ' + (it.title || 'Canva design') : it.url) : it.kind === 'live' ? (it.title || 'Live input') : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
 const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
 // Where a playlist or layout is used, so nobody wonders why a change shows (or does not) on a screen.
 function dgUsedBy(c, plId) {
@@ -4717,7 +4751,7 @@ function dgPlEditor(p) {
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
-      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
+      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="canva" title="A design made in Canva">+ Canva design</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and video:</span><select id="plFitAll" style="width:auto">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plFitB">Apply</button>
@@ -4771,6 +4805,7 @@ function dgPlEditor(p) {
     if (k === 'widget') return dgWidgetForm(null, w => { p.items.push({ id: '', kind: 'widget', widget: w, title: w.title, secs: ['youtube', 'counter', 'clock', 'dashboard', 'slides', 'ticker', 'rooms', 'events', 'schedule', 'prayer', 'worldclock'].includes(w.type) ? 60 : ['social', 'notices', 'people', 'menu'].includes(w.type) ? 45 : 20, transition: 'fade' }); draw(); });
     if (k === 'design') return dgTemplatePick(t => dgDesigner(t, dd => { p.items.push({ id: '', kind: 'design', design: dd, title: dd.name, secs: 10, transition: 'fade' }); draw(); }));
     if (k === 'web') return dgWebForm(null, x => { p.items.push(x); draw(); });
+    if (k === 'canva') return dgCanvaForm(x => { p.items.push(x); draw(); });
     if (k === 'live') return dgLiveForm(null, x => { p.items.push(x); draw(); });
     if (k === 'playlist') return overlay('Another playlist', `<label class="f"><span>Playlist</span><select id="opP">${DG.playlists.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><p class="muted small">Its items play here, in its order.</p>`, ov => {
       p.items.push({ id: '', kind: 'playlist', src: ov.querySelector('#opP').value, secs: 0, transition: 'fade' }); draw(); });
@@ -6218,6 +6253,24 @@ function dgWebForm(it0, done) {
   q('[data-close]').onclick = () => ov.remove();
   q('#wbOk').onclick = () => { const u = q('#wbU').value.trim(); if (!/^https?:\/\/\S+$/.test(u)) return q('#wbE').textContent = 'Type the whole address, starting with https://';
     ov.remove(); done({ ...it, id: it.id || '', kind: 'web', url: u, secs: +q('#wbS').value || 30, refresh: +q('#wbR').value || 0, zoom: +q('#wbZ').value || 100, scroll: +q('#wbC').value || 0, transition: it.transition || 'fade' }); };
+}
+// 18 Dec 2026 (R3): Canva import. The share link plays the design through Canva's player (needs the internet at the
+// screen); for screens without internet, download from Canva as MP4, PNG or PDF and add it from the media library.
+function dgCanvaForm(done) {
+  const ov = dgOverlay(`<div class="modal"><h2>Canva design</h2>
+    <ol class="small" style="margin:0 0 8px 18px;padding:0;line-height:1.6"><li>In Canva, open the design and choose <b>Share</b> → <b>More</b> → <b>Embed</b> (or <b>Public view link</b>).</li><li>Copy the link and paste it here.</li></ol>
+    <label class="f"><span>Canva link</span><input type="url" id="cvU" placeholder="https://www.canva.com/design/…/view"></label>
+    <div class="g2"><label class="f"><span>Seconds on screen</span><input type="number" id="cvS" min="5" max="86400" value="15"></label><label class="f"><span>Name (optional)</span><input type="text" id="cvN" maxlength="100" placeholder="Canva design"></label></div>
+    <p class="muted small" style="margin:0">Animated and video designs play as made. The screen needs the internet for this. For a screen without internet: in Canva choose <b>Share</b> → <b>Download</b> as MP4 video, PNG or PDF, then upload it to the media library.</p><p class="err" id="cvE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="cvOk">Add</button></div></div>`);
+  const q = s => ov.querySelector(s);
+  q('[data-close]').onclick = () => ov.remove();
+  q('#cvOk').onclick = async () => {
+    try { const r = await api('POST', '/api/ds/canva', { url: q('#cvU').value.trim() });
+      ov.remove(); done({ id: '', kind: 'web', url: r.url, title: q('#cvN').value.trim() || 'Canva design', secs: +q('#cvS').value || 15, refresh: 0, zoom: 100, scroll: 0, transition: 'fade' }); }
+    catch (e) { q('#cvE').textContent = e.message; }
+  };
+  setTimeout(() => q('#cvU').focus(), 50);
 }
 // "Now serving" counters on the Screens page.
 function dgCounters() {

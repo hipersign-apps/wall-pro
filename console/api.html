@@ -51,6 +51,46 @@ const md = t => esc(t).split(/\n{2,}/).map(p => p.startsWith('```') ? `<pre><cod
   : `<p>${p.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>')}</p>`).join('');
 const slug = (m, p) => (m + p).replace(/[^a-z0-9]+/gi, '-').toLowerCase();
 let spec;
+// 18 Dec 2026 (R3): how a receiving system checks a webhook call.
+const WEBHOOKS = `<h2 id="webhooks">Receiving webhooks</h2><div class="op">
+  <p>Add a webhook on the console's <b>API and control</b> page (administrators). Each event is a <code>POST</code> with a JSON body:</p>
+  <pre><code>${esc(JSON.stringify({ id: 'wh_3f9a0c1d2b4e5f60', event: 'screen.offline', at: '2026-12-18T10:42:00Z', site: 'adipoly', data: { screen: { id: 'dp9550c23c', name: 'Reception', groups: ['Kochi'] }, lastSeen: '2026-12-18T10:31:12Z', showing: 'Breakfast' } }, null, 2))}</code></pre>
+  <table><tr><th>Event</th><th>When</th></tr>
+  <tr><td><code>screen.offline</code> / <code>screen.online</code></td><td>A screen has not checked in for the offline time set under Alerts (10 minutes by default), and when it is back.</td></tr>
+  <tr><td><code>alert.started</code> / <code>alert.ended</code></td><td>An alert starts on the screens (by hand, from the API or from an alert feed) and when it ends or is cleared.</td></tr>
+  <tr><td><code>proof_of_play.ready</code></td><td>Each morning just after midnight: yesterday's plays per item and screen.</td></tr>
+  <tr><td><code>content.published</code></td><td>A playlist is created or saved.</td></tr>
+  <tr><td><code>test</code></td><td>"Send a test" on the console.</td></tr></table>
+  <p><b>Headers:</b> <code>X-Hipersign-Event</code>, <code>X-Hipersign-Delivery</code> (the id; the same id may arrive twice if a call is tried again) and <code>X-Hipersign-Signature: t=1766054520,v1=…</code>. Answer with any 2xx within 10 seconds. A call that fails is tried again after 10 s and 60 s.</p>
+  <p><b>Check the signature</b> with the secret shown when the webhook was made: <code>v1</code> is HMAC-SHA256 of <code>t + "." + body</code> in hex. Refuse calls whose <code>t</code> is more than 5 minutes old.</p>
+  <div class="tabs" data-for="whv"><button class="on" data-t="curl">Python</button><button data-t="py">Node.js</button><button data-t="js">C#</button></div>
+  <pre id="whv-curl"><code>${esc(`import hmac, hashlib, time
+
+def verify(secret, body: bytes, header: str) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    t, v1 = parts["t"], parts["v1"]
+    if abs(time.time() - int(t)) > 300:
+        return False
+    mac = hmac.new(secret.encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, v1)`)}</code></pre>
+  <pre id="whv-py" hidden><code>${esc(`const crypto = require('crypto');
+
+function verify(secret, body, header) {      // body: the raw request body (Buffer)
+  const p = Object.fromEntries(header.split(',').map(x => x.split('=')));
+  if (Math.abs(Date.now() / 1000 - Number(p.t)) > 300) return false;
+  const mac = crypto.createHmac('sha256', secret).update(p.t + '.').update(body).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(p.v1));
+}`)}</code></pre>
+  <pre id="whv-js" hidden><code>${esc(`using System.Security.Cryptography; using System.Text;
+
+static bool Verify(string secret, string body, string header)
+{
+    var p = header.Split(',').Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1]);
+    if (Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - long.Parse(p["t"])) > 300) return false;
+    var mac = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(p["t"] + "." + body))).ToLowerInvariant();
+    return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(mac), Encoding.UTF8.GetBytes(p["v1"]));
+}`)}</code></pre>
+  <p><b>Without code:</b> in Zapier or Make, use "Webhooks → Catch hook" and paste its address; in Power Automate, "When an HTTP request is received". Then send the event to Teams, Slack, email or your helpdesk.</p></div>`;
 function schemaOf(s) { return s && s.$ref ? spec.components.schemas[s.$ref.split('/').pop()] : s; }
 function propsTable(s) {
   s = schemaOf(s); if (!s || !s.properties) return '';
@@ -77,7 +117,7 @@ function example(m, p, o) {
   for (const [p, ops] of Object.entries(spec.paths)) for (const [m, o] of Object.entries(ops)) (byTag[o.tags[0]] ||= []).push([m.toUpperCase(), p, o]);
   const order = spec.tags.map(t => t.name);
   document.getElementById('nav').innerHTML = `<h1>Hipersign Pro Suite API</h1><div class="v">Version ${esc(spec.info.version)} · <a href="/api/openapi.json" download="wallpro-openapi.json">OpenAPI file</a></div>
-    <a href="#intro">Getting started</a><a href="#sdk">Client libraries</a>` +
+    <a href="#intro">Getting started</a><a href="#sdk">Client libraries</a><a href="#webhooks">Receiving webhooks</a>` +
     order.map(t => `<h4>${esc(t)}</h4>` + (byTag[t] || []).map(([m, p, o]) => `<a href="#${slug(m, p)}" title="${esc(m + ' ' + p)}">${esc(o.summary)}</a>`).join('')).join('') + '<h4>Data</h4>' +
     Object.keys(spec.components.schemas).filter(k => !['Ok', 'Error'].includes(k)).map(k => `<a href="#schema-${k}">${k}</a>`).join('');
   document.getElementById('main').innerHTML = `<div class="intro" id="intro"><h2 style="margin-top:14px">${esc(spec.info.title)}</h2>${md(spec.info.description)}</div>
@@ -89,7 +129,7 @@ function example(m, p, o) {
       ${(o.parameters || []).length ? `<table><tr><th>Parameter</th><th>In</th><th>Meaning</th></tr>${o.parameters.map(x => `<tr><td><code>${esc(x.name)}</code></td><td>${esc(x.in)}</td><td>${esc(x.schema?.description || '')}${x.schema?.default !== undefined ? ` (default ${esc(x.schema.default)})` : ''}</td></tr>`).join('')}</table>` : ''}
       ${o.requestBody ? '<div class="need">Body (JSON)</div>' + propsTable(o.requestBody.content['application/json'].schema) : ''}
       ${example(m, p, o)}</div>`).join('')).join('') +
-    `<h2>Data</h2>` + Object.entries(spec.components.schemas).filter(([k]) => !['Ok', 'Error'].includes(k)).map(([k, s]) => `<div class="op" id="schema-${k}"><h3>${esc(k)}</h3>${propsTable(s)}</div>`).join('');
+    WEBHOOKS + `<h2>Data</h2>` + Object.entries(spec.components.schemas).filter(([k]) => !['Ok', 'Error'].includes(k)).map(([k, s]) => `<div class="op" id="schema-${k}"><h3>${esc(k)}</h3>${propsTable(s)}</div>`).join('');
   document.querySelectorAll('.tabs').forEach(tb => tb.onclick = e => {
     const t = e.target.dataset.t; if (!t) return;
     tb.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));

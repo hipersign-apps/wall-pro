@@ -631,6 +631,8 @@ public class Settings
     /// <summary>18 Dec 2026 (R3 rules): the secret in the webhook address that sets counters and values without signing in
     /// (/signage/hook/{key}/{name}?value=…), for sensors, IFTTT, Zapier, Power Automate and tills.</summary>
     public string? DsHookKey { get; set; }
+    /// <summary>18 Dec 2026 (R3): outgoing webhooks (Webhooks.cs).</summary>
+    public List<WebhookSub> Webhooks { get; set; } = new();
     /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
     public DsNotify DsNotify { get; set; } = new();
     /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>

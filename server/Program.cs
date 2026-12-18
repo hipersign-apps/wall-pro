@@ -59,6 +59,7 @@ builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
 builder.Services.AddSingleton<Sso>();
+builder.Services.AddSingleton<Webhooks>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<Webhooks>());
 builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<Brand>();
 builder.Services.AddSingleton<EngineLink>();
@@ -164,6 +165,7 @@ if (ServerRole.Cloud)
 }
 app.Services.GetRequiredService<Nodes>();   // 1.5: ready before the engine asks for its display node streams
 var auth = app.Services.GetRequiredService<Auth>();
+var hooks = app.Services.GetRequiredService<Webhooks>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
 RemoteUpdate.BeforeExit = () => auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
 RolloutRunner.PackageDir = Path.Combine(store.DataDir, "updates");
@@ -3005,6 +3007,56 @@ app.MapPost("/api/ds/hook", (HttpContext c) =>
     store.Log(a, "Signage", "Made a new webhook address for counters and values (the old one stops working)");
     return Results.Ok(new { url = HookUrl(c) });
 });
+// ---------- 18 Dec 2026 (R3): outgoing webhooks (Webhooks.cs) ----------
+object HookView(WebhookSub w) => new { w.Id, w.Name, w.Url, w.On, w.Events, hasSecret = !string.IsNullOrEmpty(w.Secret) };
+app.MapGet("/api/webhooks", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    return Results.Ok(new { events = Webhooks.EventNames, hooks = store.Settings.Webhooks.Select(HookView),
+        recent = hooks.Recent.Reverse().Take(50).Select(d => new { d.Id, d.Sub, d.Event, at = d.At.ToString("o"), d.Status, d.Result, d.Tries }) });
+});
+app.MapPost("/api/webhooks", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (FreeOff("api") is IResult fo) return fo;
+    var id = (string?)b["id"]; var w = id == null ? new WebhookSub { Id = Store.NewId("wh") } : store.Settings.Webhooks.FirstOrDefault(x => x.Id == id);
+    if (w == null) return Results.NotFound();
+    var url = ((string?)b["url"] ?? w.Url).Trim();
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var wu) || wu.Scheme is not ("https" or "http")) return Bad("The address starts with https://");
+    if (ServerRole.Cloud && wu.Scheme != "https") return Bad("On Sign Pro Cloud the address must start with https://");
+    if (ServerRole.Cloud && (wu.IsLoopback || System.Net.IPAddress.TryParse(wu.Host, out var ipx) && (ipx.ToString().StartsWith("10.") || ipx.ToString().StartsWith("192.168.") || ipx.ToString().StartsWith("172.") || ipx.ToString().StartsWith("169.254."))))
+        return Bad("On Sign Pro Cloud the address must be on the internet.");
+    var evs = b["events"] is JsonArray ea ? ea.Select(x => (string?)x ?? "").Where(x => x == "*" || Webhooks.EventNames.Contains(x)).Distinct().ToList() : w.Events;
+    if (evs.Count == 0) return Bad("Choose at least one event.");
+    w.Url = url; w.Events = evs; w.Name = Clean((string?)b["name"] ?? w.Name, 60); if (w.Name.Length == 0) w.Name = wu.Host;
+    w.On = (bool?)b["on"] ?? w.On;
+    string? shown = null;
+    if (w.Secret == null || (bool?)b["newSecret"] == true) { shown = Webhooks.NewSecret(); w.Secret = Secrets.Protect(shown); }
+    if (id == null) { if (store.Settings.Webhooks.Count >= 20) return Bad("At most 20 webhooks."); store.Settings.Webhooks.Add(w); }
+    store.SaveSettings(store.Settings); store.Log(a, "System", $"{(id == null ? "Added" : "Changed")} the webhook {w.Name} ({string.Join(", ", w.Events)})");
+    return Results.Ok(new { hook = HookView(w), secret = shown });
+});
+app.MapDelete("/api/webhooks/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var w = store.Settings.Webhooks.FirstOrDefault(x => x.Id == id); if (w == null) return Results.NotFound();
+    store.Settings.Webhooks.Remove(w); store.SaveSettings(store.Settings); store.Log(a, "System", $"Removed the webhook {w.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/webhooks/{id}/test", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var w = store.Settings.Webhooks.FirstOrDefault(x => x.Id == id); if (w == null) return Results.NotFound();
+    hooks.Fire("test", new { message = "A test from Hipersign. If you can read this, the webhook works.", by = a.Name }, w);
+    return Results.Ok(new { ok = true });
+});
+// For tests and for "send yesterday's report now".
+app.MapPost("/api/webhooks/proof-of-play", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var day = DateTime.TryParse((string?)b["day"], out var d) ? d.Date : DateTime.Now.Date.AddDays(-1);
+    return Results.Ok(new { sent = hooks.PotReady(day) });
+});
 app.MapGet("/api/ds/place", (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace }));
 app.MapGet("/api/ds/facts", async (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace, weather = await feeds.Facts() }));
 app.MapPut("/api/ds/place", (HttpContext c, JsonObject b) =>
@@ -3531,6 +3583,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
         if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return Bad("A picture, video or PDF in the playlist is no longer in the media library.");
         if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");
+        if (it.Kind == "web" && Canva.Is(it.Url)) { var (cu, ce) = Canva.Embed(it.Url); if (cu == null) return Bad(ce!); it.Url = cu; }   // 18 Dec 2026 (R3): Canva import
         if (it.Kind == "playlist" && (it.Src == b.Id || !store.DsPlaylists.Any(p => p.Id == it.Src))) return Bad("A playlist inside the playlist is missing (or is the playlist itself).");
         if (it.Kind == "text" && it.Title.Length == 0 && it.Text.Length == 0) return Bad("A text slide needs a title or text.");
         if (it.Kind == "design") { if (DsCleanDesign(i.Design) is not { } dd) return Bad("A designed slide is empty or damaged."); it.Design = dd; it.Title = dd.Name; }
@@ -3558,6 +3611,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     var pl = old ?? new DsPlaylist { Id = Store.NewId("pl") };
     pl.Name = name; pl.Items = items; pl.Shuffle = b.Shuffle; pl.Updated = DateTime.UtcNow; pl.By = a.Name;
     store.SaveDs(pl); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} playlist {pl.Name} ({items.Count} items)");
+    hooks.Fire("content.published", new { playlist = new { pl.Id, pl.Name, items = items.Count, by = a.Name, created = old == null } });   // 18 Dec 2026 (R3)
     return Results.Json(pl, Json.Opts);
 });
 app.MapPut("/api/ds/layouts", (HttpContext c, DsLayout b) =>
@@ -3664,6 +3718,11 @@ app.MapPost("/api/ds/counter", (HttpContext c, JsonObject b) =>
     var name = Clean((string?)b["name"], 40); if (name.Length == 0) return Bad("Name the counter.");
     var r = DsCounterSet(name, (string?)b["value"], (string?)b["step"]); if (r.err != null) return Bad(r.err);
     return Results.Ok(new { name, value = r.value });
+});
+app.MapPost("/api/ds/canva", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var (u, e) = Canva.Embed((string?)b["url"] ?? ""); return u == null ? Bad(e!) : Results.Ok(new { url = u });
 });
 app.MapGet("/api/ds/geocode", async (HttpContext c, string? q) =>
 {

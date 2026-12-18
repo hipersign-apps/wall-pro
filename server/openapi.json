@@ -2,8 +2,8 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Hipersign Wall Pro control API",
-  "version": "0.8",
-  "description": "Control a Hipersign Wall Pro video wall or meeting room from your own software, a control system or a script.\n\n**Address:** `http://<controller>:8080` (or `https://<controller>:8443`).\n\n**Sign-in:** for control systems use the API key from System \u2192 Control in the console, sent as the header `X-Api-Key`. It acts as an operator. People and apps can instead sign in with /api/login and send `Authorization: Bearer <token>`.\n\n**Errors** are JSON `{\"error\": \"\u2026\"}` with status 400, 401 (sign in), 403 (not allowed for this role or these rights) or 404.\n\n**Also:** the same commands over Telnet (TCP 23) and RS232 (see /api/command), SNMP v1/v2c for monitoring (HIPERSIGN-WALLPRO-MIB), and alert webhooks.\n\nClient libraries for Python, JavaScript and C# are in the `sdk` folder of the installation and on the console's API page."
+  "version": "0.9",
+  "description": "Control a Hipersign Wall Pro video wall or meeting room from your own software, a control system or a script.\n\n**Address:** `http://<controller>:8080` (or `https://<controller>:8443`).\n\n**Sign-in:** for control systems use the API key from System → Control in the console, sent as the header `X-Api-Key`. It acts as an operator. People and apps can instead sign in with /api/login and send `Authorization: Bearer <token>`.\n\n**Errors** are JSON `{\"error\": \"…\"}` with status 400, 401 (sign in), 403 (not allowed for this role or these rights) or 404.\n\n**Also:** the same commands over Telnet (TCP 23) and RS232 (see /api/command), SNMP v1/v2c for monitoring (HIPERSIGN-WALLPRO-MIB), and alert webhooks.\n\nClient libraries for Python, JavaScript and C# are in the `sdk` folder of the installation and on the console's API page."
  },
  "servers": [
   {
@@ -54,6 +54,12 @@
   },
   {
    "name": "Sign-in"
+  },
+  {
+   "name": "Sign Pro"
+  },
+  {
+   "name": "Webhooks"
   }
  ],
  "paths": {
@@ -98,7 +104,7 @@
        "application/json": {
         "example": {
          "ok": true,
-         "token": "3f9c\u2026",
+         "token": "3f9c…",
          "name": "Operator",
          "role": "Operator",
          "mustChange": false
@@ -497,7 +503,7 @@
          },
          "sec": {
           "type": "integer",
-          "description": "seconds per layout, 5\u201386400"
+          "description": "seconds per layout, 5–86400"
          }
         }
        },
@@ -1468,7 +1474,7 @@
      "Recordings"
     ],
     "summary": "Start a recording",
-    "description": "`kind` wall, region or source; `wall` (id or name; main by default); for a region `x`, `y`, `w`, `h` as 0..1 of the wall; for a source `source` (id or name). Optional `name`, `quality` (low, standard, high), `fps`, `minutes` (stop by itself after this long), `sound` (record what the controller plays; `hasSound` in the answer says whether it could). The controller records in H.264 MP4 on the graphics card where it can, in pieces of a few minutes. Telnet: `RECORD WALL|SOURCE|REGION \u2026`.\n\nNeeds: **Operator with the right to record and access to the wall or source**.",
+    "description": "`kind` wall, region or source; `wall` (id or name; main by default); for a region `x`, `y`, `w`, `h` as 0..1 of the wall; for a source `source` (id or name). Optional `name`, `quality` (low, standard, high), `fps`, `minutes` (stop by itself after this long), `sound` (record what the controller plays; `hasSound` in the answer says whether it could). The controller records in H.264 MP4 on the graphics card where it can, in pieces of a few minutes. Telnet: `RECORD WALL|SOURCE|REGION …`.\n\nNeeds: **Operator with the right to record and access to the wall or source**.",
     "requestBody": {
      "required": true,
      "content": {
@@ -2632,7 +2638,7 @@
      "Control"
     ],
     "summary": "Take, release, hand over or take over a wall",
-    "description": "`action`: take, release, handover (with `to`, a user id) or takeover; optional `note`. While someone controls a wall, others get 423 (with who has it) when they recall a layout, change windows of the layout on the wall, show or clear an info or warning message, or start a tour. Emergency messages, schedules, alarms and the central console always go through; Telnet, RS232 and the API key only wait when the setting says so. A taken wall is released after the idle time and when its owner signs out. Who controls each wall is in /api/state (`owners`). Telnet: RECALL and MESSAGE answer `ERR WallTaken \u2026`.\n\nNeeds: **Operator**.",
+    "description": "`action`: take, release, handover (with `to`, a user id) or takeover; optional `note`. While someone controls a wall, others get 423 (with who has it) when they recall a layout, change windows of the layout on the wall, show or clear an info or warning message, or start a tour. Emergency messages, schedules, alarms and the central console always go through; Telnet, RS232 and the API key only wait when the setting says so. A taken wall is released after the idle time and when its owner signs out. Who controls each wall is in /api/state (`owners`). Telnet: RECALL and MESSAGE answer `ERR WallTaken …`.\n\nNeeds: **Operator**.",
     "parameters": [
      {
       "name": "id",
@@ -3567,7 +3573,7 @@
      "Meeting room"
     ],
     "summary": "Stop a share",
-    "description": "Slot 0\u20134 (0 = AirPlay), 9 = Miracast; -1 = all.\n\nNeeds: **Operator**.",
+    "description": "Slot 0–4 (0 = AirPlay), 9 = Miracast; -1 = all.\n\nNeeds: **Operator**.",
     "requestBody": {
      "required": true,
      "content": {
@@ -3631,6 +3637,477 @@
       "$ref": "#/components/responses/NotAllowed"
      }
     }
+   }
+  },
+  "/api/ds": {
+   "get": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Screens, playlists and everything Sign Pro",
+    "description": "Everything the Sign Pro console shows: screens (online, what they show), playlists, layouts, schedules, counters, alerts.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/ds/playlists": {
+   "put": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Save a playlist",
+    "description": "Creates a playlist (no `id`) or replaces one. Items: `media` (a file from the media library, `src`), `web` (`url`; a Canva share link becomes the design), `text`, `design`, `widget`, `live`, `playlist`. Any item can carry a rule in `when` (see Rules below).\n\nRules: `{\"kind\":\"weather\",\"is\":\"rain\"}`, `{\"kind\":\"temp\",\"op\":\"above\",\"value\":30}`, `{\"kind\":\"aqi\",\"op\":\"above\",\"value\":150}`, `{\"kind\":\"time\",\"from\":\"07:00\",\"to\":\"11:00\",\"days\":[1,2,3,4,5]}`, `{\"kind\":\"counter\",\"name\":\"Queue\",\"op\":\"above\",\"value\":10}`, `{\"kind\":\"counter\",\"name\":\"Status\",\"op\":\"is\",\"text\":\"Fire drill\"}`, `{\"kind\":\"sheet\",\"url\":\"https://docs.google.com/…\",\"cell\":\"B2\",\"op\":\"below\",\"value\":1}`; up to three more in `also` must all hold too.\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Leave out to create"
+         },
+         "name": {
+          "type": "string",
+          "description": "Name"
+         },
+         "items": {
+          "type": "array",
+          "description": "The items in order"
+         }
+        }
+       },
+       "example": {
+        "name": "Breakfast",
+        "items": [
+         {
+          "kind": "web",
+          "url": "https://www.canva.com/design/DAF1234567/AbCdEf1234/view",
+          "secs": 15
+         },
+         {
+          "kind": "text",
+          "title": "Umbrellas inside",
+          "secs": 8,
+          "when": {
+           "kind": "weather",
+           "is": "rain",
+           "also": [
+            {
+             "kind": "time",
+             "from": "07:00",
+             "to": "11:00"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/ds/counter": {
+   "post": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Set a counter or value",
+    "description": "Sets a \"Now serving\" counter or any named value (queue length, a sensor reading, a status word). Screens update within seconds; rules can wait for it. Send `value`, or `step`: next, prev or reset.\n\nNeeds: **Operator** or the API key.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "Counter or value name"
+         },
+         "value": {
+          "type": "string",
+          "description": "The new value"
+         },
+         "step": {
+          "type": "string",
+          "description": "next, prev or reset"
+         }
+        }
+       },
+       "example": {
+        "name": "Queue",
+        "value": "12"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/signage/hook/{key}/{name}": {
+   "post": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Set a value from a webhook address",
+    "description": "For systems that cannot send a header (IFTTT, Zapier, Power Automate, a sensor, a till): the address made on the rules page sets a counter or value. GET with `?value=12` or `?step=next` works too; a JSON body `{\"value\":…}` or a form post as well. At most 120 calls a minute.\n\nNeeds: **the secret address** (no sign-in).",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "value": {
+          "type": "string",
+          "description": "The new value"
+         }
+        }
+       },
+       "example": {
+        "value": "Fire drill"
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "The secret in the address"
+      }
+     },
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Counter or value name"
+      }
+     }
+    ],
+    "security": []
+   }
+  },
+  "/api/ds/hook": {
+   "get": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "The webhook address for values",
+    "description": "The address that sets counters and values without signing in (empty until made).\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Make a new webhook address for values",
+    "description": "Makes a new secret address; the old one stops working.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/ds/alerts": {
+   "post": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Put an alert on the screens",
+    "description": "Emergency, warning or notice on every screen, some groups or some screens; full screen or a band. Ends after `minutes` (0 = until cleared).\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string",
+          "description": "The alert"
+         },
+         "style": {
+          "type": "string",
+          "description": "emergency, warning or info"
+         },
+         "pos": {
+          "type": "string",
+          "description": "full or band"
+         },
+         "groups": {
+          "type": "array",
+          "description": "Screen groups (empty = every screen)"
+         },
+         "players": {
+          "type": "array",
+          "description": "Screen ids"
+         },
+         "minutes": {
+          "type": "integer",
+          "description": "0 = until cleared"
+         }
+        }
+       },
+       "example": {
+        "text": "Fire drill at 11:00. Please leave by the nearest exit.",
+        "style": "warning",
+        "pos": "band",
+        "minutes": 30
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/ds/alerts/{id}": {
+   "delete": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Clear an alert",
+    "description": "Takes the alert off the screens.\n\nNeeds: **Operator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/ds/reports": {
+   "get": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Proof of play",
+    "description": "Plays per item, per screen, per day and per hour for a period (and audience counts with the AI add-on).\n\nNeeds: **anyone signed in** (their screens).",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "First day, YYYY-MM-DD"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "Last day, YYYY-MM-DD"
+      }
+     },
+     {
+      "name": "group",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "description": "Only this screen group"
+      }
+     }
+    ]
+   }
+  },
+  "/api/ds/canva": {
+   "post": {
+    "tags": [
+     "Sign Pro"
+    ],
+    "summary": "Check a Canva link",
+    "description": "Turns a Canva share link (Share → More → Embed, or a public view link) into the address the screens play. Edit links are refused (they need a Canva sign-in).\n\nNeeds: **Editor**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "url": {
+          "type": "string",
+          "description": "The Canva link"
+         }
+        }
+       },
+       "example": {
+        "url": "https://www.canva.com/design/DAF1234567/AbCdEf1234/view"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/webhooks": {
+   "get": {
+    "tags": [
+     "Webhooks"
+    ],
+    "summary": "List webhooks and recent calls",
+    "description": "The webhooks, the events they can send and the last calls with their result.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "summary": "Add or change a webhook",
+    "description": "Without `id`: adds one and answers its signing `secret` once. Events: `screen.offline`, `screen.online`, `alert.started`, `alert.ended`, `proof_of_play.ready`, `content.published`, or `*` for all. `newSecret: true` makes a new secret.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Leave out to add"
+         },
+         "name": {
+          "type": "string",
+          "description": "Name"
+         },
+         "url": {
+          "type": "string",
+          "description": "https:// address that receives the calls"
+         },
+         "events": {
+          "type": "array",
+          "description": "Events to send"
+         },
+         "on": {
+          "type": "boolean",
+          "description": "On or off"
+         },
+         "newSecret": {
+          "type": "boolean",
+          "description": "Make a new signing secret"
+         }
+        }
+       },
+       "example": {
+        "name": "Helpdesk",
+        "url": "https://example.com/hipersign",
+        "events": [
+         "screen.offline",
+         "screen.online"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/webhooks/{id}": {
+   "delete": {
+    "tags": [
+     "Webhooks"
+    ],
+    "summary": "Delete a webhook",
+    "description": "Stops the calls.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/webhooks/{id}/test": {
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "summary": "Send a test call",
+    "description": "Sends a `test` event to this webhook now.\n\nNeeds: **Administrator**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/login/sso": {
+   "get": {
+    "tags": [
+     "Sign-in"
+    ],
+    "summary": "Is single sign-on on?",
+    "description": "Whether the sign-in page shows the single sign-on button, its text, and whether the password form is hidden.\n\nNeeds: **anyone**.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "security": []
+   }
+  },
+  "/auth/sso/start": {
+   "get": {
+    "tags": [
+     "Sign-in"
+    ],
+    "summary": "Sign in with single sign-on",
+    "description": "Opens the company's sign-in page (Microsoft Entra ID, Google Workspace, an OpenID Connect or SAML 2.0 provider). Afterwards the browser comes back signed in, with the role of the person's group. SAML providers need the Entity ID `/auth/saml/metadata` and the reply address `/auth/saml/acs`; OpenID providers the redirect address `/auth/sso/callback`.\n\nNeeds: **anyone** (in a browser).",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "security": []
    }
   }
  },
@@ -3781,7 +4258,7 @@
      },
      "borderW": {
       "type": "integer",
-      "description": "border width 0\u201360 px"
+      "description": "border width 0–60 px"
      },
      "blink": {
       "type": "boolean",
@@ -3907,7 +4384,7 @@
      },
      "addr": {
       "type": "string",
-      "description": "rtsp/srt/udp/http address, web page, capture device, VNC/RDP host, pattern name\u2026"
+      "description": "rtsp/srt/udp/http address, web page, capture device, VNC/RDP host, pattern name…"
      },
      "backup": {
       "type": "string",
