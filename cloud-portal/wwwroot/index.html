@@ -72,7 +72,7 @@ function login() {
   $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/login', { username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
 }
 function shell() {
-  $('#app').innerHTML = `<header><b>Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
+  $('#app').innerHTML = `<header><b>Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
   <span class="small">${esc(S.me.name)}</span><button id="pw">Password</button><button id="out">Sign out</button></header><main id="main"></main>`;
   document.querySelectorAll('[data-v]').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.v; draw(); });
   $('#out').onclick = async () => { await api('POST', '/api/logout'); boot(); };
@@ -80,7 +80,7 @@ function shell() {
     m.querySelector('#ok').onclick = async () => { try { await api('POST', '/api/password', { old: m.querySelector('#o').value, password: m.querySelector('#n').value }); m.remove(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
   draw();
 }
-function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, staff, audit })[view](); }
+function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, billing, staff, audit })[view](); }
 
 // ---------- customers ----------
 async function clients() {
@@ -88,7 +88,7 @@ async function clients() {
   let d; try { d = await api('GET', '/api/clients'); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
   const h = d.host || {}, memPct = h.memMb ? Math.round(100 * h.memUsedMb / h.memMb) : 0, diskPct = h.diskGb ? Math.round(100 * (h.diskGb - h.diskFreeGb) / h.diskGb) : 0;
   const run = d.clients.filter(c => c.state === 'running').length;
-  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Customers</h1><span class="sp"></span><button class="btn pri" id="new">+ New customer</button></div>
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Customers</h1><span class="sp"></span>${S.me.role === 'owner' ? '<button class="btn" id="upg" title="Install the newest Sign Pro release on this server, for every customer">⬆ Upgrade the cloud</button>' : ''}<button class="btn pri" id="new">+ New customer</button></div>
   <div class="grid" style="margin-bottom:16px">
     <div class="card stat"><span class="muted small">Customers</span><b>${d.clients.length}</b><span class="small muted">${run} running${d.clients.length - run ? ` · ${d.clients.length - run} stopped` : ''}</span></div>
     <div class="card stat"><span class="muted small">Server memory</span><b>${memPct}%</b><div class="bar"><i style="width:${memPct}%;background:${memPct > 75 ? 'var(--warn)' : ''}"></i></div><span class="small muted">${(h.memUsedMb / 1024).toFixed(1)} of ${(h.memMb / 1024).toFixed(1)} GB</span></div>
@@ -100,12 +100,13 @@ async function clients() {
   ${d.clients.length ? d.clients.map(c => { const p = c.plan || {}, left = days(p.until);
     return `<tr data-n="${esc(c.name)}"><td><b>${esc(c.company || c.name)}</b><div class="small"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url.replace('https://', ''))}</a></div><div class="small muted">${esc(c.tz || '')} · created ${esc(ago(c.created))}</div>${p.companyPhone && p.companyEmail && p.contact && p.phone && p.email ? '' : '<span class="pill warn">details missing</span>'}</td>
     <td>${p.tier ? `${TIER_NAME(p.tier)}, ${p.screens} player licences` : '<span class="muted">-</span>'}<div class="small ${left != null && left < 30 ? '' : 'muted'}">${p.until ? (left < 0 ? `<span class="pill dan">ended ${esc(p.until)}</span>` : left < 30 ? `<span class="pill warn">ends in ${left} days</span>` : 'until ' + esc(p.until)) : p.tier ? 'no end date' : ''}</div>
-      <div class="small">${p.activated ? '<span class="pill ok">licence active</span>' : p.tier ? '<span class="pill warn">licence not activated</span>' : ''}</div></td>
+      <div class="small">${p.activated ? '<span class="pill ok">licence active</span>' : p.tier ? '<span class="pill warn">licence not activated</span>' : ''}${c.billing === 'renew' ? ' <span class="pill warn">renewal due</span>' : c.billing === 'overdue' ? ' <span class="pill dan">overdue</span>' : c.billing === 'grace-over' ? ' <span class="pill dan">grace over</span>' : ''}${c.openInvoices ? ` <span class="pill">${c.openInvoices} open invoice${c.openInvoices > 1 ? 's' : ''}</span>` : ''}</div></td>
     <td>${c.state === 'running' ? '<span class="pill ok">running</span>' : c.asleep ? '<span class="pill">asleep (free)</span>' : c.state === 'exited' ? '<span class="pill warn">suspended</span>' : `<span class="pill dan">${esc(c.state)}</span>`}<div class="small muted">${esc(c.mem || '')}${c.cpu ? ' · ' + esc(c.cpu) : ''}</div></td>
     <td class="st small muted">…</td>
     <td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-a="open">Open console</button> <button class="btn sm" data-a="more">More…</button></td></tr>`; }).join('') : '<tr><td colspan="5" class="muted">No customers yet.</td></tr>'}
   </tbody></table></div>`;
   $('#new').onclick = () => newClient();
+  if ($('#upg')) $('#upg').onclick = () => upgradeCloud();
   document.querySelectorAll('tr[data-n]').forEach(tr => {
     const n = tr.dataset.n, c = d.clients.find(x => x.name === n);
     tr.querySelector('[data-a="open"]').onclick = async e => { const w = window.open('about:blank', '_blank'); try { const r = await api('POST', `/api/clients/${n}/open`); if (w) w.location = r.url; else location.href = r.url; } catch (x) { if (w) w.close(); alert(x.message); } };
@@ -113,6 +114,24 @@ async function clients() {
     if (c.state === 'running') api('GET', `/api/clients/${n}/status`).then(s => { tr.querySelector('.st').innerHTML = `<b style="color:var(--ink)">${s.online}/${s.screens}</b> online<div>${s.dataMb} MB · v${esc(s.version)}</div><div>${s.lastSignIn ? 'signed in ' + esc(ago(s.lastSignIn)) : 'not signed in yet'}</div>`; }).catch(() => { tr.querySelector('.st').textContent = 'no answer'; });
     else tr.querySelector('.st').textContent = '-';
   });
+}
+// 18 Dec 2026: "Upgrade the cloud": the host installs the newest release for every customer, with roll-back for any
+// customer that does not start. The portal itself restarts near the end, so the window keeps asking.
+async function upgradeCloud(watching) {
+  if (!watching && !confirm('Upgrade Sign Pro Cloud to the newest release?\n\nIt takes about 5 to 10 minutes. Each customer restarts once in turn (about 30 seconds; their screens keep playing) and people signed in to a customer\'s console must sign in again. This portal restarts near the end.')) return;
+  if (!watching) try { await api('POST', '/api/upgrade'); } catch (x) { return alert(x.message); }
+  const m = modal(`<h2>Upgrading the cloud</h2><p class="small muted" id="us">Starting…</p><pre id="ul" style="max-height:340px;overflow:auto;background:#0b1220;color:#d6e2ff;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap"></pre><div class="row"><span class="sp"></span><button class="btn" data-close>Close (it goes on)</button></div>`);
+  const t0 = Date.now();
+  const tick = async () => {
+    if (!document.body.contains(m)) return;
+    let r = null; try { r = await api('GET', '/api/upgrade'); } catch (x) { m.querySelector('#us').textContent = 'The portal is restarting… (' + Math.round((Date.now() - t0) / 1000) + ' s)'; return setTimeout(tick, 4000); }
+    m.querySelector('#ul').textContent = r.log || ''; m.querySelector('#ul').scrollTop = 1e9;
+    const v = ((r.log || '').match(/UPGRADE-DONE (\S+)/) || [])[1];
+    if (r.done || v) { m.querySelector('#us').innerHTML = `<b style="color:var(--ok)">Done: every customer is on ${esc(v || 'the new release')}.</b> Open a customer's console and use “Update players” for the screens.`; clients(); return; }
+    if (r.failed) { m.querySelector('#us').innerHTML = '<b style="color:var(--dan)">The upgrade stopped.</b> Customers that were not moved keep the old release. Send this log to Hipersign support.'; return; }
+    m.querySelector('#us').textContent = 'Working… ' + Math.round((Date.now() - t0) / 1000) + ' s'; setTimeout(tick, 3000);
+  };
+  tick();
 }
 function newClient() {
   const until = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
@@ -197,18 +216,91 @@ function more(c) {
     <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}"${(p.tier || 'standard') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="f">Player licences purchased<input id="sc" type="number" min="1" value="${p.screens || 1}"></label><label class="f">Plan ends<input id="un" type="date" value="${esc(p.until || '')}"></label></div>
   <div class="row" style="margin:8px 0 14px"><button class="btn" id="plan">Save plan</button><span class="small muted">${p.orderId ? 'Order ' + esc(p.orderId) : 'No licence order linked'}</span></div>
+  <h2>Billing ${p.suspendedForPayment ? '<span class="pill dan">suspended for payment</span>' : ''}</h2><div class="grid" style="grid-template-columns:1fr 1fr 1fr">
+    <label class="f">Currency<select id="bcur"><option value="">Choose…</option>${CURS.map(k => `<option${p.currency === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="f">Billed<select id="bcyc"><option value="year">Yearly</option><option value="month"${p.cycle === 'month' ? ' selected' : ''}>Monthly (yearly price ÷ 10)</option></select></label>
+    <label class="f" style="justify-content:flex-end"><span><input type="checkbox" id="bauto"${p.autoRenew !== false ? ' checked' : ''}> Renewal invoices by themselves</span></label></div>
+  <div class="row" style="margin:8px 0"><button class="btn" id="bsave">Save billing</button><button class="btn pri" id="binv">New invoice for the next period</button></div>
+  <div id="binvs" class="small muted">Loading invoices…</div>
   <h2>Licence</h2><div class="row"><input id="code" placeholder="HSWP-…" value="${esc(p.code || '')}" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit"><button class="btn" id="act">Activate</button></div>
   <h2 style="margin-top:14px">Look after</h2><div class="row"><button class="btn" id="pw">New admin password</button>
     ${c.state === 'running' ? '<button class="btn" id="sus">Suspend</button>' : '<button class="btn" id="res">Resume</button>'}${owner ? '<button class="btn dan" id="rm">Remove…</button>' : ''}</div>
   <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Close</button></div>`);
   const E = x => m.querySelector('#e').textContent = x.message, q = s => m.querySelector(s);
+  m.firstElementChild.style.width = 'min(920px,100%)';   // room for the invoices
   q('#det').onclick = () => { m.remove(); editDetails(c); };
+  // 18 Dec 2026 (R2): billing for this customer.
+  const binvs = async () => { try { const l = await api('GET', '/api/invoices?client=' + encodeURIComponent(c.name)); q('#binvs').innerHTML = l.length ? invTable(l, true) : 'No invoices yet.'; wireInv(q('#binvs'), () => binvs()); } catch (x) { q('#binvs').textContent = x.message; } };
+  binvs();
+  q('#bsave').onclick = async () => { try { await api('POST', `/api/clients/${c.name}/billing`, { currency: q('#bcur').value, cycle: q('#bcyc').value, autoRenew: q('#bauto').checked }); p.currency = q('#bcur').value; q('#e').textContent = ''; alert('Billing saved.'); } catch (x) { E(x); } };
+  q('#binv').onclick = async ev => { if (!q('#bcur').value) return E({ message: 'Choose the currency first and save.' }); ev.target.disabled = true;
+    try { await api('POST', `/api/clients/${c.name}/billing`, { currency: q('#bcur').value, cycle: q('#bcyc').value, autoRenew: q('#bauto').checked });
+      const r = await api('POST', `/api/clients/${c.name}/invoices`, {}); await binvs(); if (r.linkError) E({ message: 'Invoice ' + r.invoice.no + ' made, but no payment link: ' + r.linkError }); }
+    catch (x) { E(x); } ev.target.disabled = false; };
   q('#plan').onclick = async () => { if (p.tier === 'free' && !confirm('Move this customer from the old free plan to ' + TIER_NAME(q('#ti').value) + '? Its server restarts once; then activate its licence below.')) return; try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); alert(r.note); clients(); } catch (x) { E(x); } };
   q('#act').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/activate`, { code: q('#code').value.trim() }); m.remove(); alert('Activated: ' + (r.message || 'ok')); clients(); } catch (x) { E(x); } };
   q('#pw').onclick = async () => { if (!confirm('Give the admin account a new password? The customer\'s admin then has to use it and choose their own at sign-in.')) return; try { const r = await api('POST', `/api/clients/${c.name}/admin-password`); m.remove(); modal(`<h2>New admin password</h2><p>For <b>${esc(c.url)}</b>, username <b>admin</b>:</p><pre class="copy">${esc(r.password)}</pre><p class="small muted">Shown only now. They choose their own at sign-in.</p><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); } catch (x) { E(x); } };
   if (q('#sus')) q('#sus').onclick = async () => { if (!confirm(`Suspend ${c.name}? Its console and screens stop until you resume it. Nothing is deleted.`)) return; try { await api('POST', `/api/clients/${c.name}/suspend`); m.remove(); clients(); } catch (x) { E(x); } };
   if (q('#res')) q('#res').onclick = async () => { try { await api('POST', `/api/clients/${c.name}/resume`); m.remove(); clients(); } catch (x) { E(x); } };
   if (q('#rm')) q('#rm').onclick = async () => { const t = prompt(`Remove ${c.name}? The server stops and its web address goes. Its data is kept on the server for a later restore.\n\nType ${c.name} to confirm:`); if (t !== c.name) return; try { await api('POST', `/api/clients/${c.name}/remove`, { confirm: t }); m.remove(); clients(); } catch (x) { E(x); } };
+}
+
+// ---------- 18 Dec 2026 (R2): billing ----------
+const CURS = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'QAR', 'SGD'];
+const INV_PILL = { open: 'warn', paid: 'ok', void: '' };
+function invTable(l, short) {
+  return `<table><thead><tr><th>Invoice</th>${short ? '' : '<th>Customer</th>'}<th>Period</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${l.map(i => `<tr data-i="${esc(i.id)}">
+    <td style="white-space:nowrap"><b>${esc(i.no)}</b><div class="small muted">${esc((i.created || '').slice(0, 10))}${i.note ? ' · ' + esc(i.note) : ''}</div></td>${short ? '' : `<td>${esc(i.company || i.client)}</td>`}
+    <td class="small" style="white-space:nowrap">${esc(i.from)} → ${esc(i.to)}<div class="muted">${i.screens} × ${esc(TIER_NAME(i.tier))}, ${i.cycle === 'month' ? 'monthly' : 'yearly'}</div></td><td style="white-space:nowrap">${esc(i.total)}</td>
+    <td><span class="pill ${INV_PILL[i.status] || ''}">${esc(i.status)}</span>${i.status === 'paid' ? `<div class="small muted">${esc((i.paidAt || '').slice(0, 10))} · ${esc(i.paidRef)}</div>` : i.gateway ? `<div class="small muted">${esc(i.gateway)}</div>` : ''}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-ia="print">Invoice</button>${i.status === 'open' ? (i.linkUrl ? ` <button class="btn sm" data-ia="copy" data-u="${esc(i.linkUrl)}">Copy pay link</button>` : ' <button class="btn sm" data-ia="link">Pay link</button>') + (S.me.role === 'owner' ? ' <button class="btn sm" data-ia="paid">Paid…</button>' : '') + ' <button class="btn sm dan" data-ia="void">Cancel</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+function wireInv(root, again) {
+  root.querySelectorAll('tr[data-i]').forEach(tr => { const id = tr.dataset.i;
+    tr.querySelectorAll('[data-ia]').forEach(bt => bt.onclick = async () => { const a = bt.dataset.ia;
+      try {
+        if (a === 'print') return window.open(`/api/invoices/${id}/print`, '_blank', 'noopener');
+        if (a === 'copy') { await navigator.clipboard.writeText(bt.dataset.u).catch(() => prompt('Payment link:', bt.dataset.u)); bt.textContent = 'Copied ✓'; return; }
+        if (a === 'link') { await api('POST', `/api/invoices/${id}/link`); return again(); }
+        if (a === 'paid') { const r = prompt('Paid another way (bank transfer, cheque)? Type the payment reference:'); if (!r) return; const x = await api('POST', `/api/invoices/${id}/paid`, { ref: r }); if (x.warning) alert(x.warning); return again(); }
+        if (a === 'void') { if (!confirm('Cancel this invoice? Its payment link stops being offered here.')) return; await api('POST', `/api/invoices/${id}/void`); return again(); }
+      } catch (x) { alert(x.message); } }); });
+}
+async function billing() {
+  $('#main').innerHTML = '<p class="muted">Loading…</p>';
+  let st, l; try { [st, l] = await Promise.all([api('GET', '/api/billing'), api('GET', '/api/invoices')]); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
+  const owner = S.me.role === 'owner', dis = owner ? '' : ' disabled', open = l.filter(i => i.status === 'open');
+  const priceRow = t => `<tr><td>${TIER_NAME(t)}</td>${CURS.map(k => `<td><input class="pr" data-t="${t}" data-k="${k}" type="number" min="0" step="0.01" style="width:90px" value="${(st.prices[t] || {})[k] ?? ''}"${dis}></td>`).join('')}</tr>`;
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Billing</h1><span class="sp"></span>${owner ? '<button class="btn" id="round" title="Make renewal invoices now (it also runs by itself every 6 hours)">Run renewals now</button>' : ''}</div>
+  <div class="card"><h2>Invoices ${open.length ? `<span class="pill warn">${open.length} open</span>` : ''}</h2><div id="il">${l.length ? invTable(l) : '<p class="muted">No invoices yet. Make one from a customer\'s More… page.</p>'}</div></div>
+  <div class="card"><h2>Payment gateways</h2>
+    <p class="small">${st.razorpay ? '<span class="pill ok">Razorpay connected</span>' : '<span class="pill warn">Razorpay not set</span>'} ${st.razorpayWebhook ? '<span class="pill ok">webhook secret set</span>' : ''}
+      &nbsp; ${st.stripe ? '<span class="pill ok">Stripe connected</span>' : '<span class="pill warn">Stripe not set</span>'} ${st.stripeWebhook ? '<span class="pill ok">webhook secret set</span>' : ''}</p>
+    <p class="small muted">Rupee invoices use Razorpay (UPI, cards, net banking); other currencies use Stripe. In each gateway's dashboard add a webhook: Razorpay → <code>${esc(st.webhooks.razorpay)}</code> with the event <b>payment_link.paid</b>; Stripe → <code>${esc(st.webhooks.stripe)}</code> with <b>checkout.session.completed</b>. Copy each webhook's secret here.</p>
+    ${owner ? `<div class="grid"><label class="f">Razorpay Key Id<input id="rk" autocomplete="off" placeholder="${st.razorpayKeyId ? esc(st.razorpayKeyId) : 'rzp_live_…'}"></label><label class="f">Razorpay Key Secret<input id="rs" type="password" autocomplete="new-password" placeholder="${st.razorpay ? '•••• saved' : ''}"></label><label class="f">Razorpay webhook secret<input id="rw" type="password" autocomplete="new-password" placeholder="${st.razorpayWebhook ? '•••• saved' : ''}"></label>
+      <label class="f">Stripe secret key<input id="ss" type="password" autocomplete="new-password" placeholder="${st.stripe ? '•••• saved' : 'sk_live_…'}"></label><label class="f">Stripe webhook signing secret<input id="sw" type="password" autocomplete="new-password" placeholder="${st.stripeWebhook ? '•••• saved' : 'whsec_…'}"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="keys">Save keys</button><span class="small muted">Keys are kept encrypted on the server and never shown again. Leave a box empty to keep what is saved.</span><span class="sp"></span>${st.razorpay ? '<button class="btn sm dan" data-clear="razorpay">Remove Razorpay</button>' : ''}${st.stripe ? '<button class="btn sm dan" data-clear="stripe">Remove Stripe</button>' : ''}</div>` : '<p class="small muted">Only an owner sets the gateway keys.</p>'}</div>
+  <div class="card"><h2>Prices: yearly per player licence</h2><p class="small muted">Monthly billing is the yearly price ÷ 10. An empty box means that currency is not offered for that edition.</p>
+    <div style="overflow:auto"><table><thead><tr><th>Edition</th>${CURS.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>${['standard', 'pro', 'enterprise'].map(priceRow).join('')}</tbody></table></div>
+    <h2 style="margin-top:12px">Tax</h2><div class="grid">${CURS.map(k => `<label class="f">${k}<span class="row" style="gap:4px"><input class="txn" data-k="${k}" placeholder="name" maxlength="20" style="width:70px" value="${esc((st.taxes[k] || {}).name || '')}"${dis}><input class="txr" data-k="${k}" type="number" min="0" max="50" step="0.01" style="width:70px" value="${(st.taxes[k] || {}).rate ?? ''}"${dis}>%</span></label>`).join('')}</div></div>
+  <div class="card"><h2>Invoices and renewals</h2><div class="grid">
+    <label class="f">Company on invoices<input id="bco" maxlength="120" value="${esc(st.company)}"${dis}></label><label class="f">Tax ID (GSTIN / TRN)<input id="btx" maxlength="40" value="${esc(st.taxId)}"${dis}></label>
+    <label class="f">Invoice prefix<input id="bpf" maxlength="8" value="${esc(st.prefix)}"${dis}></label><label class="f">Portal public address<input id="bpu" value="${esc(st.publicUrl)}"${dis}></label>
+    <label class="f" style="grid-column:1/-1">Address<textarea id="bad" rows="2" maxlength="400"${dis}>${esc(st.address)}</textarea></label><label class="f" style="grid-column:1/-1">Line at the foot of invoices<input id="bft" maxlength="300" value="${esc(st.footer)}"${dis}></label>
+    <label class="f">Renewal invoice, days before the end date<input id="brd" type="number" min="1" max="90" value="${st.renewDays}"${dis}></label><label class="f">Grace days after the end date<input id="bgd" type="number" min="0" max="90" value="${st.graceDays}"${dis}></label>
+    <label class="f" style="justify-content:flex-end"><span><input type="checkbox" id="bsus"${st.suspendAfterGrace ? ' checked' : ''}${dis}> Suspend a customer when the grace days are over</span></label></div>
+    ${owner ? '<div class="row" style="margin-top:8px"><button class="btn pri" id="bsave">Save billing settings</button></div>' : ''}<div class="err" id="e"></div></div>`;
+  wireInv($('#il'), billing);
+  if (!owner) return;
+  $('#round').onclick = async () => { try { await api('POST', '/api/billing/round'); billing(); } catch (x) { alert(x.message); } };
+  $('#keys').onclick = async () => { const b = { razorpayKeyId: $('#rk').value, razorpaySecret: $('#rs').value, razorpayWebhookSecret: $('#rw').value, stripeSecret: $('#ss').value, stripeWebhookSecret: $('#sw').value };
+    try { await api('POST', '/api/billing/keys', b); billing(); } catch (x) { $('#e').textContent = x.message; } };
+  document.querySelectorAll('[data-clear]').forEach(bt => bt.onclick = async () => { if (!confirm('Remove these keys? New payment links cannot be made until keys are saved again.')) return; await api('POST', '/api/billing/keys', { clear: bt.dataset.clear }); billing(); });
+  $('#bsave').onclick = async () => {
+    const prices = {}; document.querySelectorAll('.pr').forEach(i => { if (i.value !== '') { (prices[i.dataset.t] = prices[i.dataset.t] || {})[i.dataset.k] = +i.value; } });
+    const taxes = {}; CURS.forEach(k => { const n = document.querySelector(`.txn[data-k="${k}"]`).value.trim(), r = document.querySelector(`.txr[data-k="${k}"]`).value; if (n && r !== '') taxes[k] = { name: n, rate: +r }; });
+    try { await api('POST', '/api/billing', { company: $('#bco').value, taxId: $('#btx').value, prefix: $('#bpf').value.trim().toUpperCase(), publicUrl: $('#bpu').value.trim(), address: $('#bad').value, footer: $('#bft').value,
+      renewDays: +$('#brd').value, graceDays: +$('#bgd').value, suspendAfterGrace: $('#bsus').checked, prices, taxes }); billing(); } catch (x) { $('#e').textContent = x.message; } };
 }
 
 // ---------- staff and activity ----------

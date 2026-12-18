@@ -34,6 +34,7 @@ T Load<T>(string f) where T : new() { var p = Path.Combine(dataDir, f); try { re
 void Save<T>(string f, T v) { var p = Path.Combine(dataDir, f); File.WriteAllText(p + ".tmp", JsonSerializer.Serialize(v, jo)); File.Move(p + ".tmp", p, true); }
 var users = Load<List<PUser>>("users.json");
 var clients = Load<Dictionary<string, PClient>>("clients.json");
+var bill = new Billing(dataDir);   // 18 Dec 2026 (R2): Sign Pro Cloud billing (Billing.cs)
 void SaveUsers() { lock (gate) Save("users.json", users); }
 void SaveClients() { lock (gate) Save("clients.json", clients); }
 void Audit(PUser? u, string what) { lock (gate) File.AppendAllText(Path.Combine(dataDir, "audit.log"), JsonSerializer.Serialize(new { t = DateTime.UtcNow.ToString("o"), who = u?.Name ?? "-", what }) + "\n"); }
@@ -189,12 +190,27 @@ app.MapGet("/api/audit", () =>
 });
 
 // ---------- customers ----------
+// 18 Dec 2026: owners upgrade the whole cloud from here (no server console needed): the host pulls the newest release,
+// builds it and moves every customer in turn (upgrade.sh). The portal restarts near the end; the page keeps asking.
+app.MapPost("/api/upgrade", async (HttpContext c) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can upgrade the cloud." }, statusCode: 403);
+    var r = await Agent(new { op = "upgrade" }, 60); if (Err(r) is { } e) return Bad(e);
+    Audit(me, "Started the cloud upgrade"); return Results.Ok(new { ok = true, already = (bool?)r!["already"] ?? false });
+});
+app.MapGet("/api/upgrade", async (HttpContext c) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can upgrade the cloud." }, statusCode: 403);
+    var r = await Agent(new { op = "upgrade-status" }, 30); if (Err(r) is { } e) return Bad(e);
+    return Results.Ok(r);
+});
 app.MapGet("/api/clients", async () =>
 {
     var r = await Agent(new { op = "list" }, 60); if (Err(r) is { } e) return Bad(e);
     var list = r!["customers"]!.AsArray().Select(x => { var n = x!["name"]!.GetValue<string>(); clients.TryGetValue(n, out var m);
         return new { name = n, url = $"https://{n}.{domain}", company = x["company"]?.GetValue<string>(), tz = x["tz"]?.GetValue<string>(), created = x["created"]?.GetValue<string>(),
-            state = x["state"]?.GetValue<string>(), asleep = x["asleep"]?.GetValue<bool>() ?? false, mem = x["mem"]?.GetValue<string>(), cpu = x["cpu"]?.GetValue<string>(), plan = m }; }).ToList();
+            state = x["state"]?.GetValue<string>(), asleep = x["asleep"]?.GetValue<bool>() ?? false, mem = x["mem"]?.GetValue<string>(), cpu = x["cpu"]?.GetValue<string>(), plan = m,
+            billing = m == null || m.Tier == "free" ? "ok" : bill.State(n, m.Until), openInvoices = bill.Invoices.Count(i => i.Client == n && i.Status == "open") }; }).ToList();
     return Results.Ok(new { clients = list, host = r["host"] });
 });
 app.MapGet("/api/clients/{name}/status", async (string name) =>
@@ -306,6 +322,136 @@ app.MapPost("/api/clients/{name}/open", async (HttpContext c, string name) =>
     return Results.Ok(new { url = $"https://{name}.{domain}" + r["body"]!["path"]!.GetValue<string>() });
 });
 
+// ---------- 18 Dec 2026 (R2): billing (phase D) ----------
+PClientView View(string name, PClient p, string company) => new(company, p.Contact, p.Email, p.Phone, p.Tier, p.Screens, p.Until, p.Currency, p.Cycle);
+async Task<string> Company(string name) { try { var r = await Agent(new { op = "list" }, 60); return r?["customers"]?.AsArray().FirstOrDefault(x => x?["name"]?.GetValue<string>() == name)?["company"]?.GetValue<string>() ?? name; } catch { return name; } }
+// Paying moves the customer's plan end date to the end of the paid period, and the licence order with it.
+async Task<string?> Extend(Invoice inv, PUser? me)
+{
+    if (!clients.TryGetValue(inv.Client, out var plan)) return "The customer is gone.";
+    if (string.CompareOrdinal(inv.To, plan.Until ?? "") > 0) plan.Until = inv.To;
+    plan.Tier = inv.Tier; plan.Screens = Math.Max(plan.Screens, inv.Screens); SaveClients();
+    Audit(me, $"Invoice {inv.No} paid ({Billing.Money(inv.Total, inv.Currency)}, {inv.PaidRef}): {inv.Client} runs until {plan.Until}");
+    if (plan.OrderId != null && LicenceOn())
+        try { await Licence(HttpMethod.Put, "/admin/api/orders/" + plan.OrderId, new { products = Products(plan.Tier, plan.Screens, plan.Until) }); }
+        catch (Exception ex) { Audit(me, $"Licence order {plan.OrderId} not moved on: {ex.Message}"); return "Paid, but the licence order could not be changed: " + ex.Message; }
+    // A customer suspended for not paying runs again.
+    if (plan.SuspendedForPayment) { try { await Agent(new { op = "resume", name = inv.Client }); } catch { } plan.SuspendedForPayment = false; SaveClients(); Audit(me, $"Resumed {inv.Client} after payment"); }
+    return null;
+}
+object SettingsView(bool owner) { var s = bill.Set; return new { s.Company, s.Address, s.TaxId, s.Footer, s.Prefix, s.Prices, s.Taxes, s.RenewDays, s.GraceDays, s.SuspendAfterGrace, s.PublicUrl,
+    razorpayKeyId = owner ? s.RazorpayKeyId : (s.RazorpayKeyId.Length > 0 ? "set" : ""), razorpay = bill.RazorpayOn, razorpayWebhook = bill.Open(s.RazorpayWebhookSecret) != null,
+    stripe = bill.StripeOn, stripeWebhook = bill.Open(s.StripeWebhookSecret) != null, currencies = Billing.Currencies,
+    webhooks = new { razorpay = s.PublicUrl.TrimEnd('/') + "/pay/razorpay", stripe = s.PublicUrl.TrimEnd('/') + "/pay/stripe" } }; }
+app.MapGet("/api/billing", (HttpContext c) => Results.Ok(SettingsView(Me(c)!.Role == "owner")));
+app.MapPost("/api/billing", (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can change billing." }, statusCode: 403);
+    BillingSettings n; try { n = b.Deserialize<BillingSettings>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!; } catch { return Bad("Check the billing details."); }
+    var s = bill.Set; string T(string? x, int max) => (x ?? "").Trim() is var t && t.Length > max ? t[..max] : (x ?? "").Trim();
+    if (!System.Text.RegularExpressions.Regex.IsMatch(n.Prefix ?? "", "^[A-Z0-9]{2,8}$")) return Bad("The invoice prefix is 2 to 8 capital letters or digits, e.g. HSC.");
+    if (!Uri.TryCreate(n.PublicUrl, UriKind.Absolute, out var pu) || pu.Scheme != "https") return Bad("The portal's public address starts with https://");
+    foreach (var (tier, cur) in n.Prices ?? new()) { if (tier is not ("standard" or "pro" or "enterprise")) return Bad("Unknown edition in the prices.");
+        foreach (var (k, v) in cur) if (!Billing.Currencies.Contains(k) || v < 0 || v > 1_000_000) return Bad($"Check the {k} price of {Billing.TierName(tier)}."); }
+    foreach (var (k, v) in n.Taxes ?? new()) if (!Billing.Currencies.Contains(k) || v.Rate is < 0 or > 50 || (v.Name ?? "").Length > 20) return Bad($"Check the {k} tax.");
+    s.Company = T(n.Company, 120); s.Address = T(n.Address, 400); s.TaxId = T(n.TaxId, 40); s.Footer = T(n.Footer, 300); s.Prefix = n.Prefix!; s.PublicUrl = n.PublicUrl.TrimEnd('/');
+    s.Prices = n.Prices ?? s.Prices; s.Taxes = n.Taxes ?? s.Taxes; s.RenewDays = Math.Clamp(n.RenewDays, 1, 90); s.GraceDays = Math.Clamp(n.GraceDays, 0, 90); s.SuspendAfterGrace = n.SuspendAfterGrace;
+    bill.SaveSettings(); Audit(me, "Changed the billing settings"); return Results.Ok(SettingsView(true));
+});
+// The gateway keys: typed by an owner, kept encrypted, never shown again. An empty field leaves a key as it is; "clear" removes it.
+app.MapPost("/api/billing/keys", (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can set the payment keys." }, statusCode: 403);
+    var s = bill.Set; var changed = new List<string>();
+    string? K(string n) => S(b, n)?.Trim();
+    if (K("razorpayKeyId") is { Length: > 0 } id) { if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^rzp_(test|live)_[A-Za-z0-9]{8,30}$")) return Bad("A Razorpay Key Id looks like rzp_live_… (or rzp_test_… for trying)."); s.RazorpayKeyId = id; changed.Add("Razorpay key id"); }
+    if (K("razorpaySecret") is { Length: > 0 } rs) { if (rs.Length is < 12 or > 80) return Bad("Check the Razorpay key secret."); s.RazorpaySecret = bill.Seal(rs); changed.Add("Razorpay secret"); }
+    if (K("razorpayWebhookSecret") is { Length: > 0 } rw) { if (rw.Length is < 8 or > 120) return Bad("Check the Razorpay webhook secret."); s.RazorpayWebhookSecret = bill.Seal(rw); changed.Add("Razorpay webhook secret"); }
+    if (K("stripeSecret") is { Length: > 0 } ss) { if (!System.Text.RegularExpressions.Regex.IsMatch(ss, "^(sk|rk)_(test|live)_[A-Za-z0-9]{10,200}$")) return Bad("A Stripe secret key looks like sk_live_… (or a restricted key rk_live_…)."); s.StripeSecret = bill.Seal(ss); changed.Add("Stripe secret key"); }
+    if (K("stripeWebhookSecret") is { Length: > 0 } sw) { if (!sw.StartsWith("whsec_") || sw.Length > 200) return Bad("A Stripe webhook signing secret starts with whsec_."); s.StripeWebhookSecret = bill.Seal(sw); changed.Add("Stripe webhook secret"); }
+    if (K("clear") is "razorpay") { s.RazorpayKeyId = ""; s.RazorpaySecret = null; s.RazorpayWebhookSecret = null; changed.Add("Razorpay keys removed"); }
+    if (K("clear") is "stripe") { s.StripeSecret = null; s.StripeWebhookSecret = null; changed.Add("Stripe keys removed"); }
+    bill.SaveSettings(); if (changed.Count > 0) Audit(me, "Payment keys: " + string.Join(", ", changed));
+    return Results.Ok(SettingsView(true));
+});
+app.MapPost("/api/clients/{name}/billing", (HttpContext c, string name, JsonElement b) =>
+{
+    var me = Me(c)!; if (!clients.TryGetValue(name, out var plan)) return Results.NotFound();
+    var cur = S(b, "currency") ?? plan.Currency; var cyc = S(b, "cycle") ?? plan.Cycle;
+    if (!Billing.Currencies.Contains(cur) || cyc is not ("year" or "month")) return Bad("Choose the currency and yearly or monthly.");
+    plan.Currency = cur; plan.Cycle = cyc; plan.AutoRenew = !(b.TryGetProperty("autoRenew", out var ar) && ar.ValueKind == JsonValueKind.False); SaveClients();
+    Audit(me, $"Billing of {name}: {cur}, {(cyc == "month" ? "monthly" : "yearly")}, renewal invoices {(plan.AutoRenew ? "on" : "off")}"); return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/invoices", (string? client) => Results.Ok(bill.Invoices.Where(i => client == null || i.Client == client).OrderByDescending(i => i.Created).Take(500)
+    .Select(i => new { i.Id, i.No, i.Client, i.Company, i.Currency, i.Tier, i.Screens, i.Cycle, i.From, i.To, amount = i.Total, total = Billing.Money(i.Total, i.Currency), i.Status, i.Created, i.Due, i.Gateway, i.LinkUrl, i.PaidAt, i.PaidRef, i.PaidBy, i.Note })));
+app.MapPost("/api/clients/{name}/invoices", async (HttpContext c, string name, JsonElement b) =>
+{
+    var me = Me(c)!; if (!clients.TryGetValue(name, out var plan)) return Results.NotFound();
+    var (inv, err) = bill.Make(name, View(name, plan, await Company(name)), me.Name, S(b, "note")); if (err != null) return Bad(err);
+    Audit(me, $"Invoice {inv!.No} for {name}: {Billing.Money(inv.Total, inv.Currency)}, {inv.From} to {inv.To}");
+    var linkErr = b.TryGetProperty("link", out var l) && l.ValueKind == JsonValueKind.False ? null : await bill.Link(inv);
+    return Results.Ok(new { invoice = inv, linkError = linkErr });
+});
+app.MapPost("/api/invoices/{id}/link", async (HttpContext c, string id) =>
+{
+    var me = Me(c)!; var inv = bill.Invoices.FirstOrDefault(i => i.Id == id); if (inv == null) return Results.NotFound();
+    if (await bill.Link(inv) is string e) return Bad(e);
+    Audit(me, $"Payment link for invoice {inv.No} ({inv.Gateway})"); return Results.Ok(new { inv.LinkUrl, inv.Gateway });
+});
+// Paid another way (bank transfer, cheque): an owner marks it paid with the reference.
+app.MapPost("/api/invoices/{id}/paid", async (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can mark an invoice paid." }, statusCode: 403);
+    var inv = bill.Invoices.FirstOrDefault(i => i.Id == id); if (inv == null) return Results.NotFound(); if (inv.Status != "open") return Bad("This invoice is not open.");
+    var refr = (S(b, "ref") ?? "").Trim(); if (refr.Length < 3) return Bad("Type the payment reference (bank transfer number, cheque number…).");
+    bill.Paid(inv, "manual " + refr, me.Name); var w = await Extend(inv, me);
+    return Results.Ok(new { ok = true, warning = w, until = clients.TryGetValue(inv.Client, out var p) ? p.Until : null });
+});
+app.MapPost("/api/invoices/{id}/void", (HttpContext c, string id) =>
+{
+    var me = Me(c)!; var inv = bill.Invoices.FirstOrDefault(i => i.Id == id); if (inv == null) return Results.NotFound(); if (inv.Status != "open") return Bad("Only an open invoice can be cancelled.");
+    inv.Status = "void"; bill.SaveInvoices(); Audit(me, $"Cancelled invoice {inv.No}"); return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/invoices/{id}/print", (string id) => bill.Invoices.FirstOrDefault(i => i.Id == id) is { } inv ? Results.Content(bill.Html(inv), "text/html; charset=utf-8") : Results.NotFound());
+// The gateways' webhooks (outside /api: no sign-in; each is checked by its signature).
+async Task<string> Body(HttpContext c) { c.Request.EnableBuffering(); using var rd = new StreamReader(c.Request.Body, Encoding.UTF8, leaveOpen: true); var t = await rd.ReadToEndAsync(); return t.Length > 1_000_000 ? "" : t; }
+app.MapPost("/pay/razorpay", async (HttpContext c) =>
+{
+    var (inv, err) = bill.Razorpay(await Body(c), c.Request.Headers["X-Razorpay-Signature"].FirstOrDefault());
+    if (err is "bad signature" or "no webhook secret") return Results.StatusCode(401);
+    if (inv is { Status: "paid" } && inv.PaidBy == "Razorpay" && clients.TryGetValue(inv.Client, out var p) && string.CompareOrdinal(inv.To, p.Until ?? "") > 0) await Extend(inv, null);
+    else if (err != null) Audit(null, "Razorpay webhook: " + err);
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/pay/stripe", async (HttpContext c) =>
+{
+    var (inv, err) = bill.Stripe(await Body(c), c.Request.Headers["Stripe-Signature"].FirstOrDefault());
+    if (err is "bad signature" or "no webhook secret") return Results.StatusCode(400);
+    if (inv is { Status: "paid" } && inv.PaidBy == "Stripe" && clients.TryGetValue(inv.Client, out var p) && string.CompareOrdinal(inv.To, p.Until ?? "") > 0) await Extend(inv, null);
+    else if (err != null) Audit(null, "Stripe webhook: " + err);
+    return Results.Ok(new { received = true });
+});
+app.MapGet("/pay/done", () => Results.Content("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Thank you</title></head><body style=\"font:16px system-ui;text-align:center;padding:12vh 20px;color:#0f1b33\"><h1>Thank you</h1><p>Your payment to Hipersign has been received. Your Sign Pro Cloud plan is renewed within a few minutes; a receipt comes by email.</p></body></html>", "text/html"));
+// The daily round: renewal invoices before the end date, and (only when turned on) suspending after the grace period.
+async Task BillingRound()
+{
+    foreach (var (name, plan) in clients.ToList())
+    {
+        if (plan.Tier is not ("standard" or "pro" or "enterprise") || plan.Currency.Length == 0) continue;
+        var st = bill.State(name, plan.Until);
+        if (plan.AutoRenew && st is "renew" or "overdue" && bill.GatewayFor(plan.Currency) != "")
+        {
+            var (inv, err) = bill.Make(name, View(name, plan, await Company(name)), "renewal");
+            if (inv != null && inv.LinkUrl.Length == 0 && inv.Status == "open") { var le = await bill.Link(inv); Audit(null, le == null ? $"Renewal invoice {inv.No} for {name} with a {inv.Gateway} payment link" : $"Renewal invoice {inv.No} for {name}, no link: {le}"); }
+            else if (err != null) Audit(null, $"No renewal invoice for {name}: {err}");
+        }
+        if (st == "grace-over" && bill.Set.SuspendAfterGrace && !plan.SuspendedForPayment)
+            try { var r = await Agent(new { op = "suspend", name }); if (Err(r) == null) { plan.SuspendedForPayment = true; SaveClients(); Audit(null, $"Suspended {name}: not paid {bill.Set.GraceDays} days after {plan.Until}"); } } catch { }
+    }
+}
+var roundTimer = new Timer(_ => { try { BillingRound().Wait(); } catch { } }, null, TimeSpan.FromMinutes(Env("BILLING_ROUND_SECS").Length > 0 ? 0 : 3), Env("BILLING_ROUND_SECS") is { Length: > 0 } rs0 ? TimeSpan.FromSeconds(int.Parse(rs0)) : TimeSpan.FromHours(6));
+app.MapPost("/api/billing/round", async (HttpContext c) => { var me = Me(c)!; if (me.Role != "owner") return Results.StatusCode(403); await BillingRound(); return Results.Ok(new { ok = true }); });
+
 app.Run();
 
 class PUser { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Username { get; set; } = ""; public string Hash { get; set; } = ""; public string Role { get; set; } = "staff"; public bool On { get; set; } = true; }
@@ -315,5 +461,7 @@ class PClient
     public string Contact { get; set; } = ""; public string Email { get; set; } = ""; public string Phone { get; set; } = ""; public string Note { get; set; } = "";
     /// <summary>18 Dec 2026: the company's own number and email (Contact, Email and Phone are the contact person's).</summary>
     public string CompanyPhone { get; set; } = ""; public string CompanyEmail { get; set; } = "";
+    /// <summary>18 Dec 2026 (R2): billing: the customer's currency, yearly or monthly, and renewal invoices made by themselves.</summary>
+    public string Currency { get; set; } = ""; public string Cycle { get; set; } = "year"; public bool AutoRenew { get; set; } = true; public bool SuspendedForPayment { get; set; }
     public string? OrderId { get; set; } public string? Code { get; set; } public string? Activated { get; set; } public string By { get; set; } = ""; public string Created { get; set; } = "";
 }
