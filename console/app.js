@@ -467,6 +467,31 @@ function go(p) {
 // 10 Dec 2026 (note 19): Sign Pro, the fourth product, is still to come; what is here today is pointed to.
 // 10 Dec 2026: the Media library: pictures, videos and PDFs uploaded once and used everywhere (the video wall and
 // meeting room as sources, the idle screen and the door panels' signage, and Sign Pro later).
+// 18 Dec 2026 (R4, Private AI): a picture made by the image model on site, straight into the media library.
+document.addEventListener('click', e => { if (e.target && e.target.id === 'mAi') aiPicture(() => reload()); });
+async function aiPicture(done) {
+  let st = {}; try { st = await api('GET', '/api/ds/ai/image'); } catch (e) { return fail(e); }
+  const STY = [['photo', 'Photo'], ['food', 'Food photo'], ['flat', 'Flat illustration'], ['3d', '3D'], ['poster', 'Poster background'], ['festive', 'Festive background']];
+  const ov = dgOverlay(`<div class="modal"><h2>✨ Make a picture with AI</h2>
+    ${st.allowed ? '' : `<div class="note warn">${esc(st.message)}</div>`}
+    <p class="muted small" style="margin:0">Made by the image model on your own network (V-Server graphics card or the Hipersign AI box): your words and pictures stay inside. It goes into the media library, folder "AI pictures". Words on the picture are best added in the slide designer.</p>
+    <label class="f"><span>What the picture shows</span><textarea id="aiP" rows="3" maxlength="500" placeholder="A plate of Kerala chicken biryani on a banana leaf, steam rising"></textarea></label>
+    <div class="g2"><label class="f"><span>Style</span><select id="aiS">${STY.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="f"><span>Shape</span><select id="aiH"><option value="landscape">Landscape (16:9)</option><option value="portrait">Portrait (9:16)</option><option value="square">Square</option></select></label></div>
+    <div id="aiOut"></div><p class="err" id="aiE"></p>
+    ${can(3) ? `<details${st.ready ? '' : ' open'}><summary class="small">Settings: the image model${st.ready ? ` (${esc(st.url)})` : ' (not set up)'}</summary><div class="g2" style="margin-top:6px"><label class="f"><span>Kind</span><select id="aiK"><option value="openai"${st.kind !== 'a1111' ? ' selected' : ''}>OpenAI-style (/v1/images/generations)</option><option value="a1111"${st.kind === 'a1111' ? ' selected' : ''}>AUTOMATIC1111 / Forge (/sdapi/v1/txt2img)</option></select></label>
+      <label class="f"><span>Address</span><input type="url" id="aiU" value="${esc(st.url || '')}" placeholder="http://192.168.1.50:7860"></label><label class="f"><span>Key (if it asks for one)</span><input type="password" id="aiKy" autocomplete="new-password" placeholder="${st.hasKey ? 'Saved; type to change' : ''}"></label></div><button type="button" class="btn sm" id="aiSv">Save settings</button></details>` : ''}
+    <div class="acts"><button type="button" class="btn" data-close>Close</button><button type="button" class="btn pri" id="aiGo"${st.allowed && st.ready ? '' : ' disabled'}>Make it</button></div></div>`);
+  const q = x => ov.querySelector(x);
+  q('[data-close]').onclick = () => ov.remove();
+  if (q('#aiSv')) q('#aiSv').onclick = async () => { try { const body = { kind: q('#aiK').value, url: q('#aiU').value.trim() }; if (q('#aiKy').value) body.key = q('#aiKy').value; const r = await api('PUT', '/api/ds/ai/image', body); toast('Saved'); ov.remove(); aiPicture(done); } catch (e) { q('#aiE').textContent = e.message; } };
+  q('#aiGo').onclick = async () => {
+    const b = q('#aiGo'); b.disabled = true; b.textContent = 'Making… (up to a minute)'; q('#aiE').textContent = '';
+    try { const r = await api('POST', '/api/ds/ai/image', { prompt: q('#aiP').value.trim(), style: q('#aiS').value, shape: q('#aiH').value });
+      q('#aiOut').innerHTML = `<img src="/api/media/${esc(r.id)}/file" alt="" style="max-width:100%;max-height:260px;border-radius:8px;display:block;margin:6px auto"><p class="muted small" style="text-align:center">Saved in the media library as "${esc(r.name)}". Make another, or close.</p>`;
+      if (done) done(r); }
+    catch (e) { q('#aiE').textContent = e.message; }
+    b.disabled = false; b.textContent = 'Make another'; };
+}
 function renderMedia(v) {
   // 12 Dec 2026 (Sign Pro phase 2b): folders, tags, expiry dates, where each file is used, video length and size, and
   // many files at once. Filters stay as they were when the page redraws.
@@ -485,7 +510,7 @@ function renderMedia(v) {
   const info = x => [kind(x), x.mw ? `${x.mw}×${x.mh}` : '', x.type === 'media' && x.dur ? dur(x.dur) : '', x.bytes ? mb(x.bytes) : (x.fmt || '').split(' · ').pop()].filter(Boolean).join(' · ');
   const use = id => (M.usage && M.usage[id]) || [];
   v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${all.length} file${all.length === 1 ? '' : 's'}${all.length ? ' · ' + mb(all.reduce((s, x) => s + (x.bytes || 0), 0)) : ''} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
-    ${ed ? `<div class="row"><span class="muted small">or drop files here</span><label class="btn pri" for="mUp">Upload pictures, videos, PDFs or PowerPoint</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden></div>` : ''}</div>
+    ${ed ? `<div class="row"><span class="muted small">or drop files here</span><button type="button" class="btn" id="mAi" title="Make a picture with the AI on your own network (Private AI)">✨ AI picture</button><label class="btn pri" for="mUp">Upload pictures, videos, PDFs or PowerPoint</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden></div>` : ''}</div>
     <div class="panel card mbar"><input type="search" id="mQ" placeholder="Search by name, folder or tag" value="${esc(M.q)}">
       ${[['all', 'All'], ['image', 'Pictures'], ['media', 'Videos'], ['document', 'PDFs']].map(([k, l]) => `<button class="chip${M.kind === k ? ' on' : ''}" data-mk="${k}">${l}</button>`).join('')}
       <select id="mF"><option value="">Every folder</option>${folders.map(f => `<option value="${esc(f)}"${M.folder === f ? ' selected' : ''}>📁 ${esc(f)}</option>`).join('')}<option value="-"${M.folder === '-' ? ' selected' : ''}>Not in a folder</option></select>
@@ -5396,10 +5421,10 @@ function dgAlertFeed(f0) {
 }
 // 18 Dec 2026 (R2): every kind of screen Sign Pro plays on, with its own steps in "Add a screen".
 const DG_PLATFORMS = [['android', 'HS-Media Box or another Android box'], ['windows', 'Windows PC'], ['linux', 'Linux PC or Raspberry Pi'], ['samsung', 'Samsung professional display (Tizen)'],
-  ['lg', 'LG professional display (webOS)'], ['firetv', 'Fire TV or Google TV stick'], ['browser', 'Smart TV or any browser']];
+  ['lg', 'LG professional display (webOS)'], ['brightsign', 'BrightSign player'], ['firetv', 'Fire TV or Google TV stick'], ['browser', 'Smart TV or any browser']];
 // A small mark for the kind of player on the screen cards (18 Dec 2026, R2).
 function dgPfIcon(p) { const t = ((p.dev && p.dev.os) || '') + ' ' + (p.platform || '');
-  const k = /tizen|samsung/i.test(t) ? ['Samsung', '🅢'] : /webos|\bLG\b/i.test(t) ? ['LG', '🅛'] : /linux|raspberry/i.test(t) ? ['Linux', '🐧'] : /windows/i.test(t) ? ['Windows', '🪟'] : /android/i.test(t) ? ['Android', '🤖'] : /./.test(p.platform || '') ? ['Browser', '🌐'] : null;
+  const k = /brightsign/i.test(t) ? ['BrightSign', '🅑'] : /tizen|samsung/i.test(t) ? ['Samsung', '🅢'] : /webos|\bLG\b/i.test(t) ? ['LG', '🅛'] : /linux|raspberry/i.test(t) ? ['Linux', '🐧'] : /windows/i.test(t) ? ['Windows', '🪟'] : /android/i.test(t) ? ['Android', '🤖'] : /./.test(p.platform || '') ? ['Browser', '🌐'] : null;
   return k ? `<span title="${k[0]} player" style="margin-right:4px">${k[1]}</span>` : ''; }
 function dgPlatformSteps(k, base, addr, inf) {
   const b = esc(base), a = esc(addr), cmd = `curl -fsSL ${base}/app/sign-player-linux.sh | sudo bash`;
@@ -5412,6 +5437,8 @@ function dgPlatformSteps(k, base, addr, inf) {
     : row('Samsung display (SSSP / Tizen)', `On the display: <i>Home → URL Launcher → Settings → Install web app</i>, address <b>${b}/signage?platform=Samsung</b>. It plays everything; screenshots and power control come with the Samsung app (not on this controller yet).`);
   if (k === 'lg') return inf.lg ? row('LG display (webOS Signage)', `Install <b>${b}/app/sign-player-lg.ipk</b> from the display's <i>Settings → Ez Settings → Server</i> (or a USB stick), open it and type <b>${a}</b>. Screenshots, screen off outside screen hours, volume and restart work from this console.`)
     : row('LG display (webOS Signage)', `On the display: <i>Settings → Ez Settings → Server / SI Server → URL</i>, address <b>${b}/signage?platform=LG</b>. It plays everything; screenshots and power control come with the LG app (not on this controller yet).`);
+  if (k === 'brightsign') return inf.brightsign ? row('BrightSign player (Series 4 or 5)', `Download the <a href="${b}/app/sign-player-brightsign.zip">BrightSign card files</a> and copy everything in the zip to the root of an SD card. Add a file <b>hipersign.txt</b> with one line <code>server=${a}</code> (or type the address on the screen with a USB keyboard). Put the card in the player and switch it on.`)
+    : row('BrightSign player (Series 4 or 5)', `The BrightSign files are not on this controller yet (they come with the next update). Meanwhile, in BrightAuthor:connected, make an HTML5 presentation with the address <b>${b}/signage?platform=BrightSign</b>.`);
   if (k === 'firetv') return row('Fire TV or Google TV stick', `Install the Android player: on Fire TV use the free <i>Downloader</i> app with the address <b>${b}/app/sign-player.apk</b> (allow apps from unknown sources for Downloader); on Google TV open the same address in a browser app. Open the player and type <b>${a}</b>.`);
   return row('Smart TV or any browser', `Open <b>${b}/signage</b>, then click, tap or press OK once: it goes full screen (on a PC also F11). On Android Chrome, <i>Add to Home screen</i> opens it full screen every time. For a screen that must start by itself, use one of the player apps.`);
 }

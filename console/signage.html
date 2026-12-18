@@ -839,14 +839,14 @@ if (!window.HipersignPlayer && window.chrome && window.chrome.webview) {
 // 18 Dec 2026 (R2): the Samsung (Tizen) and LG (webOS) apps show this page in a frame and do what only the screen's
 // own system can (model and firmware, a real screenshot, reboot) when the page asks them by message.
 let tvInfo = {}, tvShot = '';
-const TV = window.parent !== window && ['tizen', 'webos'].includes(Q.get('app')) ? (() => {
+const TV = window.parent !== window && ['tizen', 'webos', 'brightsign'].includes(Q.get('app')) ? (() => {
   const ask = m => { try { window.parent.postMessage(Object.assign({ hipersign: 1 }, m), '*'); } catch (e) { } };
   window.addEventListener('message', e => { if (e.source !== window.parent || !e.data || e.data.hipersign !== 1) return;
     if (e.data.type === 'info' && e.data.info) tvInfo = Object.assign({}, e.data.info);
     if (e.data.type === 'shot') tvShot = String(e.data.jpeg || '');
     if (e.data.type === 'log' && e.data.text) plog(String(e.data.text).slice(0, 300)); });
   ask({ type: 'hello' });
-  return { info() { return JSON.stringify(Object.assign({ app: Q.get('ver') || '', os: Q.get('app') === 'tizen' ? 'Tizen' : 'webOS' }, tvInfo)); },
+  return { info() { return JSON.stringify(Object.assign({ app: Q.get('ver') || '', os: Q.get('app') === 'tizen' ? 'Tizen' : Q.get('app') === 'brightsign' ? 'BrightSignOS' : 'webOS' }, tvInfo)); },
     shotStart() { tvShot = ''; ask({ type: 'shot' }); }, shotGet() { return tvShot || '-'; },
     restart() { ask({ type: 'restart' }); }, sleep(off) { ask({ type: 'panel', on: !off }); }, setVolume(v) { ask({ type: 'volume', v: +v || 0 }); },
     update() { plog('App update: the screen restarts to load the new app'); ask({ type: 'update', origin: location.origin }); } };
@@ -929,7 +929,7 @@ setInterval(audienceTick, 3000);
 (function () {
   const el = document.documentElement, can = el.requestFullscreen || el.webkitRequestFullscreen;
   const isFull = () => document.fullscreenElement || document.webkitFullscreenElement || (innerHeight >= screen.height - 2 && innerWidth >= screen.width - 2);
-  if (PREVIEW || BR || !can || ['win', 'linux', 'tizen', 'webos'].includes(Q.get('app'))) return;   // the Windows player app is full screen
+  if (PREVIEW || BR || !can || ['win', 'linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) return;   // the Windows player app is full screen
   const hint = document.createElement('div'); hint.id = 'fshint';
   hint.style.cssText = 'position:fixed;right:2vmin;bottom:2vmin;z-index:99999;background:rgba(0,0,0,.7);color:#fff;font:600 2.2vmin system-ui,sans-serif;padding:.6em 1em;border-radius:999px;pointer-events:none';
   hint.textContent = '⛶ Click, tap or press OK for full screen'; document.body.appendChild(hint);
@@ -951,7 +951,7 @@ async function devInfo() {
   if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
   const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; if (updPct >= 0 && Date.now() - updAt < 15 * 60000) d.upd = updPct; }   // 15 Dec 2026: the Windows player's own version
   // 18 Dec 2026 (R2): the Linux / Raspberry Pi player and the Samsung (Tizen) and LG (webOS) apps say what they are.
-  else if (['linux', 'tizen', 'webos'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
+  else if (['linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS', brightsign: 'BrightSignOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
   if (liveDev) d.capture = liveDev.slice(0, 60);   // 18 Dec 2026: the capture device in use
   d.upMin = Math.round((Date.now() - t0) / 60000); d.device = d.device || navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;

@@ -638,6 +638,10 @@ public class Settings
     public List<DsAdvertiser> DsAdvertisers { get; set; } = new();
     public List<DsCampaign> DsCampaigns { get; set; } = new();
     public List<DsAdInvoice> DsAdInvoices { get; set; } = new();
+    /// <summary>18 Dec 2026 (R4): the on-site image model (SignageAiImage.cs): "openai" or "a1111", its address and key (protected).</summary>
+    public string AiImageKind { get; set; } = "openai";
+    public string AiImageUrl { get; set; } = "";
+    public string? AiImageKey { get; set; }
     /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
     public DsNotify DsNotify { get; set; } = new();
     /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>

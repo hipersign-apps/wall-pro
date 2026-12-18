@@ -58,6 +58,7 @@ jobs:
           echo "{\"versionCode\":$BUILD_NUMBER,\"versionName\":\"1.9.$BUILD_NUMBER\"}" > ../HipersignRoomBook.json
           cp signage/build/outputs/apk/release/signage-release.apk ../HipersignSignPlayer.apk   # 12 Dec 2026: Sign Pro player (HS-Media Box, Android boxes)
           ../player-linux/build-deb.sh 0.9.$BUILD_NUMBER ..   # 18 Dec 2026 (R2): Sign Pro player for Linux PCs and Raspberry Pi
+          ../player-tv/build.sh 0.9.$BUILD_NUMBER /tmp/tvapps && cp /tmp/tvapps/HipersignSignPlayer-brightsign.zip ..   # 18 Dec 2026 (R4): BrightSign card files
           ABI_ALL=1 ./gradlew assembleRelease --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk ../HipersignShare-test.apk
           cp node/build/outputs/apk/release/node-release.apk ../HipersignDisplayNode-test.apk
@@ -72,6 +73,7 @@ jobs:
             HipersignRoomBook.json
             HipersignSignPlayer.apk
             HipersignSignPlayer-linux.deb
+            HipersignSignPlayer-brightsign.zip
 
       - name: Build the control server for the test
         run: dotnet build server/WallPro.Server.csproj -c Release
@@ -118,7 +120,7 @@ jobs:
           python3 tools/free-plan-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 18 Dec 2026 (R2): the 17 newest widgets, with fake weather, air quality, sheets and camera.
-          mkdir -p /tmp/r2-data server/bin/Release/connect; cp HipersignSignPlayer-linux.deb server/bin/Release/connect/
+          mkdir -p /tmp/r2-data server/bin/Release/connect; cp HipersignSignPlayer-linux.deb HipersignSignPlayer-brightsign.zip server/bin/Release/connect/
           (cd server/bin/Release/net8.0 && WALLPRO_OPENMETEO=http://127.0.0.1:8198 WALLPRO_AIR=http://127.0.0.1:8198 WALLPRO_DATA=/tmp/r2-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-r2server.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/r2-widgets-test.py --base http://127.0.0.1:8096 || rc=$?
@@ -149,6 +151,7 @@ jobs:
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/ads-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-adsserver.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/ads-test.py --base http://127.0.0.1:8096 || rc=$?
+          python3 tools/ai-image-test.py --base http://127.0.0.1:8096 || rc=$?   # R4: AI pictures on site (fake image model)
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           exit $rc
 
@@ -442,6 +445,7 @@ jobs:
           if (Test-Path HipersignShare-apk/HipersignRoomBook.apk) { Copy-Item HipersignShare-apk/HipersignRoomBook.apk, HipersignShare-apk/HipersignRoomBook.json dist/android/ } else { Write-Host "::warning::RoomBook Panel app not built" }
           if (Test-Path HipersignShare-apk/HipersignSignPlayer.apk) { Copy-Item HipersignShare-apk/HipersignSignPlayer.apk dist/android/ } else { Write-Host "::warning::Sign Pro player app not built" }
           if (Test-Path HipersignShare-apk/HipersignSignPlayer-linux.deb) { New-Item -ItemType Directory -Force dist/signplayer-setup | Out-Null; Copy-Item HipersignShare-apk/HipersignSignPlayer-linux.deb dist/signplayer-setup/ } else { Write-Host "::warning::Sign Pro player for Linux not built" }
+          if (Test-Path HipersignShare-apk/HipersignSignPlayer-brightsign.zip) { New-Item -ItemType Directory -Force dist/signplayer-setup | Out-Null; Copy-Item HipersignShare-apk/HipersignSignPlayer-brightsign.zip dist/signplayer-setup/ }
           if (Test-Path HipersignShare-apk/HipersignDisplayNode.apk) { New-Item -ItemType Directory -Force dist/node | Out-Null; Copy-Item HipersignShare-apk/HipersignDisplayNode.apk dist/node/ } else { Write-Host "::warning::Android display node app not built" }
           if (-not (Test-Path dist/airplay/uxplay.exe)) { Write-Host "::warning::AirPlay receiver not built; the installer will not include AirPlay." }
           Copy-Item console/* dist/console/ -Recurse

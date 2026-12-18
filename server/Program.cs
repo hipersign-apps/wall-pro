@@ -59,6 +59,7 @@ builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
 builder.Services.AddSingleton<Sso>();
+builder.Services.AddSingleton<SignageAiImage>();
 builder.Services.AddSingleton<Webhooks>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<Webhooks>());
 builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<Brand>();
@@ -3365,7 +3366,10 @@ app.MapGet("/app/tizen/sssp_config.xml", () =>
 });
 app.MapGet("/app/tizen/SignPlayer.wgt", () => File.Exists(signWgt) ? Results.File(signWgt, "application/widget", "SignPlayer.wgt") : Results.NotFound());
 app.MapGet("/app/sign-player-lg.ipk", () => File.Exists(signIpk) ? Results.File(signIpk, "application/vnd.debian.binary-package", "com.hipersign.signplayer.ipk") : Results.NotFound("The LG app is not on this controller yet. Meanwhile set the display's server / URL setting to this controller's /signage page."));
-app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0,
+// 18 Dec 2026 (R4): BrightSign: the files for the SD card (autorun.brs and the player page shell), no signing needed.
+var signBs = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignSignPlayer-brightsign.zip"));
+app.MapGet("/app/sign-player-brightsign.zip", () => File.Exists(signBs) ? Results.File(signBs, "application/zip", $"HipersignSignPlayer-brightsign-0.9.{DigitalSignage.AppsBuild}.zip") : Results.NotFound("The BrightSign files are not on this controller yet. Meanwhile point the player's HTML5 presentation at this controller's /signage page."));
+app.MapGet("/app/sign-player/info", () => Results.Ok(new { brightsign = File.Exists(signBs), android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0,
     samsung = File.Exists(signWgt), lg = File.Exists(signIpk), linux = File.Exists(signDeb), linuxVersion = File.Exists(signDeb) ? "0.9." + DigitalSignage.AppsBuild : null, androidVersion = "1.0." + DigitalSignage.AppsBuild, windowsVersion = "0.9." + DigitalSignage.AppsBuild }));
 // 14 Dec 2026: the Windows starter script is gone. A .cmd from a plain http address that runs PowerShell, adds itself to
 // Startup and changes power settings looks exactly like malware, so Chrome and McAfee removed it as a virus. Windows PCs
@@ -4056,6 +4060,37 @@ app.MapPost("/api/ds/alertfeeds/test", async (HttpContext c, JsonObject b, Signa
 });
 // 13 Dec 2026, Sign Pro 2d (Private AI for signage): Write my slide, and the words of a slide in another language.
 app.MapGet("/api/ds/ai", (HttpContext c) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(app.Services.GetRequiredService<SignageAi>().Status()));
+// ---------- 18 Dec 2026 (R4): pictures made by AI on site (SignageAiImage.cs) ----------
+app.MapGet("/api/ds/ai/image", (HttpContext c, SignageAiImage ai) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Ok(ai.Status()));
+app.MapPut("/api/ds/ai/image", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var s = store.Settings; var url = ((string?)b["url"] ?? s.AiImageUrl).Trim().TrimEnd('/');
+    if (url.Length > 0 && (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https"))) return Bad("The address starts with http:// (e.g. http://192.168.1.50:7860).");
+    s.AiImageUrl = url; s.AiImageKind = (string?)b["kind"] == "a1111" ? "a1111" : "openai";
+    if (b["key"] is JsonNode k) s.AiImageKey = ((string?)k ?? "").Length > 0 ? Secrets.Protect((string?)k) : null;
+    store.SaveSettings(s); store.Log(a, "Signage", url.Length > 0 ? $"Set the image model ({s.AiImageKind}) at {url}" : "Removed the image model");
+    return Results.Ok(app.Services.GetRequiredService<SignageAiImage>().Status());
+});
+app.MapPost("/api/ds/ai/image", async (HttpContext c, JsonObject b, SignageAiImage ai) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (ai.Blocked() is string bl) return Results.Json(new { error = bl }, statusCode: 402);
+    if (!ai.Ready) return Bad("No image model is set up yet. An administrator adds its address under Media library → ✨ AI picture → Settings.");
+    var prompt = Clean((string?)b["prompt"], 500); if (prompt.Length < 3) return Bad("Say what the picture shows, e.g. \"a plate of Kerala biryani on a banana leaf\".");
+    var style = (string?)b["style"] ?? "photo"; var shape = (string?)b["shape"] is "portrait" or "square" ? (string)b["shape"]! : "landscape";
+    if (CloudStorage() is var (used, limit, _) && limit > 0 && used > limit) return Results.Json(new { error = "Content storage is full.", upgrade = true }, statusCode: 402);
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted); cts.CancelAfter(TimeSpan.FromMinutes(4));
+    byte[] img; try { (img, _) = await ai.Make(prompt, style, shape, cts.Token); }
+    catch (Exception e) when (e is InvalidOperationException or HttpRequestException or TaskCanceledException) { return Results.Json(new { error = e is TaskCanceledException ? "The image model took too long." : e.Message }, statusCode: 502); }
+    var ext = img[0] == 0x89 ? ".png" : ".jpg"; var stored = Store.NewId("m") + ext;
+    Directory.CreateDirectory(store.MediaDir); await File.WriteAllBytesAsync(Path.Combine(store.MediaDir, stored), img);
+    var name = "AI · " + (prompt.Length > 50 ? prompt[..50] + "…" : prompt);
+    var src = new Source { Id = Store.NewId("s"), Name = name, Type = SourceTypes.Image, Addr = stored, Fmt = $"Image · {img.Length / 1048576.0:0.0} MB", Folder = "AI pictures" };
+    src.Bytes = img.Length; if (MediaInfo.ImageSize(Path.Combine(store.MediaDir, stored)) is var (iw, ih) && iw > 0) { src.MediaW = iw; src.MediaH = ih; }
+    store.SaveSource(src); Grant(a, source: src.Id); store.Log(a, "Signage", $"Made a picture with AI: \"{prompt}\" ({style}, {shape})");
+    return Results.Ok(new { id = src.Id, name = src.Name, w = src.MediaW, h = src.MediaH });
+});
 app.MapPost("/api/ds/ai/write", async (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

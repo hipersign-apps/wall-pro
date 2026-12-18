@@ -13,5 +13,7 @@ cp "$tmp/HipersignSignPlayer.apk" "$apps/android/.new.apk" && mv -f "$apps/andro
 cp "$tmp/HipersignSignPlayer-Setup.exe" "$apps/connect/.new.exe" && mv -f "$apps/connect/.new.exe" "$apps/connect/HipersignSignPlayer-Setup.exe"
 # 18 Dec 2026 (R2): the Linux / Raspberry Pi player, when the branch has it.
 if [ -s "$tmp/HipersignSignPlayer-linux.deb" ]; then cp "$tmp/HipersignSignPlayer-linux.deb" "$apps/connect/.new.deb" && mv -f "$apps/connect/.new.deb" "$apps/connect/HipersignSignPlayer-linux.deb"; fi
+# 18 Dec 2026 (R4): the BrightSign card files.
+if [ -s "$tmp/HipersignSignPlayer-brightsign.zip" ]; then cp "$tmp/HipersignSignPlayer-brightsign.zip" "$apps/connect/.new.zip" && mv -f "$apps/connect/.new.zip" "$apps/connect/HipersignSignPlayer-brightsign.zip"; fi
 cp "$tmp/VERSION" "$apps/android/VERSION"; cp "$tmp/VERSION" "$apps/connect/VERSION"
 rm -rf "$tmp"; echo "player apps $(cat "$apps/android/VERSION") in $apps"

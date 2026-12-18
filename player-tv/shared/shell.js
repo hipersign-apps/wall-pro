@@ -17,8 +17,8 @@
   var PLATFORM = window.HS_PLATFORM || 'tizen'; // set in index.html: 'tizen' or 'webos'
   var KEY = 'hs.server';
   var frame = document.getElementById('player'), setup = document.getElementById('setup'), input = document.getElementById('addr'), msg = document.getElementById('msg');
-  var info = { app: VER, os: PLATFORM === 'tizen' ? 'Tizen' : 'webOS' };
-  var origin = '';
+  var info = { app: VER, os: PLATFORM === 'tizen' ? 'Tizen' : PLATFORM === 'brightsign' ? 'BrightSignOS' : 'webOS' };
+  var origin = '', bsPort = null;
 
   function log(t) { try { frame.contentWindow.postMessage({ hipersign: 1, type: 'log', text: t }, origin || '*'); } catch (e) { } }
 
@@ -55,6 +55,23 @@
       panel: function (on) { try { new Power().setDisplayMode(function () { }, function () { }, { displayMode: on ? Power.DisplayMode.DISPLAY_ON : Power.DisplayMode.DISPLAY_OFF }); } catch (e) { } },
       volume: function (v) { try { new Sound().setVolumeLevel(function () { }, function () { }, { level: Math.max(0, Math.min(100, v)), volOsdEnabled: false }); } catch (e) { } },
       reboot: function () { try { new Power().executePowerCommand(function () { }, function () { location.reload(); }, { powerCommand: Power.PowerCommand.REBOOT }); } catch (e) { location.reload(); } }
+    },
+    // 18 Dec 2026 (R4): BrightSign players (Series 4 and 5, BrightSignOS 8+). autorun.brs opens this page in an
+    // roHtmlWidget with Node.js on; the player's own JavaScript modules give the model, screenshots and the display's
+    // power; reboot and volume go to autorun.brs through BSMessagePort.
+    brightsign: {
+      init: function () {
+        try { var di = new (require('@brightsign/deviceinfo'))(); info.model = di.model; info.firmware = di.osVersion; info.serial = di.serialNumber; info.device = 'BrightSign ' + (di.model || 'player'); } catch (e) { info.device = 'BrightSign player'; }
+        try { bsPort = new BSMessagePort(); } catch (e) { }
+        try { var s = /[?&]server=([^&]+)/.exec(location.search); if (s && !server()) localStorage.setItem(KEY, normalise(decodeURIComponent(s[1]))); } catch (e) { }   // hipersign.txt on the card
+      },
+      shot: function (done) {
+        try { var SS = require('@brightsign/screenshot'); new SS().asyncScreenShot({ filename: '/storage/sd/hs-shot.jpg', width: 960, height: 540, quality: 70 }).then(function () {
+          var b = require('fs').readFileSync('/storage/sd/hs-shot.jpg'); done('data:image/jpeg;base64,' + b.toString('base64')); }).catch(function () { done(''); }); } catch (e) { done(''); }
+      },
+      panel: function (on) { try { var VO = require('@brightsign/videooutput'); new VO('hdmi', 1).setPowerSaveMode(!on); } catch (e) { } try { bsPort.PostBSMessage({ hs: 'panel', on: on ? 1 : 0 }); } catch (e) { } },
+      volume: function (v) { try { bsPort.PostBSMessage({ hs: 'volume', v: Math.max(0, Math.min(100, v)) }); } catch (e) { } },
+      reboot: function () { try { bsPort.PostBSMessage({ hs: 'reboot' }); } catch (e) { location.reload(); } }
     }
   }[PLATFORM];
 
@@ -71,7 +88,7 @@
     var s = server(); if (!s) return ask();
     origin = s.replace(/^(https?:\/\/[^/]+).*$/, '$1');
     setup.style.display = 'none'; frame.style.display = 'block';
-    frame.src = s + '/signage?platform=' + encodeURIComponent((PLATFORM === 'tizen' ? 'Samsung ' : 'LG ') + (info.model || 'display')) + '&app=' + PLATFORM + '&ver=' + VER +
+    frame.src = s + '/signage?platform=' + encodeURIComponent((PLATFORM === 'tizen' ? 'Samsung ' : PLATFORM === 'brightsign' ? 'BrightSign ' : 'LG ') + (info.model || (PLATFORM === 'brightsign' ? 'player' : 'display'))) + '&app=' + PLATFORM + '&ver=' + VER +
       (info.model ? '&model=' + encodeURIComponent(info.model) : '');
   }
   function ask(text) {

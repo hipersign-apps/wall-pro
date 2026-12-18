@@ -63,5 +63,40 @@ with sync_playwright() as pw:
         ok(pg.is_visible('#setup') and pg.input_value('#addr') != '', f'{plat}: 5 pressed five times opens the address screen')
         ok(not errs, f'{plat}: no script errors', errs)
         ctx.close(); srv.shutdown()
+    # 18 Dec 2026 (R4): BrightSign: the card files, the address from hipersign.txt (passed by autorun.brs), the player's
+    # Node.js modules for model and screenshots, and BSMessagePort for volume and reboot.
+    import zipfile
+    zp = os.path.join(out, 'HipersignSignPlayer-brightsign.zip'); names = zipfile.ZipFile(zp).namelist() if os.path.exists(zp) else []
+    ok({'autorun.brs', 'hipersign/index.html', 'hipersign/shell.js', 'hipersign.txt.example'} <= set(names), 'brightsign: the card zip has autorun.brs and the page', names)
+    brs = open(os.path.join(out, 'brightsign', 'autorun.brs')).read()
+    ok('roHtmlWidget' in brs and 'nodejs_enabled: true' in brs and 'SD:/hipersign.txt' in brs and 'RebootSystem()' in brs, 'brightsign: autorun.brs opens the page with Node.js and handles reboot')
+    d = os.path.join(out, 'brightsign', 'hipersign')
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=d)); port = srv.server_address[1]
+    srv.RequestHandlerClass.log_message = lambda *a: None
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ctx = br.new_context(viewport={'width': 1280, 'height': 720})
+    ctx.add_init_script("""window.__calls=[];window.BSMessagePort=function(){this.PostBSMessage=m=>__calls.push(JSON.stringify(m))};
+window.require=m=>({'@brightsign/deviceinfo':function(){this.model='XT1144';this.osVersion='9.0.110';this.serialNumber='D7E8A1000123'},
+ '@brightsign/screenshot':function(){this.asyncScreenShot=o=>{__calls.push('shot');return Promise.resolve()}},
+ 'fs':{readFileSync:()=>({toString:()=>'%s'.slice(23)})},'@brightsign/videooutput':function(){this.setPowerSaveMode=v=>__calls.push('powersave '+v)}})[m];""" % JPEG)
+    pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.goto(f'http://127.0.0.1:{port}/index.html?server=' + urllib.request.quote(B.replace('http://', ''))); pg.wait_for_timeout(3000)
+    src = pg.evaluate("document.getElementById('player').src")
+    ok(pg.is_visible('#player') and src.startswith(B + '/signage?platform=BrightSign%20XT1144') and 'app=brightsign&ver=0.9.777' in src, 'brightsign: hipersign.txt\'s address plays at once', src)
+    pg.wait_for_timeout(2500); fr = next((f for f in pg.frames if '/signage' in f.url), None)
+    code = ''.join(ch for ch in (fr.evaluate("(document.getElementById('pcode')||{}).textContent||''") if fr else '') if ch.isdigit())
+    s, p = r('POST', '/api/ds/players/pair', {'code': code, 'name': 'BrightSign'}) if code else (0, None)
+    ok(s == 200, f'brightsign: pairs ({code})', p); pid = p and p.get('id'); pg.wait_for_timeout(9000)
+    s, ds = r('GET', '/api/ds'); pl = next((x for x in ds['players'] if x['id'] == pid), {}) if s == 200 else {}
+    ok((pl.get('dev') or {}).get('os') == 'BrightSignOS' and 'XT1144' in ((pl.get('dev') or {}).get('model') or ''), 'brightsign: the console sees the model', pl.get('dev'))
+    r('POST', f'/api/ds/players/{pid}/cmd', {'cmd': 'shot'})
+    for _ in range(45):
+        if 'shot' in pg.evaluate('__calls'): break
+        pg.wait_for_timeout(1000)
+    ok('shot' in pg.evaluate('__calls'), 'brightsign: the screenshot uses the player\'s own capture', pg.evaluate('__calls'))
+    r('PUT', f'/api/ds/players/{pid}', {**{k: pl[k] for k in ('name', 'orientation', 'default', 'notes') if k in pl}, 'volume': 35}); pg.wait_for_timeout(9000)
+    ok(any('"volume"' in c and '35' in c for c in pg.evaluate('__calls')), 'brightsign: the volume goes to autorun.brs', pg.evaluate('__calls'))
+    ok(not errs, 'brightsign: no script errors', errs)
+    ctx.close(); srv.shutdown()
     br.close()
 print('FAILS', fails); sys.exit(1 if fails else 0)
