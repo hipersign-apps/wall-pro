@@ -319,14 +319,14 @@ class MainActivity : Activity() {
     private fun setup() { Life.setupOpen = true; Life.lastTouch = System.currentTimeMillis(); loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl("file:///android_asset/setup.html") }
 
     override fun onResume() { super.onResume(); immersive() }
-    // 18 Dec 2026: the watchdog knows whether the player is on screen; setup goes back to the show after 10 minutes
+    // 18 Dec 2026: the watchdog knows whether the player is on screen; setup goes back to the show after 5 minutes
     // without a touch.
     override fun onStart() { super.onStart(); Life.visible = true; Life.hiddenSince = 0; main.removeCallbacks(setupIdle); main.postDelayed(setupIdle, 30_000) }
     override fun onStop() { super.onStop(); Life.visible = false; Life.hiddenSince = System.currentTimeMillis(); main.removeCallbacks(setupIdle) }
     private val setupIdle = object : Runnable {
         override fun run() {
             if (Life.setupOpen && System.currentTimeMillis() - Life.lastTouch > Life.SETUP_IDLE_MS && (server != null || prefs.getString("mode", "") == "usb")) {
-                Life.setupOpen = false; Life.log(this@MainActivity, "Setup had no touch for 10 minutes: back to the show")
+                Life.setupOpen = false; Life.log(this@MainActivity, "Setup had no touch for 5 minutes: back to the show")
                 if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) usePlayUsb() else web.loadUrl(playerUrl())
             }
             main.postDelayed(this, 30_000)

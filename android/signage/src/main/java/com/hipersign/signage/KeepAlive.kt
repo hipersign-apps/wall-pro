@@ -23,7 +23,7 @@ import java.util.Locale
 /**
  * 18 Dec 2026 (Adipoly's notes of 17 Dec, priority): the player must stay on screen. After a power cut, a network cut,
  * a crash, Android closing it for memory, or someone closing it, it comes back by itself within about a minute, except
- * while someone is in the setup page (it waits until setup has had no touch for 10 minutes). And the screen's log says
+ * while someone is in the setup page (it waits until setup has had no touch for 5 minutes). And the screen's log says
  * when and why it stopped.
  *
  * Parts: a foreground service (Android does not close it for memory, and it checks every 20 s), an alarm every minute
@@ -39,7 +39,7 @@ object Life {
     @Volatile var setupOpen = false
     @Volatile var lastTouch = 0L
     @Volatile var hiddenSince = 0L
-    const val SETUP_IDLE_MS = 10 * 60_000L
+    const val SETUP_IDLE_MS = 5 * 60_000L   // 18 Dec 2026: 5 minutes (was 10)
     private val fmt get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     fun at(ms: Long): String = fmt.format(Date(ms))
     fun prefs(c: Context) = c.getSharedPreferences("signage", Context.MODE_PRIVATE)
