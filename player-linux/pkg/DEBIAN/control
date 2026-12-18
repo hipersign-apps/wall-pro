@@ -1,0 +1,13 @@
+Package: hipersign-sign-player
+Version: 0.9.0
+Section: video
+Priority: optional
+Architecture: all
+Depends: bash, curl, chromium | chromium-browser | google-chrome-stable
+Recommends: unclutter, x11-xserver-utils
+Maintainer: Hipersign <support@hipersign.com>
+Homepage: https://signpro.hipersign.com
+Description: Hipersign Sign Pro player for Linux PCs and Raspberry Pi
+ Plays a screen's Sign Pro content full screen from a Hipersign controller or
+ Sign Pro Cloud: pairing code, offline playback, sync, proof of play. Starts at
+ sign-in, comes back by itself if closed, and updates itself from the controller.

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Hipersign Sign Pro player for Linux PCs and Raspberry Pi (18 Dec 2026, Sign Pro R2).
+# Started at sign-in by /etc/xdg/autostart/hipersign-sign-player.desktop. Opens the controller's player page full
+# screen (Chromium kiosk) and starts it again within seconds if it closes or crashes. The page does everything else
+# (pairing code, content, offline cache, proof of play), exactly as on Android and Windows.
+#   Controller address: /etc/hipersign-sign-player.conf (SERVER=https://name.signpro.hipersign.com or http://192.168.1.20:8080)
+#   Change it:  sudo hs-player-setup <address>
+set -u
+CONF="${HS_CONF:-/etc/hipersign-sign-player.conf}"   # HS_* only for the tests
+DIR="${HS_DIR:-/opt/hipersign-sign-player}"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/hipersign-sign-player"; mkdir -p "$LOG"
+PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/hipersign-sign-player"
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG/player.log"; tail -n 300 "$LOG/player.log" > "$LOG/.p" 2>/dev/null && mv -f "$LOG/.p" "$LOG/player.log"; }
+
+# Only one player per sign-in.
+exec 9>"$LOG/.lock"; flock -n 9 || exit 0
+
+BROWSER=""
+for b in chromium chromium-browser google-chrome-stable google-chrome; do command -v "$b" >/dev/null 2>&1 && { BROWSER="$b"; break; }; done
+if [ -z "$BROWSER" ]; then say "No Chromium found: sudo apt install chromium"; exit 1; fi
+
+# Keep the screen on (X11; on Wayland the session's own blanking setting is used: hs-player-setup turns it off).
+if [ -n "${DISPLAY:-}" ] && command -v xset >/dev/null 2>&1; then xset s off; xset -dpms; xset s noblank; fi 2>/dev/null
+# Hide the mouse pointer when it is not moving.
+command -v unclutter >/dev/null 2>&1 && { pgrep -u "$(id -u)" -x unclutter >/dev/null || unclutter -idle 2 -root >/dev/null 2>&1 & }
+
+# Chromium remembers a crash and offers "Restore pages?": clear that before each start.
+clean_profile() {
+  local p="$PROFILE/Default/Preferences"
+  [ -f "$p" ] && sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[A-Za-z]*"/"exit_type":"Normal"/' "$p" 2>/dev/null
+}
+
+case "$(uname -m)" in aarch64|armv7l) HW="Raspberry Pi / ARM";; *) HW="PC";; esac
+MODEL="$(tr -d '\0' 2>/dev/null < /proc/device-tree/model || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo Linux)"
+started=0
+while true; do
+  SERVER=""; [ -f "$CONF" ] && . "$CONF"; VER="$(cat "$DIR/VERSION" 2>/dev/null || echo 0.9.0)"
+  if [ -z "$SERVER" ]; then URL="file://$DIR/setup.html"
+  else URL="$SERVER/signage?platform=$(printf 'Linux %s' "$HW" | sed 's/ /%20/g; s#/#%2F#g')&app=linux&ver=$VER&model=$(printf '%s' "$MODEL" | head -c 60 | sed 's/[^A-Za-z0-9._-]/%20/g')"; fi
+  clean_profile
+  [ $started -gt 0 ] && say "Player closed: started again"
+  started=$((started + 1)); say "Player started ($BROWSER, $VER) on $SERVER"
+  "$BROWSER" --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
+    --disable-features=Translate,TranslateUI,MediaRouter --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \
+    --password-store=basic --disable-pinch --overscroll-history-navigation=0 --user-data-dir="$PROFILE" \
+    --enable-features=VaapiVideoDecoder --ignore-gpu-blocklist "$URL" >> "$LOG/browser.log" 2>&1
+  tail -c 200000 "$LOG/browser.log" > "$LOG/.b" 2>/dev/null && mv -f "$LOG/.b" "$LOG/browser.log"
+  # A setup page that was closed on purpose (Ctrl+Shift+Q in setup) leaves this file: wait 10 minutes, as on Windows.
+  if [ -f "$LOG/closed" ]; then rm -f "$LOG/closed"; say "Closed by hand: starting again in 10 minutes"; sleep 600; else sleep 3; fi
+done

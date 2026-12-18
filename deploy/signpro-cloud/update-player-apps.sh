@@ -11,5 +11,7 @@ mkdir -p "$apps/android" "$apps/connect"
 # Replace in place (same folder, new files): the customers' read-only mounts see them at once.
 cp "$tmp/HipersignSignPlayer.apk" "$apps/android/.new.apk" && mv -f "$apps/android/.new.apk" "$apps/android/HipersignSignPlayer.apk"
 cp "$tmp/HipersignSignPlayer-Setup.exe" "$apps/connect/.new.exe" && mv -f "$apps/connect/.new.exe" "$apps/connect/HipersignSignPlayer-Setup.exe"
+# 18 Dec 2026 (R2): the Linux / Raspberry Pi player, when the branch has it.
+if [ -s "$tmp/HipersignSignPlayer-linux.deb" ]; then cp "$tmp/HipersignSignPlayer-linux.deb" "$apps/connect/.new.deb" && mv -f "$apps/connect/.new.deb" "$apps/connect/HipersignSignPlayer-linux.deb"; fi
 cp "$tmp/VERSION" "$apps/android/VERSION"; cp "$tmp/VERSION" "$apps/connect/VERSION"
 rm -rf "$tmp"; echo "player apps $(cat "$apps/android/VERSION") in $apps"

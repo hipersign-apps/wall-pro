@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Hipersign Sign Pro Player
+Comment=Plays this screen's Sign Pro content full screen
+Exec=/opt/hipersign-sign-player/hs-player
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

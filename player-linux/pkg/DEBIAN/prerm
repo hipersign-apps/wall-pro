@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then systemctl disable --now hipersign-sign-player-update.timer >/dev/null 2>&1 || true; rm -f /usr/bin/hs-player-setup /usr/bin/hs-player; fi
+exit 0

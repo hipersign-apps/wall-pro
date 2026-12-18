@@ -2987,7 +2987,40 @@ app.MapGet("/app/sign-player.exe", (HttpContext c) =>
     var name = System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$") ? $"HipersignSignPlayer-Setup [{h} {port}].exe" : "HipersignSignPlayer-Setup.exe";
     return Results.File(signWin, "application/octet-stream", name);
 });
-app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0 }));
+// 18 Dec 2026 (R2): the Sign Pro player for Linux PCs and Raspberry Pi ({app}\connect\HipersignSignPlayer-linux.deb), and a
+// one-line installer with this controller's address in it:  curl -fsSL <address>/app/sign-player-linux.sh | sudo bash
+var signDeb = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignSignPlayer-linux.deb"));
+app.MapGet("/app/sign-player.deb", () => File.Exists(signDeb) ? Results.File(signDeb, "application/vnd.debian.binary-package", $"hipersign-sign-player_0.9.{DigitalSignage.AppsBuild}_all.deb") : Results.NotFound("The Sign Pro player for Linux is not installed with this server."));
+app.MapGet("/app/sign-player-linux.sh", (HttpContext c) =>
+{
+    if (!File.Exists(signDeb)) return Results.NotFound("The Sign Pro player for Linux is not installed with this server.");
+    var h = c.Request.Host.Host;
+    if (!System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$")) return Results.BadRequest("Open this with the controller's name or IP address.");
+    // The address the screen will use: https for Sign Pro Cloud and company domains, the plain port on the LAN.
+    var server = ServerRole.Cloud || (c.Request.IsHttps && h.Contains('.') && !System.Net.IPAddress.TryParse(h, out _)) ? $"https://{h}" + (ServerRole.Cloud || c.Request.Host.Port is null or 443 ? "" : ":" + c.Request.Host.Port) : $"http://{h}:{EngineLink.HttpPort}";
+    var sh = $$"""
+        #!/usr/bin/env bash
+        # Hipersign Sign Pro player for Linux PCs and Raspberry Pi: installs the player from {{server}}
+        # and sets this screen to play from it. Run:  curl -fsSL {{server}}/app/sign-player-linux.sh | sudo bash
+        set -euo pipefail
+        [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
+        command -v apt-get >/dev/null || { echo "This installer is for Debian, Ubuntu and Raspberry Pi OS."; exit 1; }
+        tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+        echo "Downloading the Hipersign Sign Pro player…"
+        curl -fsSL -o "$tmp/hipersign-sign-player.deb" "{{server}}/app/sign-player.deb"
+        chmod 644 "$tmp/hipersign-sign-player.deb"; chmod 755 "$tmp"
+        if ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null && ! command -v google-chrome-stable >/dev/null; then
+          apt-get update -q; apt-get install -y -q chromium || apt-get install -y -q chromium-browser
+        fi
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$tmp/hipersign-sign-player.deb"
+        SUDO_USER="${SUDO_USER:-}" hs-player-setup "{{server}}"
+        echo
+        echo "Installed. Restart this PC (sudo reboot): it shows a pairing code; type it in the console under Sign Pro → Screens → Add screen."
+        """;
+    return Results.Text(sh.Replace("\r", ""), "text/x-shellscript");
+});
+app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0,
+    linux = File.Exists(signDeb), linuxVersion = File.Exists(signDeb) ? "0.9." + DigitalSignage.AppsBuild : null, androidVersion = "1.0." + DigitalSignage.AppsBuild, windowsVersion = "0.9." + DigitalSignage.AppsBuild }));
 // 14 Dec 2026: the Windows starter script is gone. A .cmd from a plain http address that runs PowerShell, adds itself to
 // Startup and changes power settings looks exactly like malware, so Chrome and McAfee removed it as a virus. Windows PCs
 // now use Windows' own kiosk (Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → digital sign);

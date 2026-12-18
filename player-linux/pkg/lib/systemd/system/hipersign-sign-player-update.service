@@ -1,0 +1,8 @@
+[Unit]
+Description=Hipersign Sign Pro player: install a newer version from the controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hipersign-sign-player/hs-player-update

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# sudo hs-player-setup <controller address>   e.g.  adipoly.signpro.hipersign.com   or   192.168.1.20:8080
+# Saves the address, turns off screen blanking and makes the signed-in user start the player at sign-in. (18 Dec 2026)
+set -eu
+[ "$(id -u)" = 0 ] || [ -n "${HS_CONF:-}" ] || { echo "Run with sudo: sudo hs-player-setup <address>"; exit 1; }
+CONF="${HS_CONF:-/etc/hipersign-sign-player.conf}"   # HS_CONF only for the tests (then nothing else on the PC is changed)
+a="${1:-}"; [ -n "$a" ] || { echo "Usage: sudo hs-player-setup <controller address>"; exit 1; }
+a="${a%/}"
+# The same rule as the Windows and Android players: a typed scheme or port is kept; an IP address, localhost, a
+# .local name or a one-word PC name is a controller on the LAN (http, port 8080); a DNS name with a dot is Sign Pro
+# Cloud or a company domain (https).
+case "$a" in
+  http://*|https://*) url="$a";;
+  *) host="${a%%:*}"; port=""; [ "$host" != "$a" ] && port="${a##*:}"
+     if echo "$host" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^localhost$|\.local$|^[A-Za-z0-9-]+$'; then url="http://$host:${port:-8080}"
+     elif [ -n "$port" ] && [ "$port" != 443 ]; then url="https://$host:$port"; else url="https://$host"; fi;;
+esac
+printf 'SERVER=%s\n' "$url" > "$CONF"; chmod 644 "$CONF"
+echo "Controller: $url"
+[ -n "${HS_CONF:-}" ] && exit 0
+# Screen blanking off for LightDM (Raspberry Pi OS X11) and labwc/wayfire (Raspberry Pi OS Wayland).
+if [ -d /etc/lightdm ]; then mkdir -p /etc/lightdm/lightdm.conf.d; printf '[Seat:*]\nxserver-command=X -s 0 -dpms\n' > /etc/lightdm/lightdm.conf.d/50-hipersign-noblank.conf; fi
+command -v raspi-config >/dev/null 2>&1 && raspi-config nonint do_blanking 1 >/dev/null 2>&1 || true
+# Desktop sign-in without a password for the screen's user (only if the system uses LightDM or GDM and the admin agrees).
+u="${SUDO_USER:-$(getent passwd 1000 | cut -d: -f1)}"
+if [ "${HS_AUTOLOGIN:-yes}" = yes ] && [ -n "$u" ]; then
+  if [ -d /etc/lightdm ]; then printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$u" > /etc/lightdm/lightdm.conf.d/51-hipersign-autologin.conf
+  elif [ -f /etc/gdm3/custom.conf ]; then sed -i "s/^#\?\s*AutomaticLoginEnable.*/AutomaticLoginEnable=true/; s/^#\?\s*AutomaticLogin\s*=.*/AutomaticLogin=$u/" /etc/gdm3/custom.conf
+    grep -q '^AutomaticLogin=' /etc/gdm3/custom.conf || sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$u" /etc/gdm3/custom.conf; fi
+  echo "The desktop signs in as $u by itself, and the player starts."
+fi
+# A running player picks up the new address at its next start.
+pkill -f -- '--user-data-dir=.*hipersign-sign-player' 2>/dev/null || true   # the browser only: hs-player starts it again
+echo "Done. Restart the PC (sudo reboot) to start the player now."
