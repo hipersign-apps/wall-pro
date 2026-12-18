@@ -108,6 +108,9 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Code: Integer;
 begin
+  { 18 Dec 2026: tells the player, when it starts again, that its installer closed it (not a crash). }
+  ForceDirectories(ExpandConstant('{localappdata}\Hipersign\SignPlayer'));
+  SaveStringToFile(ExpandConstant('{localappdata}\Hipersign\SignPlayer\installing.txt'), GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':'), False);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /t /im HipersignSignPlayer.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(600);
   Result := '';

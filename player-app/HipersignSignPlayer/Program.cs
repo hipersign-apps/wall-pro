@@ -25,7 +25,9 @@ static class Program
         {
             if (!first) return;
             var st = Settings.Load();
-            if (st.WatchSec <= 0 || (st.Server.Length == 0 && st.Mode != "usb")) return;
+            // 18 Dec 2026 (cloud test): a player set up by the installer keeps its address in the registry, not in settings.json,
+            // so the watchdog also looks there (it did not start the player after "End task").
+            if (st.WatchSec <= 0 || (st.Server.Length == 0 && st.Mode != "usb" && string.IsNullOrEmpty(Settings.FromInstaller()))) return;
             if (st.ClosedAt is DateTime ca && DateTime.UtcNow - ca < TimeSpan.FromMinutes(10)) return;
             if (st.ClosedAt != null) { st.ClosedAt = null; st.Save(); }
             Life.Log("Watchdog " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ": the player was not running, started again");
@@ -77,7 +79,9 @@ static class Life
                 var clean = j.RootElement.GetProperty("clean").GetBoolean();
                 var boot = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
                 var dark = (int)(DateTime.Now - at).TotalMinutes;
-                if (boot > at) Log($"The PC was off or restarting: last seen playing {at:yyyy-MM-dd HH:mm:ss}, PC started {boot:yyyy-MM-dd HH:mm:ss} (power cut, shut down or restart)");
+                var inst = Path.Combine(Dir, "installing.txt");
+                if (File.Exists(inst)) { Log($"The player was closed by its installer at {File.ReadAllText(inst).Trim()} (update or new install), last seen playing {at:yyyy-MM-dd HH:mm:ss}"); File.Delete(inst); }
+                else if (boot > at) Log($"The PC was off or restarting: last seen playing {at:yyyy-MM-dd HH:mm:ss}, PC started {boot:yyyy-MM-dd HH:mm:ss} (power cut, shut down or restart)");
                 else if (!clean) Log($"Player stopped without closing (crash, ended from Task Manager, or Windows closed it): last seen playing {at:yyyy-MM-dd HH:mm:ss}, screen without the player about {dark} min");
                 else if (dark >= 1) Log($"The player had been closed for about {dark} min");
             }
@@ -357,6 +361,7 @@ sealed class PlayerForm : Form
         if (_updating) return; _updating = true;
         try
         {
+            await Log("App update: downloading the new player…");   // 18 Dec 2026: a slow download showed nothing for 12 minutes
             var file = Path.Combine(Path.GetTempPath(), "HipersignSignPlayer-Setup-update.exe");
             using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(10) })
             using (var resp = await http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead))

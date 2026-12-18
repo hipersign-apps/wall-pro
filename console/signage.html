@@ -606,6 +606,16 @@ function screenTick() {
   const ra = B.screen && B.screen.restartAt, hm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
   if (ra && hm === ra && Date.now() - t0 > 10 * 60000) { plog('Daily restart'); restartPlayer(); }
 }
+// 18 Dec 2026: the Android boxes' web engine grew to about 1.8 GB over 5-7 hours of play and then crashed
+// (17 Dec log). The page starts fresh between two items every 4 hours, or sooner when it holds over 600 MB; the media
+// stays stored, so the screen is black for only a moment.
+const pageStart = Date.now();
+function freshDue() {
+  try { if (performance.memory && performance.memory.usedJSHeapSize > 600 * 1048576) return 'memory'; } catch (e) { }
+  return Date.now() - pageStart > 4 * 3600e3 ? 'time' : '';
+}
+function freshStart() { const why = freshDue(); plog('Fresh start of the page (' + (why === 'memory' ? 'memory over 600 MB' : 'every 4 hours') + '), to keep the player light');
+  LS.set('plays', JSON.stringify(plays)); setTimeout(() => location.reload(), 200); }
 function restartPlayer() { LS.set('plays', JSON.stringify(plays)); if (BR && BR.restart) try { BR.restart(); return; } catch (e) { } location.reload(); }
 // 13 Dec 2026 (Sign Pro AI, audience counter): with "Count people watching" on, a small picture from the camera at
 // the screen goes to the controller every 3 s with what is showing; it counts the faces and drops the picture.
@@ -723,6 +733,7 @@ function playlistZone(el, z, content) {
   const endRec = () => { if (rec) { rec.secs = Math.round((Date.now() - rec.at) / 1000); delete rec.at; plays.push(rec); if (plays.length > 3000) plays.splice(0, plays.length - 3000); rec = null; } };
   async function next() {
     if (stopped) return;
+    if (freshDue()) { freshStart(); return; }
     const live = items.filter(itemOn); if (!live.length) { timer = setTimeout(next, items.some(x => x.when) ? 5000 : 30000); return; }
     const S = syncOn() ? syncPick(live) : null;
     if (!S && pl.shuffle) { if (!order || !order.length) order = live.slice().sort(() => Math.random() - .5); }
