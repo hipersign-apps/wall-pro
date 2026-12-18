@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hipersign Sign Pro Player</title>
+<meta name="viewport" content="width=1920,height=1080">
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font-family:sans-serif;cursor:none}
+#player{position:fixed;top:0;left:0;width:100%;height:100%;border:0;display:none;background:#000}
+#setup{position:fixed;top:0;left:0;width:100%;height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:#0b1f45}
+#setup h1{font-size:56px;margin:0}#setup p{font-size:28px;margin:0;opacity:.85}
+#addr{font-size:40px;width:900px;padding:18px 24px;border-radius:14px;border:3px solid #f2a20c;background:#fff;color:#000}
+#save{font-size:34px;padding:16px 48px;border-radius:14px;border:0;background:#f2a20c;color:#000;font-weight:700}
+#msg{min-height:40px;color:#ffd27a}
+</style>
+<!--PLATFORM-SCRIPTS-->
+</head><body>
+<iframe id="player" allow="autoplay; fullscreen; camera"></iframe>
+<div id="setup">
+  <h1>Hipersign Sign Pro Player</h1>
+  <p>The controller's address, for example adipoly.signpro.hipersign.com or 192.168.1.20</p>
+  <input id="addr" type="text" autocomplete="off" spellcheck="false">
+  <button id="save">OK</button>
+  <p id="msg"></p>
+  <p style="font-size:22px;opacity:.6">Later: press 5 five times on the remote to come back here.</p>
+</div>
+<script>window.HS_PLATFORM = '__PLATFORM__';</script>
+<script src="shell.js"></script>
+</body></html>

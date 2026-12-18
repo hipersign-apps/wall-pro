@@ -1,0 +1,15 @@
+{
+  "id": "com.hipersign.signplayer",
+  "version": "__VERSION__",
+  "vendor": "Hipersign",
+  "type": "web",
+  "main": "index.html",
+  "title": "Hipersign Sign Pro Player",
+  "icon": "icon.png",
+  "largeIcon": "icon.png",
+  "bgColor": "#000000",
+  "resolution": "1920x1080",
+  "transparent": false,
+  "disableBackHistoryAPI": true,
+  "requiredPermissions": ["time.query", "activity.operation", "device.info"]
+}

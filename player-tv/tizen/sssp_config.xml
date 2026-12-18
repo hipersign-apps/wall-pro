@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Samsung SSSP "URL Launcher": the display downloads this file from the controller, installs SignPlayer.wgt and
+     checks the version at every start, so a newer app on the controller installs itself at the next restart. -->
+<widget>
+  <ver>__VERSION__</ver>
+  <size>__SIZE__</size>
+  <widgetname>SignPlayer</widgetname>
+  <webtype>tizen</webtype>
+</widget>

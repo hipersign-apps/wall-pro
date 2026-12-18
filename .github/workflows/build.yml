@@ -123,6 +123,7 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/r2-widgets-test.py --base http://127.0.0.1:8096 || rc=$?
           python3 tools/linux-player-test.py --base http://127.0.0.1:8096 || rc=$?
+          python3 tools/tv-shell-test.py --base http://127.0.0.1:8096 || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           exit $rc
 

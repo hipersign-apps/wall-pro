@@ -712,7 +712,22 @@ let winShot = '';
 if (!window.HipersignPlayer && window.chrome && window.chrome.webview) {
   try { window.chrome.webview.addEventListener('message', e => { if (e.data && e.data.shot) winShot = e.data.shot; }); } catch (e) { }
 }
-const BR = window.HipersignPlayer || (window.chrome && window.chrome.webview && Q.get('app') === 'win' ? {
+// 18 Dec 2026 (R2): the Samsung (Tizen) and LG (webOS) apps show this page in a frame and do what only the screen's
+// own system can (model and firmware, a real screenshot, reboot) when the page asks them by message.
+let tvInfo = {}, tvShot = '';
+const TV = window.parent !== window && ['tizen', 'webos'].includes(Q.get('app')) ? (() => {
+  const ask = m => { try { window.parent.postMessage(Object.assign({ hipersign: 1 }, m), '*'); } catch (e) { } };
+  window.addEventListener('message', e => { if (e.source !== window.parent || !e.data || e.data.hipersign !== 1) return;
+    if (e.data.type === 'info' && e.data.info) tvInfo = Object.assign({}, e.data.info);
+    if (e.data.type === 'shot') tvShot = String(e.data.jpeg || '');
+    if (e.data.type === 'log' && e.data.text) plog(String(e.data.text).slice(0, 300)); });
+  ask({ type: 'hello' });
+  return { info() { return JSON.stringify(Object.assign({ app: Q.get('ver') || '', os: Q.get('app') === 'tizen' ? 'Tizen' : 'webOS' }, tvInfo)); },
+    shotStart() { tvShot = ''; ask({ type: 'shot' }); }, shotGet() { return tvShot || '-'; },
+    restart() { ask({ type: 'restart' }); }, sleep(off) { ask({ type: 'panel', on: !off }); }, setVolume(v) { ask({ type: 'volume', v: +v || 0 }); },
+    update() { plog('App update: the screen restarts to load the new app'); ask({ type: 'update', origin: location.origin }); } };
+})() : null;
+const BR = window.HipersignPlayer || TV || (window.chrome && window.chrome.webview && Q.get('app') === 'win' ? {
   shotStart() { winShot = ''; try { window.chrome.webview.postMessage({ cmd: 'shot' }); } catch (e) { } },
   shotGet() { return winShot || '-'; }
 } : null);
@@ -812,9 +827,9 @@ async function devInfo() {
   if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
   const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; }   // 15 Dec 2026: the Windows player's own version
   // 18 Dec 2026 (R2): the Linux / Raspberry Pi player and the Samsung (Tizen) and LG (webOS) apps say what they are.
-  else if (['linux', 'tizen', 'webos'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').slice(0, 60); }
+  else if (['linux', 'tizen', 'webos'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
-  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
+  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = d.device || navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
 }
 let rpT = null;
 function show(content) {
@@ -1136,7 +1151,6 @@ async function report() {
         if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk');
         else if (Q.get('app') === 'win' && window.chrome && window.chrome.webview) window.chrome.webview.postMessage({ cmd: 'update', url: location.origin + '/app/sign-player.exe' });   // 15 Dec 2026: Windows player
         else if (Q.get('app') === 'linux') plog('App update: the Linux player installs the new version by itself within 15 minutes');
-        else if (window.HSPlatform && window.HSPlatform.update) window.HSPlatform.update(location.origin);   // 18 Dec 2026: Samsung / LG apps
         else plog('App update: this player is a web browser, nothing to install'); }
     }
   } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; }

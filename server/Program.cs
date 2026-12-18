@@ -268,7 +268,9 @@ app.Use(async (ctx, next) =>
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    // 18 Dec 2026 (R2): the player page may be shown in the Samsung (Tizen) and LG (webOS) apps' frame; it has no
+    // buttons that change anything (pairing is done from the console), so framing it is harmless.
+    if (!ctx.Request.Path.Equals("/signage", StringComparison.OrdinalIgnoreCase)) ctx.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
     await next();
 });
 // 1.1: once the own certificate is loaded (needs the settings), use it.
@@ -2949,7 +2951,8 @@ app.MapPost("/signage/api/look", async (HttpContext c, JsonObject b) =>
 }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1_000_000));
 // 13 Dec 2026, Sign Pro 3: the server's clock, for screens playing in step (each takes several readings and keeps the
 // fastest answer, like NTP).
-app.MapGet("/signage/api/time", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }); });
+app.MapGet("/signage/api/time", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; c.Response.Headers.AccessControlAllowOrigin = "*";   // 18 Dec 2026: the Samsung / LG apps check the address with it
+    return Results.Ok(new { ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }); });
 app.MapGet("/signage/api/v", (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "This screen is not paired (or was removed)." }, statusCode: 401);
@@ -3019,8 +3022,21 @@ app.MapGet("/app/sign-player-linux.sh", (HttpContext c) =>
         """;
     return Results.Text(sh.Replace("\r", ""), "text/x-shellscript");
 });
+// 18 Dec 2026 (R2): Samsung SSSP "URL Launcher" and LG apps, once Hipersign has signed them with its partner certificates
+// and put them in the apps folder (connect\tizen\SignPlayer.wgt, connect\HipersignSignPlayer-lg.ipk). The display's URL
+// Launcher is set to <address>/app/tizen: it reads sssp_config.xml, installs the app and checks its version at every start.
+var signWgt = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "tizen", "SignPlayer.wgt"));
+var signIpk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignSignPlayer-lg.ipk"));
+app.MapGet("/app/tizen/sssp_config.xml", () =>
+{
+    if (!File.Exists(signWgt)) return Results.NotFound("The Samsung app is not on this controller yet. Meanwhile set the display's URL Launcher to this controller's /signage page.");
+    var n = DigitalSignage.AppsBuild;
+    return Results.Text($"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<widget>\n  <ver>0.{n / 256}.{n % 256}</ver>\n  <size>{new FileInfo(signWgt).Length}</size>\n  <widgetname>SignPlayer</widgetname>\n  <webtype>tizen</webtype>\n</widget>\n", "application/xml");
+});
+app.MapGet("/app/tizen/SignPlayer.wgt", () => File.Exists(signWgt) ? Results.File(signWgt, "application/widget", "SignPlayer.wgt") : Results.NotFound());
+app.MapGet("/app/sign-player-lg.ipk", () => File.Exists(signIpk) ? Results.File(signIpk, "application/vnd.debian.binary-package", "com.hipersign.signplayer.ipk") : Results.NotFound("The LG app is not on this controller yet. Meanwhile set the display's server / URL setting to this controller's /signage page."));
 app.MapGet("/app/sign-player/info", () => Results.Ok(new { android = File.Exists(signApk), size = File.Exists(signApk) ? new FileInfo(signApk).Length : 0, windows = File.Exists(signWin), windowsSize = File.Exists(signWin) ? new FileInfo(signWin).Length : 0,
-    linux = File.Exists(signDeb), linuxVersion = File.Exists(signDeb) ? "0.9." + DigitalSignage.AppsBuild : null, androidVersion = "1.0." + DigitalSignage.AppsBuild, windowsVersion = "0.9." + DigitalSignage.AppsBuild }));
+    samsung = File.Exists(signWgt), lg = File.Exists(signIpk), linux = File.Exists(signDeb), linuxVersion = File.Exists(signDeb) ? "0.9." + DigitalSignage.AppsBuild : null, androidVersion = "1.0." + DigitalSignage.AppsBuild, windowsVersion = "0.9." + DigitalSignage.AppsBuild }));
 // 14 Dec 2026: the Windows starter script is gone. A .cmd from a plain http address that runs PowerShell, adds itself to
 // Startup and changes power settings looks exactly like malware, so Chrome and McAfee removed it as a virus. Windows PCs
 // now use Windows' own kiosk (Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → digital sign);
