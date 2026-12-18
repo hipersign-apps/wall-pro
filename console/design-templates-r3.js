@@ -219,4 +219,5 @@
   HSDesign.templates = (b, lang) => lang ? prev(b, lang).concat(lang === 'en' ? more(b) : []) : prev(b);
   HSDesign.moreCount = (HSDesign.moreCount || 0) + L.length;
   HSDesign.r3Count = L.length;
+  HSDesign.SHAPES = Object.assign(HSDesign.SHAPES || {}, P);
 })();

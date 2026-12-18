@@ -110,11 +110,11 @@ with sync_playwright() as p:
     ok(not errs, 'no script errors on the API page', errs)
     # 100 more ready-made slides (150 in total), each drawn once.
     pg.goto(B + '/signage?preview=1'); pg.wait_for_timeout(500)
-    res = pg.evaluate('''async () => { for (const s of ['/design-templates.js', '/design-templates-r3.js']) await new Promise(r => { const e = document.createElement('script'); e.src = s; e.onload = r; document.head.append(e); });
-      const all = HSDesign.templates(null, 'en'), x = all.filter(t => t.id.startsWith('x-')); let bad = [];
-      for (const t of x) { const c = document.createElement('div'); c.style.cssText = 'width:320px;height:180px;position:relative'; document.body.append(c);
+    res = pg.evaluate('''async () => { for (const s of ['/design-templates.js', '/design-templates-r3.js', '/design-templates-r4.js']) await new Promise(r => { const e = document.createElement('script'); e.src = s; e.onload = r; document.head.append(e); });
+      const all = HSDesign.templates(null, 'en'), x = all.filter(t => t.id.startsWith('x-')), y = all.filter(t => t.id.startsWith('y-')); let bad = [];
+      for (const t of x.concat(y)) { const c = document.createElement('div'); c.style.cssText = 'width:320px;height:180px;position:relative'; document.body.append(c);
         try { HSDesign.render(c, t.d, { brand: HSDesign.BRAND0, edit: true }); if (!c.textContent.trim()) bad.push(t.id); } catch (e) { bad.push(t.id + ': ' + e.message); } c.remove(); }
-      return { total: all.length, r3: x.length, ids: new Set(x.map(t => t.id)).size, cats: Object.keys(HSDesign.CATS).length, bad }; }''')
-    ok(res['r3'] == 100 and res['ids'] == 100 and res['total'] >= 150 and not res['bad'], f"100 more slides ({res['total']} in English in all), each draws", res)
+      return { total: all.length, r3: x.length, r4: y.length, ids: new Set(x.concat(y).map(t => t.id)).size, cats: Object.keys(HSDesign.CATS).length, bad }; }''')
+    ok(res['r3'] == 100 and res['r4'] == 150 and res['ids'] == 250 and res['total'] >= 300 and not res['bad'], f"250 more slides in R3 and R4 ({res['total']} in English in all), each draws", res)
     br.close()
 print('PASS' if fails == 0 else f'{fails} FAILED'); srv.shutdown(); sys.exit(1 if fails else 0)

@@ -330,4 +330,5 @@
   // that language.
   HSDesign.templates = (b, lang) => lang ? base(b).map(t => Object.assign({ cat: 'any', lang: 'en' }, t)).concat(more(b, lang)) : base(b);
   HSDesign.LANGS = LANGS; HSDesign.CATS = CATS; HSDesign.moreCount = L.length;
+  HSDesign.SHAPES = Object.assign(HSDesign.SHAPES || {}, P);   // 18 Dec 2026 (R4): shared with the later sets
 })();
