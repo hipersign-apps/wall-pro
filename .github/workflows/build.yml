@@ -101,6 +101,9 @@ jobs:
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8094" || true
           exit $rc
 
+      - name: Playwright and Pillow for the Sign Pro page tests (18 Dec 2026: needed before the R1-R4 tests below)
+        run: pip install -q playwright pillow && python3 -m playwright install --with-deps chromium
+
       - name: Sign Pro R1 and R2 test (32 newer widgets, CAP alert feeds, Sign Pro Cloud free plan, 17 Dec fixes)
         id: dsr1
         continue-on-error: true

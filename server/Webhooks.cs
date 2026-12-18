@@ -99,8 +99,11 @@ public class Webhooks : BackgroundService
     /// <summary>Screens going offline and back, alerts starting and ending, yesterday's proof of play.</summary>
     void Watch()
     {
-        if (Subs.Count == 0) { _alerts = null; return; }
         var now = DateTime.UtcNow;
+        // The alerts on the screens are followed even with no webhook, so one made right after a webhook is added is
+        // still seen as new (18 Dec 2026: CI found that race).
+        var active0 = _store.DsAlerts.Where(a => a.Until == null || a.Until > now).ToList();
+        if (Subs.Count == 0) { _alerts = active0.Select(a => a.Id).ToHashSet(); return; }
         if (Wants("screen.offline") || Wants("screen.online"))
         {
             var mins = Math.Clamp(_store.Settings.DsNotify.OfflineMin, 2, 1440); var limit = Fast ? TimeSpan.FromSeconds(mins) : TimeSpan.FromMinutes(mins);
