@@ -8,7 +8,7 @@ Each request carries the agent token (/etc/hipersign/agent.token). Names, compan
 again, whatever the portal sent. The portal never gets Docker or a shell.
 Protocol: one JSON object per connection, newline-terminated; one JSON reply.
 """
-import json, os, re, socket, subprocess, threading, urllib.request, hmac, time
+import json, os, re, socket, subprocess, threading, urllib.request, hmac, time, shutil, shlex
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.environ.get("HS_AGENT_KIT") or os.path.dirname(HERE)   # deploy/signpro-cloud (tests: another folder)
@@ -84,6 +84,10 @@ def handle(req):
     op = req.get("op"); n = str(req.get("name", ""))
     if op == "list": return {"customers": customers(), "host": host()}
     if op == "host": return {"host": host()}
+    # 18 Dec 2026: the portal's "Upgrade the cloud" button. upgrade.sh restarts this agent and the portal, so it runs
+    # as its own systemd unit (not a child of the agent); its output goes to a log the portal reads back.
+    if op == "upgrade": return upgrade_start()
+    if op == "upgrade-status": return upgrade_status()
     if op in ("create", "suspend", "resume", "remove", "call", "plan", "company"):
         if not NAME.match(n): return {"error": "Name: 3 to 30 of a-z, 0-9 and -, not starting or ending with -"}
     if op == "create":
@@ -197,6 +201,41 @@ def waker():
     w.listen(32)
     while True:
         c, _ = w.accept(); threading.Thread(target=wake_serve, args=(c,), daemon=True).start()
+
+UPG_LOG = os.environ.get("HS_UPGRADE_LOG", "/var/log/hipersign-upgrade.log")
+UPG_UNIT = "hs-upgrade"
+
+def upgrade_running():
+    try:
+        if re.search(r"EXIT \d+\s*$", open(UPG_LOG).read()[-200:]): return False
+    except Exception: pass
+    if shutil.which("systemctl") and not os.environ.get("HS_UPGRADE_NO_SYSTEMD"):
+        r = subprocess.run(["systemctl", "is-active", UPG_UNIT], capture_output=True, text=True)
+        if r.stdout.strip() in ("active", "activating"): return True
+    try:
+        pid = int(open(UPG_LOG + ".pid").read().strip()); os.kill(pid, 0); return True
+    except Exception: return False
+
+def upgrade_start():
+    if upgrade_running(): return {"ok": True, "already": True}
+    open(UPG_LOG, "w").write("Upgrade asked %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+    cmd = "cd %s && ./upgrade.sh >> %s 2>&1; echo \"EXIT $?\" >> %s" % (shlex.quote(KIT), shlex.quote(UPG_LOG), shlex.quote(UPG_LOG))
+    if shutil.which("systemd-run") and not os.environ.get("HS_UPGRADE_NO_SYSTEMD"):
+        subprocess.run(["systemctl", "reset-failed", UPG_UNIT], capture_output=True)
+        r = subprocess.run(["systemd-run", "--unit=" + UPG_UNIT, "--collect", "--quiet", "/bin/bash", "-c", cmd], capture_output=True, text=True)
+        if r.returncode != 0: return {"error": "Could not start the upgrade: " + (r.stderr or r.stdout).strip()[-300:]}
+    else:   # tests (no systemd): a separate session, so it outlives the agent
+        p = subprocess.Popen(["/bin/bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        open(UPG_LOG + ".pid", "w").write(str(p.pid)); threading.Thread(target=p.wait, daemon=True).start()
+    return {"ok": True}
+
+def upgrade_status():
+    try: text = open(UPG_LOG).read()[-6000:]
+    except Exception: text = ""
+    m = re.findall(r"EXIT (\d+)", text)
+    running = upgrade_running() and not m       # the last line "EXIT n" means the script ended
+    done = "UPGRADE-DONE" in text
+    return {"running": running, "done": done, "failed": (not running) and bool(m) and m[-1] != "0", "log": text}
 
 def main():
     threading.Thread(target=sleeper, daemon=True).start()

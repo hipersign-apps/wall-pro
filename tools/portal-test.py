@@ -72,6 +72,14 @@ s,v=r('POST','/api/clients/acme/remove',{'confirm':'acme'},o=ops); ok(s==403,'st
 for i in range(9): s,v=r('POST','/api/login',{'username':'x','password':'y'},o=urllib.request.build_opener())
 ok(s==429,'sign-in brake after repeated failures',v)
 s,v=r('POST','/api/clients/acme/remove',{'confirm':'acme'}); ok(s==200 and 'removed acme YES=1' in open('/tmp/kit/ops.log').read(),'owner removes (agent runs remove without a prompt)',v)
+# 18 Dec 2026: "Upgrade the cloud" from the portal (the fake kit's upgrade.sh takes 3 s).
+s,v=r('POST','/api/upgrade'); ok(s==200 and v['ok'],'owner starts the cloud upgrade',v)
+s,v=r('POST','/api/upgrade'); ok(s==200 and v.get('already'),'a second press while it runs does not start another',v)
+for _ in range(20):
+    s,v=r('GET','/api/upgrade')
+    if v.get('done'): break
+    time.sleep(1)
+ok(v.get('done') and 'UPGRADE-DONE 0.9.230' in v['log'] and not v['running'],'the upgrade finishes and its log is shown',v)
 s,v=r('GET','/api/audit'); ok(s==200 and len(v)>8,'activity log',len(v)); print('  ', [x['what'] for x in v][:6])
 import socket; so=socket.socket(socket.AF_UNIX); so.connect('/tmp/hsrun/agent.sock'); so.sendall(b'{"op":"list","token":"wrong"}\n'); ok(b'denied' in so.recv(999),'agent refuses a wrong token')
 so=socket.socket(socket.AF_UNIX); so.connect('/tmp/hsrun/agent.sock'); tok=open('/tmp/hsrun/agent.token').read().strip()
