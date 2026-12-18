@@ -1,97 +1,99 @@
-#!/usr/bin/env python3
-"""Support and updates plan test (15 Dec 2026): a running Wall Pro server, offline keys from the master licence key and
-packages signed with the update key. Run by Hipersign on its own machine (the private keys never go to CI).
+# 18 Dec 2026: the portal's support assistant and update requests, with a fake Anthropic API. Runs after portal-test.py
+# (owner adipoly / portal-pass-123). Start the portal with
+#   ANTHROPIC_API=http://127.0.0.1:8196 SUPPORT_TEST_PUBKEY=<printed by --pubkey>
+# The test key pair is made here each run; the controllers' real keys are never used.
+import json, sys, os, base64, threading, http.server, urllib.request, http.cookiejar
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import hashes, serialization
+KF = '/tmp/support-test-key.pem'
+if not os.path.exists(KF):
+    k = ec.generate_private_key(ec.SECP256R1()); open(KF, 'wb').write(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+priv = serialization.load_pem_private_key(open(KF, 'rb').read(), None)
+PUB = base64.b64encode(priv.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+if '--pubkey' in sys.argv: print(PUB); sys.exit(0)
+def b64u(b): return base64.urlsafe_b64encode(b).decode().rstrip('=')
+def lic(customer, machine, kid='K-TEST1'):
+    j = json.dumps({'id': kid, 'customer': customer, 'edition': 'controller', 'displays': 4, 'machine': machine}).encode()
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    r_, s_ = decode_dss_signature(priv.sign(j, ec.ECDSA(hashes.SHA256())))   # the controllers' keys use r||s, as .NET does
+    return 'HWP1.' + b64u(j) + '.' + b64u(r_.to_bytes(32, 'big') + s_.to_bytes(32, 'big'))
 
-  python support-test.py --base http://127.0.0.1:8096 --master hipersign-licence-private.pem --update-key hipersign-update-private.pem
-
-Checks: the plan per product (active / ending / ended), its default length by tier (1 year; Enterprise 3 years), keys without support dates (1 year from the key's first day), an update released
-after the plan ended refused (listing the product), a security update installs anyway, an update allowed after renewal,
-and the support-plan renewal request. Exits 1 on the first failure.
-"""
-import argparse, datetime, json, os, subprocess, sys, tempfile, urllib.request, urllib.error, http.cookiejar, uuid
-
-ap = argparse.ArgumentParser(); ap.add_argument("--base", default="http://127.0.0.1:8096")
-ap.add_argument("--master", required=True); ap.add_argument("--update-key", required=True); ap.add_argument("--password", default="admin")
-A = ap.parse_args(); HERE = os.path.dirname(os.path.abspath(__file__))
-op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-def wp(m, p, b=None):
-    r = urllib.request.Request(A.base + p, data=None if b is None else json.dumps(b).encode(), method=m, headers={"Content-Type": "application/json"})
+B = 'http://127.0.0.1:8071'
+cj = http.cookiejar.CookieJar(); op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+def r(m, p, b=None, hdr=None, jar=True):
+    h = {'Content-Type': 'application/json', 'X-Portal': '1'}; h.update(hdr or {})
+    o = op if jar else urllib.request.build_opener()
     try:
-        with op.open(r, timeout=60) as f: t = f.read().decode(); return f.status, (json.loads(t) if t and t[:1] in "[{" else t)
+        with o.open(urllib.request.Request(B + p, data=json.dumps(b).encode() if b is not None else None, method=m, headers=h)) as x: return x.status, json.loads(x.read() or b'null')
     except urllib.error.HTTPError as e:
-        t = e.read().decode()
-        try: return e.code, json.loads(t)
-        except Exception: return e.code, t
-n = 0
-def ok(c, what, extra=""):
-    global n
-    if not c: print(f"FAIL  {what} {json.dumps(extra)[:600] if extra != '' else ''}"); sys.exit(1)
-    n += 1; print(f"ok    {what}")
-def key(*args):
-    out = subprocess.run([sys.executable, os.path.join(HERE, "make-licence.py"), "--key", A.master, "--machine", "*", "--customer", "Support test", *args], capture_output=True, text=True)
-    if out.returncode: print(out.stderr); sys.exit(1)
-    return out.stdout.strip(), json.loads(out.stderr)
-def sup(): s, l = wp("GET", "/api/licence"); return {x["product"]: x for x in l.get("support", [])}
-def upload(path):
-    bnd = uuid.uuid4().hex; data = open(path, "rb").read(); name = os.path.basename(path)
-    body = (f"--{bnd}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{bnd}--\r\n".encode()
-    r = urllib.request.Request(A.base + "/api/updates/upload", data=body, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={bnd}"})
-    try:
-        with op.open(r, timeout=60) as f: return f.status, json.loads(f.read())
-    except urllib.error.HTTPError as e: return e.code, e.read().decode()
-def package(ver, security=False):
-    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "server")); open(os.path.join(d, "server", "WallPro.Server.dll"), "wb").write(b"test")
-    out = os.path.join(tempfile.mkdtemp(), f"HipersignWallPro-{ver}.wpu")
-    subprocess.run([sys.executable, os.path.join(HERE, "make-update.py"), "--dist", d, "--version", ver, "--out", out, "--key", A.update_key], check=True, capture_output=True)
-    if security: subprocess.run([sys.executable, os.path.join(HERE, "make-update.py"), "--sign", out, "--key", A.update_key, "--security"], check=True, capture_output=True)
-    return out
-def pkgs(): s, u = wp("GET", "/api/updates"); return {p["version"]: p for p in u["packages"]}, u
+        t = e.read()
+        try: return e.code, json.loads(t or b'null')
+        except Exception: return e.code, t[:200]
+fails = 0
+def ok(c, w, x=None):
+    global fails
+    print(('PASS ' if c else 'FAIL ') + w + ('' if c else '  -> ' + str(x)[:500])); fails += 0 if c else 1
 
-s, _ = wp("POST", "/api/login", {"username": "admin", "password": A.password}); ok(s == 200, "signed in")
-today = datetime.date.today(); past = (today - datetime.timedelta(days=10)).isoformat(); soon = (today + datetime.timedelta(days=20)).isoformat()
+SEEN = []
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get('Content-Length') or 0); j = json.loads(self.rfile.read(n)); SEEN.append((dict(self.headers), j))
+        sysp = j['system']; last = j['messages'][-1]['content']
+        if 'Reply ONLY with one JSON object' in sysp:
+            txt = json.dumps({'language': 'Chinese', 'question_en': 'The screen shows black after the update.', 'reply': '请在控制台中按“重启播放器”。', 'reply_en': 'Press Restart player in the console.', 'request': {'kind': 'issue', 'summary': 'Black screen after update on a customer box'}})
+            txt = 'Here you are:\n' + txt
+        elif 'keeps closing' in last:
+            txt = 'Update the player app: Screens → Update app.\n[[REQUEST:issue: Android player keeps closing after the latest app]]'
+        else:
+            txt = 'Sign Pro → Screens → Add screen, then choose the kind of screen.'
+        d = json.dumps({'content': [{'type': 'text', 'text': txt}], 'stop_reason': 'end_turn'}).encode()
+        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(d))); self.end_headers(); self.wfile.write(d)
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8196), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-# Default plan length by tier (make-licence.py, and the licence server the same way).
-k, body = key("--product", "videowall:standard:4", "--product", "signage:enterprise:10", "--product", "booking:workplace:5", "--product", "rooms:pro:1")
-def yrs(y): t = today; e = t.replace(year=t.year + y) if not (t.month == 2 and t.day == 29) else t.replace(year=t.year + y, day=28); return (e - datetime.timedelta(days=1)).isoformat()
-ok(all(body["products"][p]["sup"] == yrs(1) for p in ("videowall", "rooms", "booking")), "Standard, Plus and Workplace: 1 year of support included", body["products"])
-ok(body["products"]["signage"]["sup"] == yrs(3), "Enterprise: 3 years of support included", body["products"])
-s, x = wp("POST", "/api/licence", {"key": k}); ok(s == 200, "key added", x)
-sp = sup(); ok(all(sp[p]["state"] == "active" for p in ("videowall", "rooms", "booking", "signage")), "every product's plan is active", sp)
-ok(sp["videowall"]["until"] == yrs(1) and sp["signage"]["until"] == yrs(3), "the console gets each product's last day", sp)
-
-# An annual licence includes support while it is renewed (support runs to the licence's own last day).
-yr = (today + datetime.timedelta(days=200)).isoformat()
-k, body = key("--product", f"signage:standard:5:{yr}", "--product", f"videowall:pro:4:{yr}:sup={past}")
-ok(body["products"]["signage"]["sup"] == yr, "annual licence: the key's support date is the licence's last day", body["products"]["signage"])
-s, x = wp("POST", "/api/licence", {"key": k}); sp = sup()
-ok(sp["signage"]["until"] == yr and "Annual licence" in sp["signage"]["note"], "annual licence: support until the licence ends, renewed with it", sp["signage"])
-ok(sp["videowall"]["until"] == yr and sp["videowall"]["state"] == "active", "annual licence: an older support date never cuts support short", sp["videowall"])
-
-# One product's plan ended, another ending soon.
-k, _ = key("--product", f"videowall:pro:4::sup={past}", "--product", f"booking:pro:5::sup={soon}")
-s, x = wp("POST", "/api/licence", {"key": k}); ok(s == 200, "key with an ended and an ending plan added", x)
-sp = sup(); ok(sp["videowall"]["state"] == "ended" and sp["videowall"]["daysLeft"] == 0, "Wall Pro: plan ended", sp["videowall"])
-ok(sp["booking"]["state"] == "ending" and sp["booking"]["daysLeft"] == 21, "Book Pro: plan ending in 21 days (the last day counts)", sp["booking"])
-s, l = wp("GET", "/api/licence"); ok(next(p for p in l["products"] if p["id"] == "videowall")["state"] == "licensed", "the licence itself keeps working after the plan ended")
-s, d = wp("GET", "/api/diag"); C = {c["id"]: c for c in d["checks"]}
-ok(C.get("support-videowall", {}).get("status") == "warn" and "ended" in C["support-videowall"]["title"], "Diagnose: Wall Pro's support plan has ended", C.get("support-videowall"))
-ok(C.get("support-booking", {}).get("status") == "warn" and "21 days" in C["support-booking"]["title"], "Diagnose: Book Pro plan ends in 21 days", C.get("support-booking"))
-
-# An update released today is refused; a security update is not.
-s, x = upload(package("9.9.901")); ok(s == 200, "a newer update uploaded", x)
-P, u = pkgs(); ok("Wall Pro" in (P["9.9.901"]["blocked"] or "") and "Book Pro" not in P["9.9.901"]["blocked"], "the update is marked: Wall Pro's plan ended", P["9.9.901"])
-ok(len(u["support"]) == 2, "the Updates card gets the plans", u["support"])
-s, x = wp("POST", "/api/updates/apply", {"file": "HipersignWallPro-9.9.901.wpu"}); ok(s == 400 and "support plan" in json.dumps(x), "installing it is refused with the reason", x)
-s, x = upload(package("9.9.902", security=True)); ok(s == 200, "a security update uploaded", x)
-P, _ = pkgs(); ok(P["9.9.902"].get("security") and P["9.9.902"].get("blocked") is None, "a security update installs even without a plan", P["9.9.902"])
-
-# A key from before support dates: 1 year from its first day ("since", else "issued").
-k, _ = key("--product", "videowall:pro:4::sup=2099-12-31")
-s, x = wp("POST", "/api/licence", {"key": k}); P, _ = pkgs(); ok(P["9.9.901"].get("blocked") is None, "after renewal the update may be installed", P["9.9.901"])
-
-# Renewal request for the support plan (the licence server is not reachable in this test: the request text still works).
-s, x = wp("POST", "/api/licence/renewal", {"product": "videowall", "kind": "support", "contact": "Test 0500000000", "note": "renew 1 year"})
-ok(s in (200, 400), "support renewal request answered", x)
-s, lg = wp("GET", "/api/logs?limit=30"); ok(s == 200, "event log read")
-for v in ("9.9.901", "9.9.902"): wp("DELETE", f"/api/updates/files/HipersignWallPro-{v}.wpu")
-print(f"ALL PASSED {n}")
+s, v = r('POST', '/api/login', {'username': 'adipoly', 'password': 'portal-pass-123'}, hdr={'X-Forwarded-For': '10.9.9.6'}); ok(s == 200, 'owner signs in', v)
+s, st = r('GET', '/api/support'); ok(s == 200 and not st['on'] and st['knowledge'] >= 10, f"assistant off until a key is saved; {st.get('knowledge')} guide sections", st)
+s, x = r('POST', '/api/support/chat', {'messages': [{'role': 'user', 'text': 'How do I add a screen?'}]}); ok(s == 502 and 'API key' in x['error'], 'without a key it says so', x)
+s, x = r('POST', '/api/support', {'key': 'not-a-key'}); ok(s == 400, 'a wrong key is refused')
+AK = 'sk-ant-TEST-0123456789abcdef'
+s, x = r('POST', '/api/support', {'key': AK, 'model': 'claude-sonnet-5-5'}); ok(s == 200 and x['on'], 'key saved')
+raw = open('/tmp/pdata/support.json').read(); ok(AK not in raw, 'the key is encrypted on disk')
+s, x = r('GET', '/api/support'); ok(AK not in json.dumps(x), 'the key is never sent back')
+# Engineer: ask.
+s, x = r('POST', '/api/support/chat', {'messages': [{'role': 'user', 'text': 'How do I add a Raspberry Pi screen?'}]})
+h, j = SEEN[-1]
+ok(s == 200 and 'Add screen' in x['reply'], 'the engineer gets an answer', x)
+ok(h.get('x-api-key') == AK and h.get('anthropic-version') == '2023-06-01' and j['model'] == 'claude-sonnet-5-5', 'Anthropic is asked with the key and model', (h, j.get('model')))
+ok('<guide' in j['system'] and 'Raspberry Pi' in j['system'], 'the matching guide sections go with the question', j['system'][-400:])
+# Engineer: translate.
+s, x = r('POST', '/api/support/chat', {'mode': 'translate', 'message': '更新后屏幕是黑的', 'customer': ''})
+ok(s == 200 and x['language'] == 'Chinese' and x['question_en'] and x['reply'].startswith('请') and x['reply_en'], 'translator: the reply in Chinese, the question and reply in English', x)
+s, x = r('POST', '/api/support/chat', {'mode': 'translate', 'message': ''}); ok(s == 400, 'an empty message is refused')
+# Client chat from a controller (signed licence key).
+msgs = {'messages': [{'role': 'user', 'text': 'Our Android player keeps closing every evening'}], 'version': '0.9.230'}
+s, x = r('POST', '/support/client', msgs, jar=False); ok(s == 401, 'no licence key, no answer', x)
+s, x = r('POST', '/support/client', msgs, hdr={'X-Hipersign-Licence': lic('Acme Mall', 'MACHINE-1'), 'X-Hipersign-Machine': 'MACHINE-2'}, jar=False); ok(s == 401, 'a key for another machine is refused', x)
+bad = lic('Acme Mall', 'MACHINE-1'); bad = bad[:-6] + ('AAAAAA' if not bad.endswith('AAAAAA') else 'BBBBBB')
+s, x = r('POST', '/support/client', msgs, hdr={'X-Hipersign-Licence': bad, 'X-Hipersign-Machine': 'MACHINE-1'}, jar=False); ok(s == 401, 'a forged key is refused', x)
+s, x = r('POST', '/support/client', msgs, hdr={'X-Hipersign-Licence': lic('Acme Mall', 'MACHINE-1'), 'X-Hipersign-Machine': 'MACHINE-1'}, jar=False)
+ok(s == 200 and 'Update the player app' in x['reply'] and '[[REQUEST' not in x['reply'] and x['request'], 'the customer gets the answer; the problem becomes an update request', x)
+ok('language of the customer' in SEEN[-1][1]['system'] and 'Acme Mall' in SEEN[-1][1]['system'], 'answered in the customer\'s language, knowing who asks', SEEN[-1][1]['system'][:300])
+s, rq = r('GET', '/api/requests'); first = rq[0]
+ok(first['kind'] == 'issue' and 'keeps closing' in first['text'] and 'Acme Mall' in first['customer'] and first['source'] == 'client chat' and 'Customer: Our Android' in first['chat'], 'the request has the customer, the chat and the version', first)
+s, x = r('GET', '/api/support'); ok(x['open'] >= 1, 'the new request is counted for the owner\'s sign-in', x)
+# Limits.
+r('POST', '/api/support', {'perHour': 2})
+codes = [r('POST', '/support/client', {'messages': [{'role': 'user', 'text': 'hello'}]}, hdr={'X-Hipersign-Licence': lic('Busy Co', 'M9', 'K-BUSY'), 'X-Hipersign-Machine': 'M9'}, jar=False)[0] for _ in range(3)]
+ok(codes == [200, 200, 429], 'a customer\'s questions are limited per hour', codes)
+r('POST', '/api/support', {'perHour': 30})
+s, x = r('POST', '/api/support', {'clientChat': False}); s, x = r('POST', '/support/client', msgs, hdr={'X-Hipersign-Licence': lic('Acme Mall', 'MACHINE-1'), 'X-Hipersign-Machine': 'MACHINE-1'}, jar=False)
+ok(s == 503, 'the owner can turn the customers\' chat off', x); r('POST', '/api/support', {'clientChat': True})
+# Requests: raise, approve, plan, release.
+s, e = r('POST', '/api/requests', {'kind': 'feature', 'customer': 'billco', 'text': 'Show the weather in Fahrenheit'}); ok(s == 200 and e['source'] == 'engineer: Adipoly', 'an engineer raises a request', e)
+s, x = r('POST', f"/api/requests/{first['id']}", {'status': 'approved'}); ok(s == 200 and x['status'] == 'approved', 'the owner approves')
+s, x = r('POST', f"/api/requests/{e['id']}", {'status': 'planned', 'target': '0.9.240'}); ok(x['status'] == 'planned' and x['target'] == '0.9.240', 'and plans one for a version')
+s, x = r('POST', '/api/requests/release', {'version': 'next', 'ids': [first['id']]}); ok(s == 400, 'a release needs a version number')
+s, x = r('POST', '/api/requests/release', {'version': '0.9.240', 'ids': [first['id'], e['id']]}); ok(s == 200 and x['released'] == 2, 'releasing 0.9.240 marks both solved', x)
+s, rq = r('GET', '/api/requests?status=released'); ok(len(rq) == 2 and all(q['target'] == '0.9.240' for q in rq), 'they show as released in 0.9.240', rq)
+s, au = r('GET', '/api/audit'); w = ' | '.join(a['what'] for a in au); ok('Released 0.9.240' in w and AK not in w, 'it is all in the activity log (not the key)', w[:400])
+print('FAILS', fails); sys.exit(1 if fails else 0)

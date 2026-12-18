@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 18 Dec 2026: the support assistant's customer-safe guides -->
+    <None Include="knowledge\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

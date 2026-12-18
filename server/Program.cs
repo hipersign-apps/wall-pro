@@ -3293,6 +3293,24 @@ app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b)
     return Results.Ok(new { ok = true });
 });
 // 15 Dec 2026: update every screen's player app from the console (only those with an older app), or the chosen ones.
+// 18 Dec 2026: the console's Help button asks the Hipersign assistant. The controller proves who it is with its own
+// signed licence key and machine ID (never a password); the portal answers only licensed controllers.
+app.MapPost("/api/support/ask", async (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var key = store.Settings.LicenceKey; if (string.IsNullOrEmpty(key)) return Results.Json(new { error = "The assistant is for licensed controllers. Activate the licence first (System → Licence), or contact Hipersign support." }, statusCode: 403);
+    var url = (Environment.GetEnvironmentVariable("SUPPORT_URL") ?? "https://signpro.hipersign.com").TrimEnd('/') + "/support/client";
+    var body = new JsonObject { ["messages"] = b["messages"]?.DeepClone(), ["version"] = typeof(Licence).Assembly.GetName().Version?.ToString(3) ?? "" };
+    try
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
+        var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Hipersign-Licence", key); req.Headers.Add("X-Hipersign-Machine", Licence.MachineId());
+        var r = await http.SendAsync(req); var t = await r.Content.ReadAsStringAsync();
+        return Results.Content(t.Length > 0 ? t : "{\"error\":\"No answer.\"}", "application/json", System.Text.Encoding.UTF8, (int)r.StatusCode);
+    }
+    catch (Exception) { return Results.Json(new { error = "The Hipersign assistant could not be reached. It needs internet; check the controller's connection, or contact Hipersign support." }, statusCode: 502); }
+});
 app.MapPost("/api/ds/players/update", (HttpContext c, JsonObject b, DigitalSignage ds) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

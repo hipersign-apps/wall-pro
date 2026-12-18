@@ -6504,6 +6504,24 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]') && !$('#modalRoot').innerHTML) { e.preventDefault(); gsOpen(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('#gsBtn')) gsOpen(); });
+// 18 Dec 2026: Help asks the Hipersign assistant (Claude, through Hipersign's support service; licensed controllers only).
+const HELP = { msgs: [] };
+function helpOpen() {
+  const draw = () => { const l = $('#hlog'); if (!l) return;
+    l.innerHTML = HELP.msgs.map(m => `<div class="panel" style="margin:6px 0;padding:8px 10px;${m.role === 'user' ? 'background:var(--soft,rgba(76,141,255,.10))' : ''}"><div class="small muted">${m.role === 'user' ? 'You' : 'Hipersign assistant (AI)'}</div><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.req ? '<div class="small" style="margin-top:4px">✓ Sent to the Hipersign team as a request.</div>' : ''}</div>`).join('')
+      || '<p class="muted small">Ask in any language how to do something in Sign Pro, Wall Pro, Meet Pro or Book Pro, or what to do about a problem. The assistant is an AI; it guides you and cannot change anything here. Problems it cannot solve go to the Hipersign team.</p>';
+    l.scrollTop = l.scrollHeight; };
+  modal('Help', `<div id="hlog" style="max-height:50vh;overflow:auto;min-width:min(560px,80vw)"></div><div class="row" style="gap:6px;margin-top:8px"><textarea id="hq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea></div><div class="small muted" id="hw"></div>`, async () => {
+    const q = $('#hq').value.trim(); if (!q) return false;
+    HELP.msgs.push({ role: 'user', text: q }); $('#hq').value = ''; draw(); $('#hw').textContent = 'The assistant is thinking…';
+    try { const r = await api('POST', '/api/support/ask', { messages: HELP.msgs.slice(-20).map(m => ({ role: m.role, text: m.text })) }); HELP.msgs.push({ role: 'assistant', text: r.reply, req: !!r.request }); $('#hw').textContent = ''; }
+    catch (e) { HELP.msgs.pop(); $('#hw').textContent = e.message; $('#hq').value = q; }
+    draw(); return false; }, 'Ask');
+  draw(); const t = $('#hq'); t && t.focus();
+  t && t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#mok').click(); } });
+}
+document.addEventListener('click', e => { if (e.target.closest('#helpBtn')) helpOpen(); });
+(() => { const g = document.getElementById('gsBtn'); if (g && !document.getElementById('helpBtn')) { const h = document.createElement('button'); h.type = 'button'; h.id = 'helpBtn'; h.className = 'btn sm'; h.title = 'Ask the Hipersign assistant'; h.textContent = '? Help'; h.style.marginRight = '6px'; g.before(h); } })();
 window.HSCheck = Object.assign(window.HSCheck || {}, { gsIndex, gsScore });
 
 }

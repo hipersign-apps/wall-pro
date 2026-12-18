@@ -56,7 +56,7 @@ function days(d) { if (!d) return null; return Math.ceil((new Date(d + 'T23:59:5
 
 async function boot() {
   S = await api('GET', '/api/state');
-  if (S.setup) return setup(); if (!S.me) return login(); shell();
+  if (S.setup) return setup(); if (!S.me) return login(); shell(); reqBadge();   // 18 Dec 2026: new update requests show on sign-in
 }
 function setup() {
   $('#app').innerHTML = `<div class="login"><div class="card"><h1>Set up the Hipersign portal</h1><p class="muted">Create the first owner account. The setup code was given when the portal was installed.</p>
@@ -72,7 +72,7 @@ function login() {
   $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/login', { username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
 }
 function shell() {
-  $('#app').innerHTML = `<header><b style="display:flex;align-items:center;gap:8px"><img src="/brand/hipersign-mark-192.png" alt="" style="height:28px;width:28px;border-radius:6px">Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
+  $('#app').innerHTML = `<header><b style="display:flex;align-items:center;gap:8px"><img src="/brand/hipersign-mark-192.png" alt="" style="height:28px;width:28px;border-radius:6px">Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="support">Support <span id="reqn" class="pill warn" style="display:none"></span></a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
   <span class="small">${esc(S.me.name)}</span><button id="pw">Password</button><button id="out">Sign out</button></header><main id="main"></main>`;
   document.querySelectorAll('[data-v]').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.v; draw(); });
   $('#out').onclick = async () => { await api('POST', '/api/logout'); boot(); };
@@ -80,7 +80,7 @@ function shell() {
     m.querySelector('#ok').onclick = async () => { try { await api('POST', '/api/password', { old: m.querySelector('#o').value, password: m.querySelector('#n').value }); m.remove(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
   draw();
 }
-function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, billing, staff, audit })[view](); }
+function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, billing, support, staff, audit })[view](); }
 
 // ---------- customers ----------
 async function clients() {
@@ -301,6 +301,79 @@ async function billing() {
     const taxes = {}; CURS.forEach(k => { const n = document.querySelector(`.txn[data-k="${k}"]`).value.trim(), r = document.querySelector(`.txr[data-k="${k}"]`).value; if (n && r !== '') taxes[k] = { name: n, rate: +r }; });
     try { await api('POST', '/api/billing', { company: $('#bco').value, taxId: $('#btx').value, prefix: $('#bpf').value.trim().toUpperCase(), publicUrl: $('#bpu').value.trim(), address: $('#bad').value, footer: $('#bft').value,
       renewDays: +$('#brd').value, graceDays: +$('#bgd').value, suspendAfterGrace: $('#bsus').checked, prices, taxes }); billing(); } catch (x) { $('#e').textContent = x.message; } };
+}
+
+// ---------- 18 Dec 2026: support assistant (engineers) and update requests ----------
+const SUP = { msgs: [], customer: '', mode: 'ask', tab: 'chat' };
+async function reqBadge() { try { const s = await api('GET', '/api/support'); const n = $('#reqn'); if (n) { n.textContent = s.open; n.style.display = s.open ? '' : 'none'; } } catch (e) { } }
+const REQ_PILL = { new: 'warn', approved: '', planned: '', released: 'ok', rejected: 'dan' };
+async function support() {
+  let st, reqs, cl; try { [st, reqs, cl] = await Promise.all([api('GET', '/api/support'), api('GET', '/api/requests'), api('GET', '/api/clients')]); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
+  const owner = S.me.role === 'owner', custOpts = `<option value="">No customer</option>${(cl.clients || []).map(c => `<option value="${esc(c.name)}"${SUP.customer === c.name ? ' selected' : ''}>${esc(c.company || c.name)}</option>`).join('')}`;
+  const tabs = `<div class="row" style="gap:6px;margin-bottom:12px"><button class="btn${SUP.tab === 'chat' ? ' pri' : ''}" data-tab="chat">Assistant</button><button class="btn${SUP.tab === 'req' ? ' pri' : ''}" data-tab="req">Update requests ${st.open ? `<span class="pill warn">${st.open} new</span>` : ''}</button>${owner ? `<button class="btn${SUP.tab === 'set' ? ' pri' : ''}" data-tab="set">Settings</button>` : ''}</div>`;
+  let body = '';
+  if (SUP.tab === 'chat') body = `${st.on ? '' : '<div class="card warn">The assistant is not set up yet: an owner adds the Anthropic API key under Settings.</div>'}
+    <div class="card"><div class="row" style="gap:10px;flex-wrap:wrap"><label class="f" style="min-width:220px">Customer<select id="scu">${custOpts}</select></label>
+      <label class="f">Mode<select id="smo"><option value="ask">Ask about the product or a case</option><option value="translate"${SUP.mode === 'translate' ? ' selected' : ''}>Translate a customer's message</option></select></label></div>
+    ${SUP.mode === 'translate' ? `<label class="f">The customer's message (any language)<textarea id="stm" rows="4" maxlength="4000" placeholder="Paste it from WhatsApp, e-mail…"></textarea></label>
+      <label class="f">Your answer in English (optional: leave empty and the assistant writes one)<textarea id="std" rows="3" maxlength="4000"></textarea></label>
+      <div class="row"><button class="btn pri" id="sgo">Translate and answer</button><span class="small muted" id="sw"></span></div><div id="sout"></div>`
+    : `<div id="slog" style="max-height:52vh;overflow:auto;margin:10px 0">${SUP.msgs.map(m => `<div class="card" style="margin:6px 0;${m.role === 'user' ? 'background:#eef3ff' : ''}"><div class="small muted">${m.role === 'user' ? esc(S.me.name) : 'Assistant'}</div><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.suggest ? `<div class="row" style="margin-top:6px"><span class="pill warn">${esc(m.suggest.kind)}</span><span class="small">${esc(m.suggest.summary)}</span><button class="btn sm" data-raise="${SUP.msgs.indexOf(m)}">Raise this request</button></div>` : ''}</div>`).join('') || '<p class="muted small">Ask how to do something, what a log line means, or how to solve a customer\'s case. Choose the customer to give the assistant their plan and open requests.</p>'}</div>
+      <div class="row"><textarea id="sq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea><button class="btn pri" id="sgo">Ask</button>${SUP.msgs.length ? '<button class="btn" id="snew">New chat</button>' : ''}</div><span class="small muted" id="sw"></span>`}</div>
+    <div class="card"><h2>Raise a request yourself</h2><div class="grid"><label class="f">Kind<select id="rk"><option value="issue">Issue (something wrong)</option><option value="feature">Feature (something new)</option><option value="update">Update (send a customer the newest version)</option></select></label><label class="f">Customer<select id="rc">${custOpts}</select></label></div>
+      <label class="f">What<textarea id="rt" rows="2" maxlength="2000"></textarea></label><button class="btn" id="rgo">Add to update requests</button></div>`;
+  if (SUP.tab === 'req') body = `<div class="card"><table><thead><tr><th>When</th><th>Request</th><th>Customer</th><th>From</th><th>Status</th><th></th></tr></thead><tbody>${reqs.map(r => `<tr data-r="${esc(r.id)}">
+      <td class="small" style="white-space:nowrap">${esc((r.created || '').slice(0, 10))}</td><td><span class="pill">${esc(r.kind)}</span> ${esc(r.text)}${r.chat ? ` <details><summary class="small muted">Chat</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(r.chat)}</pre></details>` : ''}${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}</td>
+      <td class="small">${esc(r.customer)}${r.version ? `<div class="muted">${esc(r.version)}</div>` : ''}</td><td class="small muted">${esc(r.source)}</td>
+      <td><span class="pill ${REQ_PILL[r.status] || ''}">${esc(r.status)}</span>${r.target ? `<div class="small muted">${esc(r.target)}</div>` : ''}</td>
+      <td style="white-space:nowrap;text-align:right">${owner && !['released', 'rejected'].includes(r.status) ? `<input type="checkbox" class="rsel" title="Solved by the next release"> ${r.status === 'new' ? '<button class="btn sm" data-rs="approved">Approve</button>' : ''}<button class="btn sm" data-rs="planned">Plan…</button><button class="btn sm dan" data-rs="rejected">Reject</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No requests yet.</td></tr>'}</tbody></table>
+    ${owner ? `<div class="row" style="margin-top:10px"><b>Send an update</b><span class="small muted">Tick the requests it solves, upgrade the cloud (and press Update players in the customers' consoles), then mark them released:</span><span class="sp"></span><button class="btn" id="rup">⬆ Upgrade the cloud</button><input id="rver" placeholder="0.9.240" style="width:100px"><button class="btn pri" id="rrel">Mark ticked as released</button></div>` : ''}</div>`;
+  if (SUP.tab === 'set') body = `<div class="card"><h2>Support assistant</h2><p class="small">${st.on ? '<span class="pill ok">Anthropic key saved</span>' : '<span class="pill warn">No API key</span>'} · ${st.knowledge} guide sections</p>
+    <div class="grid"><label class="f">Anthropic API key<input id="ak" type="password" autocomplete="new-password" placeholder="${st.on ? '•••• saved' : 'sk-ant-…'}"></label><label class="f">Model<input id="am" value="${esc(st.model)}"></label>
+      <label class="f">Questions per customer, per hour<input id="ah" type="number" min="1" value="${st.perHour}"></label><label class="f">per day<input id="ad" type="number" min="1" value="${st.perDay}"></label><label class="f">per month<input id="amo" type="number" min="1" value="${st.perMonth}"></label>
+      <label class="f" style="justify-content:flex-end"><span><input type="checkbox" id="acc"${st.clientChat ? ' checked' : ''}> Customers' consoles may ask (the Help button)</span></label></div>
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="asave">Save</button>${st.on ? '<button class="btn dan" id="aclr">Remove key</button>' : ''}<span class="small muted">The key is kept encrypted on the server and never shown again. Create it at console.anthropic.com → API keys, with a monthly spending limit.</span></div><div class="err" id="e"></div></div>`;
+  $('#main').innerHTML = `<h1 style="margin:0 0 12px">Support</h1>${tabs}${body}`;
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { SUP.tab = b.dataset.tab; support(); });
+  reqBadge();
+  if (SUP.tab === 'chat') {
+    $('#scu').onchange = () => SUP.customer = $('#scu').value; $('#smo').onchange = () => { SUP.mode = $('#smo').value; support(); };
+    if ($('#snew')) $('#snew').onclick = () => { SUP.msgs = []; support(); };
+    document.querySelectorAll('[data-raise]').forEach(b => b.onclick = async () => { const m = SUP.msgs[+b.dataset.raise]; await api('POST', '/api/requests', { kind: m.suggest.kind, customer: SUP.customer, text: m.suggest.summary, chat: SUP.msgs.map(x => (x.role === 'user' ? 'Engineer: ' : 'Assistant: ') + x.text).join('\n') }); m.suggest = null; support(); });
+    $('#sgo').onclick = async () => { $('#sgo').disabled = true; $('#sw').textContent = 'The assistant is thinking…';
+      try {
+        if (SUP.mode === 'translate') {
+          const o = await api('POST', '/api/support/chat', { mode: 'translate', customer: SUP.customer, message: $('#stm').value, draft: $('#std').value });
+          $('#sout').innerHTML = `<div class="grid" style="margin-top:10px"><div class="card"><div class="small muted">Customer wrote (${esc(o.language || '')}) — in English</div><div style="white-space:pre-wrap">${esc(o.question_en || '')}</div></div>
+            <div class="card"><div class="small muted">Reply in English</div><div style="white-space:pre-wrap">${esc(o.reply_en || '')}</div></div></div>
+            <div class="card"><div class="row"><div class="small muted">Reply to send (${esc(o.language || '')})</div><span class="sp"></span><button class="btn sm pri" id="scopy">Copy reply</button></div><div id="sreply" style="white-space:pre-wrap;font-size:15px">${esc(o.reply || '')}</div></div>
+            ${o.request ? `<div class="card warn row"><span class="pill warn">${esc(o.request.kind)}</span> ${esc(o.request.summary)}<span class="sp"></span><button class="btn sm" id="sraise">Raise this request</button></div>` : ''}`;
+          $('#scopy').onclick = () => navigator.clipboard.writeText(o.reply || '').then(() => $('#scopy').textContent = 'Copied ✓');
+          if ($('#sraise')) $('#sraise').onclick = async () => { await api('POST', '/api/requests', { kind: o.request.kind, customer: SUP.customer, text: o.request.summary, chat: 'Customer (' + (o.language || '') + '): ' + (o.question_en || '') + '\nReply: ' + (o.reply_en || '') }); $('#sraise').textContent = 'Raised ✓'; $('#sraise').disabled = true; };
+          $('#sw').textContent = '';
+        } else {
+          const q = $('#sq').value.trim(); if (!q) { $('#sw').textContent = ''; $('#sgo').disabled = false; return; }
+          SUP.msgs.push({ role: 'user', text: q });
+          const r = await api('POST', '/api/support/chat', { customer: SUP.customer, messages: SUP.msgs.map(m => ({ role: m.role, text: m.text })) });
+          SUP.msgs.push({ role: 'assistant', text: r.reply, suggest: r.suggest }); support();
+        }
+      } catch (x) { $('#sw').textContent = x.message; if (SUP.mode !== 'translate' && SUP.msgs.length && SUP.msgs[SUP.msgs.length - 1].role === 'user') SUP.msgs.pop(); }
+      if ($('#sgo')) $('#sgo').disabled = false; };
+    $('#rgo').onclick = async () => { try { await api('POST', '/api/requests', { kind: $('#rk').value, customer: $('#rc').value, text: $('#rt').value }); $('#rt').value = ''; alert('Added to update requests.'); reqBadge(); } catch (x) { alert(x.message); } };
+  }
+  if (SUP.tab === 'req' && owner) {
+    document.querySelectorAll('[data-rs]').forEach(b => b.onclick = async () => { const id = b.closest('tr').dataset.r, s = b.dataset.rs; let target;
+      if (s === 'planned') { target = prompt('Planned for which version? (e.g. 0.9.240, or leave empty)') ; if (target === null) return; }
+      if (s === 'rejected' && !confirm('Reject this request?')) return;
+      try { await api('POST', '/api/requests/' + id, { status: s, target }); support(); } catch (x) { alert(x.message); } });
+    $('#rup').onclick = () => upgradeCloud();
+    $('#rrel').onclick = async () => { const ids = [...document.querySelectorAll('.rsel:checked')].map(c => c.closest('tr').dataset.r); if (!ids.length) return alert('Tick the requests this update solves.');
+      try { const r = await api('POST', '/api/requests/release', { version: $('#rver').value.trim(), ids }); alert(r.released + ' request(s) marked released.'); support(); } catch (x) { alert(x.message); } };
+  }
+  if (SUP.tab === 'set') {
+    $('#asave').onclick = async () => { try { await api('POST', '/api/support', { key: $('#ak').value.trim(), model: $('#am').value.trim(), perHour: +$('#ah').value, perDay: +$('#ad').value, perMonth: +$('#amo').value, clientChat: $('#acc').checked }); support(); } catch (x) { $('#e').textContent = x.message; } };
+    if ($('#aclr')) $('#aclr').onclick = async () => { if (confirm('Remove the API key? The assistant stops answering.')) { await api('POST', '/api/support', { clear: 'key' }); support(); } };
+  }
 }
 
 // ---------- staff and activity ----------

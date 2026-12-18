@@ -452,6 +452,92 @@ async Task BillingRound()
 var roundTimer = new Timer(_ => { try { BillingRound().Wait(); } catch { } }, null, TimeSpan.FromMinutes(Env("BILLING_ROUND_SECS").Length > 0 ? 0 : 3), Env("BILLING_ROUND_SECS") is { Length: > 0 } rs0 ? TimeSpan.FromSeconds(int.Parse(rs0)) : TimeSpan.FromHours(6));
 app.MapPost("/api/billing/round", async (HttpContext c) => { var me = Me(c)!; if (me.Role != "owner") return Results.StatusCode(403); await BillingRound(); return Results.Ok(new { ok = true }); });
 
+// ---------- 18 Dec 2026: support assistant (Claude) and update requests (Support.cs) ----------
+var sup = new Support(dataDir, bill, Path.Combine(AppContext.BaseDirectory, "knowledge"));
+string CustomerContext(string? name)
+{
+    if (string.IsNullOrEmpty(name) || !clients.TryGetValue(name, out var p)) return "";
+    var open = sup.Requests.Where(r => r.Customer == name && r.Status is not ("released" or "rejected")).Take(5).Select(r => $"- open request ({r.Kind}, {r.Status}): {r.Text}");
+    return $"Sign Pro Cloud customer \"{name}\": {Billing.TierName(p.Tier)} edition, {p.Screens} player licences, plan until {p.Until}, contact {p.Contact}." +
+        (bill.State(name, p.Until) is var st && st != "ok" ? $" Billing: {st}." : "") + "\n" + string.Join("\n", open);
+}
+app.MapGet("/api/support", (HttpContext c) => Results.Ok(new { on = sup.On, sup.Set.Model, sup.Set.ClientChat, sup.Set.PerHour, sup.Set.PerDay, sup.Set.PerMonth, knowledge = sup.KnowledgeSections,
+    open = sup.Requests.Count(r => r.Status == "new") }));
+app.MapPost("/api/support", (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can change the support assistant." }, statusCode: 403);
+    if (S(b, "key") is { Length: > 0 } k) { if (!k.StartsWith("sk-ant-") || k.Length > 300) return Bad("An Anthropic API key starts with sk-ant-."); sup.SetKey(k); Audit(me, "Support assistant: API key saved"); }
+    if (S(b, "clear") == "key") { sup.SetKey(null); Audit(me, "Support assistant: API key removed"); }
+    if (S(b, "model") is { Length: > 0 } m) { if (!System.Text.RegularExpressions.Regex.IsMatch(m, "^claude-[a-z0-9.-]{3,60}$")) return Bad("Check the model name, e.g. claude-sonnet-5-5."); sup.Set.Model = m; }
+    if (b.TryGetProperty("clientChat", out var cc) && cc.ValueKind is JsonValueKind.True or JsonValueKind.False) sup.Set.ClientChat = cc.GetBoolean();
+    int Lim(string n, int now, int max) => b.TryGetProperty(n, out var v) && v.TryGetInt32(out var x) ? Math.Clamp(x, 1, max) : now;
+    sup.Set.PerHour = Lim("perHour", sup.Set.PerHour, 500); sup.Set.PerDay = Lim("perDay", sup.Set.PerDay, 5000); sup.Set.PerMonth = Lim("perMonth", sup.Set.PerMonth, 50000);
+    sup.SaveSettings(); return Results.Ok(new { ok = true, on = sup.On });
+});
+// Engineers: ask, or translate a customer's message.
+app.MapPost("/api/support/chat", async (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (!sup.Allow("staff:" + me.Name)) return Bad("Too many questions this hour; try again a little later.");
+    try
+    {
+        var who = S(b, "customer"); var ctx = CustomerContext(who);
+        if (S(b, "mode") == "translate")
+        {
+            var o = await sup.Translate(ctx, S(b, "message") ?? "", S(b, "draft"));
+            return Results.Content(o.ToJsonString(), "application/json");
+        }
+        var (reply, kind, sum) = await sup.Engineer(ctx, b.TryGetProperty("messages", out var ms) ? ms : default);
+        return Results.Ok(new { reply, suggest = kind == null ? null : new { kind, summary = sum } });
+    }
+    catch (ArgumentException e) { return Bad(e.Message); }
+    catch (InvalidOperationException e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
+// Customers' consoles (outside /api: the controller signs in with its licence key, checked here).
+app.MapPost("/support/client", async (HttpContext c, JsonElement b) =>
+{
+    if (!sup.Set.ClientChat || !sup.On) return Results.Json(new { error = "The Hipersign assistant is not available right now. Use Hipersign support by phone or e-mail." }, statusCode: 503);
+    var lic = Support.Licensed(c.Request.Headers["X-Hipersign-Licence"].FirstOrDefault(), c.Request.Headers["X-Hipersign-Machine"].FirstOrDefault());
+    if (lic is null) return Results.Json(new { error = "Only licensed Hipersign controllers can use the assistant." }, statusCode: 401);
+    var (id, cust) = lic.Value;
+    if (!sup.Allow("key:" + id)) return Results.Json(new { error = "You have asked a lot of questions today. Please wait a little, or use Hipersign support by phone or e-mail." }, statusCode: 429);
+    var label = (cust.Length > 0 ? cust : "licence") + " · key " + id;   // who it is comes from the signed key, not from the message
+    try
+    {
+        var (reply, req) = await sup.Client(label, (S(b, "version") ?? "").Length > 20 ? "" : S(b, "version") ?? "", b.TryGetProperty("messages", out var ms) ? ms : default);
+        if (req != null) Audit(null, $"Support request from {label}: {req.Text}");
+        return Results.Ok(new { reply, request = req == null ? null : new { req.Id, req.Kind } });
+    }
+    catch (ArgumentException e) { return Bad(e.Message); }
+    catch (InvalidOperationException) { return Results.Json(new { error = "The assistant could not answer just now. Please try again in a minute." }, statusCode: 502); }
+});
+// The update-request list.
+app.MapGet("/api/requests", (string? status) => Results.Ok(sup.Requests.Where(r => status == null || r.Status == status).OrderByDescending(r => r.Created).Take(500)));
+app.MapPost("/api/requests", (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; var t = (S(b, "text") ?? "").Trim(); if (t.Length < 5) return Bad("Describe the issue or the request.");
+    var kind = S(b, "kind") is "feature" or "update" ? S(b, "kind")! : "issue";
+    var r = sup.Add(new SupportRequest { Kind = kind, Customer = S(b, "customer") ?? "", Product = S(b, "product") ?? "Sign Pro", Version = S(b, "version") ?? "", Text = t, Chat = S(b, "chat") ?? "", Source = "engineer: " + me.Name }, me.Name);
+    Audit(me, $"Raised a {kind} request: {t}"); return Results.Ok(r);
+});
+app.MapPost("/api/requests/{id}", (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner approves requests." }, statusCode: 403);
+    var r = sup.Requests.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
+    var st = S(b, "status"); if (st is not (null or "new" or "approved" or "planned" or "released" or "rejected")) return Bad("Unknown status.");
+    if (st != null) r.Status = st; if (S(b, "target") is string tg) r.Target = tg.Trim().Length > 20 ? tg.Trim()[..20] : tg.Trim(); if (S(b, "note") is string nt) r.Note = nt.Length > 500 ? nt[..500] : nt;
+    r.Updated = DateTime.UtcNow.ToString("o"); sup.SaveRequests(); Audit(me, $"Request {r.Id} → {r.Status}{(r.Target.Length > 0 ? " (" + r.Target + ")" : "")}: {r.Text}"); return Results.Ok(r);
+});
+// Release: the approved and planned requests that a version solves are marked released with it.
+app.MapPost("/api/requests/release", (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner releases updates." }, statusCode: 403);
+    var ver = (S(b, "version") ?? "").Trim(); if (!System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+$")) return Bad("Type the version that went out, e.g. 0.9.240.");
+    var ids = b.TryGetProperty("ids", out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray().Select(x => x.GetString()).ToHashSet() : new HashSet<string?>();
+    var done = sup.Requests.Where(r => ids.Contains(r.Id) && r.Status is "approved" or "planned" or "new").ToList();
+    foreach (var r in done) { r.Status = "released"; r.Target = ver; r.Updated = DateTime.UtcNow.ToString("o"); }
+    sup.SaveRequests(); Audit(me, $"Released {ver}: {done.Count} request{(done.Count == 1 ? "" : "s")} solved"); return Results.Ok(new { released = done.Count });
+});
+
 app.Run();
 
 class PUser { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Username { get; set; } = ""; public string Hash { get; set; } = ""; public string Role { get; set; } = "staff"; public bool On { get; set; } = true; }
