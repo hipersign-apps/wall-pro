@@ -4477,6 +4477,7 @@ const dgUpd = {};   // id → when the console asked it to update (this browser)
 function dgAppLine(p) {
   const a = (p.dev && p.dev.app) || ''; if (!a) return '';
   if (!dgAppOld(p)) return dgUpd[p.id] ? '✓ app ' + a + ' (updated)' : 'app ' + a;
+  if (p.dev && typeof p.dev.upd === 'number') return p.dev.upd >= 100 ? 'installing the new app…' : 'downloading the new app ' + p.dev.upd + ' %';   // 18 Dec 2026 (Windows)
   const t = dgUpd[p.id]; if (!t || Date.now() - t > 15 * 60000) return 'app ' + a + ' · update available';
   return a.startsWith('1.0.') && !(p.dev && p.dev.owner) ? 'updating… press OK on the box if it asks' : 'updating… (' + a + ' → ' + dgNewApp(p) + ')';
 }
@@ -4509,7 +4510,7 @@ function dgList(list) {
         <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
         <td>${dgWhyTxt(p)}${w.source === 'playnow' ? `<div class="small muted">${w.until ? 'until ' + esc(dgAt(w.until)) : 'until stopped'}</div>` : ''}</td>
         <td class="small">${w.next ? esc(dgAt(w.next)) : '<span class="muted">—</span>'}</td>
-        <td class="small muted">${esc([p.dev && p.dev.app ? dgAppLine(p) : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}${p.tz ? `<div title="This screen's own time zone">🕒 ${esc(dgClock(p))} ${esc(p.tz.split('/').pop().replace(/_/g, ' '))}</div>` : ''}</td>
+        <td class="small muted">${dgPfIcon(p)}${esc([p.dev && p.dev.app ? dgAppLine(p) : p.platform, p.width ? p.width + '×' + p.height : ''].filter(Boolean).join(' · '))}${p.tz ? `<div title="This screen's own time zone">🕒 ${esc(dgClock(p))} ${esc(p.tz.split('/').pop().replace(/_/g, ' '))}</div>` : ''}</td>
         <td class="small muted">${p.online ? 'now' : esc(dgAgo(p.lastSeen))}</td>
         <td class="acts"><button class="btn sm" data-dg="plan" data-id="${esc(p.id)}">What's playing</button>${ed ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button>` : ''}</td></tr>`; }).join('')}
     </tbody></table>${rows.length ? '' : '<p class="muted" style="padding:12px">No screens match.</p>'}</div>`;
@@ -4579,7 +4580,7 @@ async function dgBulk(what) {
   if (what === 'update') { const r = await api('POST', '/api/ds/players/update', { ids }); ps.forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw(); return toast(r.sent ? `Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} on its screen` : '') : 'None of them is online with a player app'); }
   if (what === 'step') return dgSyncWall(ids);
   if (what === 'syncnow') { const ns = [...new Set(ps.map(p => p.sync).filter(Boolean))]; if (!ns.length) return toast('None of these screens plays in step', 'err'); for (const p of DG.players.filter(x => ns.includes(x.sync) && x.online)) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'sync' }); return toast('Clocks set again'); }
-  if (what === 'cleanup') { if (!confirm(`Clean up the storage of ${ids.length} screen${ids.length === 1 ? '' : 's'}? Stored files are removed and only what each plays now is downloaded again.`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up'); }
+  if (what === 'cleanup') { if (!confirm(`Clean up the storage of ${ids.length} screen${ids.length === 1 ? '' : 's'}? Old files are removed; what each screen plays now and has scheduled stays stored.`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up'); }
   if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
   if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
     async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: $('#bkD').value }); toast('Saved'); dgLoad(); }, 'Save');
@@ -5439,7 +5440,7 @@ async function dgClick(ev) {
     if (a === 'reload') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'reload' }); return toast('The screen restarts its player'); }
     if (a === 'restart') { if (!confirm('Restart the player on this screen? It is black for a few seconds.')) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
     if (a === 'syncnow') { const p = DG.players.find(x => x.id === id); for (const x of DG.players.filter(x => x.sync && x.sync === p.sync && x.online)) await api('POST', `/api/ds/players/${x.id}/cmd`, { cmd: 'sync' }); return toast(`The screens of “${p.sync}” set their clocks again`); }
-    if (a === 'cleanup') { const p = DG.players.find(x => x.id === id); if (!confirm(`Clean up the storage of ${p.name}? Every stored file is removed and only what it plays now is downloaded again (it keeps playing meanwhile, from the network).`)) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up: the result shows in its Log and storage within a minute'); }
+    if (a === 'cleanup') { const p = DG.players.find(x => x.id === id); if (!confirm(`Clean up the storage of ${p.name}? Old files are removed; what it plays now and has scheduled stays stored, so nothing downloads again.`)) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up: the result shows in its Log and storage within a minute'); }
     if (a === 'wake') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'wake' }); return toast('The screen plays for the next hour'); }
     if (a === 'log') return dgShowLog(DG.players.find(p => p.id === id));
     if (a === 'appupd') { const r = await api('POST', '/api/ds/players/update', { ids: [id] }); dgUpd[id] = Date.now(); dgDraw(); return toast(r.ask ? 'The box downloads the new app and asks once on its screen: press OK there' : 'The screen downloads the new app and installs it by itself'); }

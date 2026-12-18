@@ -708,9 +708,10 @@ function plog(m) { let t = new Date(); try { t = new Date(serverNow().getTime() 
 window.plog = plog;
 // 16 Dec 2026: the Windows player takes a real picture of the screen too (WebView2 CapturePreview), like the Android app;
 // before, Windows screens only had the drawn approximation.
-let winShot = '';
+let winShot = '', updPct = -1, updAt = 0;
 if (!window.HipersignPlayer && window.chrome && window.chrome.webview) {
-  try { window.chrome.webview.addEventListener('message', e => { if (e.data && e.data.shot) winShot = e.data.shot; }); } catch (e) { }
+  try { window.chrome.webview.addEventListener('message', e => { if (e.data && e.data.shot) winShot = e.data.shot;
+    if (e.data && typeof e.data.updp === 'number') { updPct = e.data.updp; updAt = Date.now(); if (updPct % 25 === 0) report(); } }); } catch (e) { }   // 18 Dec 2026: update download progress
 }
 // 18 Dec 2026 (R2): the Samsung (Tizen) and LG (webOS) apps show this page in a frame and do what only the screen's
 // own system can (model and firmware, a real screenshot, reboot) when the page asks them by message.
@@ -825,7 +826,7 @@ async function devInfo() {
   // 18 Dec 2026: how exactly this screen's clock is set for playing in step (ms), for the console's badge.
   const stepMs = syncOn() && clockLog.acc != null ? clockLog.acc : undefined;
   if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
-  const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; }   // 15 Dec 2026: the Windows player's own version
+  const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; if (updPct >= 0 && Date.now() - updAt < 15 * 60000) d.upd = updPct; }   // 15 Dec 2026: the Windows player's own version
   // 18 Dec 2026 (R2): the Linux / Raspberry Pi player and the Samsung (Tizen) and LG (webOS) apps say what they are.
   else if (['linux', 'tizen', 'webos'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
@@ -1143,9 +1144,11 @@ async function report() {
       // 18 Dec 2026: clean up this screen's storage: every stored file and the page engine's cache go, then only what the
       // screen plays now is downloaded again.
       else if (c === 'cleanup') { (async () => { const was = Math.round(cacheBytes / 1048576); plog('Storage clean-up from the console (' + was + ' MB stored)');
-          for (const k of await DB.keys()) { await DB.del(k); if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
-          try { if (BR && BR.clearCache) BR.clearCache(); } catch (e) { } cached = 0; cacheBytes = 0; await syncMedia();
-          plog('Storage cleaned: ' + Math.round(cacheBytes / 1048576) + ' MB stored now, for what this screen plays'); report(); })(); }
+          // 18 Dec 2026: keep the media this screen plays now and has scheduled (so nothing downloads again); remove the rest.
+          const want = (B && B.media) || {}, keep = new Set(Object.entries(want).map(([id, m]) => id + '@' + m.tag)); let gone = 0;
+          for (const k of await DB.keys()) if (!keep.has(k)) { await DB.del(k); gone++; if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+          try { if (BR && BR.clearCache) BR.clearCache(); } catch (e) { } await syncMedia();
+          plog('Storage cleaned: ' + gone + ' old file' + (gone === 1 ? '' : 's') + ' removed, ' + Math.round(cacheBytes / 1048576) + ' MB kept for what this screen plays'); report(); })(); }
       else if (c === 'wake') { wakeUntil = Date.now() + 3600e3; plog('Woken from the console for an hour'); screenTick(); }
       else if (c === 'update') { plog('App update from the console');
         if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk');

@@ -66,13 +66,13 @@ function setup() {
   $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/setup', { code: $('#c').value.trim(), name: $('#n').value, username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
 }
 function login() {
-  $('#app').innerHTML = `<div class="login"><div class="card"><h1>Hipersign Sign Pro Cloud</h1><p class="muted">Staff sign-in</p>
+  $('#app').innerHTML = `<div class="login"><div class="card"><img src="/brand/hipersign-logo.svg" alt="Hipersign" style="height:44px;display:block;margin:0 0 14px"><h1>Sign Pro Cloud</h1><p class="muted">Staff sign-in</p>
   <form id="f" class="grid" style="grid-template-columns:1fr"><label class="f">Username<input id="u" required autocomplete="username" autofocus></label><label class="f">Password<input id="p" type="password" required autocomplete="current-password"></label>
   <div class="err" id="e"></div><button class="btn pri">Sign in</button></form></div></div>`;
   $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/login', { username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
 }
 function shell() {
-  $('#app').innerHTML = `<header><b>Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
+  $('#app').innerHTML = `<header><b style="display:flex;align-items:center;gap:8px"><img src="/brand/hipersign-mark-192.png" alt="" style="height:28px;width:28px;border-radius:6px">Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
   <span class="small">${esc(S.me.name)}</span><button id="pw">Password</button><button id="out">Sign out</button></header><main id="main"></main>`;
   document.querySelectorAll('[data-v]').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.v; draw(); });
   $('#out').onclick = async () => { await api('POST', '/api/logout'); boot(); };

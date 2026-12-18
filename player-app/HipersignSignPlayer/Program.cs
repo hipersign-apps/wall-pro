@@ -367,8 +367,18 @@ sealed class PlayerForm : Form
             using (var resp = await http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead))
             {
                 resp.EnsureSuccessStatusCode();
-                await using var fs = File.Create(file); await resp.Content.CopyToAsync(fs);
+                // 18 Dec 2026: the console shows how far the download is ("downloading 40 %").
+                var total = resp.Content.Headers.ContentLength ?? 0; long got = 0; int shown = -1;
+                await using var fs = File.Create(file); await using var rs = await resp.Content.ReadAsStreamAsync();
+                var buf = new byte[81920]; int n;
+                while ((n = await rs.ReadAsync(buf)) > 0)
+                {
+                    await fs.WriteAsync(buf.AsMemory(0, n)); got += n;
+                    var pct = total > 0 ? (int)(got * 100 / total) : -1;
+                    if (pct >= 0 && pct / 5 != shown / 5) { shown = pct; try { _web.CoreWebView2?.PostWebMessageAsJson("{\"updp\":" + pct + "}"); } catch { } }
+                }
             }
+            try { _web.CoreWebView2?.PostWebMessageAsJson("{\"updp\":100}"); } catch { }
             await Log("App update: installing the new player…");
             var exe = Application.ExecutablePath;
             // Setup closes this player, installs over it, then the player starts again (also if setup fails).

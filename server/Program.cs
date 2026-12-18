@@ -2977,7 +2977,8 @@ app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
 // The Sign Pro player for Android ({app}\android\HipersignSignPlayer.apk), and a starter for Windows PCs: Microsoft Edge
 // full screen on this server's player page, started at sign-in, with its own profile, and the PC kept awake.
 var signApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "android", "HipersignSignPlayer.apk"));
-app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
+// 18 Dec 2026: the version is in the file name, as for Windows.
+app.MapGet("/app/sign-player.apk", () => File.Exists(signApk) ? Results.File(signApk, "application/vnd.android.package-archive", DigitalSignage.AppsBuild > 0 ? $"HipersignSignPlayer-1.0.{DigitalSignage.AppsBuild}.apk" : "HipersignSignPlayer.apk") : Results.NotFound("The Sign Pro player app is not installed with this server."));
 // 14 Dec 2026: the Sign Pro player for Windows ({app}\connect\HipersignSignPlayer-Setup.exe, with the other apps for other PCs). The file is named with
 // this controller's address ("[192.168.20.8 8080]"), which the setup reads, so nothing has to be typed on the screen.
 var signWin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "connect", "HipersignSignPlayer-Setup.exe"));
@@ -2987,7 +2988,7 @@ app.MapGet("/app/sign-player.exe", (HttpContext c) =>
     var h = c.Request.Host.Host; var port = c.Request.Host.Port ?? (c.Request.IsHttps ? 443 : 80);
     if (c.Request.IsHttps) port = EngineLink.HttpPort;   // the player uses the plain address
     if (ServerRole.Cloud) port = 443;   // 15 Dec 2026: Sign Pro Cloud is reached over https through Hipersign's proxy
-    var name = System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$") ? $"HipersignSignPlayer-Setup [{h} {port}].exe" : "HipersignSignPlayer-Setup.exe";
+    var name = System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9.\-]+$") ? $"HipersignSignPlayer-Setup{(DigitalSignage.AppsBuild > 0 ? "-0.9." + DigitalSignage.AppsBuild : "")} [{h} {port}].exe" : "HipersignSignPlayer-Setup.exe";
     return Results.File(signWin, "application/octet-stream", name);
 });
 // 18 Dec 2026 (R2): the Sign Pro player for Linux PCs and Raspberry Pi ({app}\connect\HipersignSignPlayer-linux.deb), and a
