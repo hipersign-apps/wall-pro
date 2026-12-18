@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("signage", Context.MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var server: String? = null
+    private var pendingMedia: Pair<android.webkit.PermissionRequest, Array<String>>? = null
     private var loadedOk = false
     private var taps = 0
     private var lastTap = 0L
@@ -105,6 +106,22 @@ class MainActivity : Activity() {
             textZoom = 100
         }
         web.setInitialScale(0)
+        // 18 Dec 2026 (Sign Pro R3, live input): a USB HDMI capture stick is a camera; the player page may use it (and its
+        // sound) for its own controller only.
+        web.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onPermissionRequest(req: android.webkit.PermissionRequest) {
+                main.post {
+                    val host = try { android.net.Uri.parse(server ?: "").host } catch (e: Exception) { null }
+                    if (host == null || !host.equals(req.origin.host, true)) { req.deny(); return@post }
+                    val want = req.resources.filter { it == android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
+                    if (want.isEmpty()) { req.deny(); return@post }
+                    val need = mutableListOf<String>()
+                    if (want.contains(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE) && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) need.add(android.Manifest.permission.CAMERA)
+                    if (want.contains(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE) && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(android.Manifest.permission.RECORD_AUDIO)
+                    if (need.isEmpty()) req.grant(want) else { pendingMedia = req to want; requestPermissions(need.toTypedArray(), 9) }
+                }
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) { if (url.contains("/signage")) loadedOk = true; Life.setupOpen = url.contains("android_asset/setup") }
             // 18 Dec 2026: the page engine (Android System WebView) crashed or was closed for memory. Without this the
@@ -261,6 +278,10 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 7 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) cam.start()
         if (requestCode == 8) Thread { scanUsb() }.start()
+        if (requestCode == 9) pendingMedia?.let { (req, want) -> pendingMedia = null
+            val ok = want.filter { (it == android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE && checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) ||
+                (it == android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }.toTypedArray()
+            if (ok.isEmpty()) req.deny() else req.grant(ok) }
     }
 
     /** The camera for the audience counter: a USB (external) camera first, then the front one; 640×480 JPEG kept in

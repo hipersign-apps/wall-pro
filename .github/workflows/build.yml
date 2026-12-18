@@ -124,6 +124,9 @@ jobs:
           python3 tools/r2-widgets-test.py --base http://127.0.0.1:8096 || rc=$?
           python3 tools/linux-player-test.py --base http://127.0.0.1:8096 || rc=$?
           python3 tools/tv-shell-test.py --base http://127.0.0.1:8096 || rc=$?
+          # 18 Dec 2026 (R3): live input (Chrome's fake camera for the HDMI stick, an HLS stream made with ffmpeg).
+          command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg >/dev/null
+          python3 tools/live-test.py --base http://127.0.0.1:8096 || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           exit $rc
 

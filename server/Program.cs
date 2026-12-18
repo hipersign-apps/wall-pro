@@ -2882,6 +2882,20 @@ app.MapGet("/signage/api/feed", async (HttpContext c, string u) =>
     try { return Results.Ok(await feeds.Feed(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
 });
 // 16 Dec 2026 (R1): exchange and gold rates, calendar events and Book Pro rooms for the newer widgets.
+// 18 Dec 2026 (R3): an IP camera's RTSP stream as HLS for the screens (live items only; LiveRestream.cs).
+var live = new LiveRestream();
+app.Lifetime.ApplicationStopping.Register(() => live.Dispose());
+app.MapGet("/signage/live/{id}/{file}", async (HttpContext c, string id, string file) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    var it = store.DsPlaylists.SelectMany(p => p.Items).FirstOrDefault(i => i.Id == id && i.Kind == "live" && i.Text == "rtsp");
+    if (it == null) return Results.NotFound();
+    var (path, err) = await live.File(id, it.Url, file);
+    if (path == null) return Results.Json(new { error = err }, statusCode: 503);
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.File(path, file.EndsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t");
+});
+app.MapGet("/api/ds/live/ffmpeg", (HttpContext c) => { var a = Who(c); return a is not { Level: >= 1 } ? Deny(a) : Results.Ok(new { ffmpeg = LiveRestream.Ffmpeg() != null }); });
 // 18 Dec 2026 (R2): air quality, and a camera's still picture for the camera widget.
 app.MapGet("/signage/api/air", async (HttpContext c, double lat, double lon) =>
 {
@@ -3425,7 +3439,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     var items = new List<DsItem>();
     foreach (var i in (b.Items ?? new()).Take(500))
     {
-        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
+        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" or "live" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
             Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" or "slide-right" or "slide-up" or "slide-down" or "push" or "zoom" or "zoom-out" or "wipe" or "flip" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
@@ -3442,7 +3456,17 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
             // The widget's own title is shown on screen only when one was typed; the playlist and reports always have a name.
             it.Title = wg.Title.Length > 0 ? wg.Title : wg.Type switch { "clock" => "Clock", "countdown" => "Countdown", "weather" => "Weather: " + wg.Place, "rss" => "News", "sheet" => "Table", "youtube" => "YouTube video", "qr" => "QR code", _ => "Now serving: " + wg.Name };
         }
-        if (it.Kind != "media" && it.Secs == 0) it.Secs = 10;
+        // 18 Dec 2026 (R3): live input: a capture stick, an HLS stream, an IP camera (RTSP, through this controller) or YouTube Live.
+        if (it.Kind == "live")
+        {
+            it.Text = i.Text is "capture" or "hls" or "rtsp" or "youtube" ? i.Text : "capture";
+            if (it.Text == "capture") it.Url = Clean(i.Url, 60);   // optional: part of the capture device's name
+            else if (it.Text == "hls" && !(Uri.TryCreate(it.Url, UriKind.Absolute, out var hu) && hu.Scheme is "http" or "https")) return Bad("Paste the stream's address (an .m3u8 link), starting with https://");
+            else if (it.Text == "rtsp" && !(Uri.TryCreate(it.Url, UriKind.Absolute, out var ru) && ru.Scheme is "rtsp" or "rtsps")) return Bad("Paste the camera's stream address, starting with rtsp://");
+            else if (it.Text == "youtube" && !System.Text.RegularExpressions.Regex.IsMatch(it.Url, @"(youtube\.com/(watch\?(.*&)?v=|embed/|live/)|youtu\.be/)[A-Za-z0-9_-]{11}")) return Bad("Paste the YouTube Live link (youtube.com/live/… or youtube.com/watch?v=…).");
+            if (it.Title.Length == 0) it.Title = it.Text switch { "capture" => "Live input", "hls" => "Live stream", "rtsp" => "Camera", _ => "YouTube Live" };
+        }
+        if (it.Kind != "media" && it.Kind != "live" && it.Secs == 0) it.Secs = 10;
         items.Add(it);
     }
     var pl = old ?? new DsPlaylist { Id = Store.NewId("pl") };

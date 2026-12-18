@@ -4456,7 +4456,7 @@ function dgScreens() {
       <button type="button" class="dgwhy" data-dg="plan" data-id="${esc(p.id)}" title="What this screen plays, why, and what comes next">${dgWhyTxt(p)} <span class="muted">· What's playing ›</span></button>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
       ${dgStepBadge(p)}
-      <div class="muted small">${dgPfIcon(p)}${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
+      <div class="muted small">${dgPfIcon(p)}${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : '', p.dev && p.dev.capture ? '🔴 live input: ' + p.dev.capture : ''].filter(Boolean).join(' · '))}</div>
       ${dgDevLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
@@ -4610,7 +4610,7 @@ function dgShapeWarn(p) {
 }
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
-const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? it.url : it.kind === 'live' ? (it.title || 'Live input') : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
 const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
 // Where a playlist or layout is used, so nobody wonders why a change shows (or does not) on a screen.
 function dgUsedBy(c, plId) {
@@ -4639,23 +4639,23 @@ function dgPlEditor(p) {
     <div class="dgith">${it.kind === 'widget' ? `<span class="dgtxt" style="background:${esc(it.widget?.bg || '#0f2a5c')};color:${esc(it.widget?.fg || '#fff')}">${(DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, '?'])[1]}</span>` : it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
     <div class="dgimeta"><b title="${esc(dgItemName(it))}">${esc(dgItemName(it))}</b>
       <div class="dgictl">
-        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
+        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', live: '🔴 Live input', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide in from the right'], ['slide-right', 'Slide in from the left'], ['slide-up', 'Slide up'], ['slide-down', 'Slide down'], ['push', 'Push'], ['zoom', 'Zoom in'], ['zoom-out', 'Zoom out'], ['wipe', 'Wipe'], ['flip', 'Flip'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-        ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
-        ${t === 'video' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
+        ${(it.kind === 'media' && t !== 'pdf') || it.kind === 'live' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+        ${t === 'video' || it.kind === 'live' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
         ${it.kind !== 'playlist' ? `<label class="ck small" title="An advertiser's item: each screen keeps a photo of it on screen, once an hour, for the proof-of-play report"><input type="checkbox" data-f="proof"${it.proof ? ' checked' : ''}> 📷 Proof photo</label>` : ''}
         <button type="button" class="btn sm dgdates${it.from || it.until ? ' on' : ''}" data-it="dates" title="Play only between dates">📅 ${esc(dates(it))}</button>
         ${it.kind !== 'playlist' ? `<button type="button" class="btn sm dgdates${it.when ? ' on' : ''}" data-it="rule" title="Smart content: play only when…">⚡ ${it.when ? esc(dgWhenText(it.when)) : 'Rule…'}</button>` : ''}
       </div>
       <div class="dgdrow" hidden><label>From <input type="date" value="${esc(it.from || '')}" data-f="from"></label><label>until <input type="date" value="${esc(it.until || '')}" data-f="until"></label><span class="muted small">Empty = always</span></div></div>
-    <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' || it.kind === 'widget' || it.kind === 'web' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
+    <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' || it.kind === 'widget' || it.kind === 'web' || it.kind === 'live' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
   modal(p.id ? 'Edit playlist' : 'New playlist', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="plN" maxlength="80" value="${esc(p.name)}" placeholder="Weekend offers"></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle (random order)</label></div>
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
-      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
+      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and video:</span><select id="plFitAll" style="width:auto">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plFitB">Apply</button>
@@ -4682,7 +4682,7 @@ function dgPlEditor(p) {
     el.querySelectorAll('[data-it]').forEach(bt => bt.onclick = () => { sync(); const a = bt.dataset.it;
       if (a === 'dates') { const d = el.querySelector('.dgdrow'); d.hidden = !d.hidden; return; }
       if (a === 'rule') { const it0 = p.items[n]; return dgWhenEdit(it0.when, w => { it0.when = w; draw(); }); }
-      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'widget' ? dgWidgetForm(p.items[n].widget, w => { p.items[n].widget = w; p.items[n].title = w.title; draw(); }) : p.items[n].kind === 'web' ? dgWebForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
+      if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'widget' ? dgWidgetForm(p.items[n].widget, w => { p.items[n].widget = w; p.items[n].title = w.title; draw(); }) : p.items[n].kind === 'web' ? dgWebForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'live' ? dgLiveForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
       draw(); });
     el.ondragstart = e => { if (e.target.closest('input,select,button')) { e.preventDefault(); return; } sync(); dragN = n; e.dataTransfer.setData('text/plain', 'item'); };
     el.ondragover = e => e.preventDefault();
@@ -4709,6 +4709,7 @@ function dgPlEditor(p) {
     if (k === 'widget') return dgWidgetForm(null, w => { p.items.push({ id: '', kind: 'widget', widget: w, title: w.title, secs: ['youtube', 'counter', 'clock', 'dashboard', 'slides', 'ticker', 'rooms', 'events', 'schedule', 'prayer', 'worldclock'].includes(w.type) ? 60 : ['social', 'notices', 'people', 'menu'].includes(w.type) ? 45 : 20, transition: 'fade' }); draw(); });
     if (k === 'design') return dgTemplatePick(t => dgDesigner(t, dd => { p.items.push({ id: '', kind: 'design', design: dd, title: dd.name, secs: 10, transition: 'fade' }); draw(); }));
     if (k === 'web') return dgWebForm(null, x => { p.items.push(x); draw(); });
+    if (k === 'live') return dgLiveForm(null, x => { p.items.push(x); draw(); });
     if (k === 'playlist') return overlay('Another playlist', `<label class="f"><span>Playlist</span><select id="opP">${DG.playlists.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><p class="muted small">Its items play here, in its order.</p>`, ov => {
       p.items.push({ id: '', kind: 'playlist', src: ov.querySelector('#opP').value, secs: 0, transition: 'fade' }); draw(); });
   });
@@ -6084,6 +6085,31 @@ function dgWidgetForm(w0, done) {
   const ov = dgOverlay(`<div class="modal wide"><h2>Add a widget</h2><div class="dgwgrid">${DG_WIDGETS.map(([k, i, n, d]) => `<button type="button" class="dgwc" data-w="${k}"><b>${i}</b><span><strong>${esc(n)}</strong><span class="muted small">${esc(d)}</span></span></button>`).join('')}</div><div class="acts"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
   ov.querySelector('[data-close]').onclick = () => ov.remove();
   ov.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { ov.remove(); pick(b.dataset.w); });
+}
+// 18 Dec 2026 (R3): live input: an HDMI capture stick on the player, a live stream, an IP camera or YouTube Live.
+function dgLiveForm(it0, done) {
+  const it = Object.assign({ text: 'capture', url: '', title: '', secs: 0, mute: true, fit: 'contain' }, it0 || {});
+  const ov = dgOverlay(`<div class="modal"><h2>🔴 Live input</h2>
+    <label class="f"><span>From</span><select id="lvM">${[['capture', 'HDMI capture stick on the player (USB)'], ['hls', 'Live stream (HLS .m3u8 from an encoder or a service)'], ['rtsp', 'IP camera (RTSP, through this controller)'], ['youtube', 'YouTube Live']].map(([k, l]) => `<option value="${k}"${it.text === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Name</span><input type="text" id="lvT" maxlength="120" value="${esc(it.title)}" placeholder="Set-top box / Lobby camera / Live match"></label>
+    <label class="f" id="lvUL"><span id="lvUT"></span><input type="text" id="lvU" value="${esc(it.url)}"></label>
+    <div class="g2"><label class="f"><span>Seconds on screen (0 = until the next change)</span><input type="number" id="lvS" min="0" max="86400" value="${it.secs || 0}"></label><label class="ck" style="align-self:end"><input type="checkbox" id="lvA"${it.mute === false ? ' checked' : ''}> Sound</label></div>
+    <p class="muted small" id="lvH" style="margin:0"></p>
+    <p class="muted small" style="margin:0">Protected content (most pay-TV boxes, Netflix and Blu-ray, which use HDCP) shows black through a capture stick: that is by design. Showing TV channels to the public can need a licence from the broadcaster or a collecting society; that is the screen owner's responsibility.</p><p class="err" id="lvE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="lvOk">${it0 ? 'Save' : 'Add'}</button></div></div>`);
+  const q = s => ov.querySelector(s);
+  const mode = () => { const m = q('#lvM').value;
+    q('#lvUT').textContent = { capture: 'Capture device (optional: part of its name, e.g. "USB Video"; empty = the capture stick found)', hls: 'Stream address (.m3u8)', rtsp: 'Camera stream address (rtsp://user:password@192.168.1.64:554/…)', youtube: 'YouTube Live link' }[m];
+    q('#lvU').placeholder = { capture: 'USB Video', hls: 'https://…/live/index.m3u8', rtsp: 'rtsp://192.168.1.64:554/Streaming/Channels/101', youtube: 'https://www.youtube.com/live/…' }[m];
+    q('#lvH').textContent = { capture: 'A USB HDMI capture stick (UVC, "USB video") on the Android box, Windows PC or Linux player. The first time, the player asks once to use it. Expect a short delay (about 0.1 to 0.25 s).', hls: 'Plays on every player; a few seconds behind live.', rtsp: 'This controller turns the camera\'s stream into one the screens can play (needs ffmpeg, which comes with Wall Pro on Windows). H.264 cameras work best.', youtube: 'A public or unlisted live broadcast. The screen needs internet.' }[m]; };
+  q('#lvM').onchange = mode; mode();
+  if (q('#lvM').value === 'rtsp') api('GET', '/api/ds/live/ffmpeg').then(r => { if (!r.ffmpeg) q('#lvE').textContent = 'This controller has no ffmpeg yet, so cameras (RTSP) cannot be turned into a stream here.'; }).catch(() => { });
+  q('[data-close]').onclick = () => ov.remove();
+  q('#lvOk').onclick = () => { const m = q('#lvM').value, u = q('#lvU').value.trim();
+    if (m === 'hls' && !/^https?:\/\/\S+$/.test(u)) return q('#lvE').textContent = 'Paste the stream address, starting with https://';
+    if (m === 'rtsp' && !/^rtsps?:\/\/\S+$/.test(u)) return q('#lvE').textContent = 'Paste the camera address, starting with rtsp://';
+    if (m === 'youtube' && !/(youtube\.com|youtu\.be)\//.test(u)) return q('#lvE').textContent = 'Paste the YouTube Live link.';
+    ov.remove(); done({ ...it, id: it.id || '', kind: 'live', text: m, url: u, title: q('#lvT').value.trim(), secs: +q('#lvS').value || 0, mute: !q('#lvA').checked, fit: it.fit || 'contain', transition: it.transition || 'fade' }); };
 }
 function dgWebForm(it0, done) {
   const it = Object.assign({ url: '', secs: 30, refresh: 0, zoom: 100, scroll: 0 }, it0 || {});

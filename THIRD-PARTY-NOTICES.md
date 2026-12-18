@@ -26,6 +26,7 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | jfk.wav (whisper.cpp sample, a 1961 speech) | "Test the AI" | Public domain |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.12, AndroidX Core, [OkHttp](https://square.github.io/okhttp/) 4.12 | RoomBook Panel Android app (1.9): the door page and its requests to the server | Apache 2.0 |
 | [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5 by Kazuhiko Arase | QR code on the meeting room welcome screen (`console/vendor/qrcode`) | MIT |
+| [hls.js](https://github.com/video-dev/hls.js) 1.7.5 (light build) | Live streams (HLS) on Sign Pro players (`console/vendor/hls`) | Apache 2.0 |
 
 The source of GStreamer, including any version shipped with this installer, is available from
 https://gstreamer.freedesktop.org/src/. The MIT licence texts are included with the respective packages.

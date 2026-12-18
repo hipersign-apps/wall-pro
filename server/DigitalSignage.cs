@@ -561,6 +561,8 @@ public class DigitalSignage
         new("split", "Two halves", "landscape", new[] { Z("left", "Left", 0, 0, 50, 100), Z("right", "Right", 50, 0, 50, 100) }),
         new("main-side", "Main and side", "landscape", new[] { Z("main", "Main", 0, 0, 70, 100), Z("side", "Side", 70, 0, 30, 100) }),
         new("lbar", "L-bar", "landscape", new[] { Z("main", "Main", 0, 0, 75, 85), Z("side", "Side", 75, 0, 25, 85), Z("clock", "Clock", 75, 85, 25, 15, "clock"), Z("ticker", "Ticker", 0, 85, 75, 15, "ticker") }),
+        // 18 Dec 2026 (R3): live TV (a live input item) with offers at the side and a ticker and clock below, 16:9 for the TV picture.
+        new("tv-lbar", "TV + L-bar (live input)", "landscape", new[] { Z("tv", "Live TV", 0, 0, 76, 76), Z("side", "Offers", 76, 0, 24, 76), Z("ticker", "Ticker", 0, 76, 76, 24, "ticker"), Z("clock", "Clock", 76, 76, 24, 24, "clock") }),
         new("grid4", "Four quarters", "landscape", new[] { Z("q1", "Top left", 0, 0, 50, 50), Z("q2", "Top right", 50, 0, 50, 50), Z("q3", "Bottom left", 0, 50, 50, 50), Z("q4", "Bottom right", 50, 50, 50, 50) }),
         new("menu3", "Menu board, three columns", "landscape", new[] { Z("header", "Header", 0, 0, 100, 14, "text"), Z("c1", "Column 1", 0, 14, 33.34, 86), Z("c2", "Column 2", 33.34, 14, 33.33, 86), Z("c3", "Column 3", 66.67, 14, 33.33, 86) }),
         new("p-full", "Portrait, full screen", "portrait", new[] { Z("main", "Main", 0, 0, 100, 100) }),
