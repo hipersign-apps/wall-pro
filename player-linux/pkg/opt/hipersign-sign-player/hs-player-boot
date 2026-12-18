@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# At every start (as root, before the desktop): a controller address written on the SD card's boot partition
+# (hipersign.txt, one line, e.g. adipoly.signpro.hipersign.com) is taken, so a Raspberry Pi can be set up from any
+# PC by editing that file after writing the card. Used by the "Hipersign Sign Player OS" image. (18 Dec 2026)
+set -u
+CONF="${HS_CONF:-/etc/hipersign-sign-player.conf}"   # HS_* only for the tests
+for f in ${HS_BOOT_FILE:-/boot/firmware/hipersign.txt /boot/hipersign.txt}; do
+  [ -f "$f" ] || continue
+  a="$(grep -v '^\s*#' "$f" | sed 's/^SERVER=//; s/\r//g' | grep -m1 -E '\S' | tr -d '[:space:]')"
+  [ -n "$a" ] || exit 0
+  cur="$(sed -n 's/^SERVER=//p' "$CONF" 2>/dev/null)"
+  new="$(HS_CONF=/tmp/.hs-conf-check bash "$(dirname "$0")/hs-player-setup" "$a" >/dev/null 2>&1; sed -n 's/^SERVER=//p' /tmp/.hs-conf-check 2>/dev/null)"; rm -f /tmp/.hs-conf-check
+  if [ -n "$new" ] && [ "$new" != "$cur" ]; then
+    if [ -n "${HS_CONF:-}" ]; then HS_CONF="$CONF" bash "$(dirname "$0")/hs-player-setup" "$a"; else HS_AUTOLOGIN=yes /opt/hipersign-sign-player/hs-player-setup "$a" | logger -t hipersign; fi
+  fi
+  exit 0
+done

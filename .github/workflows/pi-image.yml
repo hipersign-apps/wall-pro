@@ -1,0 +1,26 @@
+# 18 Dec 2026 (Sign Pro R2): "Hipersign Sign Player OS" for Raspberry Pi 4/5, built with pi-gen on request only
+# (about an hour). Not part of the normal build.
+name: Hipersign Sign Player OS image
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Player version inside the image (e.g. 0.9.240)', required: true }
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Player package
+        run: player-linux/build-deb.sh "${{ inputs.version }}" out && cp out/HipersignSignPlayer-linux.deb player-linux/pi-image/stage-hipersign/00-player/files/hipersign-sign-player.deb
+      - name: pi-gen
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static binfmt-support
+          git clone --depth 1 --branch arm64 https://github.com/RPi-Distro/pi-gen.git
+          cp -r player-linux/pi-image/stage-hipersign pi-gen/ && cp player-linux/pi-image/config pi-gen/config
+          touch pi-gen/stage2/SKIP_IMAGES
+          cd pi-gen && sudo ./build-docker.sh -c config
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignSignPlayerOS-${{ inputs.version }}
+          path: pi-gen/deploy/*.img.xz

@@ -1,0 +1,15 @@
+# pi-gen settings for "Hipersign Sign Player OS" (Raspberry Pi OS Lite 64-bit + the Sign Pro player). 18 Dec 2026.
+IMG_NAME=HipersignSignPlayerOS
+PI_GEN_RELEASE="Hipersign Sign Player OS"
+RELEASE=bookworm
+ARCH=arm64
+TARGET_HOSTNAME=hipersign-player
+FIRST_USER_NAME=signage
+DISABLE_FIRST_BOOT_USER_RENAME=1
+ENABLE_SSH=0
+LOCALE_DEFAULT=en_GB.UTF-8
+KEYBOARD_KEYMAP=us
+KEYBOARD_LAYOUT="English (US)"
+TIMEZONE_DEFAULT=Asia/Kolkata
+STAGE_LIST="stage0 stage1 stage2 stage-hipersign"
+DEPLOY_COMPRESSION=xz

@@ -20,9 +20,9 @@ r = subprocess.run([str(ROOT / 'player-linux' / 'build-deb.sh'), '0.9.500', out]
 deb = os.path.join(out, 'hipersign-sign-player_0.9.500_all.deb')
 ok(r.returncode == 0 and os.path.exists(deb), 'the .deb builds', r.stderr)
 c = subprocess.run(['dpkg-deb', '-c', deb], capture_output=True, text=True).stdout
-ok(all(x in c for x in ['./opt/hipersign-sign-player/hs-player', './etc/xdg/autostart/hipersign-sign-player.desktop', './lib/systemd/system/hipersign-sign-player-update.timer']), 'the .deb has the player, the autostart and the update timer', c)
+ok(all(x in c for x in ['./opt/hipersign-sign-player/hs-player', './etc/xdg/autostart/hipersign-sign-player.desktop', './lib/systemd/system/hipersign-sign-player-update.timer', './lib/systemd/system/hipersign-sign-player-boot.service']), 'the .deb has the player, the autostart and the update timer', c)
 ok(subprocess.run(['dpkg-deb', '-f', deb, 'Version'], capture_output=True, text=True).stdout.strip() == '0.9.500', 'the version is in the package')
-for f in ['hs-player', 'hs-player-setup', 'hs-player-update']:
+for f in ['hs-player', 'hs-player-setup', 'hs-player-update', 'hs-player-boot']:
     ok(subprocess.run(['bash', '-n', str(PKG / f)]).returncode == 0, f'{f}: shell syntax')
 
 # The controller hands it out.
@@ -57,6 +57,14 @@ ok(pr2.returncode == 0, 'a second copy leaves at once')
 log = open(os.path.join(home, '.local/state/hipersign-sign-player/player.log')).read()
 ok('Player closed: started again' in log, 'the restarts are logged', log[-300:])
 
+# The SD card's hipersign.txt sets the controller at start-up (Hipersign Sign Player OS).
+bootf = os.path.join(out, 'hipersign.txt'); open(bootf, 'w').write('# Hipersign Sign Player OS: type the controller below\r\nacme.signpro.hipersign.com\r\n')
+open(conf, 'w').write('SERVER=\n')
+r = subprocess.run(['bash', os.path.join(d, 'hs-player-boot')], env=dict(os.environ, HS_CONF=conf, HS_BOOT_FILE=bootf), capture_output=True, text=True)
+ok(open(conf).read().strip() == 'SERVER=https://acme.signpro.hipersign.com', 'hipersign.txt on the SD card sets the controller', open(conf).read() + r.stderr)
+open(bootf, 'w').write('# only a comment\n'); open(conf, 'w').write('SERVER=https://keep.example.com\n')
+subprocess.run(['bash', os.path.join(d, 'hs-player-boot')], env=dict(os.environ, HS_CONF=conf, HS_BOOT_FILE=bootf), capture_output=True)
+ok(open(conf).read().strip() == 'SERVER=https://keep.example.com', 'an empty hipersign.txt leaves the controller as it is')
 # The updater: installs only a newer version than its own.
 open(conf, 'w').write(f'SERVER={B}\n')
 have = info['linuxVersion']

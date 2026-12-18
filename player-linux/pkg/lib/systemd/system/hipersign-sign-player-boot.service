@@ -1,0 +1,11 @@
+[Unit]
+Description=Hipersign Sign Pro player: take the controller address from the SD card (hipersign.txt)
+Before=display-manager.service getty@tty1.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hipersign-sign-player/hs-player-boot
+
+[Install]
+WantedBy=multi-user.target
