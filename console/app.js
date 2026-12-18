@@ -4456,7 +4456,7 @@ function dgScreens() {
       <button type="button" class="dgwhy" data-dg="plan" data-id="${esc(p.id)}" title="What this screen plays, why, and what comes next">${dgWhyTxt(p)} <span class="muted">· What's playing ›</span></button>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
       ${dgStepBadge(p)}
-      <div class="muted small">${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
+      <div class="muted small">${dgPfIcon(p)}${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
       ${dgDevLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
@@ -5292,12 +5292,35 @@ function dgAlertFeed(f0) {
     catch (e) { $('#afR').innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; } };
   if ($('#afDel')) $('#afDel').onclick = async () => { if (!confirm('Remove this alert feed? Its alerts come down from the screens.')) return; await api('DELETE', '/api/ds/alertfeeds/' + f.id); ($('#modalRoot').innerHTML = ''); toast('Alert feed removed'); dgAlertFeeds(); };
 }
+// 18 Dec 2026 (R2): every kind of screen Sign Pro plays on, with its own steps in "Add a screen".
+const DG_PLATFORMS = [['android', 'HS-Media Box or another Android box'], ['windows', 'Windows PC'], ['linux', 'Linux PC or Raspberry Pi'], ['samsung', 'Samsung professional display (Tizen)'],
+  ['lg', 'LG professional display (webOS)'], ['firetv', 'Fire TV or Google TV stick'], ['browser', 'Smart TV or any browser']];
+// A small mark for the kind of player on the screen cards (18 Dec 2026, R2).
+function dgPfIcon(p) { const t = ((p.dev && p.dev.os) || '') + ' ' + (p.platform || '');
+  const k = /tizen|samsung/i.test(t) ? ['Samsung', '🅢'] : /webos|\bLG\b/i.test(t) ? ['LG', '🅛'] : /linux|raspberry/i.test(t) ? ['Linux', '🐧'] : /windows/i.test(t) ? ['Windows', '🪟'] : /android/i.test(t) ? ['Android', '🤖'] : /./.test(p.platform || '') ? ['Browser', '🌐'] : null;
+  return k ? `<span title="${k[0]} player" style="margin-right:4px">${k[1]}</span>` : ''; }
+function dgPlatformSteps(k, base, addr, inf) {
+  const b = esc(base), a = esc(addr), cmd = `curl -fsSL ${base}/app/sign-player-linux.sh | sudo bash`;
+  const row = (t, d) => `<div><b>${t}</b><span class="muted small">${d}</span></div>`;
+  if (k === 'android') return row('HS-Media Box or another Android box', `Install the <a href="${b}/app/sign-player.apk">Sign Pro player app</a>, open it and type <b>${a}</b>. It starts by itself when the box powers on.`);
+  if (k === 'windows') return row('Windows PC', `Install the <a href="${b}/app/sign-player.exe">Sign Pro player for Windows</a> on it: it already knows this address, opens full screen and starts with Windows. (Or, with nothing to install, Windows 10/11 Pro's own kiosk: <i>Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → As a digital sign</i>, address <b>${b}/signage?platform=Windows-PC</b>.)`);
+  if (k === 'linux') return inf.linux === false ? row('Linux PC or Raspberry Pi', 'The Linux player is not on this controller yet (it comes with the next update). Meanwhile open <b>' + b + '/signage</b> in Chromium full screen.')
+    : row('Linux PC or Raspberry Pi', `Debian, Ubuntu or Raspberry Pi OS (64-bit; Raspberry Pi 4 or 5). Open a terminal on it and run:<br><code style="user-select:all;display:block;margin:6px 0;padding:6px 8px;background:var(--soft,rgba(0,0,0,.06));border-radius:6px;word-break:break-all">${esc(cmd)}</code><button type="button" class="btn sm" data-copy="${esc(cmd)}">Copy command</button> Then restart it: it signs in by itself, opens the player full screen, comes back if closed and updates itself from this controller.`);
+  if (k === 'samsung') return inf.samsung ? row('Samsung display (SSSP / Tizen)', `On the display: <i>Home → URL Launcher → Settings → Install web app</i>, address <b>${b}/app/tizen</b>. The Sign Pro app installs, asks once for this address (<b>${a}</b>), and updates itself when the display restarts. Screenshots, screen off outside screen hours, volume and restart work from this console.`)
+    : row('Samsung display (SSSP / Tizen)', `On the display: <i>Home → URL Launcher → Settings → Install web app</i>, address <b>${b}/signage?platform=Samsung</b>. It plays everything; screenshots and power control come with the Samsung app (not on this controller yet).`);
+  if (k === 'lg') return inf.lg ? row('LG display (webOS Signage)', `Install <b>${b}/app/sign-player-lg.ipk</b> from the display's <i>Settings → Ez Settings → Server</i> (or a USB stick), open it and type <b>${a}</b>. Screenshots, screen off outside screen hours, volume and restart work from this console.`)
+    : row('LG display (webOS Signage)', `On the display: <i>Settings → Ez Settings → Server / SI Server → URL</i>, address <b>${b}/signage?platform=LG</b>. It plays everything; screenshots and power control come with the LG app (not on this controller yet).`);
+  if (k === 'firetv') return row('Fire TV or Google TV stick', `Install the Android player: on Fire TV use the free <i>Downloader</i> app with the address <b>${b}/app/sign-player.apk</b> (allow apps from unknown sources for Downloader); on Google TV open the same address in a browser app. Open the player and type <b>${a}</b>.`);
+  return row('Smart TV or any browser', `Open <b>${b}/signage</b>, then click, tap or press OK once: it goes full screen (on a PC also F11). On Android Chrome, <i>Add to Home screen</i> opens it full screen every time. For a screen that must start by itself, use one of the player apps.`);
+}
 function dgPair() {
   // The address the screens use: this page's own, unless it was opened on the server itself (localhost); then the
   // server's network address(es).
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   const hosts = local && DG.addrs.length ? DG.addrs : [location.host];
-  const addr = hosts[0], base = `http://${addr}`;
+  // 18 Dec 2026: https when the console itself is on https (Sign Pro Cloud, a company domain), so downloads are not
+  // flagged "insecure" by the browser.
+  const addr = hosts[0], base = `${location.protocol === 'https:' && !local ? 'https' : 'http'}://${addr}`;
   const qr = (txt, cls) => { try { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return `<div class="${cls}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; } catch (e) { return ''; } };
   // 12 Dec 2026: two columns, so the code and name are in view without scrolling; how to start a player at the side.
   modal('Add a screen', `<div class="dgpairg"><div class="dgpairf">
@@ -5309,10 +5332,16 @@ function dgPair() {
     <div class="dgpairi"><div class="dgaddr"><div class="dgqrb">${qr(base + '/signage', 'dgqr')}<span class="muted small dgqrl">Scan to open the player on a tablet or phone</span></div><div class="dginfo"><span class="muted small">Server address for the screens</span><b class="dgaddrv">${esc(addr)}</b>
       ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}<button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
       <p class="muted small" style="margin:2px 0">Start the player on the screen; it shows a 6-digit code:</p>
-      <div class="dgplayers"><div><b>HS-Media Box or another Android box</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.apk">Sign Pro player app</a>, open it and type <b>${esc(addr)}</b></span></div>
-      <div><b>Windows PC</b><span class="muted small">Install the <a href="${esc(base)}/app/sign-player.exe">Sign Pro player for Windows</a> on it: it already knows this address, opens full screen and starts with Windows. (Or, with nothing to install, Windows 10/11 Pro's own kiosk: <i>Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → As a digital sign</i>, address <b>${esc(base)}/signage?platform=Windows-PC</b>.)</span></div>
-      <div><b>Smart TV or any browser</b><span class="muted small">Open <b>${esc(base)}/signage</b>, then click, tap or press OK once: it goes full screen (on a PC also F11). On Android Chrome, <i>Add to Home screen</i> opens it full screen every time. For a screen that must start by itself, use the player app (HS-Media Box, Android) or the Windows starter.</span></div></div></div></div>`,
+      <label class="f" style="margin:0"><span>What is the screen?</span><select id="pcPf">${DG_PLATFORMS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <div class="dgplayers" id="pcSteps"></div></div></div></div></div>`,
     async () => { const more = $('#pcMore').checked; const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); await dgLoad(); if (more) setTimeout(dgPair, 50); }, 'Add screen');
+  // 18 Dec 2026 (R2): the steps for the kind of screen chosen (remembered for next time).
+  let inf = {};
+  const steps = () => { const k = $('#pcPf').value; try { localStorage.setItem('dgPf', k); } catch (e) { } $('#pcSteps').innerHTML = dgPlatformSteps(k, base, addr, inf);
+    const cp = $('#pcSteps').querySelector('[data-copy]'); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(cp.dataset.copy); toast('Copied'); }; };
+  try { const k = localStorage.getItem('dgPf'); if (k && DG_PLATFORMS.some(x => x[0] === k)) $('#pcPf').value = k; } catch (e) { }
+  $('#pcPf').onchange = steps; steps();
+  api('GET', '/app/sign-player/info').then(x => { inf = x || {}; steps(); }).catch(() => { });
   $('#mform').classList.add('wide');
   $('#pcCopy').onclick = async () => { try { await navigator.clipboard.writeText(addr); toast('Copied ' + addr); } catch (e) { toast(addr); } };
 }
