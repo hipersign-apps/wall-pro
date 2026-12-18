@@ -99,7 +99,7 @@ public class Auth
         var key = username.ToLowerInvariant();
         if (_lock.TryGetValue(key, out var l) && l.until > DateTime.UtcNow)
             return new(null, null, "Too many attempts. Try again in a few minutes.");
-        var local = _store.Users.FirstOrDefault(x => x.Kind != "directory" && string.Equals(x.Username, username, StringComparison.OrdinalIgnoreCase));
+        var local = _store.Users.FirstOrDefault(x => x.Kind is not ("directory" or "sso") && string.Equals(x.Username, username, StringComparison.OrdinalIgnoreCase));
         User? u = null; string? err = null;
         if (local != null) { if (local.On && local.Kind != "support" && local.Hash.Length > 0 && Verify(password, local.Hash)) u = local; }
         else if (_store.Settings.DirOn && password.Length > 0)
@@ -148,11 +148,14 @@ public class Auth
         _sessions[token] = new Session(u.Id, DateTime.UtcNow.AddHours(Math.Clamp(_store.Settings.SessionHours, 1, 168)), needs2fa && !u.TotpOn, DateTime.UtcNow);
         u.Last = DateTime.UtcNow.ToString("o");
         // 1.1 maximum password age: an old password must be changed now (accounts from before 1.1 start counting today).
-        if (u.Kind != "directory") { u.PwChanged ??= DateTime.UtcNow; if (_store.Settings.PwMaxDays > 0 && DateTime.UtcNow - u.PwChanged > TimeSpan.FromDays(_store.Settings.PwMaxDays)) u.MustChange = true; }
+        if (u.Kind is not ("directory" or "sso")) { u.PwChanged ??= DateTime.UtcNow; if (_store.Settings.PwMaxDays > 0 && DateTime.UtcNow - u.PwChanged > TimeSpan.FromDays(_store.Settings.PwMaxDays)) u.MustChange = true; }
         _store.SaveUser(u);
         _store.Log(new Actor(u.Id, u.Name, u.Role), "User", $"Signed in from {ip}{(u.Kind == "directory" ? " (directory)" : "")}{(u.TotpOn ? " with a code" : "")}");
         return new(token, u, null, null, needs2fa && !u.TotpOn);
     }
+
+    /// <summary>18 Dec 2026 (R3): a person who signed in at the company's single sign-on provider.</summary>
+    public LoginResult StartSso(User u, string ip, string how) { var r = Start(u, ip, false); _store.Log(new Actor(u.Id, u.Name, u.Role), "User", $"Signed in with {how}"); return r; }
 
     /// <summary>16 Dec 2026 (Sign Pro Cloud): Hipersign support opens a customer's console from the Hipersign portal. One
     /// account named "Hipersign support" (kind "support", no password that works) is used, so the customer sees it under

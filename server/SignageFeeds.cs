@@ -82,8 +82,10 @@ public class SignageFeeds
     {
         // 16 Dec 2026 (R1): the ticker, people and menu widgets read feeds and sheets too.
         bool Uses(DsWidget w) => w.Url == url && (w.Type is "rss" or "sheet" or "menu" or "kpi" or "leaderboard" || (w.Type == "progress" && w.Mode == "sheet") || (w.Type == "ticker" && w.Mode is "rss" or "sheet") || (w.Type == "people" && w.Mode == "sheet"));
-        if (!Widgets().Any(Uses)) throw new UnauthorizedAccessException("No widget uses that address.");
-        var sheet = Widgets().Any(w => Uses(w) && (w.Type is "sheet" or "menu" or "people" or "kpi" or "leaderboard" or "progress" || w.Mode == "sheet"));
+        // 18 Dec 2026 (R3): "show this when a cell of the sheet…" rules read sheets too.
+        var rule = _store.DsPlaylists.SelectMany(p => p.Items).Select(i => i.When).Where(w => w != null).SelectMany(w => new[] { w! }.Concat(w!.Also ?? new())).Any(w => w.Kind == "sheet" && w.Url == url);
+        if (!rule && !Widgets().Any(Uses)) throw new UnauthorizedAccessException("No widget uses that address.");
+        var sheet = rule || Widgets().Any(w => Uses(w) && (w.Type is "sheet" or "menu" or "people" or "kpi" or "leaderboard" or "progress" || w.Mode == "sheet"));
         return await Cached("f|" + url, TimeSpan.FromMinutes(sheet ? 2 : 10), async () =>
         {
             using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -108,6 +110,24 @@ public class SignageFeeds
             var j = JsonNode.Parse(await Http.GetStringAsync($"{AirApi}/v1/air-quality?latitude={lat.ToString(ci)}&longitude={lon.ToString(ci)}&current=us_aqi,european_aqi,pm2_5,pm10,ozone&timezone=auto"))!;
             return new { current = j["current"] };
         });
+    }
+
+    /// <summary>18 Dec 2026 (R3 rules): air quality now where the screens are (Settings.DsPlace), for "air quality" rules.</summary>
+    public async Task<object?> AirFacts()
+    {
+        var pl = _store.Settings.DsPlace; if (pl.Lat == 0 && pl.Lon == 0) return null;
+        var lat = Math.Round(pl.Lat, 2); var lon = Math.Round(pl.Lon, 2); var ci = System.Globalization.CultureInfo.InvariantCulture;
+        try
+        {
+            var o = await Cached($"a|{lat}|{lon}", TimeSpan.FromMinutes(30), async () =>
+            {
+                var j = JsonNode.Parse(await Http.GetStringAsync($"{AirApi}/v1/air-quality?latitude={lat.ToString(ci)}&longitude={lon.ToString(ci)}&current=us_aqi,european_aqi,pm2_5,pm10,ozone&timezone=auto"))!;
+                return new { current = j["current"] };
+            });
+            var n = System.Text.Json.JsonSerializer.SerializeToNode(o)!; var cur = (n["data"] ?? n)["current"];
+            return new { aqi = (double?)cur?["us_aqi"], pm25 = (double?)cur?["pm2_5"] };
+        }
+        catch { return null; }
     }
 
     /// <summary>A camera's still picture (snapshot or JPEG link), fetched by the controller so the screens need neither

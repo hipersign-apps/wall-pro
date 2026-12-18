@@ -159,7 +159,23 @@ function showLogin() {
   loginTicket = null; loginStep(false); $('#lcode').value = '';
   $('#app').hidden = true; $('#login').hidden = false; $('#loginHost').textContent = location.host;
   if (ws) { try { ws.close(); } catch (e) { } ws = null; }
+  ssoLoginButton();
   setTimeout(() => $('#lu').focus(), 50);
+}
+// 18 Dec 2026 (R3): "Sign in with Microsoft / Google / your company account". With "single sign-on only", the user
+// name and password are hidden (local administrators can still sign in from the address ending #local).
+async function ssoLoginButton() {
+  const m = /^#sso=(.*)$/.exec(location.hash); if (m) { $('#lerr').textContent = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname + location.search); }
+  try {
+    const r = await (await fetch('/api/login/sso', { credentials: 'same-origin' })).json();
+    $('#ssoBox').hidden = !r.on; if (!r.on) return;
+    const ic = r.preset === 'entra' ? '<svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>'
+      : r.preset === 'google' ? '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M45 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.7-2.1 5-4.4 6.6v5.5h7.1c4.2-3.9 6.5-9.6 6.5-16.1z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.4l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.7C8.1 41.1 15.5 46 24 46z"/><path fill="#FBBC05" d="M11.8 28.2c-.4-1.3-.7-2.7-.7-4.2s.3-2.9.7-4.2v-5.7H4.5C3 17.1 2 20.4 2 24s1 6.9 2.5 9.9l7.3-5.7z"/><path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.5 2 8.1 6.9 4.5 14.1l7.3 5.7c1.7-5.2 6.5-9 12.2-9z"/></svg>' : '🔑';
+    $('#ssoBtn').innerHTML = ic + '<span>' + esc(r.button) + '</span>';
+    const only = r.only && location.hash !== '#local';
+    for (const id of ['lu', 'lp']) { $('#' + id).closest('label').hidden = only; $('#' + id).required = !only; }
+    $('#lbtn').hidden = only; $('#ssoOr').hidden = only; $('#forgotLink').hidden = only;
+  } catch (e) { }
 }
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#lerr').textContent = '';
@@ -2735,8 +2751,8 @@ const rightsBlock = (p, s, l, wl) => `<div class="rightsbox" id="${p}Rb"><h3 sty
 const wallsVal = p => $('#' + p + 'W') ? pickerVal(p + 'W') : null;
 function renderUsers(v) {
   const sec = D.security || {}, me = D.me;
-  v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change, rights decide which sources and layouts</p></div><div class="row">${me.kind === 'local' ? '<button class="btn" data-act="pw">Change my password</button>' : ''}<button class="btn" data-act="twostep">${me.totpOn ? 'Switch off my two-step sign-in' : 'Set up my two-step sign-in'}</button><button class="btn pri" data-act="adduser">Add user</button></div></div>
-  <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Access</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b>${u.kind === 'directory' ? ' <span class="pill">Directory</span>' : ''}${u.totpOn ? ' <span class="pill" title="Signs in with a code from a phone app">2-step</span>' : ''}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(accessText(u.sources, u.layouts, u.role))}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button>${u.totpOn ? `<button class="btn sm" data-act="reset2fa" data-id="${esc(u.id)}">Reset 2-step</button>` : ''}${u.id !== me.id ? `<button class="btn sm" data-act="deluser" data-id="${esc(u.id)}" aria-label="Delete ${esc(u.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  v.innerHTML = `<div class="pghead"><div><h1>Users and access</h1><p>${D.users.filter(u => u.on).length} active accounts · roles decide what each person can change, rights decide which sources and layouts</p></div><div class="row">${me.kind === 'local' ? '<button class="btn" data-act="pw">Change my password</button>' : ''}${me.kind === 'sso' ? '' : `<button class="btn" data-act="twostep">${me.totpOn ? 'Switch off my two-step sign-in' : 'Set up my two-step sign-in'}</button>`}<button class="btn pri" data-act="adduser">Add user</button></div></div>
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Name</th><th>Sign-in</th><th>Role</th><th>Access</th><th>Group</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${D.users.map(u => `<tr><td><b>${esc(u.name)}</b>${u.kind === 'directory' ? ' <span class="pill">Directory</span>' : u.kind === 'sso' ? ' <span class="pill">Single sign-on</span>' : ''}${u.totpOn ? ' <span class="pill" title="Signs in with a code from a phone app">2-step</span>' : ''}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(accessText(u.sources, u.layouts, u.role))}</td><td>${esc(u.group)}</td><td>${u.last ? esc(fmtTime(u.last)) : 'Never'}</td><td><span class="pill ${u.on ? '' : 'off'}">${u.on ? 'Active' : 'Disabled'}</span></td><td class="acts"><button class="btn sm" data-act="edituser" data-id="${esc(u.id)}">Edit</button>${u.totpOn ? `<button class="btn sm" data-act="reset2fa" data-id="${esc(u.id)}">Reset 2-step</button>` : ''}${u.id !== me.id ? `<button class="btn sm" data-act="deluser" data-id="${esc(u.id)}" aria-label="Delete ${esc(u.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
   <div class="secgrid">
   ${can(3) ? `<div class="panel card" id="roleMenus">${roleMenusHTML()}</div>` : ''}
   <form class="panel card" id="secf"><h3>Sign-in</h3>
@@ -2761,11 +2777,13 @@ function renderUsers(v) {
     <h4 style="margin:4px 0 0">HTTPS certificate</h4>
     <p class="muted small" style="margin:0">${sec.cert?.own ? 'Your own certificate' : 'Built-in certificate (browsers warn once)'}: <b>${esc(sec.cert?.subject || '–')}</b>${sec.cert?.issuer && sec.cert.issuer !== sec.cert.subject ? ' from ' + esc(sec.cert.issuer) : ''}, valid until ${esc(sec.cert?.expires || '–')}${(sec.cert?.names || []).length ? '<br>Names: ' + sec.cert.names.map(esc).join(', ') : ''}</p>
     <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="certup">Install own certificate…</button>${sec.cert?.own ? '<button type="button" class="btn" data-act="certdel">Use the built-in one</button>' : ''}</div></form>
-  <div class="panel card"${sec.dirOn ? '' : ' hidden'}><h3>Directory groups</h3><p class="muted" style="margin:0">Members of these directory groups may sign in. Someone in several groups gets the highest role and everything the groups allow.</p>
+  ${ssoCard(sec.sso || {})}
+  <div class="panel card"${sec.dirOn || sec.sso?.on ? '' : ' hidden'}><h3>Directory and sign-on groups</h3><p class="muted" style="margin:0">Members of these directory or single sign-on groups may sign in (for Microsoft Entra, the group's Object ID or name as the provider sends it). Someone in several groups gets the highest role and everything the groups allow.</p>
     <table class="stack"><thead><tr><th>Group</th><th>In the directory</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>${(D.groups || []).map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.directory)}</td><td>${esc(g.role)}</td><td>${esc(accessText(g.sources, g.layouts, g.role))}</td><td class="acts"><button class="btn sm" data-act="editgroup" data-id="${esc(g.id)}">Edit</button><button class="btn sm" data-act="delgroup" data-id="${esc(g.id)}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups yet, so nobody can sign in with the directory.</td></tr>'}</tbody></table>
     <div class="row"><button class="btn" data-act="addgroup">Add directory group</button></div></div></div>
   <div class="sec"><h2>Roles</h2><div class="cards">${[['Administrator', 'Everything, including users, system settings, the API key and backups.'], ['Editor', 'Creates sources, layouts and schedules; sets up displays. No user or system settings.'], ['Operator', 'Recalls layouts, moves and swaps windows on the wall. Cannot add sources or save new layouts.'], ['API client', 'Control systems such as Crestron or AMX. Signs in with the API key on the System page.']].map(([r, d]) => `<div class="panel card"><h3>${r}</h3><p class="muted" style="margin:0">${d}</p></div>`).join('')}</div></div>`;
   $('#sDo').onchange = e => $('#sDir').hidden = !e.target.checked;
+  wireSso(sec.sso || {});
   $('#secx').onsubmit = async e => {
     e.preventDefault();
     try {
@@ -2783,8 +2801,52 @@ function renderUsers(v) {
     } catch (err) { fail(err); }
   };
 }
+// ---------- 18 Dec 2026 (R3): single sign-on settings ----------
+function ssoCard(o) {
+  const origin = location.origin, kind = o.kind || 'oidc', pre = o.preset || '';
+  return `<form class="panel card" id="ssof"><h3>Single sign-on</h3>
+    <p class="muted" style="margin:0;font-size:12.5px">People sign in with their Microsoft 365, Google Workspace or other company account. Who gets in and with which role comes from their groups (the list below) or, for everyone from your e-mail domains, a default role.</p>
+    <label class="ck"><input type="checkbox" id="soOn"${o.on ? ' checked' : ''}>Use single sign-on</label>
+    <div id="soBody"${o.on ? '' : ' hidden'}>
+    <div class="g2"><label class="f"><span>Provider</span><select id="soPre"><option value="entra"${pre === 'entra' ? ' selected' : ''}>Microsoft Entra ID (Office 365)</option><option value="google"${pre === 'google' ? ' selected' : ''}>Google Workspace</option><option value="oidc"${pre === '' && kind === 'oidc' ? ' selected' : ''}>Other OpenID Connect provider</option><option value="saml"${kind === 'saml' ? ' selected' : ''}>SAML 2.0 provider (ADFS, Okta, Entra…)</option></select></label>
+      <label class="f"><span>Button text (optional)</span><input type="text" id="soName" value="${esc(o.name || '')}" placeholder="Sign in with Microsoft"></label></div>
+    <div id="soOidc"><div class="g2"><label class="f"><span>Issuer address</span><input type="text" id="soIss" value="${esc(o.issuer || '')}" placeholder="https://login.microsoftonline.com/TENANT-ID/v2.0"></label>
+      <label class="f"><span>Client (application) ID</span><input type="text" id="soCid" value="${esc(o.clientId || '')}" autocomplete="off"></label>
+      <label class="f"><span>Client secret</span><input type="password" id="soSec" autocomplete="new-password" placeholder="${o.hasSecret ? 'Saved; type to change' : ''}"></label>
+      <label class="f"><span>Groups claim</span><input type="text" id="soGc" value="${esc(o.groupsClaim || 'groups')}"></label></div>
+      <p class="muted small" style="margin:0">Redirect URI to register at the provider: <code>${esc(origin)}/auth/sso/callback</code></p></div>
+    <div id="soSaml"><div class="g2"><label class="f"><span>Provider sign-in address (SSO URL)</span><input type="text" id="soSu" value="${esc(o.samlUrl || '')}" placeholder="https://…/saml2"></label>
+      <label class="f"><span>Provider Entity ID (optional check)</span><input type="text" id="soSi" value="${esc(o.samlIssuer || '')}"></label></div>
+      <label class="f"><span>Provider signing certificate (Base64 or PEM)</span><textarea id="soSc" rows="3" spellcheck="false">${esc(o.samlCert || '')}</textarea></label>
+      <p class="muted small" style="margin:0">Entity ID: <code>${esc(origin)}/auth/saml/metadata</code> · Reply (ACS) URL: <code>${esc(origin)}/auth/saml/acs</code> · <a href="/auth/saml/metadata" target="_blank">metadata</a></p></div>
+    <div class="g2"><label class="f"><span>Allowed e-mail domains (comma separated; empty = any)</span><input type="text" id="soDom" value="${esc(o.domains || '')}" placeholder="company.com"></label>
+      <label class="f"><span>Role for people from these domains who are in no group</span><select id="soRole"><option value="">Nobody (groups only)</option>${['Operator', 'Editor', 'Administrator'].map(r => `<option${o.defaultRole === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label></div>
+    <label class="ck"><input type="checkbox" id="soOnly"${o.only ? ' checked' : ''}>Single sign-on only: hide the user name and password (local administrators use ${esc(origin)}/#local)</label></div>
+    <div class="row"><button class="btn pri">Save</button>${o.on ? '<a class="btn" href="/auth/sso/start" target="_blank">Try it</a>' : ''}</div></form>`;
+}
+function wireSso(o) {
+  const pre = $('#soPre'), show = () => {
+    const saml = pre.value === 'saml'; $('#soOidc').hidden = saml; $('#soSaml').hidden = !saml;
+    $('#soIss').placeholder = pre.value === 'google' ? 'https://accounts.google.com' : pre.value === 'entra' ? 'https://login.microsoftonline.com/TENANT-ID/v2.0' : 'https://…';
+    if (pre.value === 'google' && !$('#soIss').value) $('#soIss').value = 'https://accounts.google.com';
+    $('#soGc').closest('label').hidden = pre.value === 'google';
+  };
+  pre.onchange = show; show();
+  $('#soOn').onchange = e => $('#soBody').hidden = !e.target.checked;
+  $('#ssof').onsubmit = async e => {
+    e.preventDefault();
+    const p = pre.value;
+    try {
+      await api('PUT', '/api/security', { sso: { on: $('#soOn').checked, kind: p === 'saml' ? 'saml' : 'oidc', preset: p === 'entra' || p === 'google' ? p : '', name: $('#soName').value.trim(), issuer: $('#soIss').value.trim(), clientId: $('#soCid').value.trim(), clientSecret: $('#soSec').value,
+        groupsClaim: $('#soGc').value.trim(), samlUrl: $('#soSu').value.trim(), samlIssuer: $('#soSi').value.trim(), samlCert: $('#soSc').value.trim(), domains: $('#soDom').value.trim(), defaultRole: $('#soRole').value, only: $('#soOnly').checked } });
+      toast('Single sign-on saved'); await reload();
+    } catch (err) { fail(err); }
+  };
+}
 function userModal(u) {
   const ed = !!u;
+  if (u && u.kind === 'sso') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with single sign-on as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their groups at the sign-in provider (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
+    async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
   if (u && u.kind === 'directory') return modal('Edit ' + u.name, `<p style="margin:0">This person signs in with the directory as <b>${esc(u.username)}</b>. Their role (${esc(u.role)}) and rights come from their directory groups (${esc(u.group)}) and are updated at every sign-in.</p><label class="ck"><input type="checkbox" id="uA"${u.on ? ' checked' : ''}>Account active</label>`,
     async () => { await api('POST', '/api/users', { id: u.id, on: $('#uA').checked }); toast('Saved'); });
   modal(ed ? 'Edit ' + u.name : 'Add user', `<label class="f"><span>Full name</span><input type="text" id="uN" value="${esc(u?.name || '')}"></label><div class="g2"><label class="f"><span>Sign-in name</span><input type="text" id="uU" value="${esc(u?.username || '')}" autocomplete="off"></label><label class="f"><span>${ed ? 'New password (optional)' : 'First password'}: ${esc(pwRuleText())}</span><input type="password" id="uP" autocomplete="new-password"></label></div><label class="f"><span>Email (for "Forgot password?"; optional)</span><input type="email" id="uE" value="${esc(u?.email || '')}" autocomplete="off"></label><div class="g2"><label class="f"><span>Role</span><select id="uR">${['Administrator', 'Editor', 'Operator', 'API client'].map(r => `<option${u?.role === r ? ' selected' : ''}>${r}</option>`).join('')}</select></label><label class="f"><span>Group</span><input type="text" id="uG" value="${esc(u?.group || 'All access')}"></label></div>${rightsBlock('u', u?.sources ?? null, u?.layouts ?? null, u?.walls ?? null)}<label class="ck" id="uRecw"><input type="checkbox" id="uRec"${u?.noRecord ? '' : ' checked'}>May start recordings</label>
@@ -5812,54 +5874,88 @@ const DG_SKY = { rain: 'raining', clear: 'clear / sunny', cloudy: 'cloudy', stor
 const DG_WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function dgWhenText(w) {
   if (!w) return 'Always';
-  const op = w.op === 'below' ? 'below' : 'above';
-  return { weather: `When ${DG_SKY[w.is] || w.is}`, temp: `When ${op} ${w.value}°C`, counter: `When ${w.name} ${op === 'above' ? '>' : '<'} ${w.value}`,
-    audience: w.op !== 'below' && !w.value ? 'When people watch' : `When ${op === 'above' ? 'more' : 'fewer'} than ${w.value} watch`,
-    time: `${w.from}–${w.to}${w.days && w.days.length && w.days.length < 7 ? ' ' + w.days.map(d => DG_WD[d]).join(',') : ''}` }[w.kind] || 'Rule';
+  const one = w => {
+    const op = w.op === 'below' ? 'below' : 'above', sym = w.op === 'below' ? '<' : '>';
+    const tx = w.op === 'isnot' ? ` is not "${w.text}"` : w.op === 'is' ? ` is "${w.text}"` : null;
+    return { weather: `${DG_SKY[w.is] || w.is}`, temp: `${op} ${w.value}°C`, aqi: `air quality ${sym} ${w.value}`, counter: tx ? w.name + tx : `${w.name} ${sym} ${w.value}`,
+      sheet: tx ? `cell ${w.cell}${tx}` : `cell ${w.cell} ${sym} ${w.value}`,
+      audience: w.op !== 'below' && !w.value ? 'people watch' : `${op === 'above' ? 'more' : 'fewer'} than ${w.value} watch`,
+      time: `${w.from}–${w.to}${w.days && w.days.length && w.days.length < 7 ? ' ' + w.days.map(d => DG_WD[d]).join(',') : ''}` }[w.kind] || 'rule';
+  };
+  const t = [w].concat(w.also || []).map(one).join(' and ');
+  return w.kind === 'time' && !(w.also || []).length ? t : 'When ' + t;
 }
+// 18 Dec 2026 (R3): rules ("show this when…") can wait for air quality, a word in a value set by a sensor or webhook,
+// a cell of a published sheet, and combine up to four conditions (all must hold).
+const DG_RULES = [['weather', 'The weather is…'], ['temp', 'The temperature is…'], ['aqi', 'The air quality is…'], ['time', 'The time is…'], ['counter', 'A counter or value (queue, sensor, webhook) is…'], ['sheet', 'A cell of a Google Sheet is…'], ['audience', 'People are watching this screen']];
 async function dgWhenEdit(w0, cb) {
-  const w = Object.assign({ kind: '', is: 'rain', op: 'above', value: 0, name: '', from: '07:00', to: '11:00', days: [] }, w0 || {});
-  let st = { allowed: true }, pl = { place: {} }; try { [st, pl] = await Promise.all([api('GET', '/api/ds/ai'), api('GET', '/api/ds/place')]); } catch (e) { }
+  let st = { allowed: true }, pl = { place: {} }, hook = { url: '' };
+  try { [st, pl, hook] = await Promise.all([api('GET', '/api/ds/ai'), api('GET', '/api/ds/place'), api('GET', '/api/ds/hook').catch(() => ({ url: '' }))]); } catch (e) { }
   const counters = Object.keys(DG.counters || {});
-  const ov = dgOverlay(`<div class="modal"><h2>⚡ Play this item only when…</h2>
+  const conds = w0 ? [w0].concat(w0.also || []).map(x => Object.assign({}, x, { also: undefined })) : [{ kind: '' }];
+  const ov = dgOverlay(`<div class="modal" style="max-width:640px;max-height:92vh;overflow:auto"><h2>⚡ Play this item only when…</h2>
     ${st.allowed ? '' : `<div class="note warn">Smart content is part of the Private AI add-on: rules are kept, but screens play the item always until it is added. ${esc(st.message || '')}</div>`}
-    <label class="f"><span>Rule</span><select id="wnK">${[['', 'Always (no rule)'], ['weather', 'The weather is…'], ['temp', 'The temperature is…'], ['time', 'The time is…'], ['counter', 'A counter (e.g. the queue) is…'], ['audience', 'People are watching this screen']].map(([k, l]) => `<option value="${k}"${w.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-    <div id="wnF"></div><p class="err" id="wnE"></p>
+    <div id="wnL"></div><div class="row"><button type="button" class="btn sm" id="wnAdd">+ And also…</button></div><p class="err" id="wnE"></p>
     <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="wnOk">Done</button></div></div>`);
   const q = x => ov.querySelector(x);
-  const placeRow = () => `<div class="f" style="margin-top:8px"><span>Where the screens are</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b id="wnPl">${esc(pl.place && pl.place.name ? pl.place.name : 'Not set')}</b><input type="text" id="wnQ" placeholder="City" style="width:160px"><button type="button" class="btn sm" id="wnQb">Find</button></div><div id="wnQr" class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px"></div><div id="wnNow" class="muted small"></div></div>`;
-  const opSel = (more, less) => `<select id="wnO" style="width:auto"><option value="above"${w.op !== 'below' ? ' selected' : ''}>${more}</option><option value="below"${w.op === 'below' ? ' selected' : ''}>${less}</option></select>`;
-  const fields = () => {
-    const k = q('#wnK').value; let h = '';
-    if (k === 'weather') h = `<label class="f"><span>The sky is</span><select id="wnI">${Object.entries(DG_SKY).map(([x, l]) => `<option value="${x}"${w.is === x ? ' selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select></label>${placeRow()}<p class="muted small">E.g. umbrellas and hot soup when it rains, cold drinks when it is sunny.</p>`;
-    if (k === 'temp') h = `<div class="f"><span>Temperature</span><div class="row" style="gap:6px;align-items:center">${opSel('above', 'below')}<input type="number" id="wnV" value="${w.kind === 'temp' ? w.value : 30}" style="width:90px"> °C</div></div>${placeRow()}`;
-    if (k === 'time') h = `<div class="g2"><label class="f"><span>From</span><input type="time" id="wnFr" value="${esc(w.from)}"></label><label class="f"><span>Until</span><input type="time" id="wnTo" value="${esc(w.to)}"></label></div>
-      <div class="f"><span>Days</span><div class="row" style="gap:6px;flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="ck small"><input type="checkbox" class="wnD" value="${d}"${!w.days.length || w.days.includes(d) ? ' checked' : ''}> ${DG_WD[d]}</label>`).join('')}</div></div><p class="muted small">E.g. the breakfast menu 07:00–11:00. Over midnight works (22:00–02:00).</p>`;
-    if (k === 'counter') h = `<div class="f"><span>Counter</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="text" id="wnN" list="wnNl" value="${esc(w.name || counters[0] || 'Queue')}" style="width:160px"><datalist id="wnNl">${counters.map(c => `<option value="${esc(c)}">`).join('')}</datalist>${opSel('above', 'below')}<input type="number" id="wnV" value="${w.kind === 'counter' ? w.value : 10}" style="width:90px"></div></div>
-      <p class="muted small">A counter's number, set by the token machine, the till or a button (API or Telnet: <code>COUNTER Queue SET 12</code>). E.g. "Order on the app, skip the queue" when more than 10 are waiting.</p>`;
-    if (k === 'audience') h = `<div class="f"><span>People watching</span><div class="row" style="gap:6px;align-items:center">${opSel('more than', 'fewer than')}<input type="number" id="wnV" min="0" value="${w.kind === 'audience' ? w.value : 0}" style="width:90px"></div></div><p class="muted small">Needs the audience counter (a camera at the screen). More than 0 = someone is looking: play the advert then, the menu otherwise.</p>`;
-    q('#wnF').innerHTML = h;
-    if (q('#wnQb')) {
-      const now = async () => { try { const f = await api('GET', '/api/ds/facts'); q('#wnNow').textContent = f.weather ? `Now there: ${DG_SKY[f.weather.sky] || f.weather.sky}, ${Math.round(f.weather.tempC)}°C` : ''; } catch (e) { } };
-      const go = async () => { q('#wnQr').innerHTML = '<span class="muted small">Searching…</span>'; try { const r = await api('GET', '/api/ds/geocode?q=' + encodeURIComponent(q('#wnQ').value));
-        q('#wnQr').innerHTML = r.length ? r.map((x, i) => `<button type="button" class="chip" data-g="${i}">${esc([x.name, x.region, x.country].filter(Boolean).join(', '))}</button>`).join('') : '<span class="muted small">Nothing found</span>';
-        q('#wnQr').querySelectorAll('[data-g]').forEach(b => b.onclick = async () => { const x = r[+b.dataset.g]; try { pl = await api('PUT', '/api/ds/place', { name: x.name, lat: x.lat, lon: x.lon }); q('#wnPl').textContent = x.name; q('#wnQr').innerHTML = ''; now(); } catch (e) { fail(e); } }); }
-        catch (e) { q('#wnQr').innerHTML = `<span class="small" style="color:var(--bad)">${esc(e.message)}</span>`; } };
-      q('#wnQb').onclick = go; q('#wnQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  const placeRow = () => `<div class="f" style="margin-top:8px"><span>Where the screens are</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b class="wnPl">${esc(pl.place && pl.place.name ? pl.place.name : 'Not set')}</b><input type="text" class="wnQ" placeholder="City" style="width:160px"><button type="button" class="btn sm wnQb">Find</button></div><div class="wnQr row" style="gap:4px;flex-wrap:wrap;margin-top:4px"></div><div class="wnNow muted small"></div></div>`;
+  const opSel = (w, opts) => `<select class="wnO" style="width:auto">${opts.map(([v, l]) => `<option value="${v}"${(w.op || 'above') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  const numOrText = (w, dv) => `${opSel(w, [['above', 'above'], ['below', 'below'], ['is', 'is'], ['isnot', 'is not']])}<input type="number" class="wnV" value="${w.value ?? dv}" style="width:90px"${w.op === 'is' || w.op === 'isnot' ? ' hidden' : ''}><input type="text" class="wnT" value="${esc(w.text || '')}" placeholder="word, e.g. Open" style="width:140px"${w.op === 'is' || w.op === 'isnot' ? '' : ' hidden'}>`;
+  function fields(box, w) {
+    const k = box.querySelector('.wnK').value, F = box.querySelector('.wnF'); let h = '';
+    if (k === 'weather') h = `<label class="f"><span>The sky is</span><select class="wnI">${Object.entries(DG_SKY).map(([x, l]) => `<option value="${x}"${w.is === x ? ' selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select></label>${placeRow()}<p class="muted small">E.g. umbrellas and hot soup when it rains, cold drinks when it is sunny.</p>`;
+    if (k === 'temp') h = `<div class="f"><span>Temperature</span><div class="row" style="gap:6px;align-items:center">${opSel(w, [['above', 'above'], ['below', 'below']])}<input type="number" class="wnV" value="${w.kind === 'temp' ? w.value : 30}" style="width:90px"> °C</div></div>${placeRow()}`;
+    if (k === 'aqi') h = `<div class="f"><span>Air quality (US AQI: 0–50 good, 101–150 unhealthy for some, over 150 unhealthy)</span><div class="row" style="gap:6px;align-items:center">${opSel(w, [['above', 'above'], ['below', 'below']])}<input type="number" class="wnV" min="0" max="500" value="${w.kind === 'aqi' ? w.value : 100}" style="width:90px"></div></div>${placeRow()}<p class="muted small">E.g. "Masks at the counter" or the indoor offer when the air is bad.</p>`;
+    if (k === 'time') h = `<div class="g2"><label class="f"><span>From</span><input type="time" class="wnFr" value="${esc(w.from || '07:00')}"></label><label class="f"><span>Until</span><input type="time" class="wnTo" value="${esc(w.to || '11:00')}"></label></div>
+      <div class="f"><span>Days</span><div class="row" style="gap:6px;flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="ck small"><input type="checkbox" class="wnD" value="${d}"${!(w.days || []).length || w.days.includes(d) ? ' checked' : ''}> ${DG_WD[d]}</label>`).join('')}</div></div><p class="muted small">E.g. the breakfast menu 07:00–11:00. Over midnight works (22:00–02:00).</p>`;
+    if (k === 'counter') h = `<div class="f"><span>Counter or value</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="text" class="wnN" list="wnNl" value="${esc(w.name || counters[0] || 'Queue')}" style="width:160px"><datalist id="wnNl">${counters.map(c => `<option value="${esc(c)}">`).join('')}</datalist>${numOrText(w, 10)}</div></div>
+      <p class="muted small">Set by the token machine, the till, a sensor or a button: API or Telnet <code>COUNTER Queue SET 12</code>${hook.url ? `, or this webhook (IFTTT, Zapier, Power Automate, a sensor): <code>${esc(hook.url)}<b>Queue</b>?value=12</code>` : ''}${can(3) ? ` <button type="button" class="btn sm wnHook">${hook.url ? 'New webhook address' : 'Make a webhook address'}</button>` : ''}</p>`;
+    if (k === 'sheet') h = `<label class="f"><span>Google Sheet link (shared with "Anyone with the link", or published to the web)</span><input type="url" class="wnU" value="${esc(w.url || '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+      <div class="f"><span>Cell</span><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="text" class="wnC" value="${esc(w.cell || 'B2')}" maxlength="4" style="width:70px;text-transform:uppercase">${numOrText(w, 0)}</div></div>
+      <p class="muted small">Read every 2 minutes. E.g. show "Sold out" when B2 is "0", the sale banner when the stock in C5 is above 100.</p>`;
+    if (k === 'audience') h = `<div class="f"><span>People watching</span><div class="row" style="gap:6px;align-items:center">${opSel(w, [['above', 'more than'], ['below', 'fewer than']])}<input type="number" class="wnV" min="0" value="${w.kind === 'audience' ? w.value : 0}" style="width:90px"></div></div><p class="muted small">Needs the audience counter (a camera at the screen). More than 0 = someone is looking: play the advert then, the menu otherwise.</p>`;
+    F.innerHTML = h;
+    const o = F.querySelector('.wnO'); if (o && F.querySelector('.wnT')) o.onchange = () => { const t = o.value === 'is' || o.value === 'isnot'; F.querySelector('.wnV').hidden = t; F.querySelector('.wnT').hidden = !t; };
+    const hb = F.querySelector('.wnHook'); if (hb) hb.onclick = async () => { if (hook.url && !confirm('Make a new webhook address? The old address stops working.')) return; try { hook = await api('POST', '/api/ds/hook'); fields(box, w); } catch (e) { fail(e); } };
+    const qb = F.querySelector('.wnQb');
+    if (qb) {
+      const now = async () => { try { const f = await api('GET', '/api/ds/facts'); F.querySelector('.wnNow').textContent = f.weather ? `Now there: ${DG_SKY[f.weather.sky] || f.weather.sky}, ${Math.round(f.weather.tempC)}°C` : ''; } catch (e) { } };
+      const go = async () => { const qr = F.querySelector('.wnQr'); qr.innerHTML = '<span class="muted small">Searching…</span>'; try { const r = await api('GET', '/api/ds/geocode?q=' + encodeURIComponent(F.querySelector('.wnQ').value));
+        qr.innerHTML = r.length ? r.map((x, i) => `<button type="button" class="chip" data-g="${i}">${esc([x.name, x.region, x.country].filter(Boolean).join(', '))}</button>`).join('') : '<span class="muted small">Nothing found</span>';
+        qr.querySelectorAll('[data-g]').forEach(b => b.onclick = async () => { const x = r[+b.dataset.g]; try { pl = await api('PUT', '/api/ds/place', { name: x.name, lat: x.lat, lon: x.lon }); ov.querySelectorAll('.wnPl').forEach(e => e.textContent = x.name); qr.innerHTML = ''; now(); } catch (e) { fail(e); } }); }
+        catch (e) { qr.innerHTML = `<span class="small" style="color:var(--bad)">${esc(e.message)}</span>`; } };
+      qb.onclick = go; F.querySelector('.wnQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
       if (pl.place && pl.place.name) now();
     }
-  };
-  q('#wnK').onchange = fields; fields();
+  }
+  function draw() {
+    const L = q('#wnL'); L.innerHTML = conds.map((w, i) => `<div class="wncond" data-i="${i}">${i ? '<div class="wnand">and</div>' : ''}<div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1"><span>${i ? 'Also' : 'Rule'}</span><select class="wnK">${(i ? [] : [['', 'Always (no rule)']]).concat(DG_RULES).map(([k, l]) => `<option value="${k}"${w.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>${i ? '<button type="button" class="btn sm wnDel" aria-label="Remove this condition">✕</button>' : ''}</div><div class="wnF"></div></div>`).join('');
+    L.querySelectorAll('.wncond').forEach(box => { const i = +box.dataset.i; box.querySelector('.wnK').onchange = () => { conds[i] = read(box) || { kind: box.querySelector('.wnK').value }; conds[i].kind = box.querySelector('.wnK').value; fields(box, conds[i]); q('#wnAdd').hidden = !conds[0].kind || conds.length >= 4; }; fields(box, conds[i]);
+      const d = box.querySelector('.wnDel'); if (d) d.onclick = () => { sync(); conds.splice(i, 1); draw(); }; });
+    q('#wnAdd').hidden = !conds[0].kind || conds.length >= 4;
+  }
+  // One condition from its box; a string is a message for the person.
+  function read(box) {
+    const k = box.querySelector('.wnK').value; if (!k) return null;
+    const g = c => box.querySelector(c), r = { kind: k }, v = g('.wnV'), o = g('.wnO');
+    if (k === 'weather') r.is = g('.wnI').value;
+    if (o) r.op = o.value;
+    if (r.op === 'is' || r.op === 'isnot') { r.text = g('.wnT').value.trim(); if (!r.text && r.op === 'is') return 'Type the word to look for.'; }
+    else if (v) { r.value = +v.value; if (v.value === '' || !isFinite(r.value)) return 'Type a number.'; }
+    if (k === 'counter') { r.name = g('.wnN').value.trim(); if (!r.name) return 'Name the counter or value.'; }
+    if (k === 'sheet') { r.url = g('.wnU').value.trim(); r.cell = g('.wnC').value.trim().toUpperCase(); if (!/^https?:\/\//.test(r.url)) return 'Paste the Google Sheet link.'; if (!/^[A-L][1-9]\d{0,2}$/.test(r.cell)) return 'Type the cell, for example B2.'; }
+    if (k === 'time') { r.from = g('.wnFr').value; r.to = g('.wnTo').value; if (!r.from || !r.to || r.from === r.to) return 'Choose from and until (different times).'; const ds = [...box.querySelectorAll('.wnD')].filter(x => x.checked).map(x => +x.value); if (!ds.length) return 'Choose at least one day.'; r.days = ds.length === 7 ? [] : ds; }
+    if ((k === 'weather' || k === 'temp' || k === 'aqi') && !(pl.place && (pl.place.lat || pl.place.lon))) return 'Choose where the screens are (find the city).';
+    return r;
+  }
+  function sync() { q('#wnL').querySelectorAll('.wncond').forEach(box => { const r = read(box); if (r && typeof r === 'object') conds[+box.dataset.i] = r; }); }
+  q('#wnAdd').onclick = () => { sync(); conds.push({ kind: 'time' }); draw(); };
+  draw();
   q('[data-close]').onclick = () => ov.remove();
   q('#wnOk').onclick = () => {
-    const k = q('#wnK').value; if (!k) { ov.remove(); return cb(null); }
-    const r = { kind: k }, v = q('#wnV');
-    if (k === 'weather') r.is = q('#wnI').value;
-    if (v) { r.value = +v.value; r.op = q('#wnO').value; if (!isFinite(r.value)) return q('#wnE').textContent = 'Type a number.'; }
-    if (k === 'counter') { r.name = q('#wnN').value.trim(); if (!r.name) return q('#wnE').textContent = 'Name the counter.'; }
-    if (k === 'time') { r.from = q('#wnFr').value; r.to = q('#wnTo').value; if (!r.from || !r.to || r.from === r.to) return q('#wnE').textContent = 'Choose from and until (different times).'; const ds = $$('.wnD').filter(x => x.checked).map(x => +x.value); if (!ds.length) return q('#wnE').textContent = 'Choose at least one day.'; r.days = ds.length === 7 ? [] : ds; }
-    if ((k === 'weather' || k === 'temp') && !(pl.place && (pl.place.lat || pl.place.lon))) return q('#wnE').textContent = 'Choose where the screens are (find the city).';
-    ov.remove(); cb(r);
+    const out = []; for (const box of q('#wnL').querySelectorAll('.wncond')) { const r = read(box); if (typeof r === 'string') return q('#wnE').textContent = r; if (r) out.push(r); }
+    ov.remove(); if (!out.length) return cb(null);
+    const top = out[0]; if (out.length > 1) top.also = out.slice(1); cb(top);
   };
 }
 

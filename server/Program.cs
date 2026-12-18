@@ -58,6 +58,7 @@ var store = new Store(dataDir);
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
+builder.Services.AddSingleton<Sso>();
 builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<Brand>();
 builder.Services.AddSingleton<EngineLink>();
@@ -447,7 +448,10 @@ object StateFor(Actor a)
     addons = new { operatorPcs = licence.Seats("operator").Allowed, displayNodes = licence.Seats("nodes").Allowed, share = licence.ShareOn(), shareInfo = licence.Share() },
     security = a.Level >= 3 ? new { store.Settings.Require2fa, store.Settings.HttpsOnly, store.Settings.IdleMinutes, store.Settings.SessionHours,
         store.Settings.PwMinLen, store.Settings.PwMix, store.Settings.PwSymbol, store.Settings.PwMaxDays, store.Settings.LockFails, store.Settings.LockMinutes,
-        cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
+        cert = Certs.Info(), httpsPort = Room.HttpsPort, locked = auth.Locked().Select(l => new { l.name, until = l.until.ToString("o") }), sso = new { on = store.Settings.SsoOn, kind = store.Settings.SsoKind, preset = store.Settings.SsoPreset, name = store.Settings.SsoName, issuer = store.Settings.SsoIssuer, clientId = store.Settings.SsoClientId,
+            hasSecret = !string.IsNullOrEmpty(store.Settings.SsoClientSecret), samlUrl = store.Settings.SsoSamlUrl, samlIssuer = store.Settings.SsoSamlIssuer, samlCert = store.Settings.SsoSamlCert,
+            groupsClaim = store.Settings.SsoGroupsClaim, domains = store.Settings.SsoDomains, defaultRole = store.Settings.SsoDefaultRole, only = store.Settings.SsoOnly },
+        dirOn = store.Settings.DirOn, dirServer = store.Settings.DirServer, dirPort = store.Settings.DirPort,
         dirSsl = store.Settings.DirSsl, dirDomain = store.Settings.DirDomain, dirBaseDn = store.Settings.DirBaseDn, dirBindUser = store.Settings.DirBindUser,
         dirHasSecret = !string.IsNullOrEmpty(store.Settings.DirBindSecret) } : null,
     schedules = store.Schedules,
@@ -500,7 +504,7 @@ IResult NoRight(string what) => Results.Json(new { error = $"You do not have acc
 void Grant(Actor a, string? source = null, string? layout = null)
 {
     if (a.Level >= 3) return;
-    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind == "directory") return;
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind is "directory" or "sso") return;
     var ch = false;
     if (source != null && u.Sources != null && !u.Sources.Contains(source)) { u.Sources.Add(source); ch = true; }
     if (layout != null && u.Layouts != null && !u.Layouts.Contains(layout)) { u.Layouts.Add(layout); ch = true; }
@@ -552,6 +556,36 @@ app.MapPost("/api/login", (HttpContext c, JsonElement b) =>
     var p = b.TryGetProperty("password", out var y) ? y.GetString() ?? "" : "";
     return LoginReply(c, auth.Login(u, p, Ip(c)));
 });
+// ---------- 18 Dec 2026 (R3): single sign-on (OpenID Connect / SAML) ----------
+app.MapGet("/api/login/sso", (Sso sso) => Results.Ok(new { on = sso.On, button = sso.On ? sso.Button : null, only = sso.On && store.Settings.SsoOnly, preset = store.Settings.SsoPreset }));
+app.MapGet("/auth/sso/start", async (HttpContext c, Sso sso) =>
+{
+    if (!sso.On) return Results.Redirect("/#sso=" + Uri.EscapeDataString("Single sign-on is not set up."));
+    try { return Results.Redirect(await sso.Start(c)); }
+    catch (Exception e) { store.Log(new Actor("", "system", ""), "User", "Single sign-on: the provider cannot be reached (" + e.Message + ")", "Error"); return Results.Redirect("/#sso=" + Uri.EscapeDataString("The sign-in provider cannot be reached. Try again or use a local account.")); }
+});
+IResult SsoDone(HttpContext c, Sso sso, Sso.Person? p, string? err, string how)
+{
+    User? u = null;
+    if (p != null) (u, err) = sso.Account(p);
+    if (u == null) { store.Log(new Actor("", "unknown", ""), "User", $"Single sign-on refused{(p != null ? " for " + p.Login : "")} from {Ip(c)}: {err}", "Denied"); return Results.Redirect("/#sso=" + Uri.EscapeDataString(err ?? "Sign-in failed.")); }
+    var r = auth.StartSso(u, Ip(c), how);
+    c.Response.Cookies.Append(Auth.Cookie, r.Token!, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, IsEssential = true, Secure = c.Request.IsHttps });
+    return Results.Redirect("/");
+}
+app.MapGet("/auth/sso/callback", async (HttpContext c, Sso sso, string? code, string? state, string? error) =>
+{
+    Sso.Person? p = null; string? err;
+    try { (p, err) = await sso.Callback(c, code, state, error); } catch (Exception e) { err = "The sign-in could not be finished (" + e.GetType().Name + ")."; }
+    return SsoDone(c, sso, p, err, "single sign-on (OpenID)");
+});
+app.MapPost("/auth/saml/acs", async (HttpContext c, Sso sso) =>
+{
+    var f = c.Request.HasFormContentType ? await c.Request.ReadFormAsync() : null;
+    var (p, err) = sso.Acs(c, f?["SAMLResponse"].ToString(), f?["RelayState"].ToString());
+    return SsoDone(c, sso, p, err, "single sign-on (SAML)");
+}).DisableAntiforgery();
+app.MapGet("/auth/saml/metadata", (HttpContext c, Sso sso) => Results.Text(sso.Metadata(c), "application/samlmetadata+xml"));
 // Step 2 for people with two-step sign-in: the code from their authenticator app.
 app.MapPost("/api/login/code", (HttpContext c, JsonElement b) =>
     LoginReply(c, auth.LoginCode(b.TryGetProperty("ticket", out var t) ? t.GetString() ?? "" : "", b.TryGetProperty("code", out var k) ? k.GetString() ?? "" : "", Ip(c))));
@@ -562,7 +596,7 @@ IResult LoginReply(HttpContext c, Auth.LoginResult r)
     if (r.Token == null) return Results.Json(new { error = r.Error }, statusCode: 401);
     c.Response.Cookies.Append(Auth.Cookie, r.Token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true, Secure = c.Request.IsHttps });
     var user = r.User!;
-    return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind != "directory", setup2fa = r.Setup2fa });
+    return Results.Ok(new { ok = true, token = r.Token, name = user.Name, role = user.Role, mustChange = user.MustChange && user.Kind is not ("directory" or "sso"), setup2fa = r.Setup2fa });
 }
 // ---------- 16 Dec 2026: "Forgot password?" ----------
 // A reset link by email to the address set for the account (Users page), valid 30 minutes and once. The answer is the
@@ -607,7 +641,7 @@ app.MapPost("/api/logout", (HttpContext c) =>
 app.MapPost("/api/me/password", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a == null) return Deny(a);
-    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind == "directory") return Bad("This account cannot change a password here.");
+    var u = store.Users.FirstOrDefault(x => x.Id == a.Id); if (u == null || u.Kind is "directory" or "sso") return Bad("This account cannot change a password here.");
     var cur = b.GetProperty("current").GetString() ?? ""; var nw = b.GetProperty("next").GetString() ?? "";
     if (!Auth.Verify(cur, u.Hash)) return Bad("The current password is wrong.");
     if (Auth.PasswordProblem(nw, store.Settings, u.Username) is string pp) return Bad(pp);
@@ -2935,7 +2969,41 @@ app.MapGet("/signage/api/facts", async (HttpContext c) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.Json(new { error = "Not paired." }, statusCode: 401);
     c.Response.Headers.CacheControl = "no-store";
-    return Results.Ok(new { weather = await feeds.Facts(), audience = ds.Audience(p.Id), at = DateTime.UtcNow.ToString("o") });
+    return Results.Ok(new { weather = await feeds.Facts(), air = c.Request.Query["air"] == "1" ? await feeds.AirFacts() : null, audience = ds.Audience(p.Id), at = DateTime.UtcNow.ToString("o") });
+});
+// ---------- 18 Dec 2026 (R3 rules): a webhook that sets a counter or value without signing in ----------
+// GET or POST /signage/hook/{key}/{name}?value=12 (or step=+1, or a JSON / form body with "value"). For sensors,
+// IFTTT, Zapier, Power Automate, tills and token machines. The key is a secret in the address; a new key ends the old.
+string HookUrl(HttpContext c) => store.Settings.DsHookKey is { Length: > 0 } k ? $"{Sso.Origin(c)}/signage/hook/{k}/" : "";
+var hookHits = new System.Collections.Concurrent.ConcurrentDictionary<string, (int n, DateTime from)>();
+app.MapMethods("/signage/hook/{key}/{name}", new[] { "GET", "POST", "PUT" }, async (HttpContext c, string key, string name) =>
+{
+    var want = store.Settings.DsHookKey ?? "";
+    if (want.Length == 0 || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(want)))
+        return Results.Json(new { error = "Unknown webhook address." }, statusCode: 404);
+    var ip = Ip(c); var h = hookHits.AddOrUpdate(ip, _ => (1, DateTime.UtcNow), (_, o) => DateTime.UtcNow - o.from > TimeSpan.FromMinutes(1) ? (1, DateTime.UtcNow) : (o.n + 1, o.from));
+    if (h.n > 120) return Results.Json(new { error = "Too many calls; at most 120 a minute." }, statusCode: 429);
+    string? value = c.Request.Query["value"].FirstOrDefault(), step = c.Request.Query["step"].FirstOrDefault();
+    if (value == null && step == null && c.Request.ContentLength is > 0 and < 10000)
+    {
+        if (c.Request.HasFormContentType) { var f = await c.Request.ReadFormAsync(); value = f["value"].FirstOrDefault(); step = f["step"].FirstOrDefault(); }
+        else
+        {
+            var body = await new StreamReader(c.Request.Body).ReadToEndAsync();
+            try { var j = JsonNode.Parse(body); value = j?["value"]?.ToString(); step = j?["step"]?.ToString(); } catch { value = body.Trim(); }
+        }
+    }
+    var n = Clean(Uri.UnescapeDataString(name), 40); if (n.Length == 0) return Bad("Name the value in the address.");
+    var r = DsCounterSet(n, value, step); if (r.err != null) return Bad(r.err);
+    return Results.Ok(new { name = n, value = r.value });
+});
+app.MapGet("/api/ds/hook", (HttpContext c) => Who(c) is not { Level: >= 2 } a ? Deny(Who(c)) : Results.Ok(new { url = HookUrl(c) }));
+app.MapPost("/api/ds/hook", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    store.Settings.DsHookKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); store.SaveSettings(store.Settings);
+    store.Log(a, "Signage", "Made a new webhook address for counters and values (the old one stops working)");
+    return Results.Ok(new { url = HookUrl(c) });
 });
 app.MapGet("/api/ds/place", (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace }));
 app.MapGet("/api/ds/facts", async (HttpContext c) => Who(c) is not { Level: >= 1 } ? Deny(Who(c)) : Results.Ok(new { place = store.Settings.DsPlace, weather = await feeds.Facts() }));
@@ -3367,18 +3435,36 @@ DsDesign? DsCleanDesign(DsDesign? d)
 }
 // 12 Dec 2026: a widget as it may be stored.
 // 13 Dec 2026, smart content: a rule on a playlist item, cleaned (null when it is not complete).
-DsWhen? DsCleanWhen(DsWhen w)
+DsWhen? DsCleanWhen(DsWhen w) => DsCleanWhen1(w, true);
+DsWhen? DsCleanWhen1(DsWhen w, bool top)
 {
     var hmOk = (string x) => System.Text.RegularExpressions.Regex.IsMatch(x ?? "", @"^([01]\d|2[0-3]):[0-5]\d$");
+    var textOp = w.Op is "is" or "isnot";
     var r = new DsWhen { Kind = w.Kind, Op = w.Op == "below" ? "below" : "above", Value = Math.Clamp(double.IsFinite(w.Value) ? w.Value : 0, -60, 100000) };
     switch (w.Kind)
     {
         case "weather": if (w.Is is not ("rain" or "clear" or "cloudy" or "snow" or "storm" or "fog")) return null; r.Is = w.Is; break;
         case "temp": break;
-        case "counter": r.Name = Clean(w.Name, 40); if (r.Name.Length == 0) return null; break;
+        case "aqi": r.Value = Math.Clamp(r.Value, 0, 500); break;   // 18 Dec 2026 (R3): air quality (US AQI) where the screens are
+        case "counter":
+            r.Name = Clean(w.Name, 40); if (r.Name.Length == 0) return null;
+            if (textOp) { r.Op = w.Op; r.Text = Clean(w.Text, 80); r.Value = 0; }   // R3: a value is / is not a word ("Fire drill", "Open")
+            break;
+        case "sheet":   // R3: a cell of a sheet published to the web
+            r.Url = SignageFeeds.SheetUrl(Clean(w.Url, 1000));
+            if (!Uri.TryCreate(r.Url, UriKind.Absolute, out var su) || su.Scheme is not ("https" or "http")) return null;
+            r.Cell = Clean(w.Cell, 6).ToUpperInvariant(); if (!System.Text.RegularExpressions.Regex.IsMatch(r.Cell, "^[A-L][1-9][0-9]{0,2}$")) return null;
+            if (textOp) { r.Op = w.Op; r.Text = Clean(w.Text, 80); r.Value = 0; }
+            break;
         case "audience": break;
         case "time": if (!hmOk(w.From) || !hmOk(w.To) || w.From == w.To) return null; r.From = w.From; r.To = w.To; r.Days = (w.Days ?? new()).Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToList(); break;
         default: return null;
+    }
+    if (top && w.Also is { Count: > 0 })
+    {
+        var more = new List<DsWhen>();
+        foreach (var x in w.Also.Take(3)) { if (DsCleanWhen1(x, false) is not { } cx) return null; more.Add(cx); }
+        r.Also = more;
     }
     return r;
 }
@@ -4700,11 +4786,11 @@ app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
     // Rights: null (or absent) = all sources / layouts.
     List<string>? Ids(string prop, Func<string, bool> exists) =>
         b.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetString() ?? "").Where(exists).Distinct().ToList() : null;
-    if (u.Kind == "directory")
-    {   // Directory people: name, role and rights come from their groups; only on/off can change here.
+    if (u.Kind is "directory" or "sso")
+    {   // Directory and single sign-on people: name, role and rights come from their groups; only on/off can change here.
         if (b.TryGetProperty("on", out var don)) u.On = don.GetBoolean();
         if (!u.On) auth.EndSessionsFor(u.Id);
-        store.SaveUser(u); store.Log(a, "User", $"{(u.On ? "Switched on" : "Switched off")} directory user {u.Name}");
+        store.SaveUser(u); store.Log(a, "User", $"{(u.On ? "Switched on" : "Switched off")} {(u.Kind == "sso" ? "single sign-on" : "directory")} user {u.Name}");
         return Results.Ok(new { ok = true, id = u.Id });
     }
     u.Sources = Ids("sources", sid => store.Sources.Any(s => s.Id == sid));
@@ -4811,6 +4897,23 @@ app.MapPut("/api/security", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("dirBindUser", out var x7)) s.DirBindUser = Clean(x7.GetString(), 300);
     if (b.TryGetProperty("dirBindPassword", out var x8) && x8.GetString() is { Length: > 0 } bp) s.DirBindSecret = Secrets.Protect(bp);
     if (s.DirOn && s.DirServer.Length == 0) return Bad("Enter the directory server (for example dc1.corp.local).");
+    // 18 Dec 2026 (R3): single sign-on
+    if (b.TryGetProperty("sso", out var so) && so.ValueKind == JsonValueKind.Object)
+    {
+        string SS(string k, int max, string cur) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? (k == "samlCert" ? (v.GetString() ?? "").Trim()[..Math.Min((v.GetString() ?? "").Trim().Length, max)] : Clean(v.GetString(), max)) : cur;
+        s.SsoKind = SS("kind", 10, s.SsoKind) == "saml" ? "saml" : "oidc";
+        s.SsoPreset = SS("preset", 10, s.SsoPreset) is "entra" or "google" ? SS("preset", 10, s.SsoPreset) : "";
+        s.SsoName = SS("name", 60, s.SsoName); s.SsoIssuer = SS("issuer", 300, s.SsoIssuer).TrimEnd('/'); s.SsoClientId = SS("clientId", 300, s.SsoClientId);
+        s.SsoSamlUrl = SS("samlUrl", 500, s.SsoSamlUrl); s.SsoSamlIssuer = SS("samlIssuer", 300, s.SsoSamlIssuer); s.SsoSamlCert = SS("samlCert", 8000, s.SsoSamlCert);
+        s.SsoGroupsClaim = SS("groupsClaim", 200, s.SsoGroupsClaim); s.SsoDomains = SS("domains", 500, s.SsoDomains);
+        var dr = SS("defaultRole", 20, s.SsoDefaultRole); s.SsoDefaultRole = dr.Length == 0 || Roles.Level(dr) > 0 ? dr : s.SsoDefaultRole;
+        if (so.TryGetProperty("clientSecret", out var cs) && cs.GetString() is { Length: > 0 } csv) s.SsoClientSecret = Secrets.Protect(csv);
+        if (so.TryGetProperty("only", out var oo)) s.SsoOnly = oo.GetBoolean();
+        if (so.TryGetProperty("on", out var on)) s.SsoOn = on.GetBoolean();
+        if (s.SsoOn && s.SsoKind == "oidc" && (!s.SsoIssuer.StartsWith("https://") && !s.SsoIssuer.StartsWith("http://127.0.0.1") && !s.SsoIssuer.StartsWith("http://localhost") || s.SsoClientId.Length == 0)) return Bad("Enter the provider's https:// issuer address and the client ID.");
+        if (s.SsoOn && s.SsoKind == "saml" && (!s.SsoSamlUrl.StartsWith("https://") && !s.SsoSamlUrl.StartsWith("http://127.0.0.1") || s.SsoSamlCert.Length < 100)) return Bad("Enter the provider's https:// sign-in address and its signing certificate.");
+        if (s.SsoOnly && !s.SsoOn) s.SsoOnly = false;
+    }
     store.SaveSettings(s); store.Log(a, "User", $"Changed sign-in settings (directory {(s.DirOn ? "on" : "off")}, two-step {(s.Require2fa ? "required" : "optional")}, HTTPS only {(s.HttpsOnly ? "on" : "off")}, idle sign-out {(s.IdleMinutes > 0 ? s.IdleMinutes + " min" : "off")}, passwords {s.PwMinLen}+{(s.PwMix ? " mixed" : "")}{(s.PwSymbol ? " symbol" : "")}{(s.PwMaxDays > 0 ? $", change every {s.PwMaxDays} days" : "")}, lock after {s.LockFails} for {s.LockMinutes} min)");
     return Results.Ok(new { ok = true });
 });

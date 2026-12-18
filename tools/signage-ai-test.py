@@ -81,7 +81,7 @@ for bad in [{'kind': 'weather', 'is': 'hail'}, {'kind': 'time', 'from': '25:00',
 s, pr = r('POST', '/signage/api/pair', {}); s, pp = r('POST', '/api/ds/players/pair', {'code': pr['code'], 'name': 'Shop'}); s, poll = r('GET', '/signage/api/pair/' + pr['id']); K = poll['key']
 r('PUT', '/api/ds/default', {'content': 'playlist:' + pl['id']})
 s, bd = r('GET', '/signage/api/bundle?k=' + K); its = bd['playlists'][pl['id']]['items']
-ok(its[1]['when'] == {'kind': 'temp', 'is': '', 'op': 'above', 'value': 30, 'name': '', 'from': '', 'to': '', 'days': []}, 'the screen gets the rules', its[1].get('when'))
+ok({k: v for k, v in its[1]['when'].items() if k in ('kind', 'is', 'op', 'value', 'name', 'from', 'to', 'days')} == {'kind': 'temp', 'is': '', 'op': 'above', 'value': 30, 'name': '', 'from': '', 'to': '', 'days': []} and not its[1]['when'].get('also'), 'the screen gets the rules', its[1].get('when'))
 s, f = r('GET', '/signage/api/facts?k=' + K); ok(s == 200 and f.get('weather') is None and f.get('audience') is None, 'facts for the screen: nothing known yet', f)
 # Part 4, the audience counter (here the AI box counts; with the AI pack, the face detector on the controller).
 import base64

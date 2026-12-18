@@ -242,28 +242,44 @@ const itemOn = it => { const d = localParts().date; return (!it.from || d >= it.
 // this screen come from the controller (/signage/api/facts); counters come with the bundle; time is the server's.
 // A rule that cannot be known now (no weather yet, no camera) is not met, so the item waits.
 let FACTS = null, factsAt = 0, factsBusy = false;
-function whenOk(w) {
+// 18 Dec 2026 (R3): rules can also wait for air quality, a word in a value ("Status is Fire drill"), a cell of a
+// published sheet, and up to three more conditions that must all hold ("raining AND 07:00–11:00").
+let SHEETS = {}, sheetsBusy = false;
+const cellOf = (rows, cell) => { const m = /^([A-L])(\d+)$/.exec(cell || ''); if (!m || !rows) return null; const r = rows[+m[2] - 1]; return r ? r[m[1].charCodeAt(0) - 65] : null; };
+const numOf = raw => raw == null ? NaN : parseFloat(String(raw).replace(/[^\d.\-]/g, ''));
+function whenOk(w) { return when1(w) && (w.also || []).every(when1); }
+function when1(w) {
   const cmp = (n, v) => n != null && isFinite(n) && (w.op === 'below' ? n < v : n > v);
+  const txt = raw => { const a = String(raw == null ? '' : raw).trim().toLowerCase(), b = String(w.text || '').trim().toLowerCase(); return w.op === 'isnot' ? a !== b : raw != null && a === b; };
   const W = FACTS && FACTS.weather;
   switch (w.kind) {
     case 'weather': return !!W && (W.sky === w.is || (w.is === 'rain' && W.rain));
     case 'temp': return !!W && cmp(W.tempC, w.value);
-    case 'counter': { const raw = B && B.counters ? B.counters[w.name] : null; const n = raw == null ? NaN : parseFloat(String(raw).replace(/[^\d.\-]/g, '')); return cmp(n, w.value); }
+    case 'aqi': return !!(FACTS && FACTS.air) && cmp(FACTS.air.aqi, w.value);
+    case 'counter': { const raw = B && B.counters ? B.counters[w.name] : null; return w.op === 'is' || w.op === 'isnot' ? txt(raw) : cmp(numOf(raw), w.value); }
+    case 'sheet': { const s = SHEETS[w.url]; if (!s) return false; const raw = cellOf(s.rows, w.cell); return w.op === 'is' || w.op === 'isnot' ? txt(raw) : cmp(numOf(raw), w.value); }
     case 'audience': return FACTS && FACTS.audience != null && Date.now() - factsAt < 60000 && cmp(FACTS.audience, w.value);
     case 'time': { const lp = localParts(), f = hm(w.from), t = hm(w.to); if (f == null || t == null) return true; if (w.days && w.days.length && !w.days.includes(lp.day)) return false; return f < t ? lp.min >= f && lp.min < t : lp.min >= f || lp.min < t; }
   }
   return true;
 }
 function rulesNeed() {
-  let weather = false, audience = false;
-  Object.values((B && B.playlists) || {}).forEach(pl => (pl.items || []).forEach(it => { const k = it.when && it.when.kind; if (k === 'weather' || k === 'temp') weather = true; if (k === 'audience') audience = true; }));
-  return { weather, audience };
+  let weather = false, audience = false, air = false; const sheets = new Set();
+  Object.values((B && B.playlists) || {}).forEach(pl => (pl.items || []).forEach(it => { if (!it.when) return; [it.when].concat(it.when.also || []).forEach(w => {
+    const k = w.kind; if (k === 'weather' || k === 'temp') weather = true; if (k === 'aqi') air = true; if (k === 'audience') audience = true; if (k === 'sheet' && w.url) sheets.add(w.url); }); }));
+  return { weather: weather || air, audience, air, sheets: [...sheets] };
 }
 async function factsTick() {
-  if (PREVIEW || !KEY || !B || factsBusy) return; const need = rulesNeed(); if (!need.weather && !need.audience) return;
+  if (PREVIEW || !KEY || !B) return; const need = rulesNeed();
+  if (need.sheets.length && !sheetsBusy) {
+    sheetsBusy = true;
+    try { for (const u of need.sheets) { if (SHEETS[u] && Date.now() - SHEETS[u].at < 120000) continue; try { const r = await fetch('/signage/api/feed?k=' + encodeURIComponent(KEY) + '&u=' + encodeURIComponent(u), { cache: 'no-store' }); if (r.ok) SHEETS[u] = { rows: (await r.json()).rows || [], at: Date.now() }; } catch (e) { } } }
+    finally { sheetsBusy = false; }
+  }
+  if (factsBusy || (!need.weather && !need.audience)) return;
   if (!need.audience && Date.now() - factsAt < 60000) return;
   factsBusy = true;
-  try { const r = await fetch('/signage/api/facts?k=' + encodeURIComponent(KEY), { cache: 'no-store' }); if (r.ok) { FACTS = await r.json(); factsAt = Date.now(); } } catch (e) { }
+  try { const r = await fetch('/signage/api/facts?k=' + encodeURIComponent(KEY) + (need.air ? '&air=1' : ''), { cache: 'no-store' }); if (r.ok) { FACTS = await r.json(); factsAt = Date.now(); } } catch (e) { }
   finally { factsBusy = false; }
 }
 setInterval(factsTick, 10000);

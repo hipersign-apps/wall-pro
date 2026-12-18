@@ -628,6 +628,9 @@ public class Settings
     public DsBrand DsBrand { get; set; } = new();
     /// <summary>12 Dec 2026: "now serving" counters shown by counter widgets.</summary>
     public Dictionary<string, string> DsCounters { get; set; } = new();
+    /// <summary>18 Dec 2026 (R3 rules): the secret in the webhook address that sets counters and values without signing in
+    /// (/signage/hook/{key}/{name}?value=…), for sensors, IFTTT, Zapier, Power Automate and tills.</summary>
+    public string? DsHookKey { get; set; }
     /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
     public DsNotify DsNotify { get; set; } = new();
     /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>
@@ -836,6 +839,25 @@ public class Settings
     /// <summary>Optional service account to look people up (needed for directories that are not Active Directory).</summary>
     public string DirBindUser { get; set; } = "";
     public string? DirBindSecret { get; set; }
+    /// <summary>18 Dec 2026 (R3): single sign-on. Kind "oidc" or "saml"; preset "entra", "google" or "" (other).</summary>
+    public bool SsoOn { get; set; }
+    public string SsoKind { get; set; } = "oidc";
+    public string SsoPreset { get; set; } = "";
+    public string SsoName { get; set; } = "";
+    /// <summary>OpenID: the issuer (https://login.microsoftonline.com/{tenant}/v2.0, https://accounts.google.com…).</summary>
+    public string SsoIssuer { get; set; } = "";
+    public string SsoClientId { get; set; } = "";
+    public string? SsoClientSecret { get; set; }
+    /// <summary>SAML: the provider's sign-in address, its Entity ID (optional check) and signing certificate (Base64 or PEM).</summary>
+    public string SsoSamlUrl { get; set; } = "";
+    public string SsoSamlIssuer { get; set; } = "";
+    public string SsoSamlCert { get; set; } = "";
+    public string SsoGroupsClaim { get; set; } = "groups";
+    /// <summary>Allowed e-mail domains (comma separated); with a default role, anyone from them comes in with that role.</summary>
+    public string SsoDomains { get; set; } = "";
+    public string SsoDefaultRole { get; set; } = "";
+    /// <summary>Hide the user name / password form (local accounts can still sign in from /#local).</summary>
+    public bool SsoOnly { get; set; }
     /// <summary>0.8 licensing: the licence key, and when the 30-day trial started (protected).</summary>
     public string? LicenceKey { get; set; }
     /// <summary>10 Dec 2026: 90-day product trial keys (from the licence server, or from Hipersign for a site without internet).</summary>
@@ -1042,6 +1064,12 @@ public class DsWhen
     public string From { get; set; } = "";
     public string To { get; set; } = "";
     public List<int> Days { get; set; } = new();
+    /// <summary>18 Dec 2026 (R3 rules): a cell of a published sheet ("sheet" rules), the text for "is" / "is not", and
+    /// up to three more conditions that must all hold too.</summary>
+    public string Url { get; set; } = "";
+    public string Cell { get; set; } = "";
+    public string Text { get; set; } = "";
+    public List<DsWhen>? Also { get; set; }
 }
 public class DsSpan { public int Cols { get; set; } = 1; public int Rows { get; set; } = 1; public int Col { get; set; } = 1; public int Row { get; set; } = 1; public double Bezel { get; set; }
     /// <summary>18 Dec 2026: pictures and videos on the whole wall: "stretch" (every screen used, shape changed), "cover"

@@ -20,7 +20,8 @@
     <label class="f" id="lpRow"><span>Password</span><input type="password" id="lp" autocomplete="current-password" required></label>
     <label class="f" id="lcodeRow" hidden><span>6-digit code from your authenticator app</span><input type="text" id="lcode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*"></label>
     <p class="err" id="lerr" role="alert"></p>
-    <button class="btn pri big">Sign in</button>
+    <button class="btn pri big" id="lbtn">Sign in</button>
+    <div id="ssoBox" hidden><div class="ssoor" id="ssoOr"><span>or</span></div><a class="btn big ssobtn" id="ssoBtn" href="/auth/sso/start"></a></div>
     <a href="#" id="forgotLink" class="muted" style="font-size:13px;text-align:center">Forgot password?</a>
   </form>
 </div>
