@@ -355,6 +355,8 @@ public class DigitalSignage
             items = items.Select(i => { if (i.When == null) return i; var c = JsonSerializer.Deserialize<DsItem>(JsonSerializer.Serialize(i))!; c.When = null; return c; }).ToList();
         playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
         foreach (var i in items.Where(i => i.Kind == "media")) { AddMedia(i.Src, media, key); foreach (var r in i.Rot ?? new()) AddMedia(r, media, key); }
+        // 18 Dec 2026 (R4): the picture of a spotlight or price-tag widget too.
+        foreach (var i in items.Where(i => i.Kind == "widget" && i.Widget is { Type: "spotlight" or "pricetag" })) AddMedia(i.Widget!.Name, media, key);
         // 12 Dec 2026: pictures used on designer slides travel with the playlist too.
         foreach (var i in items.Where(i => i.Kind == "design" && i.Design != null))
         {

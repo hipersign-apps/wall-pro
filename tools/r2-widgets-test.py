@@ -117,7 +117,7 @@ with sync_playwright() as pw:
     import re
     src = urllib.request.urlopen(B + '/app.js').read().decode()
     blk = src[src.index('const DG_WIDGETS = ['):src.index(']];', src.index('const DG_WIDGETS = ['))]
-    n = len(re.findall(r"\['[a-z0-9]+', '", blk)); ok(n == 40, f'the console offers 40 widgets ({n})')
+    n = len(re.findall(r"\['[a-z0-9]+', '", blk)); ok(n >= 40, f'the console offers 40 widgets or more ({n})')
     ok(not errs, 'no script errors on the player page or console', errs)
     br.close()
 print('FAILS', fails); sys.exit(1 if fails else 0)

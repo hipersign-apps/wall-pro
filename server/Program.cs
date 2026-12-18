@@ -3729,6 +3729,7 @@ IResult? FreeOff(string feature) => licence.FreeBlock(feature) is string m ? Res
 var DsWidgetTypes = new HashSet<string> { "clock", "countdown", "weather", "rss", "sheet", "youtube", "qr", "counter",
     "dashboard", "prayer", "dates", "rates", "ticker", "events", "rooms", "slides", "social", "people", "menu", "worldclock", "safety", "notices", "schedule" };
 foreach (var t in DsWidgetsR2.Types) DsWidgetTypes.Add(t);   // 18 Dec 2026 (R2)
+foreach (var t in DsWidgetsR4.Types) DsWidgetTypes.Add(t);   // 18 Dec 2026 (R4)
 (DsWidget?, string?) DsCleanWidget(DsWidget? w)
 {
     if (w == null || !DsWidgetTypes.Contains(w.Type)) return (null, "Choose what the widget shows.");
@@ -3736,6 +3737,7 @@ foreach (var t in DsWidgetsR2.Types) DsWidgetTypes.Add(t);   // 18 Dec 2026 (R2)
     // 16 Dec 2026 (R1): the newer widgets have their own checks.
     if (DsWidgetsR1.Clean(w, o) is string bad) return (null, bad);
     if (DsWidgetsR2.Clean(w, o) is string bad2) return (null, bad2);
+    if (DsWidgetsR4.Clean(w, o, id => store.Sources.Any(x => x.Id == id && x.Type == SourceTypes.Image)) is string bad4) return (null, bad4);
     bool Web(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http");
     switch (o.Type)
     {

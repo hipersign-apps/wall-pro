@@ -105,6 +105,26 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 #pair h1,#idle h1{margin:0;font-size:4vmin}
 .brand{font-weight:700;font-size:3vmin;opacity:.9;display:flex;gap:.6em;align-items:center}.brand i{width:1.4em;height:1.4em;border-radius:.3em;background:#3b82f6;display:inline-grid;place-items:center;font-style:normal;font-size:.8em}
 #status{position:fixed;left:1.2vmin;bottom:1.2vmin;z-index:80;color:#fff;background:#000a;padding:.4em .8em;border-radius:.4em;font-size:1.6vmin;display:none}
+/* 18 Dec 2026 (R4): 20 more widgets */
+.w4dig{display:grid;justify-items:center;gap:2em}.w4dig b{font-size:30em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}.w4dig b i{font-style:normal;animation:wbl 2s steps(1) infinite}@keyframes wbl{50%{opacity:.25}}.w4dig b small{font-size:.35em;opacity:.75;margin-left:.15em}.w4dig b em{font-style:normal;font-size:.3em;margin-left:.2em;opacity:.8}.w4dig span{font-size:5.5em;opacity:.85}
+.w4since{display:grid;justify-items:center}.w4since b{font-size:30em;font-weight:800;line-height:1}.w4since>span{font-size:7em;opacity:.85}.w4since.full{display:flex;gap:6em;justify-content:center}.w4since.full div{display:grid;justify-items:center}.w4since.full b{font-size:22em}.w4since.full span{font-size:6em;opacity:.85}
+.w4next{display:grid;gap:3em;width:100%}.w4n1{display:grid;gap:.6em}.w4n1 span{font-size:4.5em;opacity:.75;text-transform:uppercase;letter-spacing:.08em}.w4n1 b{font-size:12em;line-height:1.05}.w4n1 i{font-style:normal;font-size:9em;font-weight:800}.w4n1 em{font-style:normal;font-size:5.5em;opacity:.85}
+.w4nl{display:grid;gap:1.2em;width:100%;margin-top:3em}.w4nl div{display:flex;gap:2em;font-size:5em;border-top:.1em solid rgba(255,255,255,.2);padding-top:.6em}.w4nl i{font-style:normal;font-weight:700;min-width:5em;opacity:.9}
+.w4rate{display:grid;justify-items:center;gap:1.5em}.w4rate b{font-size:28em;font-weight:800;line-height:1}.w4stars{font-size:12em;letter-spacing:.08em}.w4stars i{font-style:normal}.w4rate span{font-size:6em;opacity:.85}.w4rate em{font-style:normal;font-size:5em;opacity:.75}
+.w4dm{display:grid;gap:2em;text-align:center}.w4dm span{font-size:7em;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.w4dm b{font-size:14em;line-height:1.15}.w4dm i{font-style:normal;font-size:5.5em;opacity:.75}
+.w4hol{display:grid;gap:1em}.w4hol b{font-size:13em;line-height:1.05}.w4hol span{font-size:6em;opacity:.85}.w4hol i{font-style:normal;font-size:9em;font-weight:800}
+.w4duty{display:grid;gap:2em;width:100%}.w4duty div{display:flex;justify-content:space-between;align-items:baseline;gap:3em}.w4duty b{font-size:11em}.w4duty i{font-style:normal;font-size:6em;font-weight:700}
+.w4occ{display:grid;justify-items:center;gap:2em;width:80%}.w4occ b{font-size:24em;line-height:1}.w4occ strong{font-size:14em;text-align:center}.w4occ span{font-size:7em;opacity:.9}.w4occ .wbar{width:100%}
+.w4score{display:flex;align-items:center;justify-content:center;gap:6em}.w4score div{display:grid;justify-items:center;gap:1em}.w4score span{font-size:7em;font-weight:700}.w4score b{font-size:34em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.w4score b.flash{animation:wfl 1s ease 3}.w4score>i{font-style:normal;font-size:20em;opacity:.5}
+.w4way{display:grid;gap:2.5em;width:100%}.w4way div{display:flex;align-items:center;gap:4em}.w4way b{font-size:11em;width:1.5em;height:1.5em;display:grid;place-items:center;border-radius:.25em;color:#111}.w4way span{font-size:10em;font-weight:700}
+.w4gauge{display:grid;justify-items:center;width:100%;height:80%}.w4gauge svg{width:100%;height:100%}
+.w4pic{background:center/cover no-repeat rgba(255,255,255,.08);border-radius:2em}
+.w4spot{display:grid;grid-template-columns:auto 1fr;gap:6em;align-items:center;width:100%;height:80%}.w4spot .w4pic{height:100%;aspect-ratio:1;border-radius:50%;border:1.2em solid rgba(255,255,255,.85)}.w4spot>div:last-child{display:grid;gap:1.5em}.w4spot b{font-size:13em;line-height:1.05}.w4spot span{font-size:6.5em}
+.w4tag{display:grid;grid-template-columns:auto 1fr;gap:6em;align-items:center;width:100%;height:85%}.w4tag .w4pic{height:100%;aspect-ratio:1}.w4tag>div:last-child{display:grid;gap:1.4em;justify-items:start}.w4tag b{font-size:10em;line-height:1.1}.w4tag s{font-size:8em;opacity:.65}.w4tag strong{font-size:22em;line-height:1;font-weight:800}.w4tag em{font-style:normal;font-size:6em;font-weight:800;color:#111;padding:.2em .6em;border-radius:.4em}.w4tag span{font-size:5em;opacity:.85}
+.w4test{display:grid;gap:3em;text-align:center;max-width:90%}.w4test .w4stars{font-size:8em}.w4test p{font-size:9em;margin:0;line-height:1.25;font-weight:600}.w4test i{font-style:normal;font-size:6em;opacity:.85}
+.w4stat{display:grid;justify-items:center;gap:2em;text-align:center}.w4stat b{font-size:24em;font-weight:800;line-height:1;text-transform:uppercase}.w4stat span{font-size:8em}
+.w4dl{display:grid;gap:1.6em;width:100%}.w4dl div{display:grid;grid-template-columns:5em 4em 1fr auto;align-items:baseline;gap:1em;font-size:5.5em;border-bottom:.08em solid rgba(255,255,255,.18);padding-bottom:.4em}.w4dl b{font-size:1.6em;text-align:right}.w4dl span,.w4dl em{opacity:.75;font-style:normal}.w4dl i{font-style:normal;font-weight:600}.w4dl .past{opacity:.45}
+.w4greet{display:grid;justify-items:center;gap:3em;text-align:center}.w4greet b{font-size:24em;line-height:1.1;animation:wgin .6s ease}.w4greet span{font-size:7em;opacity:.85}@keyframes wgin{from{opacity:0;transform:translateY(.15em)}}
 </style></head>
 <body>
 <div id="clip"><div id="stage"></div></div>
@@ -579,8 +599,92 @@ function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
     every(() => { const v = (B && B.counters && B.counters[w.name]); const s = v == null || v === '' ? '–' : String(v); if (s === last) return; const fresh = last !== null; last = s;
       box.innerHTML = `<div class="wt">${wEsc(w.title || w.name)}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(s)}<small>${wEsc(w.base || '')}</small></div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000); return; }
 }
+// 18 Dec 2026 (Sign Pro R4): 20 more widgets (60 in all). Everything comes from what was typed, the clock, the media
+// library and the counters and values (console, API, Telnet or the webhook).
+const R4W = ['digital', 'since', 'nextup', 'rating', 'daymenu', 'html', 'holiday', 'onduty', 'occupancy', 'vcard', 'upi', 'scoreboard', 'wayfinding', 'gauge', 'spotlight', 'testimonial', 'status', 'deadlines', 'pricetag', 'greet'];
+const wQr = data => { try { const q = qrcode(0, 'M'); q.addData(data); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { return ''; } };
+const wDay0 = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const wMin = s => { const m = /^(\d{1,2})[:.](\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const wDays = (a, b) => Math.round((wDay0(b) - wDay0(a)) / 86400000);
+function renderWidgetR4(box, w, el, title, err, acc, tm, every) {
+  const T = w.type, C = () => (B && B.counters) || {};
+  if (T === 'digital') { every(() => { const t = wLocal(), hh = t.getHours(), h = w.h24 ? hh : (hh % 12 || 12), p2 = n => String(n).padStart(2, '0');
+      box.innerHTML = `${title}<div class="w4dig"><b>${w.h24 ? p2(h) : h}<i style="color:${acc}">:</i>${p2(t.getMinutes())}${w.opt === 'seconds' ? `<small>${p2(t.getSeconds())}</small>` : ''}${w.h24 ? '' : `<em>${hh < 12 ? 'AM' : 'PM'}</em>`}</b><span>${wEsc(t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</span>${w.caption ? `<span>${wEsc(w.caption)}</span>` : ''}</div>`; }, w.opt === 'seconds' ? 1000 : 5000); return; }
+  if (T === 'since') { every(() => { const a = new Date(w.to + 'T00:00'), n = wLocal(), d = Math.max(0, wDays(a, n));
+      let big = `<b style="color:${acc}">${d.toLocaleString()}</b><span>${d === 1 ? 'day' : 'days'}</span>`;
+      if (w.mode === 'full') { let y = n.getFullYear() - a.getFullYear(), m = n.getMonth() - a.getMonth(), dd = n.getDate() - a.getDate(); if (dd < 0) { m--; dd += new Date(n.getFullYear(), n.getMonth(), 0).getDate(); } if (m < 0) { y--; m += 12; }
+        big = [[y, 'years'], [m, 'months'], [dd, 'days']].filter(([v], i) => v || i === 2).map(([v, l]) => `<div><b style="color:${acc}">${v}</b><span>${v === 1 ? l.slice(0, -1) : l}</span></div>`).join(''); }
+      box.innerHTML = `${title}<div class="w4since${w.mode === 'full' ? ' full' : ''}">${big}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 60000); return; }
+  if (T === 'nextup') { const rows = wLines(w.text).map(l => { const [t, ...x] = l.split(' '); return { m: wMin(t), what: x.join(' ') }; }).filter(r => r.m != null).sort((a, b) => a.m - b.m);
+    every(() => { const n = wLocal(), now = n.getHours() * 60 + n.getMinutes();
+      const up = rows.filter(r => r.m >= now).concat(rows.map(r => Object.assign({}, r, { tom: true }))).slice(0, 4);
+      if (!up.length) { box.innerHTML = err('Nothing more today'); return; }
+      const left = (up[0].tom ? up[0].m + 1440 : up[0].m) - now;
+      box.innerHTML = `${title}<div class="w4next"><div class="w4n1"><span>Next</span><b>${wEsc(up[0].what)}</b><i style="color:${acc}">${wHm(up[0].m, w.h24)}${up[0].tom ? ' tomorrow' : ''}</i><em>${left === 0 ? 'now' : left < 60 ? `in ${left} min` : `in ${Math.floor(left / 60)} h ${left % 60} min`}</em></div>
+        <div class="w4nl">${up.slice(1).map(r => `<div><i>${wHm(r.m, w.h24)}</i><span>${wEsc(r.what)}${r.tom ? ' <small style="opacity:.7">tomorrow</small>' : ''}</span></div>`).join('')}</div></div>`; }, 15000); return; }
+  if (T === 'rating') { const v = +w.text, full = Math.floor(v), half = v - full >= .25 && v - full < .75, site = { google: 'Google', tripadvisor: 'Tripadvisor', zomato: 'Zomato', swiggy: 'Swiggy', justdial: 'Justdial', facebook: 'Facebook' }[w.mode] || '';
+    const st = [0, 1, 2, 3, 4].map(i => `<i style="color:${i < full || (i === full && v - full >= .75) ? acc : half && i === full ? acc : 'rgba(255,255,255,.25)'}">${half && i === full ? '⯪' : '★'}</i>`).join('');
+    box.innerHTML = `${title}<div class="w4rate"><b>${v.toFixed(1)}</b><div class="w4stars">${st}</div><span>${w.base ? wEsc(w.base) + ' reviews' : ''}${site ? (w.base ? ' on ' : 'on ') + site : ''}</span>${w.caption ? `<em>${wEsc(w.caption)}</em>` : ''}</div>`; return; }
+  if (T === 'daymenu') { every(() => { const d = wLocal().getDay(), get = k => (wLines(w.text).find(l => l.toLowerCase().startsWith(WDAYS[k])) || '').replace(/^[a-z]+\s*[:\-–]\s*/i, '');
+      const today = get(d), tom = get((d + 1) % 7);
+      box.innerHTML = `${title}<div class="w4dm"><span style="color:${acc}">${wEsc(wLocal().toLocaleDateString([], { weekday: 'long' }))}</span><b>${today ? wEsc(today) : 'Closed today'}</b>${tom ? `<i>Tomorrow: ${wEsc(tom)}</i>` : ''}</div>`; }, 60000); return; }
+  if (T === 'html') { box.style.padding = '0'; const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent';
+    f.srcdoc = w.text; box.appendChild(f); if (w.every > 0) tm.push(setInterval(() => { f.srcdoc = w.text + ' '; }, w.every * 60000)); return; }
+  if (T === 'holiday') { every(() => { const n = wLocal(), list = wLines(w.text).map(l => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s+(.*)$/.exec(l); return m ? { d: new Date(+m[3], +m[2] - 1, +m[1]), what: m[4] } : null; }).filter(x => x && wDays(n, x.d) >= 0).sort((a, b) => a.d - b.d);
+      if (!list.length) { box.innerHTML = err('No more holidays in the list'); return; }
+      const k = wDays(n, list[0].d);
+      box.innerHTML = `${title || '<div class="wt">Next holiday</div>'}<div class="w4hol"><b>${wEsc(list[0].what)}</b><span>${wEsc(list[0].d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }))}</span><i style="color:${acc}">${k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : `in ${k} days`}</i></div>
+        <div class="w4nl">${list.slice(1, 4).map(x => `<div><i>${wEsc(x.d.toLocaleDateString([], { day: 'numeric', month: 'short' }))}</i><span>${wEsc(x.what)}</span></div>`).join('')}</div>`; }, 600000); return; }
+  if (T === 'onduty') { const rows = wLines(w.text).map(l => { const m = /^([a-z]+)(?:\s*[-–]\s*([a-z]+))?\s+(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})\s+(.*)$/i.exec(l); if (!m) return null;
+      const a = m[1].toLowerCase().startsWith('daily') ? -1 : WDAYS.indexOf(m[1].slice(0, 3).toLowerCase()), b = m[2] ? WDAYS.indexOf(m[2].slice(0, 3).toLowerCase()) : a;
+      const days = a < 0 ? [0, 1, 2, 3, 4, 5, 6] : (() => { const r = []; for (let k = a; ; k = (k + 1) % 7) { r.push(k); if (k === b) break; } return r; })();
+      return { days, f: +m[3] * 60 + +m[4], t: +m[5] * 60 + +m[6], who: m[7] }; }).filter(Boolean);
+    every(() => { const n = wLocal(), d = n.getDay(), mn = n.getHours() * 60 + n.getMinutes();
+      const on = r => r.f < r.t ? r.days.includes(d) && mn >= r.f && mn < r.t : (r.days.includes(d) && mn >= r.f) || (r.days.includes((d + 6) % 7) && mn < r.t);
+      const now = rows.filter(on), later = rows.filter(r => !on(r) && r.days.includes(d) && r.f > mn).sort((a, b) => a.f - b.f);
+      box.innerHTML = `${title || '<div class="wt">On duty now</div>'}<div class="w4duty">${now.length ? now.map(r => `<div><b>${wEsc(r.who)}</b><i style="color:${acc}">until ${wHm(r.t, w.h24)}</i></div>`).join('') : '<div><b>Nobody on duty now</b></div>'}</div>
+        ${later.length ? `<div class="w4nl">${later.slice(0, 2).map(r => `<div><i>from ${wHm(r.f, w.h24)}</i><span>${wEsc(r.who)}</span></div>`).join('')}</div>` : ''}`; }, 30000); return; }
+  if (T === 'occupancy') { let last = null; every(() => { const n = wNum(C()[w.name]) ?? 0, max = w.every || 1, full = n >= max, key = n + '/' + max; if (key === last) return; last = key;
+      box.style.background = full ? '#b42318' : '#157f3b';
+      box.innerHTML = `<div class="w4occ"><b>${full ? '✋' : '✅'}</b><strong>${wEsc(full ? (w.caption || 'Please wait') : (w.title || 'Please come in'))}</strong><span>${Math.max(0, n)} of ${max} inside</span><div class="wbar"><i style="width:${Math.min(100, n / max * 100)}%;background:#fff"></i></div></div>`; }, 2000); return; }
+  if (T === 'vcard') { const [phone, email, org, url, job, adr] = String(w.text || '').split('\n');
+    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:' + w.name, phone ? 'TEL;TYPE=CELL:' + phone : '', email ? 'EMAIL:' + email : '', org ? 'ORG:' + org : '', url ? 'URL:' + url : '', job ? 'TITLE:' + job : '', adr ? 'ADR:;;' + adr : '', 'END:VCARD'].filter(Boolean).join('\n');
+    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(v)}</div><div class="wwifi"><b>${wEsc(w.name)}</b>${job ? `<span>${wEsc(job)}${org ? ' · ' + wEsc(org) : ''}</span>` : org ? `<span>${wEsc(org)}</span>` : ''}${phone ? `<span>📞 ${wEsc(phone)}</span>` : ''}${email ? `<span>✉ ${wEsc(email)}</span>` : ''}<i>${wEsc(w.caption || 'Scan to save the contact')}</i></div></div>`; return; }
+  if (T === 'upi') { const data = `upi://pay?pa=${encodeURIComponent(w.url)}&pn=${encodeURIComponent(w.name)}${w.base ? '&am=' + w.base : ''}&cu=INR`;
+    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(data)}</div><div class="wwifi"><span>Pay with any UPI app</span><b>${wEsc(w.name)}</b>${w.base ? `<b style="color:${acc}">₹${wEsc(w.base)}</b>` : ''}<span>${wEsc(w.url)}</span><i>${wEsc(w.caption || 'GPay · PhonePe · Paytm · BHIM')}</i></div></div>`; return; }
+  if (T === 'scoreboard') { const [a, b] = wLines(w.text); let last = null; every(() => { const sa = C()[a] ?? '0', sb = C()[b] ?? '0', k = sa + '|' + sb; if (k === last) return; const fresh = last !== null; last = k;
+      box.innerHTML = `${title}<div class="w4score"><div><span>${wEsc(a)}</span><b class="${fresh ? 'flash' : ''}" style="color:${acc}">${wEsc(sa)}</b></div><i>:</i><div><span>${wEsc(b)}</span><b class="${fresh ? 'flash' : ''}" style="color:${acc}">${wEsc(sb)}</b></div></div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 2000); return; }
+  if (T === 'wayfinding') { const AR = { left: '←', right: '→', up: '↑', ahead: '↑', down: '↓', back: '↓', upstairs: '⬈', downstairs: '⬊', lift: '⇅' };
+    const rows = wLines(w.text).map(l => { const [k, ...x] = l.split(/\s+/); return [AR[k.toLowerCase()] || k, x.join(' ')]; });
+    box.innerHTML = `${title}<div class="w4way">${rows.map(([a, p]) => `<div><b style="background:${acc}">${wEsc(a)}</b><span>${wEsc(p)}</span></div>`).join('')}</div>`; return; }
+  if (T === 'gauge') { const [lo, hi] = String(w.text || '0-100').split(/-(?=-?\d)|-/).map(Number); let last = null;
+    every(() => { const raw = C()[w.name], v = wNum(raw); const k = String(raw); if (k === last) return; last = k;
+      const f = v == null ? 0 : Math.max(0, Math.min(1, (v - lo) / (hi - lo))), a0 = Math.PI, a = a0 - f * Math.PI, R = 80, x = 100 + R * Math.cos(a), y = 100 - R * Math.sin(a);
+      box.innerHTML = `${title || `<div class="wt">${wEsc(w.name)}</div>`}<div class="w4gauge"><svg viewBox="0 0 200 120"><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="18" stroke-linecap="round"/>${f > 0 ? `<path d="M20 100 A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" fill="none" stroke="${acc}" stroke-width="18" stroke-linecap="round"/>` : ''}<text x="100" y="92" text-anchor="middle" fill="currentColor" font-size="34" font-weight="800">${v == null ? '–' : wEsc(wFmt(v))}</text><text x="100" y="112" text-anchor="middle" fill="currentColor" opacity=".7" font-size="11">${wEsc(w.base || '')}</text><text x="20" y="118" text-anchor="middle" fill="currentColor" opacity=".6" font-size="9">${lo}</text><text x="180" y="118" text-anchor="middle" fill="currentColor" opacity=".6" font-size="9">${hi}</text></svg>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}</div>`; }, 2000); return; }
+  if (T === 'spotlight' || T === 'pricetag') {
+    const pic = w.name ? `<div class="w4pic" data-m="${wEsc(w.name)}"></div>` : '';
+    if (T === 'spotlight') { const [n, ...rest] = wLines(w.text); box.innerHTML = `${title}<div class="w4spot">${pic}<div><b>${wEsc(n || '')}</b>${rest.map((l, i) => `<span${i === 0 ? ` style="color:${acc}"` : ''}>${wEsc(l)}</span>`).join('')}</div></div>`; }
+    else { const now = wNum(w.to), was = wNum(w.doneText), off = was ? Math.round((1 - now / was) * 100) : 0, cur = w.base || '₹';
+      box.innerHTML = `<div class="w4tag">${pic}<div><b>${wEsc(w.text)}</b>${was ? `<s>${wEsc(cur)}${wEsc(w.doneText)}</s>` : ''}<strong style="color:${acc}">${wEsc(cur)}${wEsc(w.to)}</strong>${off > 0 ? `<em style="background:${acc}">${off}% off</em>` : ''}${w.caption ? `<span>${wEsc(w.caption)}</span>` : ''}</div></div>`; }
+    const p = box.querySelector('.w4pic'); if (p) mediaUrl(p.dataset.m).then(u => { if (u) p.style.backgroundImage = `url("${u}")`; }).catch(() => { }); return; }
+  if (T === 'testimonial') { const qs = wLines(w.text); let i = 0;
+    const show = () => { const [q, a] = qs[i++ % qs.length].split(/\s+[—–-]{1,2}\s+(?=[^—–-]+$)/);
+      box.innerHTML = `${title}<div class="w4test"><div class="w4stars">${('<i style="color:' + acc + '">★</i>').repeat(5)}</div><p>“${wEsc(q)}”</p>${a ? `<i>${wEsc(a)}</i>` : ''}</div>`; };
+    show(); if (qs.length > 1) tm.push(setInterval(show, (w.every || 12) * 1000)); return; }
+  if (T === 'status') { const map = wLines(w.text).map(l => { const m = /^([^=]+)=\s*([a-z]+)\s*(?:,\s*(.*))?$/i.exec(l); return m ? { v: m[1].trim().toLowerCase(), c: m[2].toLowerCase(), say: m[3] || m[1].trim() } : null; }).filter(Boolean);
+    const COL = { green: '#157f3b', amber: '#c27803', red: '#b42318', blue: '#1e5fbf', grey: '#4b5563', gray: '#4b5563' }; let last = null;
+    every(() => { const raw = String(C()[w.name] ?? ''), s = map.find(x => x.v === raw.trim().toLowerCase()); const k = raw; if (k === last) return; last = k;
+      box.style.background = s ? COL[s.c] : (w.bg || '#0f2a5c');
+      box.innerHTML = `${title}<div class="w4stat"><b>${wEsc(s ? (raw.trim() || s.v) : raw || '–')}</b>${s && s.say && s.say.toLowerCase() !== raw.trim().toLowerCase() ? `<span>${wEsc(s.say)}</span>` : ''}</div>`; }, 2000); return; }
+  if (T === 'deadlines') { every(() => { const n = wLocal(), list = wLines(w.text).map(l => { const m = /^(\d{4})-(\d{2})-(\d{2})\s+(.*)$/.exec(l); return m ? { d: new Date(+m[1], +m[2] - 1, +m[3]), what: m[4] } : null; }).filter(Boolean).sort((a, b) => a.d - b.d);
+      box.innerHTML = `${title}<div class="w4dl">${list.map(x => { const k = wDays(n, x.d); return `<div class="${k < 0 ? 'past' : k <= 7 ? 'soon' : ''}"><b style="${k >= 0 && k <= 7 ? 'color:' + acc : ''}">${k < 0 ? 'done' : k === 0 ? 'today' : k}</b><span>${k > 0 ? (k === 1 ? 'day' : 'days') : ''}</span><i>${wEsc(x.what)}</i><em>${wEsc(x.d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))}</em></div>`; }).join('')}</div>`; }, 600000); return; }
+  if (T === 'greet') { const ws = wLines(w.text); let i = 0;
+    const show = () => { box.innerHTML = `<div class="w4greet"><b style="color:${acc}">${wEsc(ws[i++ % ws.length])}</b>${w.caption ? `<span>${wEsc(w.caption)}</span>` : w.title ? `<span>${wEsc(w.title)}</span>` : ''}</div>`; };
+    show(); tm.push(setInterval(show, (w.every || 3) * 1000)); return; }
+}
 function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
   if (R2W.includes(w.type)) return renderWidgetR2(box, w, el, title, err, acc, tm, every);
+  if (R4W.includes(w.type)) return renderWidgetR4(box, w, el, title, err, acc, tm, every);
   const T = w.type;
   if (T === 'dashboard') {
     // A dashboard page full size, zoomed and moved to the part to show, reloaded every so many minutes. When the
