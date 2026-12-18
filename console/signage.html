@@ -23,6 +23,15 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .layer.on{opacity:1}
 .layer.slide{transform:translateX(100%);opacity:1}.layer.slide.on{transform:none}.layer.slide.off{transform:translateX(-100%)}
 .layer.none{transition:none}
+/* 18 Dec 2026 (Adipoly): more changes between items. "push" moves the old one out as the new one comes in. */
+.layer.slide-right{transform:translateX(-100%);opacity:1}.layer.slide-right.on{transform:none}.layer.slide-right.off{transform:translateX(100%)}
+.layer.slide-up{transform:translateY(100%);opacity:1}.layer.slide-up.on{transform:none}.layer.slide-up.off{transform:translateY(-100%)}
+.layer.slide-down{transform:translateY(-100%);opacity:1}.layer.slide-down.on{transform:none}.layer.slide-down.off{transform:translateY(100%)}
+.layer.push{transform:translateX(100%);opacity:1;transition:transform .8s cubic-bezier(.6,0,.3,1)}.layer.push.on{transform:none}.layer.push.off{transform:translateX(-100%)}
+.layer.zoom{transform:scale(1.18)}.layer.zoom.on{transform:none}.layer.zoom.off{transform:scale(.92)}
+.layer.zoom-out{transform:scale(.82)}.layer.zoom-out.on{transform:none}.layer.zoom-out.off{transform:scale(1.1)}
+.layer.wipe{opacity:1;clip-path:inset(0 100% 0 0);transition:clip-path .9s ease}.layer.wipe.on{clip-path:inset(0 0 0 0)}.layer.wipe.off{clip-path:inset(0 0 0 0)}
+.layer.flip{opacity:1;transform:perspective(160vmax) rotateY(90deg);backface-visibility:hidden}.layer.flip.on{transform:none;transition-delay:.4s}.layer.flip.off{transform:perspective(160vmax) rotateY(-90deg);transition-delay:0s}
 .layer img,.layer video{width:100%;height:100%;display:block}
 .layer{overflow:hidden}.layer .fg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%}
 .layer .bgb{position:absolute;top:-6%;right:-6%;bottom:-6%;left:-6%;width:112%;height:112%;object-fit:cover;filter:blur(36px) brightness(.62) saturate(1.2)}
@@ -257,6 +266,9 @@ function webFrame(f, url) {
 }
 
 // ---------- drawing ----------
+// 18 Dec 2026 (Adipoly): one picture across a wall of screens can be stretched (or filled) to use the whole wall,
+// whatever each item's own fit says.
+function spanFit(f) { const sp = !PREVIEW && B && B.screen && B.screen.span; return sp && sp.cols * sp.rows > 1 && (sp.fit === 'stretch' || sp.fit === 'cover') ? sp.fit : f; }
 function fitStage() {
   const st = $('stage'), W = innerWidth, H = innerHeight, o = (B && B.player && B.player.orientation) || 'landscape';
   // 13 Dec 2026 (Sign Pro 3): a screen in a wall of separate screens shows only its part of one big picture: the stage
@@ -274,11 +286,14 @@ let clockAt = 0, clockLog = {};
 async function syncClock() {
   if (PREVIEW || !B || !B.screen || !B.screen.sync) return;
   let best = null;
-  for (let n = 0; n < 7; n++) {
+  for (let n = 0; n < 8; n++) {
     try { const t0 = performance.now(), d0 = Date.now(); const r = await fetch('/signage/api/time', { cache: 'no-store' }); const j = await r.json(); const rtt = performance.now() - t0;
       if (!best || rtt < best.rtt) best = { rtt, skew: j.ms + rtt / 2 - (d0 + rtt) }; } catch (e) { }
     await new Promise(r => setTimeout(r, 120));
   }
+  // 18 Dec 2026: a reading over a slow network (±1–2 s was seen on 17 Dec) does not replace a good one from the
+  // last 30 minutes; it is tried again in a minute.
+  if (best && best.rtt / 2 > 150 && clockLog.acc != null && clockLog.acc <= 150 && Date.now() - (clockLog.t || 0) < 1800000) { plog(`Clock reading too slow (±${Math.round(best.rtt / 2)} ms): kept the setting of ±${clockLog.acc} ms`); clockAt = Date.now() - 240000; best = null; }
   if (best) { skew = best.skew; clockAt = Date.now(); LS.set('skew', String(skew));
     // 15 Dec 2026: logged when it first runs, when the accuracy changes noticeably, and hourly (not every 5 minutes).
     const acc = Math.round(best.rtt / 2);
@@ -295,9 +310,13 @@ function syncDur(it) {
 // Which item plays now, and how far into it: the same answer on every screen with the same playlist and clock.
 function syncPick(live) {
   const d = live.map(syncDur), T = d.reduce((a, x) => a + x, 0), now = serverNow().getTime();
-  let pos = ((now - SYNC_EPOCH) % T + T) % T, k = 0;
+  // 18 Dec 2026: a nudge for one screen that looks early or late; and "moving across": screen n shows what screen 1
+  // showed n items ago, so a picture goes from the first screen to the second, then the third.
+  const nd = (B && B.screen && B.screen.nudge) || 0;
+  let pos = ((now - nd - SYNC_EPOCH) % T + T) % T, k = 0;
   while (k < live.length - 1 && pos >= d[k]) { pos -= d[k]; k++; }
-  return { it: live[k], off: pos, start: now - pos, dur: d[k] };
+  const ch = B && B.screen && B.screen.chase, n = live.length, shown = ch >= 0 ? live[((k - ch) % n + n) % n] : live[k];
+  return { it: shown, off: pos, start: now - pos, dur: d[k] };
 }
 addEventListener('resize', () => { fitStage(); zones.forEach(z => z.resize && z.resize()); });
 
@@ -644,8 +663,10 @@ async function devInfo() {
   // 14 Dec 2026: how far this box's own clock is from the controller's (seconds). Playing uses the controller's time,
   // but a clock hours off breaks https, logs and USB playback.
   const cOff = Math.round(-skew / 1000);
-  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; return j; } catch (e) { }
-  const d = {}; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; }   // 15 Dec 2026: the Windows player's own version
+  // 18 Dec 2026: how exactly this screen's clock is set for playing in step (ms), for the console's badge.
+  const stepMs = syncOn() && clockLog.acc != null ? clockLog.acc : undefined;
+  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
+  const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; }   // 15 Dec 2026: the Windows player's own version
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
   d.upMin = Math.round((Date.now() - t0) / 60000); d.device = navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
 }
@@ -707,7 +728,7 @@ function playlistZone(el, z, content) {
     if (!S && pl.shuffle) { if (!order || !order.length) order = live.slice().sort(() => Math.random() - .5); }
     if (!S) i = (i + 1) % live.length;
     const it = S ? S.it : pl.shuffle ? order.shift() : live[i];
-    const layer = document.createElement('div'); layer.className = 'layer ' + (it.transition === 'slide' ? 'slide' : it.transition === 'none' ? 'none' : '');
+    const layer = document.createElement('div'); layer.className = 'layer ' + (['slide', 'none', 'slide-right', 'slide-up', 'slide-down', 'push', 'zoom', 'zoom-out', 'wipe', 'flip'].includes(it.transition) ? it.transition : '');
     let video = null, secs = it.secs || 10, pdfShow = null;
     try {
       if (it.kind === 'media') {
@@ -719,8 +740,8 @@ function playlistZone(el, z, content) {
         } else if (m.type === 'video') {
           video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; if (!video.muted && B && B.screen) video.volume = Math.max(0, Math.min(1, B.screen.volume / 100));
           video.onerror = () => plog('Video could not play: ' + (it.title || it.src));
-          fitInto(layer, video, it.fit, el);
-        } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, it.fit, el); }
+          fitInto(layer, video, spanFit(it.fit), el);
+        } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, spanFit(it.fit), el); }
       } else if (it.kind === 'web') { const f = document.createElement('iframe'); webFrame(f, it.url); webOpts(layer, f, it, el); layer.appendChild(f); }
       else if (it.kind === 'text') {
         const d = document.createElement('div'); d.className = 'slide-text'; d.style.background = it.bg; d.style.color = it.fg;
@@ -736,7 +757,7 @@ function playlistZone(el, z, content) {
     el.appendChild(layer);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       layer.classList.add('on');
-      if (cur) { const old = cur; old.classList.remove('on'); if (old.classList.contains('slide')) old.classList.add('off'); setTimeout(() => { if (old._stop) old._stop(); old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
+      if (cur) { const old = cur; old.classList.remove('on'); old.classList.add('off'); if (old.classList.contains('wipe')) old.style.zIndex = 0; setTimeout(() => { if (old._stop) old._stop(); old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
       cur = layer;
     }));
     endRec();
@@ -925,6 +946,8 @@ async function loadBundle() {
   const wasSync = B && B.screen && B.screen.sync;
   if (!(nb.screen && nb.screen.sync && clockAt)) skew = new Date(nb.now).getTime() - Date.now();
   B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
+  // 18 Dec 2026: the console's watchdog setting goes to the player app (Android, Windows).
+  try { const wd = nb.screen && nb.screen.watchdog; if (wd != null) { if (window.HipersignPlayer && window.HipersignPlayer.setWatchdog) window.HipersignPlayer.setWatchdog(wd); else if (window.chrome && window.chrome.webview && Q.get('app') === 'win') window.chrome.webview.postMessage({ cmd: 'watchdog', sec: wd }); } } catch (e) { }
   // 16 Dec 2026 (R1): the player app keeps the controller's USB signing key and then takes only its sticks.
   if (nb.usbKey && !USB) try { if (window.HipersignPlayer && window.HipersignPlayer.usbTrust) window.HipersignPlayer.usbTrust(nb.usbKey); else if (window.chrome && window.chrome.webview && Q.get('app') === 'win') window.chrome.webview.postMessage({ cmd: 'usbkey', key: nb.usbKey }); } catch (e) { }
   if (nb.screen && nb.screen.sync && !wasSync) syncClock();
@@ -954,6 +977,13 @@ async function report() {
       else if (c === 'identify') identify();
       else if (c === 'log') { wantLog = true; setTimeout(report, 300); }
       else if (c === 'restart') { plog('Restart from the console'); restartPlayer(); }
+      else if (c === 'sync') { clockAt = 0; clockLog = {}; plog('Clock set again from the console'); syncClock(); }
+      // 18 Dec 2026: clean up this screen's storage: every stored file and the page engine's cache go, then only what the
+      // screen plays now is downloaded again.
+      else if (c === 'cleanup') { (async () => { const was = Math.round(cacheBytes / 1048576); plog('Storage clean-up from the console (' + was + ' MB stored)');
+          for (const k of await DB.keys()) { await DB.del(k); if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+          try { if (BR && BR.clearCache) BR.clearCache(); } catch (e) { } cached = 0; cacheBytes = 0; await syncMedia();
+          plog('Storage cleaned: ' + Math.round(cacheBytes / 1048576) + ' MB stored now, for what this screen plays'); report(); })(); }
       else if (c === 'wake') { wakeUntil = Date.now() + 3600e3; plog('Woken from the console for an hour'); screenTick(); }
       else if (c === 'update') { plog('App update from the console');
         if (BR && BR.update) BR.update(location.origin + '/app/sign-player.apk');
@@ -1027,7 +1057,11 @@ async function start() {
   await refresh();
   if (!B) { status('Waiting for the server…'); setTimeout(start, 10000); return; }
   setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
-  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ', page ' + VERSION + (BR && BR.info ? (() => { try { return ', app ' + JSON.parse(BR.info()).app; } catch (e) { return ''; } })() : '') + ')'); }
+  if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ', page ' + VERSION + (BR && BR.info ? (() => { try { return ', app ' + JSON.parse(BR.info()).app; } catch (e) { return ''; } })() : '') + ')');
+    // 18 Dec 2026: what the app wrote down while the page was not running: why it stopped, how long the screen was dark,
+    // the watchdog, updates not installed. Taken again every 30 s for lines written while playing.
+    const appLog = () => { try { if (window.HipersignPlayer && window.HipersignPlayer.takeLog) JSON.parse(window.HipersignPlayer.takeLog() || '[]').forEach(l => plog(l)); } catch (e) { } };
+    appLog(); setInterval(appLog, 30000); }
 }
 if (!PREVIEW && !USB && !KEY) pair(); else start();
 // 16 Dec 2026: the Windows player's own settings. While the signage plays the keyboard and mouse are inside this page,

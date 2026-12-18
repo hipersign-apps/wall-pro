@@ -32,7 +32,22 @@ async function api(m, p, b) {
   if (r.status === 401 && !p.startsWith('/api/login')) { boot(); throw new Error('Sign in again.'); }
   if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').'); return j;
 }
-const TIERS = { free: 'Free (3 screens, 1 GB)', standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise' };
+// 17 Dec 2026: no free plan (B2B). 'free' only names a customer already on it.
+const TIERS = { standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise' };
+const TIER_NAME = t => TIERS[t] || (t === 'free' ? 'Free' : t);
+// 18 Dec 2026: the details every Sign Pro client must have (also checked by the portal server).
+const MAIL = v => /^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/.test(v), TEL = v => /^\+[0-9][0-9 \-]{6,18}[0-9]$/.test(v) && (v.match(/\d/g) || []).length >= 8;
+const DETAILS = (p, req) => `<h3 style="grid-column:1/-1;margin:8px 0 0;font-size:14px">Company</h3>
+    <label class="f">Company contact number *<input id="cph" autocomplete="off" maxlength="40" placeholder="+91 484 123 4567" value="${esc(p.companyPhone || '')}"${req}></label>
+    <label class="f">Company email address *<input id="cem" autocomplete="off" type="email" maxlength="120" value="${esc(p.companyEmail || '')}"${req}></label>
+    <h3 style="grid-column:1/-1;margin:8px 0 0;font-size:14px">Contact person</h3>
+    <label class="f">Contact person name *<input id="cp" autocomplete="off" maxlength="80" value="${esc(p.contact || '')}"${req}></label>
+    <label class="f">Contact person mobile number *<input id="ph" autocomplete="off" maxlength="40" placeholder="+91 98470 12345" value="${esc(p.phone || '')}"${req}></label>
+    <label class="f">Contact person email address *<input id="em" autocomplete="off" type="email" maxlength="120" value="${esc(p.email || '')}"${req}></label>
+    <label class="f">Note<input id="no" autocomplete="off" maxlength="300" value="${esc(p.note || '')}"></label>`;
+const READ = q => ({ companyPhone: q('#cph').value.trim(), companyEmail: q('#cem').value.trim(), contact: q('#cp').value.trim(), phone: q('#ph').value.trim(), email: q('#em').value.trim(), note: q('#no').value.trim() });
+const CHECK = (d, company) => company.length < 2 ? 'Type the company name.' : !TEL(d.companyPhone) ? "Type the company's contact number with the country code, e.g. +91 484 123 4567." : !MAIL(d.companyEmail) ? "Type the company's email address."
+  : d.contact.length < 2 ? "Type the contact person's name." : !TEL(d.phone) ? "Type the contact person's mobile number with the country code, e.g. +91 98470 12345." : !MAIL(d.email) ? "Type the contact person's email address." : '';
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Riyadh', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Singapore', 'Europe/London', 'America/New_York'];
 let S = {}, view = 'clients';
 function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div>${html}</div>`; document.body.append(m); m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); }; return m; }
@@ -83,8 +98,8 @@ async function clients() {
   ${memPct > 75 || diskPct > 75 ? '<div class="card" style="border-color:#f3c98b;background:#fffaf2">⚠ The server is getting full. Before adding more customers, move to a bigger plan (or add a second server).</div>' : ''}
   <div class="card" style="padding:4px 10px"><table><thead><tr><th>Customer</th><th>Plan</th><th>State</th><th>Screens</th><th></th></tr></thead><tbody>
   ${d.clients.length ? d.clients.map(c => { const p = c.plan || {}, left = days(p.until);
-    return `<tr data-n="${esc(c.name)}"><td><b>${esc(c.company || c.name)}</b><div class="small"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url.replace('https://', ''))}</a></div><div class="small muted">${esc(c.tz || '')} · created ${esc(ago(c.created))}</div></td>
-    <td>${p.tier ? `${TIERS[p.tier] || p.tier}, ${p.screens} screens` : '<span class="muted">-</span>'}<div class="small ${left != null && left < 30 ? '' : 'muted'}">${p.until ? (left < 0 ? `<span class="pill dan">ended ${esc(p.until)}</span>` : left < 30 ? `<span class="pill warn">ends in ${left} days</span>` : 'until ' + esc(p.until)) : p.tier ? 'no end date' : ''}</div>
+    return `<tr data-n="${esc(c.name)}"><td><b>${esc(c.company || c.name)}</b><div class="small"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url.replace('https://', ''))}</a></div><div class="small muted">${esc(c.tz || '')} · created ${esc(ago(c.created))}</div>${p.companyPhone && p.companyEmail && p.contact && p.phone && p.email ? '' : '<span class="pill warn">details missing</span>'}</td>
+    <td>${p.tier ? `${TIER_NAME(p.tier)}, ${p.screens} player licences` : '<span class="muted">-</span>'}<div class="small ${left != null && left < 30 ? '' : 'muted'}">${p.until ? (left < 0 ? `<span class="pill dan">ended ${esc(p.until)}</span>` : left < 30 ? `<span class="pill warn">ends in ${left} days</span>` : 'until ' + esc(p.until)) : p.tier ? 'no end date' : ''}</div>
       <div class="small">${p.activated ? '<span class="pill ok">licence active</span>' : p.tier ? '<span class="pill warn">licence not activated</span>' : ''}</div></td>
     <td>${c.state === 'running' ? '<span class="pill ok">running</span>' : c.asleep ? '<span class="pill">asleep (free)</span>' : c.state === 'exited' ? '<span class="pill warn">suspended</span>' : `<span class="pill dan">${esc(c.state)}</span>`}<div class="small muted">${esc(c.mem || '')}${c.cpu ? ' · ' + esc(c.cpu) : ''}</div></td>
     <td class="st small muted">…</td>
@@ -103,23 +118,18 @@ function newClient() {
   const until = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
   const m = modal(`<h2>New Sign Pro Cloud customer</h2>
   <div class="grid" style="grid-template-columns:1fr 1fr">
-    <label class="f">Company<input id="co" name="hs-company" maxlength="80" required autocomplete="off"></label>
+    <label class="f">Company name *<input id="co" name="hs-company" maxlength="80" required autocomplete="off"></label>
     <label class="f">Web address <a href="#" id="nmr" class="small" style="margin-left:6px">↺ from company name</a><span class="row" style="gap:4px"><input id="nm" name="hs-subdomain" maxlength="30" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[a-z0-9][a-z0-9-]{1,28}[a-z0-9]" style="flex:1"><span class="small">.${esc(S.domain)}</span></span></label>
     <div style="grid-column:1/-1" class="small">The console will be at <b id="nmShow">https://….${esc(S.domain)}</b> <span id="nmWarn" style="color:var(--warn)"></span></div>
     <label class="f">Time zone<select id="tz">${ZONES.map(z => `<option>${z}</option>`).join('')}</select></label>
     <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}"${k === 'standard' ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label class="f">Screens<input id="sc" type="number" min="1" max="5000" value="5"></label>
+    <label class="f">Number of active signage player licences purchased *<input id="sc" type="number" min="1" max="5000" value="5" required></label>
     <label class="f">Plan ends<input id="un" type="date" value="${until}"></label>
-    <label class="f">Contact person<input id="cp" autocomplete="off" maxlength="80"></label>
-    <label class="f">Contact email<input id="em" autocomplete="off" type="email" maxlength="120"></label>
-    <label class="f">Phone<input id="ph" autocomplete="off" maxlength="40"></label>
-    <label class="f">Note<input id="no" autocomplete="off" maxlength="300"></label>
-  </div>
+    ${DETAILS({}, ' required')}
+  </div><p class="small muted">* needed: Hipersign uses these for renewals, support and notices.</p>
   <p class="small muted">${S.licence ? 'The licence order is made and activated for you.' : 'The licence server is not connected to the portal yet: make the order there and activate it from this customer\'s page.'}</p>
   <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Create</button></div>`);
   const co = m.querySelector('#co'), nm = m.querySelector('#nm'); let typed = false;
-  // 16 Dec 2026 (R1): the free plan is always 3 screens with no end date.
-  { const ti = m.querySelector('#ti'), sc = m.querySelector('#sc'), un = m.querySelector('#un'); ti.onchange = () => { const f = ti.value === 'free'; sc.disabled = un.disabled = f; if (f) sc.value = 3; }; }
   // 16 Dec 2026: the address follows the company name until someone types in it, is shown in full, and the button
   // says where the customer will be. Browser autofill is off (it once put an unrelated word here).
   const slug = () => co.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
@@ -135,10 +145,11 @@ function newClient() {
   m.querySelector('#nmr').onclick = e => { e.preventDefault(); typed = false; nm.value = slug(); show(); };
   nm.value = ''; show();
   m.querySelector('#ok').onclick = async ev => {
+    const d = READ(s => m.querySelector(s)), bad = CHECK(d, co.value.trim()) || (+m.querySelector('#sc').value >= 1 ? '' : 'Type the number of signage player licences purchased (1 or more).');
+    if (bad) { m.querySelector('#e').textContent = bad; return; }
     const b = ev.target; b.disabled = true; b.textContent = 'Creating… (about a minute)'; m.querySelector('#e').textContent = '';
     try {
-      const r = await api('POST', '/api/clients', { name: nm.value.trim(), company: co.value.trim(), tz: m.querySelector('#tz').value, tier: m.querySelector('#ti').value, screens: +m.querySelector('#sc').value, until: m.querySelector('#un').value,
-        contact: m.querySelector('#cp').value, email: m.querySelector('#em').value, phone: m.querySelector('#ph').value, note: m.querySelector('#no').value });
+      const r = await api('POST', '/api/clients', Object.assign({ name: nm.value.trim(), company: co.value.trim(), tz: m.querySelector('#tz').value, tier: m.querySelector('#ti').value, screens: +m.querySelector('#sc').value, until: m.querySelector('#un').value }, d));
       m.remove(); welcome(co.value.trim(), m.querySelector('#cp').value.trim(), r); clients();
     } catch (x) { m.querySelector('#e').textContent = x.message; b.disabled = false; show(); }
   };
@@ -164,19 +175,35 @@ Hipersign`;
   <div class="row"><span class="sp"></span><button class="btn" id="cp">Copy</button><button class="btn pri" data-close>Done</button></div>`);
   m.querySelector('#cp').onclick = async e => { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copied ✓'; } catch { } };
 }
+// 18 Dec 2026: every detail of a customer can be corrected later, and stays compulsory.
+function editDetails(c) {
+  const p = c.plan || {};
+  const m = modal(`<h2>Details of ${esc(c.company || c.name)}</h2><div class="grid" style="grid-template-columns:1fr 1fr">
+    <label class="f" style="grid-column:1/-1">Company name *<input id="co" maxlength="80" value="${esc(c.company || '')}" required></label>${DETAILS(p, ' required')}</div>
+    <p class="small muted">The web address does not change. A new contact person email is also put on the customer's admin account when you choose "New admin password".</p>
+    <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Save</button></div>`);
+  const q = s => m.querySelector(s);
+  q('#ok').onclick = async () => { const d = READ(q), co = q('#co').value.trim(), bad = CHECK(d, co); if (bad) { q('#e').textContent = bad; return; }
+    try { await api('POST', `/api/clients/${c.name}/details`, Object.assign({ company: co }, d)); m.remove(); clients(); } catch (x) { q('#e').textContent = x.message; } };
+}
 function more(c) {
   const p = c.plan || {}, owner = S.me.role === 'owner';
-  const m = modal(`<h2>${esc(c.company || c.name)}</h2><p class="small muted">${esc(c.url)} · ${esc(c.tz || '')}${p.contact ? ' · ' + esc(p.contact) : ''}${p.email ? ' · ' + esc(p.email) : ''}${p.phone ? ' · ' + esc(p.phone) : ''}${p.note ? '<br>' + esc(p.note) : ''}</p>
+  const miss = !(p.companyPhone && p.companyEmail && p.contact && p.phone && p.email);
+  const m = modal(`<h2>${esc(c.company || c.name)}</h2><p class="small muted">${esc(c.url)} · ${esc(c.tz || '')}${p.tier === 'free' ? ' · on the old free plan' : ''}</p>
+  <h2 style="margin-top:10px">Details ${miss ? '<span class="pill warn">details missing</span>' : ''}</h2>
+  <p class="small">${p.companyPhone || p.companyEmail ? `Company: ${esc(p.companyPhone || '–')} · ${esc(p.companyEmail || '–')}<br>` : ''}${p.contact ? `Contact: ${esc(p.contact)} · ${esc(p.phone || '–')} · ${esc(p.email || '–')}` : 'No contact person yet.'}${p.note ? '<br>' + esc(p.note) : ''}</p>
+  <div class="row" style="margin-bottom:10px"><button class="btn" id="det">Edit details</button></div>
   <h2 style="margin-top:14px">Plan</h2><div class="grid" style="grid-template-columns:1fr 1fr 1fr">
     <label class="f">Edition<select id="ti">${Object.entries(TIERS).map(([k, v]) => `<option value="${k}"${(p.tier || 'standard') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label class="f">Screens<input id="sc" type="number" min="1" value="${p.screens || 1}"></label><label class="f">Plan ends<input id="un" type="date" value="${esc(p.until || '')}"></label></div>
+    <label class="f">Player licences purchased<input id="sc" type="number" min="1" value="${p.screens || 1}"></label><label class="f">Plan ends<input id="un" type="date" value="${esc(p.until || '')}"></label></div>
   <div class="row" style="margin:8px 0 14px"><button class="btn" id="plan">Save plan</button><span class="small muted">${p.orderId ? 'Order ' + esc(p.orderId) : 'No licence order linked'}</span></div>
   <h2>Licence</h2><div class="row"><input id="code" placeholder="HSWP-…" value="${esc(p.code || '')}" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit"><button class="btn" id="act">Activate</button></div>
   <h2 style="margin-top:14px">Look after</h2><div class="row"><button class="btn" id="pw">New admin password</button>
     ${c.state === 'running' ? '<button class="btn" id="sus">Suspend</button>' : '<button class="btn" id="res">Resume</button>'}${owner ? '<button class="btn dan" id="rm">Remove…</button>' : ''}</div>
   <div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Close</button></div>`);
   const E = x => m.querySelector('#e').textContent = x.message, q = s => m.querySelector(s);
-  q('#plan').onclick = async () => { if ((q('#ti').value === 'free') !== (p.tier === 'free') && !confirm(q('#ti').value === 'free' ? 'Move this customer to the free plan (3 screens, 1 GB)? Its server restarts once; extra screens show "not licensed".' : 'Move this customer from the free plan to ' + TIERS[q('#ti').value] + '? Its server restarts once; then activate its licence below.')) return; try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); alert(r.note); clients(); } catch (x) { E(x); } };
+  q('#det').onclick = () => { m.remove(); editDetails(c); };
+  q('#plan').onclick = async () => { if (p.tier === 'free' && !confirm('Move this customer from the old free plan to ' + TIER_NAME(q('#ti').value) + '? Its server restarts once; then activate its licence below.')) return; try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); alert(r.note); clients(); } catch (x) { E(x); } };
   q('#act').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/activate`, { code: q('#code').value.trim() }); m.remove(); alert('Activated: ' + (r.message || 'ok')); clients(); } catch (x) { E(x); } };
   q('#pw').onclick = async () => { if (!confirm('Give the admin account a new password? The customer\'s admin then has to use it and choose their own at sign-in.')) return; try { const r = await api('POST', `/api/clients/${c.name}/admin-password`); m.remove(); modal(`<h2>New admin password</h2><p>For <b>${esc(c.url)}</b>, username <b>admin</b>:</p><pre class="copy">${esc(r.password)}</pre><p class="small muted">Shown only now. They choose their own at sign-in.</p><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); } catch (x) { E(x); } };
   if (q('#sus')) q('#sus').onclick = async () => { if (!confirm(`Suspend ${c.name}? Its console and screens stop until you resume it. Nothing is deleted.`)) return; try { await api('POST', `/api/clients/${c.name}/suspend`); m.remove(); clients(); } catch (x) { E(x); } };

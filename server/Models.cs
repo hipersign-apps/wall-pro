@@ -997,6 +997,12 @@ public class DsPlayer
     public int Volume { get; set; } = 80;
     /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>
     public string RestartAt { get; set; } = "";
+    /// <summary>18 Dec 2026: seconds the player app may be off the screen before its watchdog brings it back (0 = off).</summary>
+    public int Watchdog { get; set; } = 60;
+    /// <summary>18 Dec 2026: screens in step: this screen's timing nudge (ms, + = later), and its place in a "moving across"
+    /// group (0, 1, 2…: the picture on screen 1 moves to screen 2, then 3); -1 = not moving across.</summary>
+    public int Nudge { get; set; }
+    public int Chase { get; set; } = -1;
     /// <summary>13 Dec 2026: count the people watching with a USB camera at the screen (Private AI add-on; only numbers kept).</summary>
     public bool Audience { get; set; }
     /// <summary>13 Dec 2026, Sign Pro 3 part 1: screens with the same sync name play their content in step (each item
@@ -1037,7 +1043,10 @@ public class DsWhen
     public string To { get; set; } = "";
     public List<int> Days { get; set; } = new();
 }
-public class DsSpan { public int Cols { get; set; } = 1; public int Rows { get; set; } = 1; public int Col { get; set; } = 1; public int Row { get; set; } = 1; public double Bezel { get; set; } }
+public class DsSpan { public int Cols { get; set; } = 1; public int Rows { get; set; } = 1; public int Col { get; set; } = 1; public int Row { get; set; } = 1; public double Bezel { get; set; }
+    /// <summary>18 Dec 2026: pictures and videos on the whole wall: "stretch" (every screen used, shape changed), "cover"
+    /// (filled, edges cut) or "" (each item's own fit).</summary>
+    public string Fit { get; set; } = ""; }
 /// <summary>Where the screens are, for weather rules.</summary>
 public class DsPlace { public string Name { get; set; } = ""; public double Lat { get; set; } public double Lon { get; set; } }
 public class DsReportMail

@@ -4455,12 +4455,14 @@ function dgScreens() {
       <div class="muted small">${p.online ? (p.showing ? 'Showing ' + esc(p.showing) : 'Waiting') + (p.content ? ' · ' + esc(dgContent(p.content)) : '') : 'Last seen ' + esc(dgAgo(p.lastSeen))}</div>
       <button type="button" class="dgwhy" data-dg="plan" data-id="${esc(p.id)}" title="What this screen plays, why, and what comes next">${dgWhyTxt(p)} <span class="muted">· What's playing ›</span></button>
       ${p.groups.length ? `<div class="row" style="gap:4px;flex-wrap:wrap">${p.groups.map(g => `<span class="pill off">${esc(g)}</span>`).join('')}</div>` : ''}
+      ${dgStepBadge(p)}
       <div class="muted small">${esc([p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : ''].filter(Boolean).join(' · '))}</div>
       ${dgDevLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
         ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button><button class="btn sm" data-dg="restart" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Restart player</button>` : ''}<button class="btn sm" data-dg="log" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Log</button>
+ ${p.sync && can(1) ? `<button class="btn sm" data-dg="syncnow" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'} title="Set the clocks of the screens in step again">Sync now</button>` : ''}${can(2) ? `<button class="btn sm" data-dg="cleanup" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'} title="Remove stored files and download only what it plays now">Clean up storage</button>` : ''}
         ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
 }
@@ -4498,11 +4500,11 @@ function dgList(list) {
   return `${ed && dgSel.size ? `<div class="panel card dgbulk row"><b>${dgSel.size} selected</b>
       <button class="btn sm pri" data-dg="bulk" data-id="playnow">Play now…</button><button class="btn sm" data-dg="bulk" data-id="default">Set what they play…</button>
       <button class="btn sm" data-dg="bulk" data-id="tz">Time zone…</button><button class="btn sm" data-dg="bulk" data-id="group">Add to group…</button><button class="btn sm" data-dg="bulk" data-id="ungroup">Remove from group…</button>
-      <button class="btn sm" data-dg="bulk" data-id="restart">Restart players</button><button class="btn sm" data-dg="bulk" data-id="update" title="Players on an older app get the newest one">Update app</button><button class="btn sm" data-dg="bulk" data-id="ident">Identify</button><button class="btn sm ghost" data-dg="bulk" data-id="none">Clear selection</button></div>` : ''}
+      <button class="btn sm" data-dg="bulk" data-id="restart">Restart players</button><button class="btn sm" data-dg="bulk" data-id="update" title="Players on an older app get the newest one">Update app</button><button class="btn sm" data-dg="bulk" data-id="ident">Identify</button><button class="btn sm" data-dg="bulk" data-id="step" title="Make the chosen screens play in step">▦ Play in step</button><button class="btn sm" data-dg="bulk" data-id="syncnow" title="Set their clocks again">Sync now</button><button class="btn sm" data-dg="bulk" data-id="cleanup">Clean up storage</button><button class="btn sm ghost" data-dg="bulk" data-id="none">Clear selection</button></div>` : ''}
     <div class="panel dglist"><table class="tbl"><thead><tr>${ed ? `<th style="width:28px"><input type="checkbox" data-dgall aria-label="Select all"${rows.length && sel === rows.length ? ' checked' : ''}></th>` : ''}${th('name', 'Screen')}${th('status', 'Status')}${th('playing', 'Playing now')}${th('why', 'Why')}<th>Next change</th><th>Device</th>${th('seen', 'Last seen')}<th></th></tr></thead><tbody>
     ${rows.map(p => { const w = p.why || {}, c = w.content || p.content || '';
       return `<tr data-pid="${esc(p.id)}"${dgSel.has(p.id) ? ' class="sel"' : ''}>${ed ? `<td><input type="checkbox" data-dgsel="${esc(p.id)}"${dgSel.has(p.id) ? ' checked' : ''} aria-label="Select ${esc(p.name)}"></td>` : ''}
-        <td><b>${esc(p.name)}</b>${p.groups.length ? `<div class="small muted">${p.groups.map(esc).join(', ')}</div>` : ''}${p.sync ? `<div class="small muted">In step: ${esc(p.sync)}</div>` : ''}</td>
+        <td><b>${esc(p.name)}</b>${p.groups.length ? `<div class="small muted">${p.groups.map(esc).join(', ')}</div>` : ''}${dgStepBadge(p)}</td>
         <td><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span>${dgProb(p) && p.online ? ' <span title="Needs attention: see the card">⚠</span>' : ''}</td>
         <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
         <td>${dgWhyTxt(p)}${w.source === 'playnow' ? `<div class="small muted">${w.until ? 'until ' + esc(dgAt(w.until)) : 'until stopped'}</div>` : ''}</td>
@@ -4575,6 +4577,9 @@ async function dgBulk(what) {
       async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { tz: $('#bkZ').value }); toast('Saved'); dgLoad(); }, 'Save');
     return dgZoneSelect($('#bkZ'), ps.length && ps.every(p => p.tz === ps[0].tz) ? ps[0].tz || '' : ''); }
   if (what === 'update') { const r = await api('POST', '/api/ds/players/update', { ids }); ps.forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw(); return toast(r.sent ? `Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} on its screen` : '') : 'None of them is online with a player app'); }
+  if (what === 'step') return dgSyncWall(ids);
+  if (what === 'syncnow') { const ns = [...new Set(ps.map(p => p.sync).filter(Boolean))]; if (!ns.length) return toast('None of these screens plays in step', 'err'); for (const p of DG.players.filter(x => ns.includes(x.sync) && x.online)) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'sync' }); return toast('Clocks set again'); }
+  if (what === 'cleanup') { if (!confirm(`Clean up the storage of ${ids.length} screen${ids.length === 1 ? '' : 's'}? Stored files are removed and only what each plays now is downloaded again.`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up'); }
   if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
   if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
     async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: $('#bkD').value }); toast('Saved'); dgLoad(); }, 'Save');
@@ -4635,7 +4640,7 @@ function dgPlEditor(p) {
       <div class="dgictl">
         <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
-        <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide in from the right'], ['slide-right', 'Slide in from the left'], ['slide-up', 'Slide up'], ['slide-down', 'Slide down'], ['push', 'Push'], ['zoom', 'Zoom in'], ['zoom-out', 'Zoom out'], ['wipe', 'Wipe'], ['flip', 'Flip'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${it.kind === 'media' && t !== 'pdf' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
         ${t === 'video' ? `<label class="ck small"><input type="checkbox" data-f="sound"${it.mute === false ? ' checked' : ''}> Sound</label>` : ''}
         ${it.kind !== 'playlist' ? `<label class="ck small" title="An advertiser's item: each screen keeps a photo of it on screen, once an hour, for the proof-of-play report"><input type="checkbox" data-f="proof"${it.proof ? ' checked' : ''}> 📷 Proof photo</label>` : ''}
@@ -4653,7 +4658,7 @@ function dgPlEditor(p) {
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and video:</span><select id="plFitAll" style="width:auto">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plFitB">Apply</button>
-      <span class="muted" style="margin-left:8px">Every item appears with:</span><select id="plTrAll" style="width:auto">${[['fade', 'Fade'], ['slide', 'Slide'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plTrB">Apply</button></div>`,
+      <span class="muted" style="margin-left:8px">Every item appears with:</span><select id="plTrAll" style="width:auto">${[['fade', 'Fade'], ['slide', 'Slide in from the right'], ['slide-right', 'Slide in from the left'], ['slide-up', 'Slide up'], ['slide-down', 'Slide down'], ['push', 'Push'], ['zoom', 'Zoom in'], ['zoom-out', 'Zoom out'], ['wipe', 'Wipe'], ['flip', 'Flip'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plTrB">Apply</button></div>`,
     async () => { await save(); toast('Playlist saved'); dgLoad(); }, 'Save');
   $('#mform').classList.add('wide');
   // The Save button closes; "Save and preview" keeps it saved and shows it playing.
@@ -5320,7 +5325,8 @@ function dgEdit(p) {
     <label class="f"><span>Time zone (its schedule, hours and daily restart follow it)</span><select id="peTz"><option value="">${esc(p.tz || 'Loading…')}</option></select></label>
     <div class="f"><span>Screen hours (outside them the screen goes black; none = always on)</span><div id="peH"></div><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="peHa">+ Add hours</button><button type="button" class="btn sm" data-hp="08:00|22:00|">Every day 08–22</button><button type="button" class="btn sm" data-hp="09:00|18:00|1,2,3,4,5">Office hours</button></div></div>
     <div class="g2"><label class="f"><span>Sound <b id="peVv">${p.volume}%</b></span><input type="range" id="peV" min="0" max="100" value="${p.volume}"></label>
-      <label class="f"><span>Restart the player every day at (optional)</span><input type="time" id="peR" value="${esc(p.restartAt || '')}"></label></div>
+      <label class="f"><span>Restart the player every day at (optional)</span><input type="time" id="peR" value="${esc(p.restartAt || '')}"></label>
+      <label class="f"><span>If the player app is closed, bring it back after</span><select id="peWd">${[[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [0, 'Never (for service work)']].map(([v, l]) => `<option value="${v}"${(p.watchdog ?? 60) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <p class="muted small" style="margin:0">On HDMI a TV stays switched on during off hours and shows black; use the TV's own timer to switch it off.</p>
     <div class="g2" style="margin-top:8px"><label class="f"><span>Play in step with (sync name)</span><input type="text" id="peSy" maxlength="40" list="peSyl" value="${esc(p.sync || '')}" placeholder="None"><datalist id="peSyl">${[...new Set(DG.players.map(x => x.sync).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
       <div class="f"><span>Part of one big picture (columns × rows, this screen's place)</span><div class="row" style="gap:4px;align-items:center;flex-wrap:wrap">${['cols', 'rows', 'col', 'row'].map((k, i) => `${i === 2 ? '<span class="muted small">at column</span>' : i === 3 ? '<span class="muted small">row</span>' : i === 1 ? '×' : ''}<input type="number" id="peS${k}" min="1" max="8" value="${(p.span || {})[k] || 1}" style="width:58px">`).join('')}</div></div></div>
@@ -5329,7 +5335,7 @@ function dgEdit(p) {
     <p class="muted small" style="margin:0 0 6px 24px">A USB camera at the screen (on the HS-Media Box, or the PC). The controller counts the faces looking at the screen and keeps only the numbers, never a picture; the reports show views and seconds looked per item, and rules can play an advert when someone watches. Put up a small notice that the screen counts viewers.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
     async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
-      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
+      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, watchdog: +$('#peWd').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
       span: { cols: +$('#peScols').value, rows: +$('#peSrows').value, col: +$('#peScol').value, row: +$('#peSrow').value, bezel: (p.span || {}).bezel || 0 } }); toast('Saved'); dgLoad(); }, 'Save');
   const H = JSON.parse(JSON.stringify(p.hours || []));
   const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
@@ -5351,6 +5357,13 @@ async function dgZoneSelect(sel, cur) {
     sel.innerHTML = `<option value="">The account's time zone: ${esc(z.account.replace(/_/g, ' '))} (${dgOff(z.accountOff)})</option>` + z.zones.map(x => `<option value="${esc(x.id)}"${x.id === cur ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
   } catch (e) { sel.innerHTML = `<option value="${esc(cur)}">${esc(cur || 'The account\u2019s time zone')}</option>`; }
 }
+// 18 Dec 2026 (Adipoly): screens playing in step are shown clearly, with how close their clocks are.
+function dgStepBadge(p) {
+  if (!p.sync) return '';
+  const m = DG.players.filter(x => x.sync === p.sync), how = p.chase >= 0 ? `moving across, screen ${p.chase + 1}` : p.span ? `one picture, column ${p.span.col} row ${p.span.row}` : 'same content';
+  const ms = p.dev && p.dev.stepMs, bad = ms > 100;
+  return `<div class="small"><span class="pill" style="background:${bad ? 'var(--warn)' : 'var(--acc)'};color:#fff">▦ In step: ${esc(p.sync)}</span> <span class="${bad ? 'dgwarn' : 'muted'}">${m.length} screens · ${esc(how)}${ms != null ? ` · clock ±${ms} ms${bad ? ' (out of step: press Sync now)' : ''}` : ''}${p.nudge ? ` · nudged ${p.nudge > 0 ? '+' : ''}${p.nudge} ms` : ''}</span></div>`;
+}
 // The screen's clock now, as "14:05", from its zone offset (sent with why).
 function dgClock(p) { const w = p.why || {}; if (w.off == null) return ''; const t = new Date(Date.now() + w.off * 60000); return String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0'); }
 // 13 Dec 2026: what the box says about itself.
@@ -5359,7 +5372,6 @@ function dgDevLine(p) {
   const bits = [d.device, d.app ? dgAppLine(p) : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
     d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
-  if (p.sync) bits.push(`▦ ${p.sync}${p.span ? ` (column ${p.span.col}, row ${p.span.row})` : ''}`);
   // 15 Dec 2026: an Android box where the player may not reopen itself after an app update.
 
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
@@ -5397,6 +5409,8 @@ async function dgClick(ev) {
     if (a === 'ident') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'identify' }); return toast('The screen shows its name for 10 seconds'); }
     if (a === 'reload') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'reload' }); return toast('The screen restarts its player'); }
     if (a === 'restart') { if (!confirm('Restart the player on this screen? It is black for a few seconds.')) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
+    if (a === 'syncnow') { const p = DG.players.find(x => x.id === id); for (const x of DG.players.filter(x => x.sync && x.sync === p.sync && x.online)) await api('POST', `/api/ds/players/${x.id}/cmd`, { cmd: 'sync' }); return toast(`The screens of “${p.sync}” set their clocks again`); }
+    if (a === 'cleanup') { const p = DG.players.find(x => x.id === id); if (!confirm(`Clean up the storage of ${p.name}? Every stored file is removed and only what it plays now is downloaded again (it keeps playing meanwhile, from the network).`)) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up: the result shows in its Log and storage within a minute'); }
     if (a === 'wake') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'wake' }); return toast('The screen plays for the next hour'); }
     if (a === 'log') return dgShowLog(DG.players.find(p => p.id === id));
     if (a === 'appupd') { const r = await api('POST', '/api/ds/players/update', { ids: [id] }); dgUpd[id] = Date.now(); dgDraw(); return toast(r.ask ? 'The box downloads the new app and asks once on its screen: press OK there' : 'The screen downloads the new app and installs it by itself'); }
@@ -5426,7 +5440,7 @@ async function dgClick(ev) {
       // 13 Dec 2026: the phone page (/m), by QR code: this page's address, or the server's when opened on the server itself.
       const local = /^(localhost|127\.|\[::1\])/.test(location.hostname), url = `${location.protocol}//${local && DG.addrs.length ? DG.addrs[0] : location.host}/m`;
       let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { }
-      return modal('Sign Pro on your phone', `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><div style="width:180px;background:#fff;border-radius:8px">${qr}</div><div style="flex:1;min-width:220px"><p style="margin-top:0">Scan with the phone's camera, sign in, then <b>Add to Home screen</b>. Screens online and offline, Play now, Alert, wake / restart / screenshot and approvals, with the same sign-in and rights as here.</p><p class="muted small"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a><br>The phone must be on the same network as the controller (or reach it through your VPN).</p></div></div>`, null);
+      return modal('Sign Pro on your phone', `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><div style="width:180px;background:#fff;border-radius:8px">${qr}</div><div style="flex:1;min-width:220px"><p style="margin-top:0">Scan with the phone's camera, sign in, then <b>Add to Home screen</b>. Screens online and offline, Play now, Alert, wake / restart / screenshot and approvals, with the same sign-in and rights as here.</p><p class="muted small"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a><br>${cloudMode() ? 'Works on any phone with internet.' : 'The phone must be on the same network as the controller (or reach it through your VPN).'}</p></div></div>`, null);
     }
     if (a === 'copyly') { const l = DG.layouts.find(x => x.id === id); return dgLyEditor({ ...JSON.parse(JSON.stringify(l)), id: '', name: l.name + ' (copy)' }); }
   } catch (e) { fail(e); }
@@ -5702,18 +5716,22 @@ function dgUsb(pid) {
 // 13 Dec 2026, Sign Pro 3 part 1: screens in step. Choose separate screens, how they hang (columns × rows) and which
 // screen is where; they get one sync name and their place, and play the same content: one picture spread across them
 // (a menu wall of 3 TVs), or the same items at the same moment on each ("Each shows the whole picture").
-function dgSyncWall() {
+// 18 Dec 2026 (Adipoly): a third way, "moving across" (a picture on screen 1 goes to screen 2, then 3); stretch or fill
+// one picture across the whole wall; a timing nudge per screen; and it opens with the screens chosen in the list.
+function dgSyncWall(pre) {
   const P = DG.players.slice().sort((a, b) => a.name.localeCompare(b.name));
   if (P.length < 2) return toast('Add at least two screens first', 'err');
   const names = [...new Set(P.map(x => x.sync).filter(Boolean))];
-  let name = names[0] || 'Wall 1', cols = 3, rows = 1, bezel = 0, spread = true, cells = {};
-  const load = nm => { const m = P.filter(x => x.sync === nm); cells = {}; spread = m.some(x => x.span); if (m.length) { const s0 = m.find(x => x.span); if (s0) { cols = s0.span.cols; rows = s0.span.rows; bezel = s0.span.bezel || 0; } else { cols = m.length; rows = 1; } m.forEach((x, i) => { const k = x.span ? `${x.span.col},${x.span.row}` : `${i % cols + 1},${Math.floor(i / cols) + 1}`; cells[k] = x.id; }); } };
+  let name = names[0] || 'Wall 1', cols = 3, rows = 1, bezel = 0, spread = true, cells = {}, mode = '1', wfit = '', nudge = {};
+  const load = nm => { const m = P.filter(x => x.sync === nm); cells = {}; nudge = {}; m.forEach(x => { if (x.nudge) nudge[x.id] = x.nudge; }); spread = m.some(x => x.span); mode = m.some(x => x.chase >= 0) ? '2' : spread ? '1' : '0'; wfit = (m.find(x => x.span) || { span: {} }).span.fit || ''; if (m.length) { const s0 = m.find(x => x.span); if (s0) { cols = s0.span.cols; rows = s0.span.rows; bezel = s0.span.bezel || 0; } else { cols = m.length; rows = 1; } m.forEach((x, i) => { const k = x.span ? `${x.span.col},${x.span.row}` : `${i % cols + 1},${Math.floor(i / cols) + 1}`; cells[k] = x.id; }); } };
   load(name);
+  if (pre && pre.length >= 2) { const used = new Set(names); name = 'Wall ' + (names.length + 1); while (used.has(name)) name += '+'; cells = {}; nudge = {}; cols = pre.length; rows = 1; mode = '1'; spread = true; pre.forEach((id, i) => { cells[`${i + 1},1`] = id; }); }
   const ov = dgOverlay(`<div class="modal wide"><h2>▦ Screens in step</h2>
     <div class="g2"><label class="f"><span>Name</span><input type="text" id="swN" maxlength="40" list="swNl" value="${esc(name)}"><datalist id="swNl">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
       <div class="f"><span>How they hang</span><div class="row" style="gap:6px;align-items:center"><input type="number" id="swC" min="1" max="8" style="width:64px"> columns × <input type="number" id="swR" min="1" max="8" style="width:64px"> rows</div></div></div>
-    <div class="row" style="gap:16px;flex-wrap:wrap;margin:4px 0 8px"><label class="ck"><input type="radio" name="swM" value="1"> One picture across all of them</label><label class="ck"><input type="radio" name="swM" value="0"> Each shows the whole picture, in step</label>
-      <label class="f" id="swBz" style="margin:0"><span>Gap between pictures (bezel, % of a screen's width)</span><input type="number" id="swB" min="0" max="20" step="0.1" style="width:90px"></label></div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin:4px 0 8px"><label class="ck"><input type="radio" name="swM" value="1"> One picture across all of them</label><label class="ck"><input type="radio" name="swM" value="0"> Each shows the whole picture, in step</label><label class="ck"><input type="radio" name="swM" value="2"> Moving across: screen 1, then 2, then 3…</label>
+      <label class="f" id="swBz" style="margin:0"><span>Gap between pictures (bezel, % of a screen's width)</span><input type="number" id="swB" min="0" max="20" step="0.1" style="width:90px"></label>
+      <label class="f" id="swFz" style="margin:0"><span>Pictures and videos on the wall</span><select id="swF"><option value="">As each item is set</option><option value="stretch">Stretch to use the whole wall</option><option value="cover">Fill the whole wall (edges may be cut)</option></select></label></div>
     <div id="swG" class="swgrid"></div>
     <label class="f"><span>They play</span><select id="swD"><option value="">(keep what each screen plays)</option>${DG.playlists.map(x => `<option value="playlist:${esc(x.id)}">Playlist: ${esc(x.name)}</option>`).join('')}${DG.layouts.map(x => `<option value="layout:${esc(x.id)}">Layout: ${esc(x.name)}</option>`).join('')}</select></label>
     <p class="muted small">For one picture across them, make the content in the whole wall's shape: 3 landscape TVs side by side = 48:9 (5760×1080). Screens must show the same playlist; their clocks are matched to the controller to a few milliseconds.</p>
@@ -5721,11 +5739,14 @@ function dgSyncWall() {
     <div class="acts">${names.length ? '<button type="button" class="btn dan" id="swX" style="margin-right:auto">Stop playing in step</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="swOk">Save</button></div></div>`);
   const q = x => ov.querySelector(x);
   const grid = () => {
-    q('#swC').value = cols; q('#swR').value = rows; q('#swB').value = bezel; q('#swBz').style.display = spread ? '' : 'none';
-    ov.querySelectorAll('[name=swM]').forEach(r => r.checked = (r.value === '1') === spread);
+    q('#swC').value = cols; q('#swR').value = rows; q('#swB').value = bezel; q('#swBz').style.display = q('#swFz').style.display = spread ? '' : 'none'; q('#swF').value = wfit;
+    ov.querySelectorAll('[name=swM]').forEach(r => r.checked = r.value === mode);
     let h = `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:8px">`;
-    for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) { const k = `${c},${r}`; h += `<label class="swcell"><span class="muted small">${spread ? `Column ${c}, row ${r}` : 'Screen ' + ((r - 1) * cols + c)}</span><select data-cell="${k}"><option value="">(none)</option>${P.map(x => `<option value="${esc(x.id)}"${cells[k] === x.id ? ' selected' : ''}>${esc(x.name)}${x.online ? '' : ' (offline)'}</option>`).join('')}</select></label>`; }
+    for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) { const k = `${c},${r}`; h += `<label class="swcell"><span class="muted small">${spread ? `Column ${c}, row ${r}` : mode === '2' ? 'Screen ' + ((r - 1) * cols + c) + (((r - 1) * cols + c) === 1 ? ' (first)' : '') : 'Screen ' + ((r - 1) * cols + c)}</span><select data-cell="${k}"><option value="">(none)</option>${P.map(x => `<option value="${esc(x.id)}"${cells[k] === x.id ? ' selected' : ''}>${esc(x.name)}${x.online ? '' : ' (offline)'}</option>`).join('')}</select></label>`; }
+    // 18 Dec 2026: a timing nudge for each chosen screen (ms; + plays later), for one that looks early or late.
+    h += '</div>' + (Object.keys(cells).length ? `<div class="row small" style="gap:10px;flex-wrap:wrap;margin-top:8px;align-items:center"><span class="muted">Timing nudge (ms, + = later):</span>${Object.values(cells).map(id => { const x = P.find(y => y.id === id); return x ? `<label class="row" style="gap:4px;align-items:center">${esc(x.name)} <input type="number" data-nudge="${esc(id)}" min="-3000" max="3000" step="10" value="${nudge[id] || 0}" style="width:80px"></label>` : ''; }).join('')}</div>` : '');
     q('#swG').innerHTML = h + '</div>';
+    ov.querySelectorAll('[data-nudge]').forEach(i => i.onchange = () => { nudge[i.dataset.nudge] = Math.max(-3000, Math.min(3000, +i.value || 0)); });
     ov.querySelectorAll('[data-cell]').forEach(sel => sel.onchange = () => { Object.keys(cells).forEach(k => { if (cells[k] === sel.value && k !== sel.dataset.cell) delete cells[k]; }); if (sel.value) cells[sel.dataset.cell] = sel.value; else delete cells[sel.dataset.cell]; grid(); });
   };
   grid();
@@ -5733,19 +5754,20 @@ function dgSyncWall() {
   q('#swC').onchange = () => { cols = Math.max(1, Math.min(8, +q('#swC').value || 1)); grid(); };
   q('#swR').onchange = () => { rows = Math.max(1, Math.min(8, +q('#swR').value || 1)); grid(); };
   q('#swB').onchange = () => { bezel = Math.max(0, Math.min(20, +q('#swB').value || 0)); };
-  ov.querySelectorAll('[name=swM]').forEach(r => r.onchange = () => { spread = r.value === '1' && r.checked; grid(); });
+  ov.querySelectorAll('[name=swM]').forEach(r => r.onchange = () => { if (r.checked) { mode = r.value; spread = mode === '1'; } grid(); });
+  q('#swF').onchange = () => { wfit = q('#swF').value; };
   q('[data-close]').onclick = () => ov.remove();
   const members = nm => P.filter(x => x.sync === nm);
-  if (q('#swX')) q('#swX').onclick = async () => { const nm = q('#swN').value.trim(); try { for (const x of members(nm)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null }); toast('Stopped: they play on their own again'); ov.remove(); dgLoad(); } catch (e) { fail(e); } };
+  if (q('#swX')) q('#swX').onclick = async () => { const nm = q('#swN').value.trim(); try { for (const x of members(nm)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null, chase: -1, nudge: 0 }); toast('Stopped: they play on their own again'); ov.remove(); dgLoad(); } catch (e) { fail(e); } };
   q('#swOk').onclick = async () => {
     const nm = q('#swN').value.trim(), chosen = Object.entries(cells).filter(([k]) => { const [c, r] = k.split(',').map(Number); return c <= cols && r <= rows; });
     if (!nm) return q('#swE').textContent = 'Name the screens in step.';
     if (chosen.length < 2) return q('#swE').textContent = 'Choose at least two screens.';
     const content = q('#swD').value;
     try {
-      for (const x of members(nm)) if (!chosen.some(([, id]) => id === x.id)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null });
+      for (const x of members(nm)) if (!chosen.some(([, id]) => id === x.id)) await api('PUT', '/api/ds/players/' + x.id, { sync: '', span: null, chase: -1, nudge: 0 });
       for (const [k, id] of chosen) { const [c, r] = k.split(',').map(Number);
-        const body = { sync: nm, span: spread ? { cols, rows, col: c, row: r, bezel } : null }; if (content) body.default = content;
+        const body = { sync: nm, span: spread ? { cols, rows, col: c, row: r, bezel, fit: wfit } : null, chase: mode === '2' ? (r - 1) * cols + c - 1 : -1, nudge: nudge[id] || 0 }; if (content) body.default = content;
         await api('PUT', '/api/ds/players/' + id, body); }
       toast(`${chosen.length} screens play in step`); ov.remove(); dgLoad();
     } catch (e) { q('#swE').textContent = e.message; }

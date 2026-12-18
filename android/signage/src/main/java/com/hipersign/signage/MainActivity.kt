@@ -78,6 +78,11 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 18 Dec 2026: why it stopped last time, crashes written down, and the watchdog (KeepAlive.kt).
+        Life.catchCrashes(applicationContext)
+        Life.recordStart(this)
+        KeepAliveService.start(this)
+        Alarm.schedule(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         // An installer (or a test) can hand over the server: adb shell am start -n com.hipersign.signage/.MainActivity --es server 192.168.1.20:8080
         intent?.getStringExtra("server")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("server", normal(it)).apply() }
@@ -101,7 +106,15 @@ class MainActivity : Activity() {
         }
         web.setInitialScale(0)
         web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) { if (url.contains("/signage")) loadedOk = true }
+            override fun onPageFinished(view: WebView, url: String) { if (url.contains("/signage")) loadedOk = true; Life.setupOpen = url.contains("android_asset/setup") }
+            // 18 Dec 2026: the page engine (Android System WebView) crashed or was closed for memory. Without this the
+            // whole app ends; now it is written down and the player starts again.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                Life.log(this@MainActivity, "Page engine (WebView) ${if (Build.VERSION.SDK_INT >= 26 && detail.didCrash()) "crashed" else "was closed by Android for memory"} ${Life.at(System.currentTimeMillis())}: the player was started again")
+                try { (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy() } catch (_: Exception) { }
+                comeBack(this@MainActivity, false); finish()
+                return true
+            }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 // The server cannot be reached: play the page from the cache (its media are in its own storage), and
@@ -303,9 +316,22 @@ class MainActivity : Activity() {
         val p = URLEncoder.encode("Hipersign player (Android, ${Build.MANUFACTURER} ${Build.MODEL})", "UTF-8")
         return "$server/signage?platform=$p"
     }
-    private fun setup() { loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl("file:///android_asset/setup.html") }
+    private fun setup() { Life.setupOpen = true; Life.lastTouch = System.currentTimeMillis(); loadedOk = false; web.settings.cacheMode = WebSettings.LOAD_DEFAULT; web.loadUrl("file:///android_asset/setup.html") }
 
     override fun onResume() { super.onResume(); immersive() }
+    // 18 Dec 2026: the watchdog knows whether the player is on screen; setup goes back to the show after 10 minutes
+    // without a touch.
+    override fun onStart() { super.onStart(); Life.visible = true; Life.hiddenSince = 0; main.removeCallbacks(setupIdle); main.postDelayed(setupIdle, 30_000) }
+    override fun onStop() { super.onStop(); Life.visible = false; Life.hiddenSince = System.currentTimeMillis(); main.removeCallbacks(setupIdle) }
+    private val setupIdle = object : Runnable {
+        override fun run() {
+            if (Life.setupOpen && System.currentTimeMillis() - Life.lastTouch > Life.SETUP_IDLE_MS && (server != null || prefs.getString("mode", "") == "usb")) {
+                Life.setupOpen = false; Life.log(this@MainActivity, "Setup had no touch for 10 minutes: back to the show")
+                if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) usePlayUsb() else web.loadUrl(playerUrl())
+            }
+            main.postDelayed(this, 30_000)
+        }
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
     // 14 Dec 2026: Back once does nothing on a signage screen (a passer-by cannot stop it), but Back five times within
     // three seconds opens the setup page, for remotes without a Menu key. 16 Dec 2026: five, not three (Adipoly: a mouse's
@@ -331,10 +357,12 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        Life.lastTouch = System.currentTimeMillis()
         if (event.action == KeyEvent.ACTION_UP && (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS)) { setup(); return true }
         return super.dispatchKeyEvent(event)
     }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        Life.lastTouch = System.currentTimeMillis()
         if (ev.action == MotionEvent.ACTION_DOWN && ev.x < 120 && ev.y < 120) {
             val now = System.currentTimeMillis()
             taps = if (now - lastTap < 800) taps + 1 else 1; lastTap = now
@@ -491,6 +519,12 @@ class MainActivity : Activity() {
             }.start()
         }
         @JavascriptInterface fun paired(key: String) { prefs.edit().putString("key", key).apply() }
+        /** 18 Dec 2026: lines for the screen's log written while the page was not running (why it stopped, the watchdog). */
+        /** 18 Dec 2026: storage clean-up from the console: the page engine's own cache. */
+        @JavascriptInterface fun clearCache() { main.post { try { web.clearCache(true) } catch (_: Exception) { } } }
+        @JavascriptInterface fun takeLog(): String = Life.take(this@MainActivity)
+        /** Seconds the player may be off screen before the watchdog brings it back (0 = off), from the console. */
+        @JavascriptInterface fun setWatchdog(sec: Int) { val v = sec.coerceIn(0, 3600); if (Life.watchSec(this@MainActivity) != v) prefs.edit().putInt("watchSec", v).apply() }
         /** The setup page: play from a USB stick (the folder picker), or back to a server. */
         @JavascriptInterface fun usbPick() { main.post { try { @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 9) } catch (_: Exception) { } } }
         @JavascriptInterface fun usbHas(): Boolean = File(usbDir, "bundle.json").exists()
@@ -519,17 +553,32 @@ class InstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { try { context.startActivity(it) } catch (_: Exception) { } }
+                // 18 Dec 2026 (Adipoly): Android's Install window stays 2 minutes at most. If nobody presses Install, the
+                // update is called off, the box keeps its version and goes back to playing.
+                val sid = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1); val app = context.applicationContext
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    val p = Life.prefs(app)
+                    if (System.currentTimeMillis() - p.getLong("updating", 0) < 10 * 60_000L) {
+                        try { if (sid >= 0) app.packageManager.packageInstaller.abandonSession(sid) } catch (_: Exception) { }
+                        p.edit().putLong("updating", 0).apply()
+                        Life.log(app, "Update waiting: nobody pressed Install within 2 minutes. The update was called off, the player keeps its version (send it again from the console)")
+                        comeBack(app, false)
+                    }
+                }, 120_000)
             }
             // 15 Dec 2026: cancelled, or failed: back to the player at once (instead of staying on Android's screen).
             PackageInstaller.STATUS_FAILURE, PackageInstaller.STATUS_FAILURE_ABORTED, PackageInstaller.STATUS_FAILURE_BLOCKED,
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, PackageInstaller.STATUS_FAILURE_INVALID,
-            PackageInstaller.STATUS_FAILURE_STORAGE -> comeBack(context, false)
+            PackageInstaller.STATUS_FAILURE_STORAGE -> { Life.prefs(context).edit().putLong("updating", 0).apply(); Life.log(context, "App update not installed (${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled or failed"})"); comeBack(context, false) }
         }
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // 18 Dec 2026: the keep-alive service and the watchdog's alarm start with the box too.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) { Life.prefs(context).edit().putLong("updating", 0).apply(); Life.log(context, "App updated ${Life.at(System.currentTimeMillis())}") }
+        KeepAliveService.start(context); Alarm.schedule(context)
         comeBack(context, intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
     }
 }

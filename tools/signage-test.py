@@ -196,7 +196,7 @@ r('PUT', '/api/ds/reportmail', {'on': False, 'to': ''})
 # 13 Dec 2026 (Sign Pro 3): screens in step, and one picture across separate screens.
 PV = lambda: [p for p in r('GET', '/api/ds')[1]['players'] if p['id'] == pl['id']][0]
 s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'sync': 'Menu wall', 'span': {'cols': 3, 'rows': 1, 'col': 5, 'row': 1, 'bezel': 1.5}}); x = PV()
-ok(s == 200 and x['sync'] == 'Menu wall' and x['span'] == {'cols': 3, 'rows': 1, 'col': 3, 'row': 1, 'bezel': 1.5}, 'in step, third of three screens (place kept inside the wall)', x)
+ok(s == 200 and x['sync'] == 'Menu wall' and x['span'] == {'cols': 3, 'rows': 1, 'col': 3, 'row': 1, 'bezel': 1.5, 'fit': ''}, 'in step, third of three screens (place kept inside the wall)', x)
 s, b7 = r('GET', '/signage/api/bundle?k=' + K, jar=False); ok(b7['screen']['sync'] == 'Menu wall' and b7['screen']['span']['col'] == 3, 'the screen is told', b7['screen'])
 s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'span': {'cols': 1, 'rows': 1}}); x = PV(); ok(s == 200 and x.get('span') is None and x['sync'] == 'Menu wall', 'a 1 × 1 wall: no spreading, still in step', x)
 s, x = r('PUT', f"/api/ds/players/{pl['id']}", {'sync': '', 'span': None}); x = PV(); ok(s == 200 and x['sync'] == '' and x.get('span') is None, 'out of step again', x)

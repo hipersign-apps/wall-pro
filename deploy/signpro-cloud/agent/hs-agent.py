@@ -84,7 +84,7 @@ def handle(req):
     op = req.get("op"); n = str(req.get("name", ""))
     if op == "list": return {"customers": customers(), "host": host()}
     if op == "host": return {"host": host()}
-    if op in ("create", "suspend", "resume", "remove", "call", "plan"):
+    if op in ("create", "suspend", "resume", "remove", "call", "plan", "company"):
         if not NAME.match(n): return {"error": "Name: 3 to 30 of a-z, 0-9 and -, not starting or ending with -"}
     if op == "create":
         if n in RESERVED: return {"error": "That name is reserved."}
@@ -106,6 +106,16 @@ def handle(req):
         return {"ok": rc == 0, "log": out}
     if op == "call": return call(n, str(req.get("method", "GET")), str(req.get("path", "")), req.get("body"))
     # 16 Dec 2026 (R1): a customer moves between the free plan and a paid one (the container is made again, data kept).
+    # 18 Dec 2026: the company name shown in the portal can be corrected.
+    if op == "company":
+        f = os.path.join(KIT, "customers", n + ".env")
+        if not os.path.isfile(f): return {"error": "No such customer."}
+        company = str(req.get("company", "")).strip()
+        if not (2 <= len(company) <= 80) or any(ch in company for ch in '"\\$`\n\r'): return {"error": "Company name: 2 to 80 characters, without quotes."}
+        with LOCK:
+            lines = [l for l in open(f).read().splitlines() if not l.startswith("COMPANY=")]
+            open(f, "w").write("\n".join(['COMPANY="%s"' % company] + lines) + "\n")
+        return {"ok": True}
     if op == "plan":
         if envfile(n) is None: return {"error": "No such customer."}
         plan = "free" if req.get("plan") == "free" else "paid"

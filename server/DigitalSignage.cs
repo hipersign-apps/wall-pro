@@ -201,7 +201,7 @@ public class DigitalSignage
             ["player"] = new { p.Id, p.Name, p.Orientation },
             ["entries"] = events.Select(e => new { e.Id, e.Name, e.Content, e.Days, e.From, e.To, start = e.StartDate, end = e.EndDate, e.Priority, until = e.Until?.ToString("o") }),
             ["def"] = def,
-            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { tzId = Iana(Zone(p)), hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
+            ["layouts"] = layouts, ["playlists"] = playlists, ["media"] = media, ["kiosks"] = ks, ["screen"] = new { tzId = Iana(Zone(p)), hours = p.Hours, volume = p.Volume, restartAt = p.RestartAt, watchdog = p.Watchdog, nudge = p.Nudge, chase = p.Chase, audience = p.Audience && _lic.Ai().Allowed, sync = p.Sync, span = p.Span }, ["brand"] = _store.Settings.DsBrand, ["counters"] = _store.Settings.DsCounters,
             ["alerts"] = Alerts(p).Select(a => new { a.Id, a.Text, a.Style, a.Pos, until = a.Until?.ToString("o") }),
             ["mark"] = mark, ["locked"] = locked,
             // 16 Dec 2026 (R1): the controller's USB signing key, so the box takes only this controller's sticks.

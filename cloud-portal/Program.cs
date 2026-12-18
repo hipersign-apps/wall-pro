@@ -111,7 +111,23 @@ async Task<JsonNode?> Licence(HttpMethod m, string path, object body)
     return JsonNode.Parse(txt);
 }
 static object Products(string tier, int screens, string? until) => new[] { new { p = "signage", tier, qty = screens, until } };
-static bool TierOk(string t) => t is "free" or "standard" or "pro" or "enterprise";
+// 17 Dec 2026: no free plan (Adipoly: B2B business). A customer already on it can still be moved off it.
+static bool TierOk(string t) => t is "standard" or "pro" or "enterprise";
+// 18 Dec 2026 (Adipoly's notes of 17 Dec): the details every new Sign Pro client must have, checked here as in the form.
+static string? DetailsBad(PClient p, string company)
+{
+    static bool Mail(string e) => System.Text.RegularExpressions.Regex.IsMatch(e, @"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$");
+    static bool Tel(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\+[0-9][0-9 \-]{6,18}[0-9]$") && t.Count(char.IsDigit) is >= 8 and <= 15;
+    if (company.Length < 2) return "Type the company name.";
+    if (!Tel(p.CompanyPhone)) return "Type the company's contact number with the country code, e.g. +91 484 123 4567.";
+    if (!Mail(p.CompanyEmail)) return "Type the company's email address.";
+    if (p.Contact.Length < 2) return "Type the contact person's name.";
+    if (!Tel(p.Phone)) return "Type the contact person's mobile number with the country code, e.g. +91 98470 12345.";
+    if (!Mail(p.Email)) return "Type the contact person's email address.";
+    if (p.Screens < 1) return "Type the number of signage player licences bought (1 or more).";
+    if (p.Contact.Length > 80 || p.Email.Length > 120 || p.Phone.Length > 40 || p.CompanyEmail.Length > 120 || p.CompanyPhone.Length > 40 || p.Note.Length > 300) return "Some details are too long.";
+    return null;
+}
 static bool DateOk(string? d) => d == null || DateTime.TryParseExact(d, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _);
 
 // ---------- sign-in ----------
@@ -191,11 +207,10 @@ app.MapPost("/api/clients", async (HttpContext c, JsonElement b) =>
     var me = Me(c)!;
     var name = (S(b, "name") ?? "").Trim().ToLowerInvariant(); var company = (S(b, "company") ?? "").Trim(); var tz = S(b, "tz") ?? "Asia/Kolkata";
     var tier = S(b, "tier") ?? "standard"; var screens = I(b, "screens", 0); var until = S(b, "until") is { Length: > 0 } u0 ? u0 : null;
-    // 16 Dec 2026 (R1): the free plan: 3 screens and 1 GB for good, no licence order (the host runs it with PLAN=free).
-    if (tier == "free") { screens = 3; until = null; }
-    var plan = new PClient { Tier = tier, Screens = screens, Until = until, Contact = (S(b, "contact") ?? "").Trim(), Email = (S(b, "email") ?? "").Trim(), Phone = (S(b, "phone") ?? "").Trim(), Note = (S(b, "note") ?? "").Trim(), By = me.Name, Created = DateTime.UtcNow.ToString("o") };
-    if (!TierOk(tier) || screens is < 1 or > 5000 || !DateOk(until)) return Bad("Choose the edition, the number of screens (1 or more) and an end date like 2027-12-31.");
-    if (plan.Contact.Length > 80 || plan.Email.Length > 120 || plan.Phone.Length > 40 || plan.Note.Length > 300) return Bad("Contact details are too long.");
+    var plan = new PClient { Tier = tier, Screens = screens, Until = until, Contact = (S(b, "contact") ?? "").Trim(), Email = (S(b, "email") ?? "").Trim(), Phone = (S(b, "phone") ?? "").Trim(),
+        CompanyPhone = (S(b, "companyPhone") ?? "").Trim(), CompanyEmail = (S(b, "companyEmail") ?? "").Trim(), Note = (S(b, "note") ?? "").Trim(), By = me.Name, Created = DateTime.UtcNow.ToString("o") };
+    if (!TierOk(tier) || screens is < 1 or > 5000 || !DateOk(until)) return Bad("Choose the edition, the number of signage player licences bought (1 or more) and an end date like 2027-12-31.");
+    if (DetailsBad(plan, company) is string bad) return Bad(bad);
     var r = await Agent(new { op = "create", name, company, tz, plan = tier == "free" ? "free" : "paid" }, 300); if (Err(r) is { } e) return Bad(e);
     Audit(me, $"Created customer {name} ({company}, {tz})");
     clients[name] = plan; SaveClients();
@@ -237,6 +252,20 @@ app.MapPost("/api/clients/{name}/activate", async (HttpContext c, string name, J
     if ((int?)x!["status"] != 200) return Bad(x["body"]?["error"]?.GetValue<string>() ?? "Not activated.");
     if (plan != null) { plan.Code = code; plan.Activated = DateTime.UtcNow.ToString("o"); SaveClients(); }
     Audit(me, $"Activated {name}'s licence"); return Results.Ok(x["body"]);
+});
+// 18 Dec 2026: a customer's details can be corrected later (the company name too); every field stays compulsory.
+app.MapPost("/api/clients/{name}/details", async (HttpContext c, string name, JsonElement b) =>
+{
+    var me = Me(c)!; if (!clients.TryGetValue(name, out var plan)) return Results.NotFound();
+    var company = (S(b, "company") ?? "").Trim();
+    var n = new PClient { Tier = plan.Tier, Screens = plan.Screens, Until = plan.Until, Contact = (S(b, "contact") ?? "").Trim(), Email = (S(b, "email") ?? "").Trim(), Phone = (S(b, "phone") ?? "").Trim(),
+        CompanyPhone = (S(b, "companyPhone") ?? "").Trim(), CompanyEmail = (S(b, "companyEmail") ?? "").Trim(), Note = (S(b, "note") ?? "").Trim() };
+    if (DetailsBad(n, company) is string bad) return Bad(bad);
+    var r = await Agent(new { op = "company", name, company }); if (Err(r) is { } e) return Bad(e);
+    var emailChanged = n.Email != plan.Email;
+    plan.Contact = n.Contact; plan.Email = n.Email; plan.Phone = n.Phone; plan.CompanyPhone = n.CompanyPhone; plan.CompanyEmail = n.CompanyEmail; plan.Note = n.Note; SaveClients();
+    Audit(me, $"Changed the details of {name} ({company}; contact {n.Contact}, {n.Email}, {n.Phone}; company {n.CompanyPhone}, {n.CompanyEmail})");
+    return Results.Ok(new { ok = true, emailChanged });
 });
 app.MapPost("/api/clients/{name}/plan", async (HttpContext c, string name, JsonElement b) =>
 {
@@ -284,5 +313,7 @@ class PClient
 {
     public string Tier { get; set; } = "standard"; public int Screens { get; set; } public string? Until { get; set; }
     public string Contact { get; set; } = ""; public string Email { get; set; } = ""; public string Phone { get; set; } = ""; public string Note { get; set; } = "";
+    /// <summary>18 Dec 2026: the company's own number and email (Contact, Email and Phone are the contact person's).</summary>
+    public string CompanyPhone { get; set; } = ""; public string CompanyEmail { get; set; } = "";
     public string? OrderId { get; set; } public string? Code { get; set; } public string? Activated { get; set; } public string By { get; set; } = ""; public string Created { get; set; } = "";
 }

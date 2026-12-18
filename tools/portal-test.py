@@ -20,10 +20,14 @@ s,v=r('POST','/api/setup',{'code':'setup-code-for-test-1','name':'Adipoly','user
 s,v=r('POST','/api/setup',{'code':'setup-code-for-test-1','name':'Adipoly','username':'adipoly','password':'portal-pass-123'}); ok(s==200,'first owner created',v)
 s,v=r('POST','/api/setup',{'code':'setup-code-for-test-1','name':'X','username':'x2','password':'portal-pass-123'}); ok(s==400,'setup only once',v)
 s,v=r('GET','/api/clients'); ok(s==200 and v['clients']==[] and v['host']['region']=='test-1','empty list with host facts',v)
-s,v=r('POST','/api/clients',{'name':'Bad Name','company':'Acme','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31'}); ok(s==400,'bad name refused by the agent',v)
-s,v=r('POST','/api/clients',{'name':'acme','company':'Acme "Foods"','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31'}); ok(s==400,'quotes in company refused',v)
-s,v=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Mars/Base','tier':'pro','screens':5,'until':'2027-12-31'}); ok(s==400,'unknown time zone refused',v)
-t=time.time(); s,c=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','contact':'Ravi','email':'ravi@acme.test'})
+s,v=r('POST','/api/clients',{'name':'Bad Name','company':'Acme','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'+971 50 123 4567','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400,'bad name refused by the agent',v)
+s,v=r('POST','/api/clients',{'name':'acme','company':'Acme "Foods"','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'+971 50 123 4567','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400,'quotes in company refused',v)
+s,v=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Mars/Base','tier':'pro','screens':5,'until':'2027-12-31','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'+971 50 123 4567','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400,'unknown time zone refused',v)
+# 18 Dec 2026: every detail is compulsory, and there is no free plan any more.
+s,v=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400 and 'contact number' in str(v),'the company number is compulsory',v)
+s,v=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'0501234567','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400 and 'mobile' in str(v),'a mobile number needs the country code',v)
+s,v=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Asia/Dubai','tier':'free','screens':3,'until':'','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'+971 50 123 4567','contact':'Ravi','email':'ravi@acme.test'}); ok(s==400,'no free plan',v)
+t=time.time(); s,c=r('POST','/api/clients',{'name':'acme','company':'Acme Foods','tz':'Asia/Dubai','tier':'pro','screens':5,'until':'2027-12-31','companyPhone':'+971 4 123 4567','companyEmail':'info@acme.test','phone':'+971 50 123 4567','contact':'Ravi','email':'ravi@acme.test'})
 ok(s==200 and c['url']=='https://acme.signpro.test' and c['password'] and len(c['password'])==14 and c['code'],'customer created with a first password and a licence order (%.0fs)'%(time.time()-t),c)
 print('  notes:',c.get('notes'))
 # customer server: admin/admin no longer works, the new password does (must change)
@@ -31,6 +35,9 @@ cj2=http.cookiejar.CookieJar(); op2=urllib.request.build_opener(urllib.request.H
 s,v=r('POST','/api/login',{'username':'admin','password':'admin'},base=C,o=op2); ok(s!=200 or not v.get('ok',True),'customer: admin/admin no longer signs in',v)
 s,v=r('POST','/api/login',{'username':'admin','password':c['password']},base=C,o=op2); ok(s==200,'customer: the first password signs in',v)
 # status through the agent
+s,v=r('POST','/api/clients/acme/details',{'company':'Acme Foods LLC','companyPhone':'+971 4 765 4321','companyEmail':'office@acme.test','contact':'Ravi K','phone':'+971 50 765 4321','email':'ravi.k@acme.test'}); ok(s==200 and v['emailChanged'],'details can be corrected later',v)
+s,v=r('POST','/api/clients/acme/details',{'company':'Acme Foods LLC','companyPhone':'','companyEmail':'office@acme.test','contact':'Ravi K','phone':'+971 50 765 4321','email':'ravi.k@acme.test'}); ok(s==400,'and stay compulsory',v)
+s,v=r('GET','/api/clients'); a=[x for x in v['clients'] if x['name']=='acme'][0]; ok(a['company']=='Acme Foods LLC' and a['plan']['companyEmail']=='office@acme.test','the corrected details are kept',a)
 s,v=r('GET','/api/clients/acme/status'); ok(s==200 and v['screens']==0 and v['version'] and v['timeZone'],'status from the customer server',v)
 # cloud endpoints refuse without the token
 s,v=r('GET','/api/cloud/status',base=C,o=op2); ok(s==404,'customer /api/cloud/status refuses without the token',v)

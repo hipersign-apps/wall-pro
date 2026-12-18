@@ -18,6 +18,18 @@ static class Program
     static void Main(string[] args)
     {
         using var one = new Mutex(true, "Hipersign.SignPlayer.One", out var first);
+        // 18 Dec 2026: "--watchdog" is run every minute by a Windows scheduled task (made by the installer). If the player
+        // is running it ends at once; if not, it starts the player, unless the console turned the watchdog off, the player
+        // was closed by hand less than 10 minutes ago, or it was never set up.
+        if (args.Contains("--watchdog"))
+        {
+            if (!first) return;
+            var st = Settings.Load();
+            if (st.WatchSec <= 0 || (st.Server.Length == 0 && st.Mode != "usb")) return;
+            if (st.ClosedAt is DateTime ca && DateTime.UtcNow - ca < TimeSpan.FromMinutes(10)) return;
+            if (st.ClosedAt != null) { st.ClosedAt = null; st.Save(); }
+            Life.Log("Watchdog " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ": the player was not running, started again");
+        }
         // One player per PC. "--restart" (after the browser part stopped) waits for the old copy to close.
         if (!first)
         {
@@ -25,12 +37,53 @@ static class Program
             if (args.Contains("--restart")) { try { got = one.WaitOne(15000); } catch (AbandonedMutexException) { got = true; } }
             if (!got) return;
         }
+        // 18 Dec 2026: crashes are written down for the screen's log.
+        Application.ThreadException += (_, e) => Life.Log("Player error " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ": " + e.Exception.GetType().Name + ": " + e.Exception.Message);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Life.Log("Player crashed " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ": " + (e.ExceptionObject as Exception)?.GetType().Name + ": " + (e.ExceptionObject as Exception)?.Message);
+        Life.Start();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string? server = null;
         for (var i = 0; i < args.Length - 1; i++) if (args[i] is "--server" or "/server") server = args[i + 1];
         Application.Run(new PlayerForm(server));
+    }
+}
+
+/// <summary>18 Dec 2026 (Adipoly's notes of 17 Dec, priority): when and why the player stopped. A heartbeat every 30 s
+/// and a "closed properly" mark; on start, a missing mark means it ended without closing (crash, killed, power cut),
+/// and the PC's start time tells a power cut or restart from a crash. Lines wait in log.json until the player page
+/// shows them in the screen's log.</summary>
+static class Life
+{
+    static string Dir => Settings.DataDir;
+    static string LogFile => Path.Combine(Dir, "log.json");
+    static string BeatFile => Path.Combine(Dir, "beat.json");
+    static readonly object L = new();
+    public static void Log(string line)
+    {
+        lock (L) try { Directory.CreateDirectory(Dir); var a = File.Exists(LogFile) ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(LogFile)) ?? new() : new List<string>(); a.Add(line); if (a.Count > 50) a.RemoveRange(0, a.Count - 50); File.WriteAllText(LogFile, JsonSerializer.Serialize(a)); } catch { }
+    }
+    public static List<string> Take() { lock (L) try { if (!File.Exists(LogFile)) return new(); var a = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(LogFile)) ?? new(); File.Delete(LogFile); return a; } catch { return new(); } }
+    public static void Beat(bool clean) { try { Directory.CreateDirectory(Dir); File.WriteAllText(BeatFile, JsonSerializer.Serialize(new Dictionary<string, object> { ["at"] = DateTime.Now.ToString("o"), ["clean"] = clean })); } catch { } }
+    public static void Start()
+    {
+        try
+        {
+            if (File.Exists(BeatFile))
+            {
+                using var j = JsonDocument.Parse(File.ReadAllText(BeatFile));
+                var at = DateTime.Parse(j.RootElement.GetProperty("at").GetString()!, null, System.Globalization.DateTimeStyles.RoundtripKind);
+                var clean = j.RootElement.GetProperty("clean").GetBoolean();
+                var boot = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+                var dark = (int)(DateTime.Now - at).TotalMinutes;
+                if (boot > at) Log($"The PC was off or restarting: last seen playing {at:yyyy-MM-dd HH:mm:ss}, PC started {boot:yyyy-MM-dd HH:mm:ss} (power cut, shut down or restart)");
+                else if (!clean) Log($"Player stopped without closing (crash, ended from Task Manager, or Windows closed it): last seen playing {at:yyyy-MM-dd HH:mm:ss}, screen without the player about {dark} min");
+                else if (dark >= 1) Log($"The player had been closed for about {dark} min");
+            }
+        }
+        catch { }
+        Beat(false);
     }
 }
 
@@ -41,6 +94,10 @@ sealed class Settings
     public string Mode { get; set; } = "";
     public string UsbKey { get; set; } = "";
     public string UsbV { get; set; } = "";
+    /// <summary>18 Dec 2026: seconds the player may be closed before the watchdog starts it again (0 = off), from the
+    /// console; when someone closed it by hand (the watchdog then waits 10 minutes).</summary>
+    public int WatchSec { get; set; } = 60;
+    public DateTime? ClosedAt { get; set; }
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hipersign", "SignPlayer");
     static string File => Path.Combine(Dir, "settings.json");
     public static string DataDir => Dir;
@@ -245,6 +302,7 @@ sealed class PlayerForm : Form
                 if (cmd == "settings") { BeginInvoke(new Action(() => Ask())); return; }
                 if (cmd == "shot") { BeginInvoke(new Action(async () => await Shot())); return; }
                 if (cmd == "diagnose") { BeginInvoke(new Action(() => { _ = Diagnose(); })); return; }
+                if (cmd == "watchdog" && doc.RootElement.TryGetProperty("sec", out var ws) && ws.TryGetInt32(out var wsv)) { var v = Math.Clamp(wsv, 0, 3600); if (v != _set.WatchSec) BeginInvoke(new Action(() => { _set.WatchSec = v; _set.Save(); })); return; }
                 if (cmd == "quit") { BeginInvoke(new Action(() => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q)))); return; }
                 // 16 Dec 2026 (R1): the controller's USB signing key, from its own page (never from USB content).
                 if (cmd == "usbkey" && _set.Mode != "usb" && _base != null && Uri.TryCreate(e.Source, UriKind.Absolute, out var src) && Uri.TryCreate(_base, UriKind.Absolute, out var bu)
@@ -261,7 +319,14 @@ sealed class PlayerForm : Form
         cw.NewWindowRequested += (_, e) => e.Handled = true;
         cw.NavigationCompleted += (_, e) =>
         {
-            if (e.IsSuccess) { _ready = true; _wait.Visible = false; return; }
+            if (e.IsSuccess)
+            {
+                _ready = true; _wait.Visible = false;
+                // 18 Dec 2026: the lines written while the page was not running go into the screen's log.
+                var lines = Life.Take();
+                if (lines.Count > 0) _ = _web.CoreWebView2.ExecuteScriptAsync("(function(a){var t=setInterval(function(){if(window.plog){clearInterval(t);a.forEach(function(l){plog(l)})}},500)})(" + JsonSerializer.Serialize(lines) + ")");
+                return;
+            }
             Waiting($"Cannot reach the Hipersign controller at {_base?.Replace("http://", "")}.\nTrying again in a few seconds…\n\nCtrl+Shift+S to change the address");
         };
         cw.ProcessFailed += (_, e) =>
@@ -270,12 +335,15 @@ sealed class PlayerForm : Form
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
             {
                 // The browser part itself stopped: start the player again as a new copy.
+                Life.Log("Page engine (WebView2) stopped " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ": the player was started again");
                 try { System.Diagnostics.Process.Start(Application.ExecutablePath, "--restart"); } catch { }
                 Close(); return;
             }
             Waiting("The player page stopped. Starting it again…");
         };
         _mouse.Start();
+        // 18 Dec 2026: the heartbeat (how long the screen was without the player, after a crash or power cut).
+        _beat.Tick += (_, _) => Life.Beat(false); _beat.Start();
         // 16 Dec 2026 (R1): content from a USB stick (sites without a network), as on the Android boxes.
         try { Directory.CreateDirectory(UsbDir); cw.SetVirtualHostNameToFolderMapping(UsbHost, UsbDir, CoreWebView2HostResourceAccessKind.Allow); } catch { }
         _usb.Tick += (_, _) => _ = ScanUsb(); _usb.Start(); _ = ScanUsb();
@@ -320,6 +388,9 @@ sealed class PlayerForm : Form
         var ver = (Application.ProductVersion ?? "").Split('+')[0];
         try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win&ver=" + Uri.EscapeDataString(ver)); } catch { Waiting("Starting…"); }
     }
+
+    readonly System.Windows.Forms.Timer _beat = new() { Interval = 30000 };
+    protected override void OnFormClosed(FormClosedEventArgs e) { Life.Beat(true); base.OnFormClosed(e); }
 
     // ---------- 16 Dec 2026 (R1): USB sticks ----------
     // The console makes a folder hipersign-signage (player page, bundle.json, media) signed by the controller. A stick
@@ -400,7 +471,8 @@ sealed class PlayerForm : Form
     {
         if (!(e.Control && e.Shift)) { if (e.KeyCode == Keys.Escape && _ask.Visible && _base != null) { _ask.Visible = false; Go(); } return; }
         if (e.KeyCode == Keys.S) { e.Handled = true; Ask(); }
-        else if (e.KeyCode == Keys.Q) { e.Handled = true; ShowMouse(); if (MessageBox.Show(this, "Close the Sign Pro player? The screen stops playing until it starts again.", "Hipersign Sign Pro Player", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Close(); }
+        else if (e.KeyCode == Keys.Q) { e.Handled = true; ShowMouse(); if (MessageBox.Show(this, "Close the Sign Pro player? The screen stops playing. It starts again by itself in 10 minutes (the console can turn that off).", "Hipersign Sign Pro Player", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            { _set.ClosedAt = DateTime.UtcNow; _set.Save(); Life.Log("Player closed by hand " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")); Close(); } }
         else if (e.KeyCode == Keys.D) { e.Handled = true; _ = Diagnose(); }
     }
 

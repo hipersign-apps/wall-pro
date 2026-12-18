@@ -84,8 +84,9 @@ function draw() {
   const pend = CH && CH.canApprove ? CH.pending.length : 0;
   const keep = $('main') ? { st: document.scrollingElement.scrollTop, form: tab !== 'screens' && $('main').dataset.tab === tab } : null;
   if (keep && keep.form) { drawHeader(pend); if (tab === 'approvals') drawApprovals(); return; }   // a form being filled in is left alone
-  $('#app').innerHTML = `<header><img src="${esc(BRAND.logo)}" alt=""><b>${esc(BRAND.name)}</b><button id="out">Sign out</button></header><main data-tab="${tab}"></main>
+  $('#app').innerHTML = `<header><img src="${esc(BRAND.logo)}" alt=""><b>${esc(BRAND.name)}</b>${INSTALLED() ? '' : '<button id="inst" title="Add Sign Pro to this phone\'s home screen">＋ Home screen</button>'}<button id="out">Sign out</button></header><main data-tab="${tab}"></main>
     <nav>${[['screens', '🖥', 'Screens'], ['play', '▶', 'Play now'], ['alert', '⚠', 'Alert'], ['approvals', '✓', 'Approvals']].map(([k, i, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><i>${i}</i>${l}${k === 'approvals' && pend ? `<span class="n">${pend}</span>` : ''}</button>`).join('')}</nav>`;
+  if ($('#inst')) $('#inst').onclick = addToHome;
   $('#out').onclick = async () => { await api('POST', '/api/logout').catch(() => { }); login(); };
   $$('nav [data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); scrollTo(0, 0); });
   ({ screens: drawScreens, play: drawPlay, alert: drawAlert, approvals: drawApprovals })[tab]();
@@ -178,5 +179,20 @@ function drawApprovals() {
   act('[data-ok]', 'approve'); act('[data-no]', 'reject', true); act('[data-wd]', 'withdraw');
 }
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/m-sw.js').catch(() => { });
+// 18 Dec 2026 (Adipoly): an "Add to home screen" button. Android Chrome shows its own install prompt; on an iPhone the
+// steps are shown (Safari has no prompt). Hidden once Sign Pro runs from the home screen.
+let installEv = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; });
+addEventListener('appinstalled', () => { const b = $('#inst'); if (b) b.remove(); });
+function INSTALLED() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+async function addToHome() {
+  if (installEv) { installEv.prompt(); try { await installEv.userChoice; } catch (e) { } installEv = null; return; }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), sh = document.createElement('div'); sh.className = 'sheet';
+  sh.innerHTML = `<div><h3 style="margin-top:0">Add Sign Pro to your home screen</h3>${ios
+    ? '<ol><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow).</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>'
+    : '<ol><li>Open the browser menu (<b>⋮</b> at the top right in Chrome).</li><li>Choose <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Confirm with <b>Add</b> or <b>Install</b>.</li></ol>'}
+    <p class="mut">Sign Pro then opens like an app, full screen, with its own icon.</p><button class="btn pri full">OK</button></div>`;
+  sh.onclick = e => { if (e.target === sh || e.target.tagName === 'BUTTON') sh.remove(); }; document.body.appendChild(sh);
+}
 start();
 </script></body></html>

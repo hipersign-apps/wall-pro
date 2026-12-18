@@ -3031,7 +3031,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz };
+            p.Hours, p.Volume, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
@@ -3175,6 +3175,9 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["default"] != null) { var d = (string?)b["default"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists."); p.Default = d; }
     if (b["notes"] != null) p.Notes = Clean((string?)b["notes"], 300);
     if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
+    if (b["nudge"] != null) p.Nudge = Math.Clamp((int?)b["nudge"] ?? 0, -3000, 3000);
+    if (b["chase"] != null) p.Chase = Math.Clamp((int?)b["chase"] ?? -1, -1, 63);
+    if (b["watchdog"] != null) p.Watchdog = Math.Clamp((int?)b["watchdog"] ?? 60, 0, 3600);
     if (b["restartAt"] != null) { var r0 = (string?)b["restartAt"] ?? ""; if (r0.Length > 0 && !TimeSpan.TryParseExact(r0, @"hh\:mm", null, out _)) return Bad("Restart time as HH:mm."); p.RestartAt = r0; }
     if (b["audience"] != null) { try { p.Audience = (bool?)b["audience"] ?? false; } catch { return Bad("Audience: on or off."); } }
     if (b["sync"] != null) { var sy = Clean((string?)b["sync"], 40); if (sy.Length > 0 && sy != p.Sync && FreeOff("sync") is IResult fo1) return fo1; p.Sync = sy; }
@@ -3188,6 +3191,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
             var sp = new DsSpan { Cols = Math.Clamp(I("cols", 1), 1, 8), Rows = Math.Clamp(I("rows", 1), 1, 8) };
             sp.Col = Math.Clamp(I("col", 1), 1, sp.Cols); sp.Row = Math.Clamp(I("row", 1), 1, sp.Rows);
             try { sp.Bezel = Math.Clamp((double?)so["bezel"] ?? 0, 0, 20); } catch { }
+            sp.Fit = (string?)so["fit"] is "stretch" or "cover" ? (string)so["fit"]! : "";
             if (sp.Cols * sp.Rows > 1 && FreeOff("wall") is IResult fo2) return fo2;
             p.Span = sp.Cols * sp.Rows > 1 ? sp : null;
         }
@@ -3218,8 +3222,9 @@ app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b)
     var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
     var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     var cmd = (string?)b["cmd"] ?? "";
-    if (cmd is not ("reload" or "shot" or "identify" or "restart" or "log" or "update" or "wake")) return Bad("Unknown command.");
-    if (cmd is "reload" or "restart" or "update" && a.Level < 2) return Deny(a);
+    if (cmd is not ("reload" or "shot" or "identify" or "restart" or "log" or "update" or "wake" or "sync" or "cleanup")) return Bad("Unknown command.");
+    if (cmd is "reload" or "restart" or "update" or "cleanup" && a.Level < 2) return Deny(a);
+    if (cmd == "cleanup") store.Log(a, "Signage", $"Cleaned up the storage of screen {p.Name}");
     if (cmd == "update" && !File.Exists(signApk) && !File.Exists(signWin)) return Bad("The player apps are not on this controller.");
     ds.Command(id, cmd);
     if (cmd is "reload" or "restart" or "update") store.Log(a, "Signage", cmd switch { "reload" => "Reloaded", "restart" => "Restarted the player on", _ => "Sent the player app update to" } + $" screen {p.Name}");
@@ -3340,7 +3345,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     {
         var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
-            Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
+            Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" or "slide-right" or "slide-up" or "slide-down" or "push" or "zoom" or "zoom-out" or "wipe" or "flip" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };
         if (it.Kind == "media" && !store.Sources.Any(s => s.Id == it.Src && s.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return Bad("A picture, video or PDF in the playlist is no longer in the media library.");
         if (it.Kind == "web" && !Uri.TryCreate(it.Url, UriKind.Absolute, out var u)) return Bad("Type the whole web address, starting with https://");

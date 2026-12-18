@@ -42,7 +42,13 @@ Name: "startup"; Description: "Start the player when this PC signs in (recommend
 Root: HKCU; Subkey: "Software\Hipersign\SignPlayer"; ValueType: string; ValueName: "Server"; ValueData: "{code:ServerAddress}"; Flags: uninsdeletekey
 
 [Run]
+; 18 Dec 2026: the watchdog: every minute Windows starts the player again if it is not running (it waits 10 minutes
+; after someone closes it by hand; the console can turn it off). Runs as the signed-in user, while signed in.
+Filename: "schtasks.exe"; Parameters: "/Create /F /SC MINUTE /MO 1 /TN ""Hipersign Sign Pro Player watchdog"" /TR ""\""{app}\HipersignSignPlayer.exe\"" --watchdog"""; Flags: runhidden; Tasks: startup
 Filename: "{app}\HipersignSignPlayer.exe"; Description: "Start the player now"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""Hipersign Sign Pro Player watchdog"""; Flags: runhidden; RunOnceId: "DelWatchdog"
 
 [Code]
 var AddrPage: TInputQueryWizardPage;
