@@ -47,10 +47,34 @@ public class SignageWatch : BackgroundService
         });
     }
 
+    /// <summary>18 Dec 2026 (R4): each running campaign's proof-of-play report to its advertiser, Monday mornings and
+    /// once on the day after it ends (when the campaign asks for it and the advertiser has an e-mail address).</summary>
+    async Task AdReports()
+    {
+        if (_store.Settings.SmtpHost.Length == 0) return;
+        var now = DateTime.Now; if (now.Hour < 8) return;
+        foreach (var c in _store.Settings.DsCampaigns.Where(c => c.Status == "approved" && c.Report).ToList())
+        {
+            var adv = _store.Settings.DsAdvertisers.FirstOrDefault(a => a.Id == c.Advertiser); if (adv == null || adv.Email.Length == 0) continue;
+            var from = DsAds.Day(c.From); var until = DsAds.Day(c.Until); if (from == null || until == null || from > now.Date) continue;
+            var sent = DsAds.Day(c.ReportSent.Length >= 10 ? c.ReportSent[..10] : "");
+            var final = until < now.Date && (sent == null || sent <= until);
+            var weekly = until >= now.Date && now.DayOfWeek == DayOfWeek.Monday && from < now.Date && sent != now.Date;
+            if (!final && !weekly) continue;
+            var (n, _, _, _) = DsAds.Plays(_ds.Dir, c);
+            var r = await _alerts.Mail(adv.Email.Split(',', ';').Select(e => e.Trim()), $"Proof of play: {c.Name}{(final ? " (final)" : "")}",
+                $"Dear {(adv.Contact.Length > 0 ? adv.Contact : adv.Name)},\n\nYour campaign \"{c.Name}\" ({c.From} to {c.Until}) has played {n:N0} times{(final ? " in all" : " so far")}. The report is attached.\n\n{_store.Settings.DsAds.Seller}",
+                new[] { ($"proof-of-play-{c.Id}.html", Encoding.UTF8.GetBytes(DsAds.ReportHtml(_store, _ds.Dir, c)), "text/html") });
+            c.ReportSent = now.ToString("yyyy-MM-dd HH:mm"); _store.SaveSettings(_store.Settings);
+            _store.Log(new Actor("", "system", ""), "Signage", $"Sent the {(final ? "final" : "weekly")} proof-of-play report of {c.Name} to {adv.Email}: {r}");
+        }
+    }
+
     DateTime _cleaned = DateTime.MinValue;
     async Task Check()
     {
         await WeeklyReport();
+        try { await AdReports(); } catch (Exception e) { _log.LogDebug(e, "ad reports"); }
         // Once a day: proof of play, audience and proof photos past their keeping time.
         if (DateTime.UtcNow - _cleaned > TimeSpan.FromDays(1)) { _cleaned = DateTime.UtcNow; try { _ds.Clean(); } catch { } }
         var n = _store.Settings.DsNotify; if (!n.On) return;

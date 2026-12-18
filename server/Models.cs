@@ -633,6 +633,11 @@ public class Settings
     public string? DsHookKey { get; set; }
     /// <summary>18 Dec 2026 (R3): outgoing webhooks (Webhooks.cs).</summary>
     public List<WebhookSub> Webhooks { get; set; } = new();
+    /// <summary>18 Dec 2026 (R4): ad sales (DsAds.cs).</summary>
+    public DsAdSettings DsAds { get; set; } = new();
+    public List<DsAdvertiser> DsAdvertisers { get; set; } = new();
+    public List<DsCampaign> DsCampaigns { get; set; } = new();
+    public List<DsAdInvoice> DsAdInvoices { get; set; } = new();
     /// <summary>13 Dec 2026: who hears about screens that go offline, fill up or run hot, and how (email, WhatsApp).</summary>
     public DsNotify DsNotify { get; set; } = new();
     /// <summary>13 Dec 2026: what editors publish in Sign Pro waits for an approver.</summary>
@@ -1140,6 +1145,9 @@ public class DsItem
     public bool Proof { get; set; }
     /// <summary>13 Dec 2026 (Sign Pro AI, smart content): plays only when this is true; null = always.</summary>
     public DsWhen? When { get; set; }
+    /// <summary>18 Dec 2026 (R4): in the bundle only, a slot of the ad break: the campaign, and its files in turn.</summary>
+    public string? Camp { get; set; }
+    public List<string>? Rot { get; set; }
 }
 public class DsWidget
 {

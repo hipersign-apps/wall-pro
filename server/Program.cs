@@ -166,6 +166,7 @@ if (ServerRole.Cloud)
 app.Services.GetRequiredService<Nodes>();   // 1.5: ready before the engine asks for its display node streams
 var auth = app.Services.GetRequiredService<Auth>();
 var hooks = app.Services.GetRequiredService<Webhooks>();
+var rightsSvc = app.Services.GetRequiredService<SignageRights>();
 auth.LoadAfterRestart(Path.Combine(store.DataDir, "sessions.restart"));
 RemoteUpdate.BeforeExit = () => auth.SaveForRestart(Path.Combine(store.DataDir, "sessions.restart"));
 RolloutRunner.PackageDir = Path.Combine(store.DataDir, "updates");
@@ -3007,6 +3008,200 @@ app.MapPost("/api/ds/hook", (HttpContext c) =>
     store.Log(a, "Signage", "Made a new webhook address for counters and values (the old one stops working)");
     return Results.Ok(new { url = HookUrl(c) });
 });
+// ---------- 18 Dec 2026 (R4): selling ad space (DsAds.cs) ----------
+// Advertisers, campaigns booked into the slots of an "ad break" playlist item, a price card per screen group, sold-out
+// checks, approval, the advertiser's proof-of-play report, invoices and their export to the ERP.
+object CampView(DsCampaign c)
+{
+    var (net, screens, days) = DsAds.Quote(store, c);
+    return new { c.Id, c.Advertiser, advertiserName = store.Settings.DsAdvertisers.FirstOrDefault(a => a.Id == c.Advertiser)?.Name ?? "", c.Name, c.Media, c.Secs, c.Slots, c.From, c.Until, c.Groups, c.Players,
+        c.Status, c.By, c.ApprovedBy, c.Note, c.Discount, c.Price, cardPrice = net, screens, days, c.Invoice, c.Report, c.ReportSent,
+        running = c.Status == "approved" && DsAds.Day(c.From) <= DateTime.Today && DsAds.Day(c.Until) >= DateTime.Today, ended = DsAds.Day(c.Until) < DateTime.Today };
+}
+app.MapGet("/api/ds/ads", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var st = store.Settings;
+    return Results.Json(new { settings = st.DsAds, advertisers = st.DsAdvertisers, campaigns = st.DsCampaigns.OrderByDescending(x => x.Created).Select(CampView),
+        invoices = a.Level >= 2 ? st.DsAdInvoices.OrderByDescending(x => x.No) : null, canApprove = rightsSvc.CanApprove(a), canEdit = a.Level >= 2 }, Json.Opts);
+});
+app.MapPut("/api/ds/ads/settings", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var st = store.Settings.DsAds;
+    try
+    {
+        if (b["slots"] is JsonNode sl) st.Slots = Math.Clamp((int)sl, 1, 60);
+        if (b["currency"] is JsonNode cu) st.Currency = Clean((string?)cu, 6).ToUpperInvariant() is { Length: 3 } cc ? cc : st.Currency;
+        if (b["taxPct"] is JsonNode tp) st.TaxPct = Math.Clamp((double)tp, 0, 50);
+        if (b["taxName"] is JsonNode tn) st.TaxName = Clean((string?)tn, 20);
+        if (b["invoicePrefix"] is JsonNode ip) st.InvoicePrefix = Clean((string?)ip, 12);
+        if (b["erpItem"] is JsonNode ei) st.ErpItem = Clean((string?)ei, 140);
+        if (b["seller"] is JsonNode se) st.Seller = Clean((string?)se, 200);
+        if (b["approval"] is JsonNode ap) st.Approval = (bool)ap;
+        if (b["rates"] is JsonArray ra)
+        {
+            var list = ra.OfType<JsonObject>().Select(x => new DsAdRate { Group = Clean((string?)x["group"], 60), PerSlotDay = Math.Round(Math.Clamp((double?)x["perSlotDay"] ?? 0, 0, 1e7), 2) })
+                .GroupBy(x => x.Group, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()).ToList();
+            if (!list.Any(x => x.Group.Length == 0)) list.Insert(0, new DsAdRate { Group = "", PerSlotDay = st.Rates.FirstOrDefault(x => x.Group.Length == 0)?.PerSlotDay ?? 0 });
+            st.Rates = list;
+        }
+    }
+    catch { return Bad("Check the numbers."); }
+    var over = store.Settings.DsCampaigns.Where(x => DsAds.Holds(x) && x.Slots > st.Slots).Select(x => x.Name).ToList();
+    store.SaveSettings(store.Settings); store.Touch("signage"); store.Log(a, "Signage", $"Changed the ad break ({st.Slots} slots) and the price card");
+    return Results.Json(new { settings = st, warn = over.Count > 0 ? $"These campaigns book more slots than the break has now: {string.Join(", ", over)}" : null }, Json.Opts);
+});
+app.MapPost("/api/ds/ads/advertisers", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var id = (string?)b["id"]; var ad = id == null ? new DsAdvertiser { Id = Store.NewId("adv") } : store.Settings.DsAdvertisers.FirstOrDefault(x => x.Id == id);
+    if (ad == null) return Results.NotFound();
+    ad.Name = Clean((string?)b["name"] ?? ad.Name, 120); if (ad.Name.Length == 0) return Bad("Name the advertiser.");
+    ad.Contact = Clean((string?)b["contact"] ?? ad.Contact, 120); ad.Phone = Clean((string?)b["phone"] ?? ad.Phone, 30); ad.TaxId = Clean((string?)b["taxId"] ?? ad.TaxId, 30);
+    ad.Address = Clean((string?)b["address"] ?? ad.Address, 300); ad.ErpCustomer = Clean((string?)b["erpCustomer"] ?? ad.ErpCustomer, 140);
+    ad.Email = Clean((string?)b["email"] ?? ad.Email, 200).Trim();
+    if (ad.Email.Length > 0 && ad.Email.Split(',', ';').Any(e => !System.Text.RegularExpressions.Regex.IsMatch(e.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))) return Bad("Check the e-mail address.");
+    if (store.Settings.DsAdvertisers.Any(x => x.Id != ad.Id && x.Name.Equals(ad.Name, StringComparison.OrdinalIgnoreCase))) return Bad("There is already an advertiser with that name.");
+    if (id == null) store.Settings.DsAdvertisers.Add(ad);
+    store.SaveSettings(store.Settings); store.Log(a, "Signage", $"{(id == null ? "Added" : "Changed")} advertiser {ad.Name}");
+    return Results.Json(ad, Json.Opts);
+});
+app.MapDelete("/api/ds/ads/advertisers/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var ad = store.Settings.DsAdvertisers.FirstOrDefault(x => x.Id == id); if (ad == null) return Results.NotFound();
+    if (store.Settings.DsCampaigns.Any(x => x.Advertiser == id)) return Bad("This advertiser has campaigns. Delete them first.");
+    store.Settings.DsAdvertisers.Remove(ad); store.SaveSettings(store.Settings); store.Log(a, "Signage", $"Deleted advertiser {ad.Name}");
+    return Results.Ok(new { ok = true });
+});
+// A campaign from the request (not saved): (campaign, error).
+(DsCampaign?, string?) CampFrom(JsonObject b, DsCampaign? old)
+{
+    var x = old == null ? new DsCampaign() : System.Text.Json.JsonSerializer.Deserialize<DsCampaign>(System.Text.Json.JsonSerializer.Serialize(old))!;
+    x.Advertiser = (string?)b["advertiser"] ?? x.Advertiser;
+    if (!store.Settings.DsAdvertisers.Any(a => a.Id == x.Advertiser)) return (null, "Choose the advertiser.");
+    x.Name = Clean((string?)b["name"] ?? x.Name, 120); if (x.Name.Length == 0) return (null, "Name the campaign.");
+    if (b["media"] is JsonArray) x.Media = DsIds(b["media"]).Where(id => store.Sources.Any(s => s.Id == id && s.Type is SourceTypes.Image or SourceTypes.Media)).Take(20).ToList();
+    if (x.Media.Count == 0) return (null, "Choose the advert's pictures or videos from the media library.");
+    try { if (b["secs"] is JsonNode se) x.Secs = Math.Clamp((int)se, 3, 300); if (b["slots"] is JsonNode sl) x.Slots = (int)sl; if (b["discount"] is JsonNode di) x.Discount = Math.Clamp((double)di, 0, 100); }
+    catch { return (null, "Check the numbers."); }
+    if (x.Slots < 1 || x.Slots > store.Settings.DsAds.Slots) return (null, $"Book from 1 to {store.Settings.DsAds.Slots} slots (the ad break has {store.Settings.DsAds.Slots}).");
+    x.From = DsDate((string?)b["from"] ?? x.From); x.Until = DsDate((string?)b["until"] ?? x.Until);
+    if (x.From.Length == 0 || x.Until.Length == 0 || string.CompareOrdinal(x.From, x.Until) > 0) return (null, "Choose the first and last day.");
+    if (b["groups"] is JsonArray) x.Groups = DsGroups(b["groups"]); if (b["players"] is JsonArray) x.Players = DsIds(b["players"]);
+    if (DsAds.Screens(store, x).Count == 0) return (null, "No screen is in the chosen groups or screens.");
+    x.Note = Clean((string?)b["note"] ?? x.Note, 500); if (b["report"] is JsonNode rp) x.Report = (bool)rp;
+    return (x, null);
+}
+string? SoldOut(DsCampaign x)
+{
+    var (taken, where, day) = DsAds.Busiest(store, x); var n = store.Settings.DsAds.Slots;
+    return taken + x.Slots > n ? $"Sold out: on {where} on {day} {taken} of {n} slots are booked{(n - taken > 0 ? $", so at most {n - taken} more" : "")}. Choose other days, fewer slots or other screens." : null;
+}
+app.MapPost("/api/ds/ads/quote", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var old = (string?)b["id"] is string id ? store.Settings.DsCampaigns.FirstOrDefault(x => x.Id == id) : null;
+    var (x, err) = CampFrom(b, old); if (x == null) return Bad(err!);
+    if (old != null) x.Id = old.Id;
+    var (net, screens, days) = DsAds.Quote(store, x); var (taken, where, day) = DsAds.Busiest(store, x); var st = store.Settings.DsAds;
+    return Results.Ok(new { price = net, screens, days, currency = st.Currency, tax = Math.Round(net * st.TaxPct / 100, 2), free = st.Slots - taken, busiest = where, busiestDay = day, soldOut = SoldOut(x) });
+});
+app.MapPost("/api/ds/ads/campaigns", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var id = (string?)b["id"]; var old = id == null ? null : store.Settings.DsCampaigns.FirstOrDefault(x => x.Id == id);
+    if (id != null && old == null) return Results.NotFound();
+    var (x, err) = CampFrom(b, old); if (x == null) return Bad(err!);
+    if (old == null) { x.Id = Store.NewId("cmp"); x.By = a.Name; x.Created = DateTime.UtcNow; }
+    var action = (string?)b["action"] ?? "save";   // save (draft), submit (for approval, or straight on for approvers)
+    var changedPlay = old != null && (old.Slots != x.Slots || old.From != x.From || old.Until != x.Until || !old.Groups.SequenceEqual(x.Groups) || !old.Players.SequenceEqual(x.Players) || !old.Media.SequenceEqual(x.Media));
+    if (action == "submit" || (old != null && DsAds.Holds(old)))
+    {
+        if (SoldOut(x) is string so) return Results.Json(new { error = so, soldOut = true }, statusCode: 409);
+        var direct = rightsSvc.CanApprove(a) || !store.Settings.DsAds.Approval;
+        if (old == null || old.Status is "draft" or "rejected" || (old.Status == "approved" && changedPlay && !direct)) { x.Status = direct ? "approved" : "pending"; x.ApprovedBy = direct ? a.Name : ""; }
+    }
+    else x.Status = old?.Status is "approved" or "pending" ? old.Status : "draft";
+    var (net, _, _) = DsAds.Quote(store, x);
+    if (x.Status != "approved" || old?.Status != "approved" || changedPlay || old.Discount != x.Discount) x.Price = net;   // the agreed price is kept once approved, unless the booking changes
+    if (old != null) store.Settings.DsCampaigns[store.Settings.DsCampaigns.IndexOf(old)] = x; else store.Settings.DsCampaigns.Add(x);
+    store.SaveSettings(store.Settings); store.Touch("signage");
+    store.Log(a, "Signage", $"{(old == null ? "Booked" : "Changed")} ad campaign {x.Name} ({x.Slots} slot(s), {x.From} to {x.Until}): {x.Status}");
+    if (x.Status == "pending" && old?.Status != "pending") hooks.Fire("campaign.pending", new { campaign = new { x.Id, x.Name, x.By } });
+    return Results.Json(CampView(x), Json.Opts);
+});
+app.MapPost("/api/ds/ads/campaigns/{id}/{act}", async (HttpContext c, string id, string act, Alerts alerts) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var x = store.Settings.DsCampaigns.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    switch (act)
+    {
+        case "approve": case "reject":
+            if (!rightsSvc.CanApprove(a)) return Results.Json(new { error = "Only people who may approve can do this." }, statusCode: 403);
+            if (act == "approve") { if (SoldOut(x) is string so) return Results.Json(new { error = so, soldOut = true }, statusCode: 409); x.Status = "approved"; x.ApprovedBy = a.Name; }
+            else { x.Status = "rejected"; x.Note = Clean(await new StreamReader(c.Request.Body).ReadToEndAsync() is var body && body.Length > 0 ? (System.Text.Json.Nodes.JsonNode.Parse(body)?["note"]?.ToString() ?? x.Note) : x.Note, 500); }
+            store.SaveSettings(store.Settings); store.Touch("signage"); store.Log(a, "Signage", $"{(act == "approve" ? "Approved" : "Rejected")} ad campaign {x.Name}");
+            return Results.Json(CampView(x), Json.Opts);
+        case "stop":
+            x.Status = "draft"; store.SaveSettings(store.Settings); store.Touch("signage"); store.Log(a, "Signage", $"Stopped ad campaign {x.Name}"); return Results.Json(CampView(x), Json.Opts);
+        case "invoice":
+            if (x.Status != "approved") return Bad("Only an approved campaign can be invoiced.");
+            if (x.Invoice.Length > 0 && store.Settings.DsAdInvoices.Any(i => i.Id == x.Invoice)) return Bad("This campaign already has an invoice.");
+            var inv = DsAds.MakeInvoice(store, x); store.Log(a, "Signage", $"Invoice {inv.No} for ad campaign {x.Name}: {inv.Total} {inv.Currency}");
+            return Results.Json(inv, Json.Opts);
+        case "send":
+            var adv = store.Settings.DsAdvertisers.FirstOrDefault(y => y.Id == x.Advertiser);
+            if (adv == null || adv.Email.Length == 0) return Bad("Add the advertiser's e-mail address first.");
+            var html = DsAds.ReportHtml(store, ds.Dir, x); var (n, _, _, _) = DsAds.Plays(ds.Dir, x);
+            var r = await alerts.Mail(adv.Email.Split(',', ';').Select(e => e.Trim()), $"Proof of play: {x.Name}", $"Dear {(adv.Contact.Length > 0 ? adv.Contact : adv.Name)},\n\nYour campaign \"{x.Name}\" ({x.From} to {x.Until}) has played {n:N0} times so far. The report is attached.\n\n{store.Settings.DsAds.Seller}",
+                new[] { ($"proof-of-play-{x.Id}.html", System.Text.Encoding.UTF8.GetBytes(html), "text/html") });
+            x.ReportSent = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); store.SaveSettings(store.Settings); store.Log(a, "Signage", $"Sent the proof-of-play report of {x.Name} to {adv.Email}: {r}");
+            return Results.Ok(new { result = r });
+        default: return Results.NotFound();
+    }
+});
+app.MapDelete("/api/ds/ads/campaigns/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var x = store.Settings.DsCampaigns.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    if (x.Invoice.Length > 0 && store.Settings.DsAdInvoices.Any(i => i.Id == x.Invoice)) return Bad("This campaign has an invoice; stop it instead.");
+    store.Settings.DsCampaigns.Remove(x); store.SaveSettings(store.Settings); store.Touch("signage"); store.Log(a, "Signage", $"Deleted ad campaign {x.Name}");
+    return Results.Ok(new { ok = true });
+});
+app.MapGet("/api/ds/ads/campaigns/{id}/report", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var x = store.Settings.DsCampaigns.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    if (c.Request.Query["format"] == "json") { var (n, secs, perDay, perScreen) = DsAds.Plays(ds.Dir, x); return Results.Ok(new { plays = n, secs, perDay, perScreen }); }
+    return Results.Content(DsAds.ReportHtml(store, ds.Dir, x), "text/html; charset=utf-8");
+});
+app.MapGet("/api/ds/ads/calendar", (HttpContext c, string? from, int? days) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var f = DsAds.Day(from ?? "") ?? DateTime.Today; return Results.Ok(DsAds.Calendar(store, f, Math.Clamp(days ?? 28, 1, 92)));
+});
+// Invoices for the ERP: CSV for any accounts package, or ERPNext Sales Invoices (JSON). ?new=1: only those not yet exported.
+IEnumerable<DsAdInvoice> InvSel(HttpContext c) => store.Settings.DsAdInvoices.Where(i => c.Request.Query["new"] != "1" || !i.Exported).OrderBy(i => i.No);
+app.MapGet("/api/ds/ads/invoices.csv", (HttpContext c) => Who(c) is not { Level: >= 2 } a ? Deny(Who(c)) : Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(DsAds.InvoicesCsv(store, InvSel(c)))).ToArray(), "text/csv", "ad-invoices.csv"));
+app.MapGet("/api/ds/ads/invoices.erpnext.json", (HttpContext c) => Who(c) is not { Level: >= 2 } a ? Deny(Who(c)) : Results.Json(DsAds.InvoicesErp(store, InvSel(c))));
+app.MapPost("/api/ds/ads/invoices/exported", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var ids = DsIds(b["ids"]); var n = 0; foreach (var i in store.Settings.DsAdInvoices.Where(i => ids.Contains(i.Id) && !i.Exported)) { i.Exported = true; n++; }
+    store.SaveSettings(store.Settings); store.Log(a, "Signage", $"Marked {n} ad invoice(s) as exported to the ERP"); return Results.Ok(new { marked = n });
+});
+app.MapGet("/api/ds/ads/invoices/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var i = store.Settings.DsAdInvoices.FirstOrDefault(x => x.Id == id); if (i == null) return Results.NotFound();
+    var adv = store.Settings.DsAdvertisers.FirstOrDefault(x => x.Id == i.Advertiser); var st = store.Settings.DsAds; string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+    var html = $"<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Invoice {H(i.No)}</title><style>body{{font:14px/1.5 system-ui,sans-serif;margin:40px;color:#18202c;max-width:760px}}table{{width:100%;border-collapse:collapse;margin:18px 0}}td,th{{padding:6px 8px;border-bottom:1px solid #dfe5ee;text-align:left}}.r{{text-align:right}}.m{{color:#5d6b80}}</style></head><body>" +
+        $"<h1 style=\"margin:0\">Invoice {H(i.No)}</h1><div class=\"m\">{H(i.Date)}</div><p><b>{H(st.Seller)}</b></p><p>To: <b>{H(adv?.Name)}</b><br>{H(adv?.Address)}{(adv?.TaxId.Length > 0 ? "<br>Tax ID: " + H(adv.TaxId) : "")}</p>" +
+        $"<table><tr><th>Description</th><th class=\"r\">Amount ({H(i.Currency)})</th></tr><tr><td>{H(i.Text)}</td><td class=\"r\">{i.Net:N2}</td></tr><tr><td class=\"r\">{H(st.TaxName)} {st.TaxPct}%</td><td class=\"r\">{i.Tax:N2}</td></tr><tr><td class=\"r\"><b>Total</b></td><td class=\"r\"><b>{i.Total:N2}</b></td></tr></table><script>print()</script></body></html>";
+    return Results.Content(html, "text/html; charset=utf-8");
+});
 // ---------- 18 Dec 2026 (R3): outgoing webhooks (Webhooks.cs) ----------
 object HookView(WebhookSub w) => new { w.Id, w.Name, w.Url, w.On, w.Events, hasSecret = !string.IsNullOrEmpty(w.Secret) };
 app.MapGet("/api/webhooks", (HttpContext c) =>
@@ -3181,7 +3376,7 @@ app.MapGet("/app/sign-player-windows.cmd", (HttpContext c) => Results.Text(
     $"As a digital sign or interactive display, and enter {c.Request.Scheme}://{c.Request.Host.Value}/signage?platform=Windows-PC\r\n" +
     "On other Windows: open that address in Microsoft Edge and click once to go full screen.\r\n", "text/plain", statusCode: 410));
 
-var rights = app.Services.GetRequiredService<SignageRights>();
+var rights = rightsSvc;
 // 13 Dec 2026: changes waiting for approval; approving runs the change in the approver's name.
 app.MapGet("/api/ds/changes", (HttpContext c) =>
 {
@@ -3577,7 +3772,7 @@ app.MapPut("/api/ds/playlists", (HttpContext c, DsPlaylist b) =>
     var items = new List<DsItem>();
     foreach (var i in (b.Items ?? new()).Take(500))
     {
-        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" or "live" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
+        var it = new DsItem { Id = string.IsNullOrEmpty(i.Id) ? Store.NewId("di") : Clean(i.Id, 20), Kind = i.Kind is "media" or "web" or "text" or "playlist" or "design" or "widget" or "live" or "ads" ? i.Kind : "media", Refresh = Math.Clamp(i.Refresh, 0, 1440), Zoom = i.Zoom is >= 25 and <= 400 ? i.Zoom : 100, Scroll = Math.Clamp(i.Scroll, 0, 20000),
             Src = Clean(i.Src, 40), Url = Clean(i.Url, 1000), Title = Clean(i.Title, 120), Text = Clean(i.Text, 600), Bg = DsColor(i.Bg, "#0f2a5c"), Fg = DsColor(i.Fg, "#ffffff"),
             Secs = Math.Clamp(i.Secs, 0, 86400), Transition = i.Transition is "fade" or "slide" or "none" or "slide-right" or "slide-up" or "slide-down" or "push" or "zoom" or "zoom-out" or "wipe" or "flip" ? i.Transition : "fade", Fit = i.Fit is "auto" or "blur" or "cover" or "contain" or "stretch" ? i.Fit : "auto",
             Mute = i.Mute, From = DsDate(i.From), Until = DsDate(i.Until) };

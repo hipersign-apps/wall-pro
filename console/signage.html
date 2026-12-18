@@ -951,6 +951,7 @@ function renderLive(layer, it, el) {
   return () => { stopped = true; clearTimeout(retry); cleanup(true); };
 }
 let liveDev = '';
+const rotN = {};
 function playlistZone(el, z, content) {
   const pl = B.playlists[z.playlist];
   let i = -1, timer = null, stopped = false, cur = null, order = null, rec = null;
@@ -964,7 +965,9 @@ function playlistZone(el, z, content) {
     const S = syncOn() ? syncPick(live) : null;
     if (!S && pl.shuffle) { if (!order || !order.length) order = live.slice().sort(() => Math.random() - .5); }
     if (!S) i = (i + 1) % live.length;
-    const it = S ? S.it : pl.shuffle ? order.shift() : live[i];
+    let it = S ? S.it : pl.shuffle ? order.shift() : live[i];
+    // 18 Dec 2026 (R4): a slot of the ad break rotates through its campaign's pictures and videos.
+    if (it.rot && it.rot.length > 1) { rotN[it.id] = ((rotN[it.id] ?? -1) + 1) % it.rot.length; it = Object.assign({}, it, { src: it.rot[rotN[it.id]] }); }
     const layer = document.createElement('div'); layer.className = 'layer ' + (['slide', 'none', 'slide-right', 'slide-up', 'slide-down', 'push', 'zoom', 'zoom-out', 'wipe', 'flip'].includes(it.transition) ? it.transition : '');
     let video = null, secs = it.secs || 10, pdfShow = null;
     try {
@@ -999,7 +1002,7 @@ function playlistZone(el, z, content) {
       cur = layer;
     }));
     endRec();
-    rec = { t: serverNow().toISOString(), item: it.kind === 'media' ? it.src : it.id, name: it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
+    rec = { t: serverNow().toISOString(), item: it.camp ? 'ad:' + it.camp : it.kind === 'media' ? it.src : it.id, name: it.camp ? (it.title || '') : it.kind === 'media' ? ((B.media[it.src] || {}).name || '') : it.kind === 'web' ? it.url : (it.title || it.text || '').slice(0, 80), kind: it.kind === 'media' ? (B.media[it.src] || {}).type : it.kind, zone: z.name || z.id, content, at: Date.now() };
     showing[z.id] = rec.name; showingIds[z.id] = z.playlist + ':' + (it.id || ''); showingItems[z.id] = rec.item;
     // 13 Dec 2026: an advertiser's item keeps a photo of the screen as proof, once an hour per item.
     if (it.proof && !PREVIEW) { const pk = it.id + '|' + z.id; if (Date.now() - (popAt[pk] || 0) > 3600e3) setTimeout(() => { if (cur !== layer || stopped) return; popAt[pk] = Date.now(); const img = screenshot(); if (img) { pops.push({ t: serverNow().toISOString(), item: it.id, name: rec ? rec.name : '', img }); if (pops.length > 6) pops.shift(); } }, 2500); }

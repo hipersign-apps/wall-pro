@@ -28,7 +28,7 @@ public class WebhookSub
 /// </summary>
 public class Webhooks : BackgroundService
 {
-    public static readonly string[] EventNames = { "screen.offline", "screen.online", "alert.started", "alert.ended", "proof_of_play.ready", "content.published" };
+    public static readonly string[] EventNames = { "screen.offline", "screen.online", "alert.started", "alert.ended", "proof_of_play.ready", "content.published", "campaign.pending" };
     readonly Store _store; readonly DigitalSignage _ds; readonly ILogger<Webhooks> _log;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     public record Delivery(string Id, string Sub, string Event, DateTime At, int Status, string Result, int Tries);

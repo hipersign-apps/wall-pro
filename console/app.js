@@ -38,6 +38,7 @@ const ICON = {
   booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/>',
   media: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>',
   apps: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="9.5" y="3.5" width="5" height="5" rx="1"/><rect x="15.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="15.5" y="9.5" width="5" height="5" rx="1"/><rect x="3.5" y="15.5" width="5" height="5" rx="1"/><rect x="9.5" y="15.5" width="5" height="5" rx="1"/><rect x="15.5" y="15.5" width="5" height="5" rx="1"/>',
   home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -57,7 +58,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['room', 'Overview', 1, 'home'], ['room/settings', 'Room & sharing', 1, 'sliders'], ['room/devices', 'Touch panels & controls', 2, 'devices'], ['room/calendar', 'Calendar', 1, 'calendar'], ['room/ai', 'Private AI', 3, 'ai'], ['room/byom', 'Bring your own meeting', 1, 'laptop'], ['room/idle', 'Idle screen', 1, 'signage'],
   ['rooms:wall', 'Screen control', 0, 'wall'], ['rooms:sources', 'Sources', 0, 'sources'], ['rooms:layouts', 'Layouts & schedules', 0, 'layouts'], ['rooms:displays', 'Displays & screen power', 2, 'displays'], ['rooms:audio', 'Audio', 1, 'audio'], ['rooms:recordings', 'Recordings', 0, 'recordings'],
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
-  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/kiosks', 'Touch kiosks', 1, 'touch'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'], ['signage/approvals', 'Approvals', 1, 'check'],
+  ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/kiosks', 'Touch kiosks', 1, 'touch'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'], ['signage/approvals', 'Approvals', 1, 'check'], ['signage/ads', 'Ad sales', 1, 'money'],
   ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
@@ -68,7 +69,7 @@ const PRODUCTS = [
   // screens): screen control, sources, layouts, displays, audio and recordings, the same pages as Wall Pro.
   { id: 'rooms', name: 'Meet Pro', long: 'Meeting rooms with wireless sharing and private AI', nav: ['room', 'rooms:wall', 'rooms:sources', 'rooms:layouts', 'room/settings', 'rooms:displays', 'rooms:audio', 'room/devices', 'room/calendar', 'room/ai', 'rooms:recordings', 'room/byom', 'room/idle'] },
   { id: 'booking', name: 'Book Pro', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
-  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/kiosks', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts', 'signage/approvals'] }];
+  { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/kiosks', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts', 'signage/approvals', 'signage/ads'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -4473,7 +4474,7 @@ function closeKvm() {
 let dgWait = null, DG = null, dgTimer = null, dgSoonT = null, dgGroup = '', dgQ = '', dgLive = false, dgLiveT = null;
 const DG_SEC = { screens: ['Screens', 'Every screen, what it is showing now, and what plays when nothing is scheduled'], playlists: ['Playlists', 'Pictures, videos, web pages and text slides, in the order they play'],
   layouts: ['Layouts', 'How a screen is divided: one picture, or a main part with a ticker, a side column, a clock'], schedule: ['Schedule', 'What plays on which screens, on which days and hours'],
-  reports: ['Reports', 'Proof of play and how long each screen was online'], alerts: ['Alerts', 'Who hears about it, by email and WhatsApp, when a screen goes offline, fills up or runs hot'], approvals: ['Approvals', 'What editors publish, waiting for an approver'], kiosks: ['Touch kiosks', 'Touch screens with big buttons: menus, offers, directories. Back to the loop when nobody touches'] };
+  reports: ['Reports', 'Proof of play and how long each screen was online'], alerts: ['Alerts', 'Who hears about it, by email and WhatsApp, when a screen goes offline, fills up or runs hot'], approvals: ['Approvals', 'What editors publish, waiting for an approver'], ads: ['Ad sales', 'Advertisers, campaigns booked into the ad breaks, the price card, proof of play and invoices'], kiosks: ['Touch kiosks', 'Touch screens with big buttons: menus, offers, directories. Back to the loop when nobody touches'] };
 const DG_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function dgSoon() { clearTimeout(dgSoonT); dgSoonT = setTimeout(() => dgLoad(), 400); }
 async function dgLoad() {
@@ -4512,10 +4513,11 @@ function dgDraw() {
   const waitBar = planBar + (DG.pending && sec !== 'approvals' ? `<a class="panel card dgwait" href="#signage/approvals">⏳ ${DG.pending} change${DG.pending === 1 ? '' : 's'} waiting for approval${DG.canApprove ? ': review' : ''} →</a>` : '');
   const alerts = waitBar + (DG.alerts.length ? `<div class="panel card dgalerts">${DG.alerts.map(a => `<div class="row" style="justify-content:space-between;align-items:center"><div><span class="pill ${a.style === 'emergency' ? 'bad' : a.style === 'warning' ? 'warn' : ''}">${a.style === 'emergency' ? 'Emergency' : a.style === 'warning' ? 'Warning' : 'Notice'} on screens now</span> <b>${esc(a.text)}</b>
     <div class="muted small">${a.groups.length || a.players.length ? esc([...a.groups, ...a.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'Every screen'} · by ${esc(a.by)} · ${esc(fmtTime(a.since))}${a.until ? ' · until ' + esc(fmtTime(a.until)) : ''}</div></div>${can(1) ? `<button class="btn" data-dg="clear" data-id="${esc(a.id)}">Clear</button>` : ''}</div>`).join('')}</div>` : '');
-  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, kiosks: dgKiosks, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>', alerts: () => '<div class="panel card muted">Loading…</div>', approvals: () => '<div class="panel card muted">Loading…</div>' }[sec] || dgScreens)())) return;
+  if (!setH(b, alerts + ({ screens: dgScreens, playlists: dgPlaylists, layouts: dgLayouts, kiosks: dgKiosks, schedule: dgSchedule, reports: () => '<div id="dgRep"><div class="panel card muted">Loading…</div></div>', alerts: () => '<div class="panel card muted">Loading…</div>', approvals: () => '<div class="panel card muted">Loading…</div>', ads: () => '<div class="panel card muted">Loading…</div>' }[sec] || dgScreens)())) return;
   if (sec === 'reports') dgReport();
   if (sec === 'alerts') return dgNotify();
   if (sec === 'approvals') return dgApprovals();
+  if (sec === 'ads') return dgAds();
   dgHydrate(b);
   if (sec === 'schedule') dgCalWire(b);
 }
@@ -4706,7 +4708,7 @@ function dgShapeWarn(p) {
 }
 // Playlists
 const dgThumb = id => { const m = DG.media.find(x => x.id === id); return !m ? '<span class="dgth0">?</span>' : m.type === 'pdf' ? '<span class="dgtxt" style="background:#b42318">PDF</span>' : m.type === 'image' ? `<img src="/api/media/${esc(id)}/file" alt="" loading="lazy">` : `<video src="/api/media/${esc(id)}/file#t=1" muted preload="metadata"></video>`; };
-const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? (/canva\.com\/design\//.test(it.url || '') ? '🎨 ' + (it.title || 'Canva design') : it.url) : it.kind === 'live' ? (it.title || 'Live input') : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
+const dgItemName = it => it.kind === 'widget' ? (it.widget?.title || it.title || (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2]) : it.kind === 'design' ? (it.design?.name || it.title || 'Designed slide') : it.kind === 'media' ? ((DG.media.find(x => x.id === it.src) || {}).name || '(deleted)') : it.kind === 'web' ? (/canva\.com\/design\//.test(it.url || '') ? '🎨 ' + (it.title || 'Canva design') : it.url) : it.kind === 'live' ? (it.title || 'Live input') : it.kind === 'ads' ? '📢 Ad break: the booked campaigns (Ad sales)' : it.kind === 'text' ? (it.title || it.text) : 'Playlist: ' + ((DG.playlists.find(x => x.id === it.src) || {}).name || '(deleted)');
 const dgPlSecs = p => p.items.reduce((s, i) => s + (i.secs || 0), 0);
 // Where a playlist or layout is used, so nobody wonders why a change shows (or does not) on a screen.
 function dgUsedBy(c, plId) {
@@ -4735,7 +4737,7 @@ function dgPlEditor(p) {
     <div class="dgith">${it.kind === 'widget' ? `<span class="dgtxt" style="background:${esc(it.widget?.bg || '#0f2a5c')};color:${esc(it.widget?.fg || '#fff')}">${(DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, '?'])[1]}</span>` : it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
     <div class="dgimeta"><b title="${esc(dgItemName(it))}">${esc(dgItemName(it))}</b>
       <div class="dgictl">
-        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', live: '🔴 Live input', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
+        <span class="pill off">${{ image: 'Picture', video: 'Video', pdf: 'PDF', text: 'Text slide', web: 'Web page', live: '🔴 Live input', ads: '📢 Ad break', playlist: 'Playlist', design: 'Designed slide', widget: (DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, , 'Widget'])[2] }[t] || t}</span>
         ${it.kind === 'playlist' ? '<span class="muted small">plays its own items</span>' : `<label title="${t === 'video' ? '0 = the whole video' : t === 'pdf' ? 'Seconds per page' : 'Seconds on screen'}"><input type="number" min="0" max="86400" value="${it.secs}" data-f="secs"> ${t === 'pdf' ? 's per page' : t === 'video' && !it.secs ? 's (whole video)' : 's'}</label>`}
         <select data-f="transition" title="How it appears">${[['fade', 'Fade'], ['slide', 'Slide in from the right'], ['slide-right', 'Slide in from the left'], ['slide-up', 'Slide up'], ['slide-down', 'Slide down'], ['push', 'Push'], ['zoom', 'Zoom in'], ['zoom-out', 'Zoom out'], ['wipe', 'Wipe'], ['flip', 'Flip'], ['none', 'Cut']].map(([k, l]) => `<option value="${k}"${it.transition === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${(it.kind === 'media' && t !== 'pdf') || it.kind === 'live' ? `<select data-f="fit" title="How it fills the screen">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}"${(it.fit || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
@@ -4751,7 +4753,7 @@ function dgPlEditor(p) {
     <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
     <div id="plUp"></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
-      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="canva" title="A design made in Canva">+ Canva design</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
+      <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="canva" title="A design made in Canva">+ Canva design</button><button type="button" class="btn sm" data-add="ads" title="The slots advertisers book (Ad sales)">📢 Ad break</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and slide:</span><input type="number" id="plAll" min="1" max="3600" value="10" style="width:70px"> s <button type="button" class="btn sm" id="plAllB">Apply</button></div>
     <div class="row small" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">Every picture and video:</span><select id="plFitAll" style="width:auto">${[['auto', 'Auto fit'], ['blur', 'Whole, blurred sides'], ['cover', 'Fill (crop)'], ['contain', 'Whole (black bars)'], ['stretch', 'Stretch']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select> <button type="button" class="btn sm" id="plFitB">Apply</button>
@@ -4806,6 +4808,7 @@ function dgPlEditor(p) {
     if (k === 'design') return dgTemplatePick(t => dgDesigner(t, dd => { p.items.push({ id: '', kind: 'design', design: dd, title: dd.name, secs: 10, transition: 'fade' }); draw(); }));
     if (k === 'web') return dgWebForm(null, x => { p.items.push(x); draw(); });
     if (k === 'canva') return dgCanvaForm(x => { p.items.push(x); draw(); });
+    if (k === 'ads') { p.items.push({ id: '', kind: 'ads', title: 'Ad break', secs: 0, transition: 'fade' }); toast('Ad break added: the campaigns booked in Ad sales play here'); return draw(); }
     if (k === 'live') return dgLiveForm(null, x => { p.items.push(x); draw(); });
     if (k === 'playlist') return overlay('Another playlist', `<label class="f"><span>Playlist</span><select id="opP">${DG.playlists.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><p class="muted small">Its items play here, in its order.</p>`, ov => {
       p.items.push({ id: '', kind: 'playlist', src: ov.querySelector('#opP').value, secs: 0, transition: 'fade' }); draw(); });
@@ -6322,6 +6325,135 @@ async function dgNotify() {
 }
 
 // ---------- 13 Dec 2026: Sign Pro approvals ----------
+// ---------- 18 Dec 2026 (Sign Pro R4): ad sales ----------
+// Advertisers book slots in the "ad break" (a playlist item) on screen groups for some days, at the price card's rate.
+// Full breaks are sold out; bookings by editors wait for an approver; each campaign has its proof-of-play report and
+// an invoice that exports to the ERP.
+const AD_ST = { draft: ['Draft', 'off'], pending: ['Waiting for approval', 'warn'], approved: ['Approved', ''], rejected: ['Turned down', 'bad'] };
+async function dgAds() {
+  const b = $('#dgBody'); if (!b) return;
+  let A; try { A = await api('GET', '/api/ds/ads'); } catch (e) { b.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  DG.ads = A; const tab = U.adTab || 'campaigns', cur = A.settings.currency, money = n => `${esc(cur)} ${(+n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const advName = id => (A.advertisers.find(x => x.id === id) || {}).name || '';
+  const tabs = [['campaigns', 'Campaigns'], ['calendar', 'Booking calendar'], ['advertisers', 'Advertisers'], ...(A.invoices ? [['invoices', 'Invoices']] : []), ...(can(3) ? [['card', 'Ad break and prices']] : [])];
+  const head = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k, l]) => `<button class="chip${k === tab ? ' on' : ''}" data-adt="${k}">${l}</button>`).join('')}<span class="sp"></span>
+    ${A.canEdit ? `<button class="btn" data-ad="adv">Add advertiser</button><button class="btn pri" data-ad="new">Book a campaign</button>` : ''}</div>
+    <div class="panel card" style="margin-bottom:10px"><p class="muted small" style="margin:0">Put an <b>📢 Ad break</b> in the playlists that carry adverts. Each break has <b>${A.settings.slots} slots</b>; a campaign books some of them on some screens for some days. When all slots are booked, those screens are sold out for those days.</p></div>`;
+  let body = '';
+  if (tab === 'campaigns') {
+    const pend = A.campaigns.filter(c => c.status === 'pending');
+    body = (pend.length && A.canApprove ? `<div class="panel card dgwait">⏳ ${pend.length} campaign${pend.length > 1 ? 's' : ''} waiting for your approval</div>` : '') +
+      (A.campaigns.length ? `<div class="panel scroll"><table class="stack"><thead><tr><th>Campaign</th><th>Days</th><th>Slots</th><th>Screens</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>${A.campaigns.map(c => `<tr>
+        <td><b>${esc(c.name)}</b><div class="muted small">${esc(c.advertiserName)}${c.running ? ' · <span style="color:var(--ok,#2f8f5b)">● on air</span>' : c.ended ? ' · ended' : ''}</div></td>
+        <td class="small">${esc(c.from)} → ${esc(c.until)}<div class="muted">${c.days} day${c.days > 1 ? 's' : ''}</div></td><td>${c.slots} of ${A.settings.slots}</td>
+        <td class="small">${c.screens}<div class="muted">${esc(c.groups.length ? c.groups.join(', ') : c.players.length ? c.players.length + ' chosen' : 'every screen')}</div></td>
+        <td class="small">${money(c.price)}${c.discount ? `<div class="muted">${c.discount}% off</div>` : ''}</td>
+        <td><span class="pill ${AD_ST[c.status][1]}">${AD_ST[c.status][0]}</span>${c.invoice ? '<div class="muted small">invoiced</div>' : ''}</td>
+        <td class="acts">${c.status === 'pending' && A.canApprove ? `<button class="btn sm pri" data-ad="approve" data-id="${esc(c.id)}">Approve</button><button class="btn sm" data-ad="reject" data-id="${esc(c.id)}">Turn down</button>` : ''}
+          ${A.canEdit ? `<button class="btn sm" data-ad="edit" data-id="${esc(c.id)}">Edit</button>` : ''}<button class="btn sm" data-ad="report" data-id="${esc(c.id)}">Proof of play</button>
+          ${A.canEdit && c.status === 'approved' ? `<button class="btn sm" data-ad="send" data-id="${esc(c.id)}" title="E-mail the report to the advertiser">Send report</button>${!c.invoice && A.invoices ? `<button class="btn sm" data-ad="invoice" data-id="${esc(c.id)}">Invoice</button>` : ''}<button class="btn sm" data-ad="stop" data-id="${esc(c.id)}">Stop</button>` : ''}
+          ${A.canEdit && !c.invoice ? `<button class="btn sm" data-ad="del" data-id="${esc(c.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="panel card"><p style="margin:0">No campaigns yet. Add an advertiser, then <b>Book a campaign</b>.</p></div>`);
+  }
+  if (tab === 'advertisers') body = A.advertisers.length ? `<div class="panel scroll"><table class="stack"><thead><tr><th>Advertiser</th><th>Contact</th><th>E-mail</th><th>Tax ID</th><th>Campaigns</th><th></th></tr></thead><tbody>${A.advertisers.map(a => `<tr><td><b>${esc(a.name)}</b>${a.erpCustomer ? `<div class="muted small">ERP: ${esc(a.erpCustomer)}</div>` : ''}</td><td>${esc(a.contact)}<div class="muted small">${esc(a.phone)}</div></td><td class="small">${esc(a.email)}</td><td class="small">${esc(a.taxId)}</td><td>${A.campaigns.filter(c => c.advertiser === a.id).length}</td>
+      <td class="acts">${A.canEdit ? `<button class="btn sm" data-ad="advedit" data-id="${esc(a.id)}">Edit</button><button class="btn sm" data-ad="advdel" data-id="${esc(a.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel card muted">No advertisers yet.</div>';
+  if (tab === 'invoices') body = `<div class="panel card row" style="gap:8px;flex-wrap:wrap;align-items:center"><b>Export to the ERP</b><span class="muted small">CSV for any accounts package, or Sales Invoices for ERPNext (Data Import or the API).</span><span class="sp"></span>
+      <a class="btn sm" href="/api/ds/ads/invoices.csv?new=1" download>CSV (not exported yet)</a><a class="btn sm" href="/api/ds/ads/invoices.erpnext.json?new=1" download="ad-invoices-erpnext.json">ERPNext JSON (not exported yet)</a><a class="btn sm" href="/api/ds/ads/invoices.csv" download>CSV (all)</a>
+      ${A.invoices.some(i => !i.exported) ? '<button class="btn sm" data-ad="exported">Mark all as exported</button>' : ''}</div>` +
+    (A.invoices.length ? `<div class="panel scroll"><table class="stack"><thead><tr><th>Invoice</th><th>Date</th><th>Advertiser</th><th>For</th><th>Net</th><th>Tax</th><th>Total</th><th></th></tr></thead><tbody>${A.invoices.map(i => `<tr><td><b>${esc(i.no)}</b>${i.exported ? ' <span class="pill off">exported</span>' : ''}</td><td>${esc(i.date)}</td><td>${esc(advName(i.advertiser))}</td><td class="small">${esc(i.text)}</td><td>${money(i.net)}</td><td>${money(i.tax)}</td><td><b>${money(i.total)}</b></td>
+      <td class="acts"><a class="btn sm" href="/api/ds/ads/invoices/${esc(i.id)}" target="_blank">Print</a></td></tr>`).join('')}</tbody></table></div>` : '<div class="panel card muted">No invoices yet. Approved campaigns get an <b>Invoice</b> button.</div>');
+  if (tab === 'card') body = `<form class="panel card" id="adCard"><h3 style="margin-top:0">Ad break</h3>
+      <div class="g2"><label class="f"><span>Slots in each ad break</span><input type="number" id="acS" min="1" max="60" value="${A.settings.slots}"></label><label class="f"><span>Currency</span><input type="text" id="acC" maxlength="3" value="${esc(cur)}"></label></div>
+      <label class="ck"><input type="checkbox" id="acA"${A.settings.approval ? ' checked' : ''}> Campaigns booked by editors wait for an approver</label>
+      <h3>Price card</h3><p class="muted small" style="margin:0">Price of one slot on one screen for one day. A screen in several groups takes its dearest group's price; other screens take the default.</p>
+      <div id="acR">${A.settings.rates.map(r => `<div class="row acr" style="gap:6px;margin-top:6px"><input type="text" class="acG" value="${esc(r.group)}" placeholder="Default (every other screen)"${r.group ? '' : ' readonly'} list="acGl" style="flex:1"><input type="number" class="acP" min="0" step="0.01" value="${r.perSlotDay}" style="width:130px">${r.group ? '<button type="button" class="btn sm acX">✕</button>' : ''}</div>`).join('')}</div>
+      <datalist id="acGl">${[...new Set(DG.players.flatMap(p => p.groups || []))].map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <div class="row" style="margin-top:6px"><button type="button" class="btn sm" id="acAdd">+ Price for a screen group</button></div>
+      <h3>Invoices</h3><div class="g2"><label class="f"><span>Tax name</span><input type="text" id="acTn" value="${esc(A.settings.taxName)}"></label><label class="f"><span>Tax %</span><input type="number" id="acT" min="0" max="50" step="0.01" value="${A.settings.taxPct}"></label>
+        <label class="f"><span>Invoice number starts with</span><input type="text" id="acIp" value="${esc(A.settings.invoicePrefix)}"></label><label class="f"><span>ERP item code</span><input type="text" id="acEi" value="${esc(A.settings.erpItem)}"></label></div>
+      <label class="f"><span>Seller (on invoices and reports)</span><input type="text" id="acSe" value="${esc(A.settings.seller)}" placeholder="Your company name, address and tax number"></label>
+      <p class="err" id="acE"></p><div class="row"><button class="btn pri">Save</button></div></form>`;
+  if (tab === 'calendar') body = '<div id="adCal"><div class="panel card muted">Loading…</div></div>';
+  b.innerHTML = head + body;
+  b.querySelectorAll('[data-adt]').forEach(x => x.onclick = () => { U.adTab = x.dataset.adt; dgAds(); });
+  if (tab === 'calendar') adCalendar(U.adFrom || new Date().toISOString().slice(0, 10));
+  if (tab === 'card') {
+    const f = $('#adCard');
+    $('#acAdd').onclick = () => { $('#acR').insertAdjacentHTML('beforeend', `<div class="row acr" style="gap:6px;margin-top:6px"><input type="text" class="acG" list="acGl" placeholder="Screen group" style="flex:1"><input type="number" class="acP" min="0" step="0.01" value="0" style="width:130px"><button type="button" class="btn sm acX">✕</button></div>`); wireX(); };
+    const wireX = () => f.querySelectorAll('.acX').forEach(x => x.onclick = () => x.closest('.acr').remove()); wireX();
+    f.onsubmit = async e => { e.preventDefault();
+      try { const r = await api('PUT', '/api/ds/ads/settings', { slots: +$('#acS').value, currency: $('#acC').value.trim(), approval: $('#acA').checked, taxName: $('#acTn').value.trim(), taxPct: +$('#acT').value, invoicePrefix: $('#acIp').value.trim(), erpItem: $('#acEi').value.trim(), seller: $('#acSe').value.trim(),
+          rates: [...f.querySelectorAll('.acr')].map(x => ({ group: x.querySelector('.acG').value.trim(), perSlotDay: +x.querySelector('.acP').value })).filter((x, i) => i === 0 || x.group) });
+        toast(r.warn || 'Saved', r.warn ? 'warn' : undefined); dgAds(); } catch (err) { $('#acE').textContent = err.message; } };
+  }
+  b.querySelectorAll('[data-ad]').forEach(x => x.onclick = async () => {
+    const k = x.dataset.ad, id = x.dataset.id, c = A.campaigns.find(y => y.id === id);
+    try {
+      if (k === 'new' || k === 'edit') return adCampaign(c, A);
+      if (k === 'adv' || k === 'advedit') return adAdvertiser(A.advertisers.find(y => y.id === id), () => dgAds());
+      if (k === 'advdel') { if (!confirm('Delete this advertiser?')) return; await api('DELETE', '/api/ds/ads/advertisers/' + id); return dgAds(); }
+      if (k === 'approve') { await api('POST', `/api/ds/ads/campaigns/${id}/approve`); toast('Approved: it plays on the screens now'); return dgAds(); }
+      if (k === 'reject') { const note = prompt('Why is it turned down? (the booker sees this)', ''); if (note === null) return; await api('POST', `/api/ds/ads/campaigns/${id}/reject`, { note }); return dgAds(); }
+      if (k === 'stop') { if (!confirm(`Stop ${c.name}? It goes back to draft and leaves the screens.`)) return; await api('POST', `/api/ds/ads/campaigns/${id}/stop`); return dgAds(); }
+      if (k === 'del') { if (!confirm(`Delete ${c.name}?`)) return; await api('DELETE', '/api/ds/ads/campaigns/' + id); return dgAds(); }
+      if (k === 'report') return window.open(`/api/ds/ads/campaigns/${id}/report`, '_blank');
+      if (k === 'send') { const r = await api('POST', `/api/ds/ads/campaigns/${id}/send`); toast('Report: ' + r.result); return dgAds(); }
+      if (k === 'invoice') { const i = await api('POST', `/api/ds/ads/campaigns/${id}/invoice`); toast(`Invoice ${i.no}: ${money(i.total)}`); return dgAds(); }
+      if (k === 'exported') { await api('POST', '/api/ds/ads/invoices/exported', { ids: A.invoices.filter(i => !i.exported).map(i => i.id) }); return dgAds(); }
+    } catch (e) { fail(e); }
+  });
+}
+async function adCalendar(from) {
+  const box = $('#adCal'); if (!box) return;
+  let C; try { C = await api('GET', `/api/ds/ads/calendar?from=${from}&days=28`); } catch (e) { box.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
+  const camp = id => (DG.ads.campaigns.find(c => c.id === id) || {}).name || id;
+  const day = s => { const d = new Date(s + 'T00:00'); return `<span class="muted">${DG_DAYS[d.getDay()][0]}</span><br>${d.getDate()}`; };
+  const shift = n => { const d = new Date(from + 'T00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  box.innerHTML = `<div class="panel card"><div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><button class="btn sm" data-cs="-28">←</button><b>${esc(from)} – ${esc(shift(27))}</b><button class="btn sm" data-cs="28">→</button><span class="sp"></span>
+      <span class="small"><i class="adc" style="background:#e7f6ec"></i> free <i class="adc" style="background:#fdf0c7"></i> filling <i class="adc" style="background:#f9d7d3"></i> sold out · number = slots booked of ${C.slots}</span></div>
+    ${C.rows.length ? `<div class="scroll"><table class="adcal"><thead><tr><th>Screen group</th>${C.rows[0].cells.map(x => `<th>${day(x.day)}</th>`).join('')}</tr></thead><tbody>${C.rows.map(r => `<tr><th>${esc(r.group)}<div class="muted small">${r.screens} screen${r.screens > 1 ? 's' : ''}</div></th>${r.cells.map(x => {
+      const f = x.booked / C.slots, bg = x.booked >= C.slots ? '#f9d7d3' : f >= .5 ? '#fdf0c7' : '#e7f6ec';
+      return `<td style="background:${bg}" title="${esc(x.day)}: ${x.booked} of ${C.slots} slots${x.pending ? ` (${x.pending} waiting for approval)` : ''}${x.campaigns.length ? '\n' + x.campaigns.map(camp).join('\n') : ''}">${x.booked || ''}${x.pending ? '<sup>⏳</sup>' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Pair screens first.</p>'}</div>`;
+  box.querySelectorAll('[data-cs]').forEach(x => x.onclick = () => { U.adFrom = shift(+x.dataset.cs); adCalendar(U.adFrom); });
+}
+function adAdvertiser(a, done) {
+  modal(a ? 'Edit ' + a.name : 'Add advertiser', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="avN" value="${esc(a?.name || '')}"></label><label class="f"><span>Contact person</span><input type="text" id="avC" value="${esc(a?.contact || '')}"></label>
+      <label class="f"><span>E-mail (reports go here)</span><input type="email" id="avE" value="${esc(a?.email || '')}"></label><label class="f"><span>Phone</span><input type="tel" id="avP" value="${esc(a?.phone || '')}"></label>
+      <label class="f"><span>Tax ID (GSTIN, TRN…)</span><input type="text" id="avT" value="${esc(a?.taxId || '')}"></label><label class="f"><span>Customer name in the ERP (if different)</span><input type="text" id="avR" value="${esc(a?.erpCustomer || '')}"></label></div>
+      <label class="f"><span>Address</span><input type="text" id="avA" value="${esc(a?.address || '')}"></label>`,
+    async () => { await api('POST', '/api/ds/ads/advertisers', { id: a?.id, name: $('#avN').value.trim(), contact: $('#avC').value.trim(), email: $('#avE').value.trim(), phone: $('#avP').value.trim(), taxId: $('#avT').value.trim(), erpCustomer: $('#avR').value.trim(), address: $('#avA').value.trim() }); toast('Saved'); done(); }, a ? 'Save' : 'Add');
+}
+function adCampaign(c, A) {
+  if (!A.advertisers.length) return adAdvertiser(null, () => dgAds().then(() => adCampaign(null, DG.ads)));
+  const t = new Date(), iso = d => d.toISOString().slice(0, 10), wk = new Date(t.getTime() + 6 * 864e5);
+  const x = Object.assign({ advertiser: A.advertisers[0].id, name: '', media: [], secs: 10, slots: 1, from: iso(t), until: iso(wk), groups: [], players: [], discount: 0, report: true, note: '' }, c || {});
+  const groups = [...new Set(DG.players.flatMap(p => p.groups || []))].sort(), media = DG.media.filter(m => m.type === 'image' || m.type === 'video');
+  const ov = dgOverlay(`<div class="modal wide" style="max-height:92vh;overflow:auto"><h2>${c ? 'Edit campaign' : 'Book a campaign'}</h2>
+    ${c && c.status === 'rejected' && c.note ? `<div class="note warn">Turned down: ${esc(c.note)}</div>` : ''}
+    <div class="g2"><label class="f"><span>Advertiser</span><select id="cpA">${A.advertisers.map(a => `<option value="${esc(a.id)}"${a.id === x.advertiser ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label><label class="f"><span>Campaign name</span><input type="text" id="cpN" value="${esc(x.name)}" placeholder="Diwali offer"></label>
+      <label class="f"><span>First day</span><input type="date" id="cpF" value="${esc(x.from)}"></label><label class="f"><span>Last day</span><input type="date" id="cpU" value="${esc(x.until)}"></label>
+      <label class="f"><span>Slots in each break (of ${A.settings.slots})</span><input type="number" id="cpS" min="1" max="${A.settings.slots}" value="${x.slots}"></label><label class="f"><span>Seconds for a picture (videos play to the end)</span><input type="number" id="cpT" min="3" max="300" value="${x.secs}"></label></div>
+    <div class="f"><span>Screens</span><div class="row" style="gap:6px;flex-wrap:wrap">${groups.map(g => `<label class="ck small"><input type="checkbox" class="cpG" value="${esc(g)}"${x.groups.includes(g) ? ' checked' : ''}> ${esc(g)}</label>`).join('') || '<span class="muted small">No screen groups yet</span>'}</div><div class="muted small">None ticked = every screen.</div></div>
+    <div class="f"><span>The advert (pictures and videos from the media library; one per slot, in turn)</span><div class="dgpick" id="cpM" style="max-height:220px;overflow:auto">${media.map(m => `<label class="dgpk"><input type="checkbox" value="${esc(m.id)}"${x.media.includes(m.id) ? ' checked' : ''}><div class="dgth">${dgThumb(m.id)}</div><span class="small">${esc(m.name)}</span></label>`).join('') || '<span class="muted small">Upload the advert to the media library first.</span>'}</div></div>
+    <div class="g2"><label class="f"><span>Discount %</span><input type="number" id="cpD" min="0" max="100" step="0.5" value="${x.discount}"></label><label class="f"><span>Note</span><input type="text" id="cpO" value="${esc(x.note)}"></label></div>
+    <label class="ck"><input type="checkbox" id="cpR"${x.report ? ' checked' : ''}> E-mail the proof-of-play report to the advertiser every Monday and when it ends</label>
+    <div class="panel card" id="cpQ" style="margin:8px 0"><span class="muted small">The price shows here.</span></div><p class="err" id="cpE"></p>
+    <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn" id="cpSave">Save as draft</button><button type="button" class="btn pri" id="cpBook">${A.canApprove || !A.settings.approval ? 'Book it' : 'Send for approval'}</button></div></div>`);
+  const q = s => ov.querySelector(s);
+  const val = () => ({ id: c?.id, advertiser: q('#cpA').value, name: q('#cpN').value.trim(), from: q('#cpF').value, until: q('#cpU').value, slots: +q('#cpS').value, secs: +q('#cpT').value, discount: +q('#cpD').value, note: q('#cpO').value.trim(), report: q('#cpR').checked,
+    groups: [...ov.querySelectorAll('.cpG:checked')].map(e => e.value), players: [], media: [...ov.querySelectorAll('#cpM input:checked')].map(e => e.value) });
+  let qt = null;
+  const quote = () => { clearTimeout(qt); qt = setTimeout(async () => {
+    const v = val(); if (!v.name) v.name = '…';
+    try { const r = await api('POST', '/api/ds/ads/quote', v);
+      q('#cpQ').innerHTML = `<div class="row" style="gap:18px;flex-wrap:wrap;align-items:baseline"><span><b style="font-size:20px">${esc(r.currency)} ${r.price.toLocaleString()}</b> + ${esc(A.settings.taxName)} ${esc(r.currency)} ${r.tax.toLocaleString()}</span><span class="muted small">${v.slots} slot${v.slots > 1 ? 's' : ''} × ${r.screens} screen${r.screens > 1 ? 's' : ''} × ${r.days} day${r.days > 1 ? 's' : ''}${v.discount ? `, ${v.discount}% off` : ''}</span>
+        <span class="small">${r.soldOut ? `<b style="color:var(--bad)">⛔ ${esc(r.soldOut)}</b>` : `✅ ${r.free} slot${r.free === 1 ? '' : 's'} free at the busiest screen and day`}</span></div>`; }
+    catch (e) { q('#cpQ').innerHTML = `<span class="muted small">${esc(e.message)}</span>`; } }, 250); };
+  ov.querySelectorAll('input,select').forEach(e => { e.addEventListener('change', quote); e.addEventListener('input', quote); }); quote();
+  q('[data-close]').onclick = () => ov.remove();
+  const go = async action => { try { await api('POST', '/api/ds/ads/campaigns', Object.assign(val(), { action })); ov.remove(); toast(action === 'save' ? 'Saved as draft' : A.canApprove || !A.settings.approval ? 'Booked: it plays from its first day' : 'Sent for approval'); dgAds(); } catch (e) { q('#cpE').textContent = e.message; } };
+  q('#cpSave').onclick = () => go('save'); q('#cpBook').onclick = () => go('submit');
+}
 async function dgApprovals() {
   const b = $('#dgBody'); if (!b) return;
   let R; try { R = await api('GET', '/api/ds/changes'); } catch (e) { b.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
@@ -6536,6 +6668,7 @@ const GS_FEAT = [
   ['signage', 'Proof of play reports', 'report proof play weekly email audience', 'signage/reports'],
   ['signage', 'Screen alerts', 'offline alert email whatsapp hot storage', 'signage/alerts'],
   ['signage', 'Approvals', 'approve review publish editor', 'signage/approvals'],
+  ['signage', 'Ad sales', 'advertiser advert ads campaign booking slot price invoice sold out', 'signage/ads'],
   ['signage', 'Screens in step (video wall)', 'sync span wall together', 'signage'],
   ['signage', 'Play from a USB stick', 'usb offline stick zip', 'signage'],
   ['signage', 'Phone page', 'phone mobile qr app', 'signage'],

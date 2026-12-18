@@ -193,7 +193,7 @@ public class DigitalSignage
         var contents = events.Select(e => e.Content).Append(def).Where(c => c.Length > 0).Distinct().ToList();
         var layouts = new Dictionary<string, object>(); var playlists = new Dictionary<string, object>(); var media = new Dictionary<string, object>();
         Dictionary<string, object> ks;
-        lock (_bundleLock) { kiosks = new(); foreach (var c in contents) AddContent(c, layouts, playlists, media, key); ks = kiosks; }
+        lock (_bundleLock) { kiosks = new(); _bp = p; foreach (var c in contents) AddContent(c, layouts, playlists, media, key); ks = kiosks; }
         if (_store.Settings.DsBrand.Logo is { Length: > 0 } logo) AddMedia(logo, media, key);
         var (mark, locked) = Mark(p);
         var bundle = new Dictionary<string, object?>
@@ -343,15 +343,18 @@ public class DigitalSignage
         }
     }
 
+    DsPlayer? _bp;   // the screen whose bundle is being made (under _bundleLock)
     void AddPlaylist(string id, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)
     {
         if (playlists.ContainsKey(id) || _store.DsPlaylists.FirstOrDefault(x => x.Id == id) is not DsPlaylist pl) return;
         var items = Flatten(pl, 0).ToList();
+        // 18 Dec 2026 (R4): an ad break becomes the slots booked for this screen today (none booked: nothing plays there).
+        if (items.Any(i => i.Kind == "ads")) items = items.SelectMany(i => i.Kind == "ads" ? DsAds.Expand(_store, i, _bp) : new List<DsItem> { i }).ToList();
         // 13 Dec 2026: smart-content rules are part of the Private AI add-on; without it the items simply play.
         if (items.Any(i => i.When != null) && !_lic.Ai().Allowed)
             items = items.Select(i => { if (i.When == null) return i; var c = JsonSerializer.Deserialize<DsItem>(JsonSerializer.Serialize(i))!; c.When = null; return c; }).ToList();
         playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
-        foreach (var i in items.Where(i => i.Kind == "media")) AddMedia(i.Src, media, key);
+        foreach (var i in items.Where(i => i.Kind == "media")) { AddMedia(i.Src, media, key); foreach (var r in i.Rot ?? new()) AddMedia(r, media, key); }
         // 12 Dec 2026: pictures used on designer slides travel with the playlist too.
         foreach (var i in items.Where(i => i.Kind == "design" && i.Design != null))
         {
