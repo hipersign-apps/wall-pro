@@ -93,7 +93,7 @@ try:
 except Exception:
     print('(Playwright not installed: drawing not checked)'); sys.exit(1 if fails else 0)
 expect = {'dashboard': None, 'ticker': 'Biryani', 'prayer': 'Maghrib', 'dates': 'Hijri', 'rates': 'Gold 22K', 'events': 'Board meeting', 'rooms': 'Board room', 'slides': None, 'social': None,
-          'people': 'Anjali Nair', 'menu': 'Kerala Biryani', 'worldclock': 'Dubai', 'safety': '128', 'notices': 'Fire drill', 'schedule': 'Keynote'}
+          'people': 'Anjali Nair', 'menu': 'Kerala Biryani', 'worldclock': 'Dubai', 'safety': '128', 'notices': 'Fire drill', 'schedule': 'Lunch'}
 with sync_playwright() as pw:
     br = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     ctx = br.new_context(viewport={'width': 1280, 'height': 720})

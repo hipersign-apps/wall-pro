@@ -45,11 +45,11 @@ public class SignageFeeds
     public async Task<object> Weather(double lat, double lon, bool forWidget = true)
     {
         lat = Math.Round(lat, 2); lon = Math.Round(lon, 2);
-        if (forWidget && !Widgets().Any(w => w.Type == "weather" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No weather widget for that place.");
+        if (forWidget && !Widgets().Any(w => w.Type is "weather" or "forecast" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No weather widget for that place.");
         return await Cached($"w|{lat}|{lon}", TimeSpan.FromMinutes(15), async () =>
         {
             var u = $"{Meteo}/v1/forecast?latitude={lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
-                "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4";
+                "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8";   // 18 Dec 2026: 8 days for the forecast widget (R2)
             var j = JsonNode.Parse(await Http.GetStringAsync(u))!;
             return new { current = j["current"], daily = j["daily"] };
         });
@@ -81,9 +81,9 @@ public class SignageFeeds
     public async Task<object> Feed(string url)
     {
         // 16 Dec 2026 (R1): the ticker, people and menu widgets read feeds and sheets too.
-        bool Uses(DsWidget w) => w.Url == url && (w.Type is "rss" or "sheet" or "menu" || (w.Type == "ticker" && w.Mode is "rss" or "sheet") || (w.Type == "people" && w.Mode == "sheet"));
+        bool Uses(DsWidget w) => w.Url == url && (w.Type is "rss" or "sheet" or "menu" or "kpi" or "leaderboard" || (w.Type == "progress" && w.Mode == "sheet") || (w.Type == "ticker" && w.Mode is "rss" or "sheet") || (w.Type == "people" && w.Mode == "sheet"));
         if (!Widgets().Any(Uses)) throw new UnauthorizedAccessException("No widget uses that address.");
-        var sheet = Widgets().Any(w => Uses(w) && (w.Type is "sheet" or "menu" or "people" || w.Mode == "sheet"));
+        var sheet = Widgets().Any(w => Uses(w) && (w.Type is "sheet" or "menu" or "people" or "kpi" or "leaderboard" or "progress" || w.Mode == "sheet"));
         return await Cached("f|" + url, TimeSpan.FromMinutes(sheet ? 2 : 10), async () =>
         {
             using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -92,6 +92,45 @@ public class SignageFeeds
             var text = await r.Content.ReadAsStringAsync(); if (text.Length > 3_000_000) text = text[..3_000_000];
             return sheet ? new { rows = Csv(text).Take(200).Select(x => x.Take(12).ToList()).ToList() } : Rss(text);
         });
+    }
+
+    // ---------- 18 Dec 2026 (R2) ----------
+    static string AirApi => Environment.GetEnvironmentVariable("WALLPRO_AIR") ?? "https://air-quality-api.open-meteo.com";
+
+    /// <summary>Air quality now (Open-Meteo, no key): the US and European index, PM2.5, PM10 and ozone.</summary>
+    public async Task<object> Air(double lat, double lon)
+    {
+        lat = Math.Round(lat, 2); lon = Math.Round(lon, 2);
+        if (!Widgets().Any(w => w.Type == "aqi" && Math.Abs(Math.Round(w.Lat, 2) - lat) < 0.006 && Math.Abs(Math.Round(w.Lon, 2) - lon) < 0.006)) throw new UnauthorizedAccessException("No air quality widget for that place.");
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        return await Cached($"a|{lat}|{lon}", TimeSpan.FromMinutes(30), async () =>
+        {
+            var j = JsonNode.Parse(await Http.GetStringAsync($"{AirApi}/v1/air-quality?latitude={lat.ToString(ci)}&longitude={lon.ToString(ci)}&current=us_aqi,european_aqi,pm2_5,pm10,ozone&timezone=auto"))!;
+            return new { current = j["current"] };
+        });
+    }
+
+    /// <summary>A camera's still picture (snapshot or JPEG link), fetched by the controller so the screens need neither
+    /// the camera's network nor its address. Only pictures, at most 6 MB, only for an address in a widget.</summary>
+    public async Task<(byte[] data, string type)> Snapshot(string url)
+    {
+        if (!Widgets().Any(w => w.Type == "snapshot" && w.Url == url)) throw new UnauthorizedAccessException("No camera picture widget uses that address.");
+        var every = Widgets().Where(w => w.Type == "snapshot" && w.Url == url).Min(w => Math.Max(2, w.Every));
+        var got = await Cached("s|" + url, TimeSpan.FromSeconds(Math.Max(1, every - 1)), async () =>
+        {
+            using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            r.EnsureSuccessStatusCode();
+            var type = r.Content.Headers.ContentType?.MediaType ?? "";
+            if (!type.StartsWith("image/")) throw new Exception("That address does not give a picture.");
+            if (r.Content.Headers.ContentLength > 6_000_000) throw new Exception("The picture is too big.");
+            var b = await r.Content.ReadAsByteArrayAsync(); if (b.Length > 6_000_000) throw new Exception("The picture is too big.");
+            return (object)Tuple.Create(b, type);
+        });
+        // When the camera is not reachable, Cached gives the last picture wrapped with "stale".
+        if (got is Tuple<byte[], string> t) return (t.Item1, t.Item2);
+        var data = got.GetType().GetProperty("data")?.GetValue(got) as Tuple<byte[], string>;
+        if (data != null) return (data.Item1, data.Item2);
+        throw new Exception("No picture.");
     }
 
     // ---------- 16 Dec 2026 (R1) ----------

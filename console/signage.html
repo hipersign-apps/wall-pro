@@ -39,6 +39,24 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 #sleep{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;z-index:50;display:none;cursor:none}
 .wdg{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3em;padding:5em;box-sizing:border-box;font-family:'HS Poppins','HS Malayalam','HS Tamil','HS Devanagari','HS Arabic',system-ui,sans-serif;text-align:center;overflow:hidden}
 .wt{font-size:6em;font-weight:700;line-height:1.1}.wmsg{font-size:4.5em;opacity:.8}.wcap{font-size:4.5em;opacity:.9}
+.wfc{display:grid;gap:2em;width:100%}.wfc div{display:grid;gap:.5em;justify-items:center;font-size:4.2em}.wfc div>b{font-size:2.6em;font-weight:400;line-height:1}.wfc i{font-style:normal;font-size:.75em;opacity:.8}
+.waqi{display:flex;align-items:center;gap:5em}.waqi>b{font-size:16em;line-height:1;padding:.15em .35em;border-radius:.2em;color:#fff}.waqi div{display:grid;gap:.6em;text-align:left}.waqi span{font-size:7em;font-weight:700}.waqi i{font-style:normal;font-size:3.6em;opacity:.85}
+.wsun{display:grid;grid-template-columns:repeat(2,1fr);gap:3em 6em}.wsun div{display:grid;gap:.4em}.wsun span{font-size:4.4em;opacity:.85}.wsun b{font-size:9em;line-height:1}
+.wmapt{position:absolute;left:3%;top:4%;padding:.5em 1em;font-size:4.5em;font-weight:700;border-radius:.4em;color:#fff}
+.wquote{display:grid;gap:2em;max-width:92%}.wquote>b{font-size:20em;line-height:.6;height:.45em}.wquote p{margin:0;font-size:8em;font-weight:600;line-height:1.25}.wquote i{font-size:5em;opacity:.85}
+.wqrrow{display:flex;align-items:center;gap:6em}.wqrrow .wqrb{width:min(60vh,42vw);height:min(60vh,42vw);background:#fff;padding:1.5em;border-radius:1.5em}.wqrrow .wqrb svg{width:100%;height:100%}.wwifi{display:grid;gap:.8em;text-align:left}.wwifi span{font-size:4.5em;opacity:.85}.wwifi b{font-size:8em;line-height:1.1;word-break:break-all}.wwifi i{font-style:normal;font-size:4em;opacity:.8;margin-top:1em}
+.wprog{display:grid;gap:2em;width:88%}.wprog>b{font-size:18em;line-height:1}.wbar{height:5em;border-radius:2.5em;background:rgba(255,255,255,.18);overflow:hidden}.wbar i{display:block;height:100%;border-radius:2.5em;transition:width 1s}.wprog span{font-size:5em}
+.wkpi{display:grid;gap:2.5em;width:100%}.wkpi div{display:grid;gap:.6em;padding:2.5em;border-radius:1.5em;background:rgba(255,255,255,.08)}.wkpi span{font-size:4.2em;opacity:.85}.wkpi b{font-size:11em;line-height:1}.wkpi i{font-style:normal;font-size:4.2em;font-weight:700}
+.wlead{display:grid;gap:1.6em;width:90%}.wlead div{display:grid;grid-template-columns:3em 1fr auto;align-items:center;gap:1em;font-size:5.6em;padding:.3em .6em;border-radius:.4em;background:rgba(255,255,255,.07);text-align:left}.wlead div>b:first-child{text-align:center}
+.wsnapt{position:absolute;left:2%;bottom:3%;padding:.4em .9em;font-size:4em;background:rgba(0,0,0,.6);color:#fff;border-radius:.4em}
+.whours{display:grid;gap:1.2em;justify-items:center;width:90%}.wopen{font-size:6.5em;padding:.12em .7em;border-radius:.35em;color:#fff}.whours>span{font-size:4.4em}.whours>div{display:grid;gap:.2em;width:100%}.whours>div>div{display:flex;justify-content:space-between;font-size:3.9em;padding:.12em .6em;border-left:.25em solid transparent}.whours>div>div.on{font-weight:700;background:rgba(255,255,255,.08)}
+.wcal{display:grid;grid-template-columns:repeat(7,1fr);gap:1em;width:88%}.wcal span{font-size:3.8em;opacity:.75}.wcal b{font-size:5em;font-weight:500;padding:.3em 0;border-radius:.3em;border:.08em solid transparent}.wcal b.on{color:#fff;font-weight:800}.wcaln{display:flex;flex-wrap:wrap;gap:1em 4em;justify-content:center}.wcaln span{font-size:4em}
+.wana{display:grid;gap:2em;justify-items:center;height:100%}.wana svg{height:min(75vh,100%);max-height:80%;aspect-ratio:1}.wana span{font-size:5em;opacity:.9}.wana i{font-style:normal;font-size:4em;opacity:.8}
+.wqb{display:grid;gap:2em;width:100%}.wqb div{display:grid;gap:.5em;padding:2em;border-radius:1.2em;background:rgba(255,255,255,.08)}.wqb span{font-size:5em;opacity:.85}.wqb b{font-size:14em;line-height:1;font-variant-numeric:tabular-nums}.wqb .flash{animation:wfl 1s 3}
+@keyframes wfl{50%{background:rgba(255,255,255,.35)}}
+.wann{display:grid;gap:2em}.wann b{font-size:11em;line-height:1.15}.wann.pulse b:first-of-type{animation:wpul 1.6s infinite}@keyframes wpul{50%{transform:scale(1.06)}}
+.wann.scroll{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);overflow:hidden;white-space:nowrap}.wann.scroll div{display:inline-block;padding-left:100%;font-size:12em;font-weight:700;animation:wscr linear infinite}@keyframes wscr{to{transform:translateX(-100%)}}
+.wctr small{font-size:.35em;margin-left:.2em;opacity:.8}
 .wclock{display:grid;gap:1.5em}.wclock b{font-size:22em;font-weight:700;line-height:1}.wclock span{font-size:6em;opacity:.9}.wclock i{font-style:normal;font-size:4.5em;opacity:.75}
 .wcd{display:flex;gap:4em}.wcd div{display:grid;gap:.8em}.wcd b{font-size:16em;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}.wcd span{font-size:4em;opacity:.85;text-transform:uppercase;letter-spacing:.1em}
 .wdone{font-size:13em;font-weight:800}
@@ -427,7 +445,123 @@ function wPrayTimes(y, mo, d, lat, lon, tz, method, hanafi) {
   out.dhuhr += 1 / 60;   // a minute after noon, as the timetables do
   return out;
 }
+// ---------- 18 Dec 2026 (R2, competitor plan): 17 more widgets (40 in all) ----------
+const R2W = ['forecast', 'aqi', 'sun', 'map', 'quote', 'wifi', 'review', 'progress', 'kpi', 'leaderboard', 'snapshot', 'hours', 'monthcal', 'analog', 'queueboard', 'announce', 'value'];
+const wNum = s => { const n = parseFloat(String(s == null ? '' : s).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; };
+const wFmt = n => n == null ? '–' : Math.abs(n) >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString();
+const WDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+// Sunrise and sunset (NOAA's simple method) in minutes after local midnight; null when the sun does not rise or set.
+function wSun(d, lat, lon, tzMin) {
+  const R = Math.PI / 180, n = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000), g = 2 * Math.PI / 365 * (n - 1);
+  const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const dc = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const c = Math.cos(90.833 * R) / (Math.cos(lat * R) * Math.cos(dc)) - Math.tan(lat * R) * Math.tan(dc); if (c > 1 || c < -1) return null;
+  const ha = Math.acos(c) / R; return { rise: 720 - 4 * (lon + ha) - eq + tzMin, set: 720 - 4 * (lon - ha) - eq + tzMin, noon: 720 - 4 * lon - eq + tzMin };
+}
+// The moon's age in days (0 = new, about 14.8 = full) and a name.
+function wMoon(t) { const age = ((t / 86400000 - 947182.4 / 86.4) % 29.530588853 + 29.530588853) % 29.530588853; // from the new moon of 6 Jan 2000 18:14 UTC
+  const k = Math.round(age / 29.530588853 * 8) % 8; return { age, ic: ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'][k], name: ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][k] }; }
+const wHm = (m, h24) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return wTime(new Date(2000, 0, 1, Math.floor(m / 60), m % 60), h24); };
+function wHours(text) {   // "Mon-Fri 09:00-18:00" → {1:[[540,1080]],…}
+  const days = {}; for (const l of wLines(text)) {
+    const m = /^([a-z]{3})[a-z]*(?:\s*[-–]\s*([a-z]{3})[a-z]*)?\s*[: ]\s*(.*)$/i.exec(l); if (!m) continue;
+    const a = WDAYS.indexOf(m[1].toLowerCase()), b = m[2] ? WDAYS.indexOf(m[2].toLowerCase()) : a; if (a < 0 || b < 0) continue;
+    const spans = /closed/i.test(m[3]) ? [] : m[3].split(',').map(p => { const x = /(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})/.exec(p); return x ? [+x[1] * 60 + +x[2], +x[3] * 60 + +x[4]] : null; }).filter(Boolean);
+    for (let k = a; ; k = (k + 1) % 7) { days[k] = spans; if (k === b) break; }
+  } return days; }
+function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
+  const T = w.type, ph = w.title || w.place || '';
+  if (T === 'forecast') { every(async () => {
+    try { const j = await wGet(`/signage/api/weather?lat=${w.lat}&lon=${w.lon}`), d = j.daily || {}, n = +w.opt || 5;
+      const days = (d.time || []).slice(0, n).map((t, i) => { const [ic, tx] = WMO(d.weather_code[i]); return `<div><span>${i === 0 ? 'Today' : new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short' })}</span><b>${ic}</b><i>${wEsc(tx)}</i><span><b style="color:${acc}">${Math.round(d.temperature_2m_max[i])}°</b> ${Math.round(d.temperature_2m_min[i])}°</span></div>`; }).join('');
+      box.innerHTML = `<div class="wt">${wEsc(ph)}</div><div class="wfc" style="grid-template-columns:repeat(${n},1fr)">${days}</div>`;
+    } catch (e) { box.innerHTML = err('The forecast is not available right now'); } }, 30 * 60000); return; }
+  if (T === 'aqi') { every(async () => {
+    try { const c = (await wGet(`/signage/api/air?lat=${w.lat}&lon=${w.lon}`)).current || {}, v = Math.round(c.us_aqi);
+      const band = [[50, 'Good', '#2bb24c'], [100, 'Moderate', '#e6c300'], [150, 'Unhealthy for sensitive groups', '#f08a24'], [200, 'Unhealthy', '#e0403a'], [300, 'Very unhealthy', '#8f3f97'], [1e9, 'Hazardous', '#7e0023']].find(b => v <= b[0]);
+      box.innerHTML = `<div class="wt">${wEsc(w.title || ('Air quality · ' + (w.place || '')))}</div><div class="waqi"><b style="background:${band[2]}">${isFinite(v) ? v : '–'}</b><div><span>${band[1]}</span><i>PM2.5 ${wFmt(c.pm2_5)} µg/m³ · PM10 ${wFmt(c.pm10)} µg/m³ · Ozone ${wFmt(c.ozone)} µg/m³</i><i>US AQI</i></div></div>`;
+    } catch (e) { box.innerHTML = err('Air quality is not available right now'); } }, 30 * 60000); return; }
+  if (T === 'sun') { every(() => {
+    const now = wLocal(), tzm = zoneOff(serverNow().getTime()), s = wSun(now, w.lat, w.lon, tzm), mo = wMoon(serverNow().getTime());
+    const len = s ? Math.round(s.set - s.rise) : 0;
+    box.innerHTML = `<div class="wt">${wEsc(ph)}</div><div class="wsun">${s ? `<div><span>☀️ Sunrise</span><b style="color:${acc}">${wHm(s.rise, w.h24)}</b></div><div><span>🌇 Sunset</span><b style="color:${acc}">${wHm(s.set, w.h24)}</b></div><div><span>Daylight</span><b>${Math.floor(len / 60)} h ${len % 60} min</b></div>` : '<div><span>The sun does not rise or set today here</span></div>'}<div><span>${mo.ic} ${mo.name}</span><b>${Math.round(mo.age)} days</b></div></div>`; }, 60000); return; }
+  if (T === 'map') { box.style.padding = '0';
+    const z = w.zoom || 15, dx = 360 / Math.pow(2, z) * 1.6, dy = dx * .6;
+    box.innerHTML = `<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${(w.lon - dx).toFixed(5)},${(w.lat - dy).toFixed(5)},${(w.lon + dx).toFixed(5)},${(w.lat + dy).toFixed(5)}&layer=mapnik&marker=${w.lat},${w.lon}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" referrerpolicy="strict-origin-when-cross-origin"></iframe>${w.title ? `<div class="wmapt" style="background:${acc}">${wEsc(w.title)}</div>` : ''}`; return; }
+  if (T === 'quote') { const qs = wLines(w.text); let i = 0;
+    const show = () => { const now = wLocal(), k = w.mode === 'rotate' ? i++ % qs.length : Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(2026, 0, 1)) / 86400000) % qs.length;
+      const [q, a] = qs[(k + qs.length) % qs.length].split(/\s+[—–-]{1,2}\s+(?=[^—–-]+$)/);
+      box.innerHTML = `${title}<div class="wquote"><b style="color:${acc}">“</b><p>${wEsc(q)}</p>${a ? `<i>— ${wEsc(a)}</i>` : ''}</div>`; };
+    show(); tm.push(setInterval(show, w.mode === 'rotate' ? (w.every || 20) * 1000 : 60000)); return; }
+  if (T === 'wifi' || T === 'review') {
+    const esc2 = s => String(s).replace(/([\\;,:"])/g, '\\$1'), data = T === 'wifi' ? `WIFI:T:${w.opt === 'nopass' ? 'nopass' : w.opt};S:${esc2(w.name)};${w.opt === 'nopass' ? '' : 'P:' + esc2(w.text) + ';'};` : w.url;
+    let svg = ''; try { const q = qrcode(0, 'M'); q.addData(data); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
+    const site = { google: 'Google', tripadvisor: 'Tripadvisor', facebook: 'Facebook', zomato: 'Zomato', justdial: 'Justdial' }[w.mode] || '';
+    const side = T === 'wifi'
+      ? `<div class="wwifi"><span>📶 Wi-Fi</span><b>${wEsc(w.name)}</b>${w.opt !== 'nopass' && w.mode !== 'hide' ? `<span>Password</span><b style="color:${acc}">${wEsc(w.text)}</b>` : ''}<i>${wEsc(w.caption || 'Scan with your phone camera to join')}</i></div>`
+      : `<div class="wwifi"><b style="color:${acc};letter-spacing:.1em">★★★★★</b><b>${wEsc(w.title || 'Enjoyed your visit?')}</b><span>${wEsc(w.caption || ('Scan to rate us' + (site ? ' on ' + site : '')))}</span></div>`;
+    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${svg}</div>${side}</div>`; return; }
+  if (T === 'progress') { every(async () => {
+    let a = null, b = null;
+    if (w.mode === 'sheet') { try { const r = (await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url))).rows || []; const row = r.find(x => wNum(x[0]) != null && wNum(x[1]) != null) || []; a = wNum(row[0]); b = wNum(row[1]); } catch (e) { box.innerHTML = err('The sheet could not be read: share it with "Anyone with the link"'); return; } }
+    else { const [x, y] = String(w.text || '').split('/'); a = wNum(x); b = wNum(y); }
+    if (a == null || !b) { box.innerHTML = err('No figures yet: A2 is done, B2 is the target'); return; }
+    const p = Math.max(0, a / b * 100), u = w.base || '';
+    box.innerHTML = `${title}<div class="wprog"><b style="color:${acc}">${Math.round(p)}%</b><div class="wbar"><i style="width:${Math.min(100, p)}%;background:${acc}"></i></div><span>${wEsc(u)}${wFmt(a)} of ${wEsc(u)}${wFmt(b)}</span>${w.caption ? `<span>${wEsc(w.caption)}</span>` : ''}</div>`; }, w.mode === 'sheet' ? 2 * 60000 : 3600000); return; }
+  if (T === 'kpi') { every(async () => {
+    try { const r = ((await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url))).rows || []).filter(x => x[0] && x[1] != null && x[1] !== '');
+      const body = r.length && wNum(r[0][1]) == null ? r.slice(1) : r, tiles = body.slice(0, 6);
+      if (!tiles.length) { box.innerHTML = err('The sheet is empty: Label, Value, Change'); return; }
+      const cols = tiles.length <= 2 ? tiles.length : tiles.length <= 4 && el.clientWidth < el.clientHeight * 2.2 ? 2 : 3;
+      box.innerHTML = `${title}<div class="wkpi" style="grid-template-columns:repeat(${cols},1fr)">${tiles.map(([l, v, ch]) => { const c = wNum(ch), up = c != null && c > 0, dn = c != null && c < 0;
+        return `<div><span>${wEsc(l)}</span><b>${wEsc(w.base || '')}${wEsc(v)}</b>${ch ? `<i style="color:${up ? '#3ccf6e' : dn ? '#ff6b6b' : 'inherit'}">${up ? '▲' : dn ? '▼' : ''} ${wEsc(ch)}</i>` : ''}</div>`; }).join('')}</div>`;
+    } catch (e) { box.innerHTML = err('The sheet could not be read: share it with "Anyone with the link"'); } }, 2 * 60000); return; }
+  if (T === 'leaderboard') { every(async () => {
+    try { let r = ((await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url))).rows || []).filter(x => x[0] && wNum(x[1]) != null);
+      r.sort((x, y) => w.mode === 'low' ? wNum(x[1]) - wNum(y[1]) : wNum(y[1]) - wNum(x[1])); r = r.slice(0, +w.opt || 5);
+      if (!r.length) { box.innerHTML = err('The sheet is empty: Name, Score'); return; }
+      box.innerHTML = `${title}<div class="wlead">${r.map((x, i) => `<div><b>${['🥇', '🥈', '🥉'][i] || (i + 1)}</b><span>${wEsc(x[0])}</span><b style="color:${acc}">${wEsc(w.base || '')}${wEsc(x[1])}</b></div>`).join('')}</div>`;
+    } catch (e) { box.innerHTML = err('The sheet could not be read: share it with "Anyone with the link"'); } }, 2 * 60000); return; }
+  if (T === 'snapshot') { box.style.padding = '0'; box.style.background = '#000';
+    const img = new Image(); img.style.cssText = `position:absolute;top:0;left:0;width:100%;height:100%;object-fit:${w.zoom === 1 ? 'cover' : 'contain'}`; box.appendChild(img);
+    const tag = document.createElement('div'); tag.className = 'wsnapt'; box.appendChild(tag);
+    let ok = 0; img.onload = () => { ok = Date.now(); tag.textContent = w.title || ''; tag.style.display = w.title ? '' : 'none'; };
+    img.onerror = () => { tag.style.display = ''; tag.textContent = ok ? 'Camera not answering · last picture ' + wTime(wLocal(), true) : 'The camera picture is not available'; };
+    every(() => { img.src = '/signage/api/snap?u=' + encodeURIComponent(w.url) + (KEY ? '&k=' + encodeURIComponent(KEY) : '') + '&t=' + Date.now(); }, (w.every || 10) * 1000); return; }
+  if (T === 'hours') { const days = wHours(w.text); every(() => {
+    const t = wLocal(), d = t.getDay(), n = t.getHours() * 60 + t.getMinutes(), sp = days[d] || [], open = sp.some(([a, b]) => n >= a && n < b);
+    let next = ''; if (!open) { for (let k = 0; k < 7 && !next; k++) { const dd = (d + k) % 7; const s = (days[dd] || []).find(([a]) => k > 0 || a > n); if (s) next = (k === 0 ? 'Opens today at ' : k === 1 ? 'Opens tomorrow at ' : 'Opens ' + new Date(2026, 0, 4 + dd).toLocaleDateString([], { weekday: 'long' }) + ' at ') + wHm(s[0], w.h24); } }
+    else { const s = sp.find(([a, b]) => n >= a && n < b); next = 'Closes at ' + wHm(s[1], w.h24); }
+    const order = [1, 2, 3, 4, 5, 6, 0].filter(k => k in days);
+    box.innerHTML = `${title}<div class="whours"><b class="wopen" style="background:${open ? '#2bb24c' : '#c8322d'}">${open ? 'Open now' : 'Closed now'}</b><span>${wEsc(next)}</span><div>${order.map(k => `<div class="${k === d ? 'on' : ''}"${k === d ? ` style="border-color:${acc}"` : ''}><span>${new Date(2026, 0, 4 + k).toLocaleDateString([], { weekday: 'long' })}</span><span>${(days[k] || []).length ? days[k].map(([a, b]) => wHm(a, w.h24) + ' – ' + wHm(b, w.h24)).join(', ') : 'Closed'}</span></div>`).join('')}</div></div>`; }, 30000); return; }
+  if (T === 'monthcal') { every(() => {
+    const t = wLocal(), y = t.getFullYear(), m = t.getMonth(), first = new Date(y, m, 1).getDay(), dim = new Date(y, m + 1, 0).getDate(), mon = w.opt !== 'sunday', lead = mon ? (first + 6) % 7 : first;
+    const marks = {}; for (const l of wLines(w.text)) { const x = /^(\d{1,2})[-/.](\d{1,2})\s+(.*)$/.exec(l); if (x && +x[2] === m + 1) marks[+x[1]] = x[3]; }
+    const heads = [...Array(7)].map((_, k) => new Date(2026, 0, 4 + (mon ? k + 1 : k)).toLocaleDateString([], { weekday: 'short' }));
+    const cells = [...Array(lead).fill(''), ...[...Array(dim)].map((_, k) => k + 1)];
+    const notes = Object.entries(marks).sort((a, b) => a[0] - b[0]).slice(0, 4);
+    box.innerHTML = `<div class="wt">${wEsc(w.title || t.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</div><div class="wcal">${heads.map(h => `<span>${h}</span>`).join('')}${cells.map(c => `<b class="${c === t.getDate() ? 'on' : ''}${marks[c] ? ' mk' : ''}" style="${c === t.getDate() ? 'background:' + acc : marks[c] ? 'border-color:' + acc : ''}">${c}</b>`).join('')}</div>${notes.length ? `<div class="wcaln">${notes.map(([d, x]) => `<span><b style="color:${acc}">${d}</b> ${wEsc(x)}</span>`).join('')}</div>` : ''}`; }, 60000); return; }
+  if (T === 'analog') {
+    const nums = w.opt !== 'plain' ? [...Array(12)].map((_, k) => { const a = (k + 1) * Math.PI / 6; return `<text x="${50 + 33 * Math.sin(a)}" y="${50 - 33 * Math.cos(a) + 3.2}" text-anchor="middle" font-size="9" fill="currentColor">${k + 1}</text>`; }).join('') : '';
+    const ticks = [...Array(60)].map((_, k) => `<line x1="50" y1="${k % 5 ? 4 : 3}" x2="50" y2="${k % 5 ? 6 : 9}" stroke="currentColor" stroke-width="${k % 5 ? .5 : 1.4}" transform="rotate(${k * 6} 50 50)"/>`).join('');
+    box.innerHTML = `<div class="wana"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".6"/>${ticks}${nums}<line id="hh" x1="50" y1="54" x2="50" y2="27" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line id="mm" x1="50" y1="56" x2="50" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line id="ss" x1="50" y1="60" x2="50" y2="11" stroke="${acc}" stroke-width=".9" stroke-linecap="round"/><circle cx="50" cy="50" r="2.2" fill="${acc}"/></svg><span></span>${w.caption ? `<i>${wEsc(w.caption)}</i>` : ''}</div>`;
+    const q = s => box.querySelector(s);
+    every(() => { const t = wLocal(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = t.getHours() % 12 + m / 60;
+      q('#hh').setAttribute('transform', `rotate(${h * 30} 50 50)`); q('#mm').setAttribute('transform', `rotate(${m * 6} 50 50)`); q('#ss').setAttribute('transform', `rotate(${s * 6} 50 50)`);
+      q('.wana span').textContent = (w.title ? w.title + ' · ' : '') + t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }, 1000); return; }
+  if (T === 'queueboard') { const names = wLines(w.text); let last = {};
+    every(() => { const C = (B && B.counters) || {}, cur = Object.fromEntries(names.map(n => [n, C[n] || '–'])); if (JSON.stringify(cur) === JSON.stringify(last)) return;
+      const changed = names.filter(n => last[n] !== undefined && last[n] !== cur[n]); last = cur;
+      const cols = names.length <= 3 ? names.length : names.length <= 8 ? 2 : 3;
+      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Now serving')}</div><div class="wqb" style="grid-template-columns:repeat(${cols},1fr)">${names.map(n => `<div class="${changed.includes(n) ? 'flash' : ''}"><span>${wEsc(n)}</span><b style="color:${acc}">${wEsc(cur[n])}</b></div>`).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000); return; }
+  if (T === 'announce') { const lines = wLines(w.text);
+    box.innerHTML = w.mode === 'scroll' ? `<div class="wann scroll"><div style="animation-duration:${Math.max(8, lines.join(' ').length / 4)}s">${lines.map(wEsc).join(' &nbsp;•&nbsp; ')}</div></div>` : `<div class="wann ${w.mode === 'pulse' ? 'pulse' : ''}">${title}${lines.map((l, i) => `<b style="${i === 0 ? 'color:' + acc : ''}">${wEsc(l)}</b>`).join('')}</div>`; return; }
+  if (T === 'value') { let last = null;
+    every(() => { const v = (B && B.counters && B.counters[w.name]); const s = v == null || v === '' ? '–' : String(v); if (s === last) return; const fresh = last !== null; last = s;
+      box.innerHTML = `<div class="wt">${wEsc(w.title || w.name)}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(s)}<small>${wEsc(w.base || '')}</small></div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000); return; }
+}
 function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
+  if (R2W.includes(w.type)) return renderWidgetR2(box, w, el, title, err, acc, tm, every);
   const T = w.type;
   if (T === 'dashboard') {
     // A dashboard page full size, zoomed and moved to the part to show, reloaded every so many minutes. When the

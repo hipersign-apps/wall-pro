@@ -2880,6 +2880,18 @@ app.MapGet("/signage/api/feed", async (HttpContext c, string u) =>
     try { return Results.Ok(await feeds.Feed(u)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
 });
 // 16 Dec 2026 (R1): exchange and gold rates, calendar events and Book Pro rooms for the newer widgets.
+// 18 Dec 2026 (R2): air quality, and a camera's still picture for the camera widget.
+app.MapGet("/signage/api/air", async (HttpContext c, double lat, double lon) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    try { return Results.Ok(await feeds.Air(lat, lon)); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
+app.MapGet("/signage/api/snap", async (HttpContext c, string u) =>
+{
+    if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
+    c.Response.Headers.CacheControl = "no-store";
+    try { var (d, t) = await feeds.Snapshot(u); return Results.File(d, t); } catch (UnauthorizedAccessException e) { return Results.Json(new { error = e.Message }, statusCode: 403); } catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
+});
 app.MapGet("/signage/api/rates", async (HttpContext c, string b) =>
 {
     if (!FeedOk(c)) return Results.Json(new { error = "Not paired." }, statusCode: 401);
@@ -3301,12 +3313,14 @@ IResult? FreeOff(string feature) => licence.FreeBlock(feature) is string m ? Res
 }
 var DsWidgetTypes = new HashSet<string> { "clock", "countdown", "weather", "rss", "sheet", "youtube", "qr", "counter",
     "dashboard", "prayer", "dates", "rates", "ticker", "events", "rooms", "slides", "social", "people", "menu", "worldclock", "safety", "notices", "schedule" };
+foreach (var t in DsWidgetsR2.Types) DsWidgetTypes.Add(t);   // 18 Dec 2026 (R2)
 (DsWidget?, string?) DsCleanWidget(DsWidget? w)
 {
     if (w == null || !DsWidgetTypes.Contains(w.Type)) return (null, "Choose what the widget shows.");
     var o = new DsWidget { Type = w.Type, Title = Clean(w.Title, 120), Bg = DsColor(w.Bg, "#0f2a5c"), Fg = DsColor(w.Fg, "#ffffff"), Accent = DsColor(w.Accent, "#f2a20c"), H24 = w.H24, Sound = w.Type == "youtube" && w.Sound, Caption = Clean(w.Caption, 200) };
     // 16 Dec 2026 (R1): the newer widgets have their own checks.
     if (DsWidgetsR1.Clean(w, o) is string bad) return (null, bad);
+    if (DsWidgetsR2.Clean(w, o) is string bad2) return (null, bad2);
     bool Web(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http");
     switch (o.Type)
     {
