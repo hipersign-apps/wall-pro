@@ -5934,7 +5934,7 @@ function dgSyncWall(pre) {
 
 // 13 Dec 2026, Sign Pro 2d part 3: smart content. A rule on a playlist item: the screen plays it only while the rule
 // holds (the weather where the screens are, the temperature, a time of day, a counter such as the queue, the people
-// watching that screen). Simple rules anyone can read, not a black box. Part of the Private AI add-on.
+// watching that screen). Simple rules anyone can read, not a black box. In every plan since 18 Dec 2026; only audience rules need the Private AI add-on.
 const DG_SKY = { rain: 'raining', clear: 'clear / sunny', cloudy: 'cloudy', storm: 'a thunderstorm', fog: 'foggy', snow: 'snowing' };
 const DG_WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function dgWhenText(w) {
@@ -5952,14 +5952,14 @@ function dgWhenText(w) {
 }
 // 18 Dec 2026 (R3): rules ("show this when…") can wait for air quality, a word in a value set by a sensor or webhook,
 // a cell of a published sheet, and combine up to four conditions (all must hold).
-const DG_RULES = [['weather', 'The weather is…'], ['temp', 'The temperature is…'], ['aqi', 'The air quality is…'], ['time', 'The time is…'], ['counter', 'A counter or value (queue, sensor, webhook) is…'], ['sheet', 'A cell of a Google Sheet is…'], ['audience', 'People are watching this screen']];
+const DG_RULES = [['weather', 'The weather is…'], ['temp', 'The temperature is…'], ['aqi', 'The air quality is…'], ['time', 'The time is…'], ['counter', 'A counter or value (queue, sensor, webhook) is…'], ['sheet', 'A cell of a Google Sheet is…'], ['audience', 'People are watching this screen (Private AI add-on)']];
 async function dgWhenEdit(w0, cb) {
   let st = { allowed: true }, pl = { place: {} }, hook = { url: '' };
   try { [st, pl, hook] = await Promise.all([api('GET', '/api/ds/ai'), api('GET', '/api/ds/place'), api('GET', '/api/ds/hook').catch(() => ({ url: '' }))]); } catch (e) { }
   const counters = Object.keys(DG.counters || {});
   const conds = w0 ? [w0].concat(w0.also || []).map(x => Object.assign({}, x, { also: undefined })) : [{ kind: '' }];
   const ov = dgOverlay(`<div class="modal" style="max-width:640px;max-height:92vh;overflow:auto"><h2>⚡ Play this item only when…</h2>
-    ${st.allowed ? '' : `<div class="note warn">Smart content is part of the Private AI add-on: rules are kept, but screens play the item always until it is added. ${esc(st.message || '')}</div>`}
+    ${st.allowed ? '' : `<div class="note">Rules are in every plan. Only "People are watching" needs the Private AI add-on (the camera counter): without it, that part of a rule is left out.</div>`}
     <div id="wnL"></div><div class="row"><button type="button" class="btn sm" id="wnAdd">+ And also…</button></div><p class="err" id="wnE"></p>
     <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn pri" id="wnOk">Done</button></div></div>`);
   const q = x => ov.querySelector(x);

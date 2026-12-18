@@ -350,9 +350,18 @@ public class DigitalSignage
         var items = Flatten(pl, 0).ToList();
         // 18 Dec 2026 (R4): an ad break becomes the slots booked for this screen today (none booked: nothing plays there).
         if (items.Any(i => i.Kind == "ads")) items = items.SelectMany(i => i.Kind == "ads" ? DsAds.Expand(_store, i, _bp) : new List<DsItem> { i }).ToList();
-        // 13 Dec 2026: smart-content rules are part of the Private AI add-on; without it the items simply play.
-        if (items.Any(i => i.When != null) && !_lic.Ai().Allowed)
-            items = items.Select(i => { if (i.When == null) return i; var c = JsonSerializer.Deserialize<DsItem>(JsonSerializer.Serialize(i))!; c.When = null; return c; }).ToList();
+        // 18 Dec 2026 (Adipoly's decision): rules are in every plan. Only the audience conditions (people watching, counted
+        // by the camera) stay in the Private AI add-on: without it they are left out and the rest of the rule still holds.
+        if (!_lic.Ai().Allowed && items.Any(i => i.When != null && (i.When.Kind == "audience" || (i.When.Also?.Any(a => a.Kind == "audience") ?? false))))
+            items = items.Select(i =>
+            {
+                if (i.When == null) return i;
+                var conds = new[] { i.When }.Concat(i.When.Also ?? new()).Where(w => w.Kind != "audience").ToList();
+                if (conds.Count == 1 + (i.When.Also?.Count ?? 0)) return i;
+                var c = JsonSerializer.Deserialize<DsItem>(JsonSerializer.Serialize(i))!;
+                if (conds.Count == 0) { c.When = null; return c; }
+                var top = JsonSerializer.Deserialize<DsWhen>(JsonSerializer.Serialize(conds[0]))!; top.Also = conds.Count > 1 ? conds.Skip(1).ToList() : null; c.When = top; return c;
+            }).ToList();
         playlists[id] = new { pl.Id, pl.Name, pl.Shuffle, items };
         foreach (var i in items.Where(i => i.Kind == "media")) { AddMedia(i.Src, media, key); foreach (var r in i.Rot ?? new()) AddMedia(r, media, key); }
         // 18 Dec 2026 (R4): the picture of a spotlight or price-tag widget too.

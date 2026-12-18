@@ -73,6 +73,7 @@ public class Licence
     {
         // 10 Dec 2026: the AI add-on of the Wall Pro or Meet Pro line (licence key v2 or an old key); otherwise a
         // running product trial lets it be tried.
+        if (Environment.GetEnvironmentVariable("WALLPRO_TEST_NO_AI") == "1") return new AiInfo(false, "none", "No AI add-on (test).", null, 0);   // tests only
         var w = ProductState("videowall"); var r = ProductState("rooms");
         var ai = new[] { w, r }.Where(x => x.State == "licensed").Select(x => x.Ai).Where(x => x != null && DateTime.TryParse(x, out _)).OrderByDescending(x => x).FirstOrDefault();
         var days = DaysTo(ai) ?? 0;
