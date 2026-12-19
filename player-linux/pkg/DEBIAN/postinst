@@ -4,4 +4,6 @@ ln -sf /opt/hipersign-sign-player/hs-player-setup /usr/bin/hs-player-setup
 ln -sf /opt/hipersign-sign-player/hs-player /usr/bin/hs-player
 [ -f /etc/hipersign-sign-player.conf ] || printf 'SERVER=\n' > /etc/hipersign-sign-player.conf
 if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; systemctl enable --now hipersign-sign-player-update.timer >/dev/null 2>&1 || true; systemctl enable hipersign-sign-player-boot.service >/dev/null 2>&1 || true; fi
+# 19 Dec 2026: keep the box's own clock right (internet time). The player also follows the controller's clock.
+if [ -d /run/systemd/system ] && command -v timedatectl >/dev/null 2>&1; then timedatectl set-ntp true >/dev/null 2>&1 || true; fi
 exit 0

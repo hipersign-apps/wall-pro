@@ -420,3 +420,5 @@ details.grp.pic>summary{cursor:pointer;list-style:none}details.grp.pic>summary::
 .dgplnow{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:12px 14px;display:grid;gap:4px;margin-bottom:6px}.dgplc{font-size:17px;font-weight:600}
 .dgplrow{gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line,#eef0f3)}
 #plB h4{margin:14px 0 6px}#plB .tbl{width:100%;font-size:13px}#plB .acts{white-space:nowrap;text-align:right}
+/* 19 Dec 2026: Chinese menus use the system's Chinese font (Microsoft YaHei on Windows, PingFang on Mac, Noto on Linux). */
+html[lang=zh] body,html[lang=zh] h1,html[lang=zh] h2,html[lang=zh] h3{font-family:Inter,"Microsoft YaHei","PingFang SC","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif}

@@ -677,6 +677,44 @@ function modal(title, body, ok, label = 'Save') {
   };
   const f = $('#mform input,#mform select'); f && f.focus();
 }
+// 19 Dec 2026: every pop-up box closes with a click outside it or Esc, like its Cancel button. If something was typed
+// or changed in it, it asks first, so a stray click loses nothing. The full-screen slide editor is not included (it
+// has no "outside"); fields marked data-nodirty (pickers that only change what the box shows) don't count.
+const topMask = () => { const l = [...document.querySelectorAll('.mask')]; return l[l.length - 1] || null; };
+document.addEventListener('input', e => { const m = e.target.closest && e.target.closest('.mask'); if (m && !e.target.closest('[data-nodirty]') && e.target.type !== 'search') m.dataset.dirty = '1'; }, true);
+async function closeMask(m) {
+  if (!m || m.classList.contains('askmask')) { if (m) m.querySelector('[data-no]')?.click(); return; }
+  if (m.dataset.dirty && !(await askBox('Close without saving?', 'What you typed or changed in this box is lost.', 'Close', 'Keep editing'))) return;
+  const b = m.querySelector('#mcancel,[data-close]');
+  if (b) b.click(); else if (m.parentElement && m.parentElement.id === 'modalRoot') m.parentElement.innerHTML = ''; else m.remove();
+}
+let maskDown = null;
+document.addEventListener('mousedown', e => { maskDown = e.target.classList && e.target.classList.contains('mask') ? e.target : null; }, true);
+document.addEventListener('click', e => { const m = e.target; if (m === maskDown && m.classList.contains('mask') && !m.classList.contains('dgdesov')) closeMask(m); maskDown = null; });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; const m = topMask(); if (m && !m.classList.contains('dgdesov')) { e.preventDefault(); closeMask(m); } });
+// 19 Dec 2026: a short question in the console's own style (instead of the browser's box). Resolves true for yes.
+function askBox(title, text, yes = 'OK', no = 'Cancel', danger = false) {
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'mask askmask'; ov.style.zIndex = 30000;
+    if (!text && title.length > 70) { text = esc(title); title = 'Are you sure?'; }
+    ov.innerHTML = `<div class="modal askbox" role="alertdialog" aria-modal="true"><h2>${esc(title)}</h2>${text ? `<p class="muted" style="margin:0 0 4px">${text}</p>` : ''}<div class="acts"><button type="button" class="btn" data-no>${esc(no)}</button><button type="button" class="btn ${danger ? 'bad' : 'pri'}" data-yes>${esc(yes)}</button></div></div>`;
+    document.body.appendChild(ov);
+    const done = v => { ov.remove(); res(v); };
+    ov.querySelector('[data-no]').onclick = () => done(false); ov.querySelector('[data-yes]').onclick = () => done(true);
+    ov.onclick = e => { if (e.target === ov) done(false); };
+    ov.querySelector('[data-yes]').focus();
+  });
+}
+// 19 Dec 2026: "Ask before changing live screens" (System; on unless turned off in this browser). liveAsk resolves
+// true straight away when it is off.
+const liveAskOn = () => { try { return localStorage.getItem('hsLiveAsk') !== '0'; } catch (e) { return true; } };
+const liveAsk = (title, text, yes = 'Change', danger = false) => liveAskOn() ? askBox(title, text, yes, 'Cancel', danger) : Promise.resolve(true);
+// After a change: "Changed · Undo" for 10 seconds.
+function undoToast(msg, undo) {
+  const t = document.createElement('div'); t.className = 'undotoast'; t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn sm">Undo</button>`;
+  document.body.appendChild(t); const k = setTimeout(() => t.remove(), 10000);
+  t.querySelector('button').onclick = async () => { clearTimeout(k); t.remove(); try { await undo(); toast('Undone'); } catch (er) { toast(er.message, 'bad'); } };
+}
 
 // ---------- wall control ----------
 const winName = w => src(w.src)?.name || 'Missing source';
@@ -1466,11 +1504,11 @@ const ACT = {
   recplay: id => recPlay(id),
   updapply: async name => {
     const p = UPD?.packages.find(x => x.name === name); if (!p) return;
-    if (!confirm(`Install Wall Pro ${p.version}? The wall goes dark and comes back with the new version in about a minute. If the new version does not run properly, the current one (${UPD.package || UPD.version}) is put back by itself.`)) return;
+    if (!(await askBox(`Install Wall Pro ${p.version}? The wall goes dark and comes back with the new version in about a minute. If the new version does not run properly, the current one (${UPD.package || UPD.version}) is put back by itself.`, '', 'OK', 'Cancel'))) return;
     try { await api('POST', '/api/updates/apply', { file: name }); updWait('Installing ' + p.version); } catch (e) { toast(e.message, 'bad'); }
   },
   updback: async () => {
-    const b = UPD?.backups?.[0]; if (!b || !confirm(`Go back to Wall Pro ${b.from}? The wall restarts.`)) return;
+    const b = UPD?.backups?.[0]; if (!b || !(await askBox(`Go back to Wall Pro ${b.from}? The wall restarts.`, '', 'OK', 'Cancel'))) return;
     try { await api('POST', '/api/updates/rollback'); updWait('Going back to ' + b.from); } catch (e) { toast(e.message, 'bad'); }
   },
   upddel: async name => { try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); loadUpdates(); } catch (e) { toast(e.message, 'bad'); } },
@@ -1503,10 +1541,10 @@ const ACT = {
       : '<p class="muted" style="margin:0">There is nobody else to hand it to.</p>', list.length ? async () => { await api('POST', `/api/walls/${encodeURIComponent(U.wallId || 'main')}/control`, { action: 'handover', to: $('#owTo').value, note: $("#owN").value }); await reload(); toast("Handed over"); } : null, 'Hand over');
   },
   ronew: name => roNew(name),
-  roupdel: async name => { if (!confirm('Remove this package from the central console?')) return; try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
+  roupdel: async name => { if (!(await askBox('Remove this package from the central console?', '', 'Remove', 'Cancel', true))) return; try { await api('DELETE', '/api/updates/files/' + encodeURIComponent(name)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
   roact: async v => {
     const [id, act, device] = v.split('|');
-    if (act === 'cancel' && !confirm('Cancel this rollout? Controllers still waiting are skipped; updates already started finish.')) return;
+    if (act === 'cancel' && !(await askBox('Cancel this rollout? Controllers still waiting are skipped; updates already started finish.', '', 'OK', 'Cancel'))) return;
     try { await api('POST', `/api/fleet/rollouts/${encodeURIComponent(id)}/${act}`, device ? { device } : {}); roLoad(); } catch (e) { toast(e.message, 'bad'); }
   },
   rodel: async id => { try { await api('DELETE', '/api/fleet/rollouts/' + encodeURIComponent(id)); roLoad(); } catch (e) { toast(e.message, 'bad'); } },
@@ -1516,7 +1554,7 @@ const ACT = {
   reckeep: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; try { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { keep: !r.keep }); toast(r.keep ? 'The clean-up rules may delete it' : 'Kept: never deleted automatically'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recdl: id => recDownload(id),
   recren: id => { const r = RECS?.recordings.find(x => x.id === id); if (!r) return; modal('Rename recording', `<label class="f"><span>Name</span><input type="text" id="rnN" maxlength="80" value="${esc(r.name)}"></label>`, async () => { await api('POST', `/api/recordings/${encodeURIComponent(id)}`, { name: $('#rnN').value }); loadRecordings(); }); },
-  recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !confirm(`Delete the recording "${r.name}" and its video files? This cannot be undone.`)) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
+  recdel: async id => { const r = RECS?.recordings.find(x => x.id === id); if (!r || !(await askBox(`Delete the recording "${r.name}" and its video files? This cannot be undone.`, '', 'Delete', 'Cancel', true))) return; try { await api('DELETE', `/api/recordings/${encodeURIComponent(id)}`); toast('Deleted'); loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked, sound: $('#rsS').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   prodmenu: () => prodMenu(),
   mypw: () => changePassword(false),
@@ -2510,11 +2548,11 @@ function aiDraw() {
     catch (e) { $('#aiAns').innerHTML = `<div class="note warn">${esc(e.message)}</div>`; } finally { b.disabled = false; } };
   $('#aiAsk').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#aiAskB').click(); } }; if (AI.presence) aiUse();
   api('GET', '/api/ai/mics').then(list => { const sel = $('#aiMic'); if (!sel) return; list.filter(n => n !== AI.mic).forEach(n => sel.insertAdjacentHTML('beforeend', `<option value="${esc(n)}">${esc(n)}</option>`)); }).catch(() => { });
-  $$('[data-forgetface]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the face of ${a.dataset.forgetface}?`)) return; try { await api('DELETE', '/api/ai/faces?name=' + encodeURIComponent(a.dataset.forgetface)); loadAi(true); } catch (e) { fail(e); } });
-  $$('[data-forget]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm(`Forget the voice of ${a.dataset.forget}?`)) return; try { await api('DELETE', '/api/ai/voices?name=' + encodeURIComponent(a.dataset.forget)); loadAi(true); } catch (e) { fail(e); } });
+  $$('[data-forgetface]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!(await askBox(`Forget the face of ${a.dataset.forgetface}?`, '', 'Forget', 'Cancel', true))) return; try { await api('DELETE', '/api/ai/faces?name=' + encodeURIComponent(a.dataset.forgetface)); loadAi(true); } catch (e) { fail(e); } });
+  $$('[data-forget]').forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!(await askBox(`Forget the voice of ${a.dataset.forget}?`, '', 'Forget', 'Cancel', true))) return; try { await api('DELETE', '/api/ai/voices?name=' + encodeURIComponent(a.dataset.forget)); loadAi(true); } catch (e) { fail(e); } });
   $('#aiForm').onsubmit = async e => { e.preventDefault();
-    if (AI.voices && !$('#aiVoice').checked && !confirm('Switching off "Remember voices" deletes every voice kept. Go on?')) return;
-    if (AI.faces && !$('#aiFace').checked && !confirm('Switching off face recognition deletes every face and face picture kept. Go on?')) return;
+    if (AI.voices && !$('#aiVoice').checked && !(await askBox('Switching off "Remember voices" deletes every voice kept. Go on?', '', 'OK', 'Cancel'))) return;
+    if (AI.faces && !$('#aiFace').checked && !(await askBox('Switching off face recognition deletes every face and face picture kept. Go on?', '', 'OK', 'Cancel'))) return;
     try { AI = await api('PUT', '/api/ai', { on: $('#aiOn').checked, speechModel: $('#aiSp').value, textModel: $('#aiTx').value, notesDays: +$('#aiDays').value || 30, gpu: $('#aiGpu').checked, faces: $('#aiFace').checked,
       captionsAuto: $('#aiCcAuto').checked, language: $('#aiLang').value, mic: $('#aiMic').value, captionsEnglish: $('#aiEn').checked, captionsOnWall: $('#aiOnWall').checked,
       erpUrl: $('#aiErpU').value, erpKey: $('#aiErpK').value, ...($('#aiErpS').value ? { erpSecret: $('#aiErpS').value } : {}), erpDoctype: $('#aiErpD').value, erpAuto: $('#aiErpA').checked,
@@ -3155,6 +3193,20 @@ function diagDraw() {
   box.querySelectorAll('[data-dfix]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Fixing…'; try { const r = await api('POST', '/api/diag/fix/' + b.dataset.dfix); toast(r.message, 'info'); } catch (e) { fail(e); } setTimeout(diagLoad, 2500); });
   box.querySelectorAll('[data-dgo]').forEach(b => b.onclick = () => { location.hash = '#' + b.dataset.dgo; });
 }
+// 19 Dec 2026: the controller's clock: every Sign Pro screen follows it, so it is checked against a time server.
+async function loadClock(res) {
+  const c = $('#clockCard'); if (!c) return; let k = res;
+  if (!k) try { k = await api('GET', '/api/clock'); } catch (e) { c.innerHTML = '<h3>Clock</h3><p class="muted">' + esc(e.message) + '</p>'; return; }
+  const adm = can(3), when = t => t ? fmtTime(t) : 'not yet';
+  c.innerHTML = `<h3>Clock</h3><p class="muted small" style="margin:0 0 6px">Every Sign Pro screen follows this ${k.cloud ? 'server' : 'controller'}'s clock, so schedules, clocks and countdowns are right even when a box's own clock is wrong.</p>
+    <dl class="kv"><dt>Now</dt><dd id="clkNow"></dd><dt>Time server</dt><dd>${esc(k.server)}</dd><dt>Last check</dt><dd><span class="pill ${k.ok ? 'ok' : k.checkedAt ? 'bad' : ''}" style="white-space:normal;max-width:100%">${esc(k.result)}</span> <span class="muted small">${esc(when(k.checkedAt))}</span></dd>
+    ${k.canSet ? `<dt>Windows time</dt><dd>${esc(k.setResult || 'Set every 6 hours')} <span class="muted small">${k.setAt ? esc(when(k.setAt)) : ''}</span></dd>` : `<dt>Kept right by</dt><dd>${k.cloud ? 'Hipersign’s cloud server (internet time)' : 'the computer’s own time service'}</dd>`}</dl>
+    ${adm && !k.cloud ? `<div class="row" style="gap:6px;align-items:end;flex-wrap:wrap"><label class="f" style="flex:1;min-width:200px;margin:0"><span>Time server (a name or address; for sites without internet, the router or domain controller)</span><input type="text" id="clkSrv" maxlength="100" value="${esc(k.server)}" placeholder="pool.ntp.org"></label><button type="button" class="btn" id="clkSave">Save</button></div>` : ''}
+    ${can(2) ? '<div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="clkSync">Sync now</button></div>' : ''}`;
+  const dl = k.now ? Date.parse(k.now) - Date.now() : 0; const tick = () => { const e = $('#clkNow'); if (!e) return clearInterval(t); e.textContent = new Date(Date.now() + dl).toLocaleString() + (Math.abs(dl) > 5000 ? ' (this PC’s clock differs)' : ''); }; const t = setInterval(tick, 1000); tick();
+  if ($('#clkSync')) $('#clkSync').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Checking…'; try { loadClock(await api('POST', '/api/clock/sync')); toast('Clock checked'); } catch (er) { fail(er); e.target.disabled = false; } };
+  if ($('#clkSave')) $('#clkSave').onclick = async e => { e.target.disabled = true; try { const r = await api('PUT', '/api/clock', { server: $('#clkSrv').value }); toast('Saved'); loadClock({ ...k, ...r }); } catch (er) { fail(er); e.target.disabled = false; } };
+}
 function renderSystem(v) {
   const s = D.settings, adm = can(3);
   // 15 Dec 2026: Diagnose and Maintenance are used rarely, so they sit at the end of the page; a chip at the top says
@@ -3166,8 +3218,10 @@ function renderSystem(v) {
   ${cloudMode() ? '<div class="panel card"><h3>Updates</h3><p class="muted" style="margin:0">Hipersign keeps this Sign Pro Cloud account up to date. New versions arrive by themselves; the screens get their new player app from here.</p></div>' : ''}
   ${adm && !cloudMode() ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
   ${adm ? `<div class="panel card" id="brandCard"><h3>Branding</h3><span class="muted">Loading…</span></div><div class="panel card" id="langCard"><h3>Language</h3><p class="muted" style="margin:0">Default language of the console, the wall's welcome and sharing screens, and the share pages on phones and laptops. Each person can still choose their own at the top of the console.</p>
-    <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
+    <div class="row"><select id="langDef" data-noi18n><option value="en">English</option><option value="ar">العربية (Arabic)</option><option value="zh">简体中文 (Chinese)</option></select><button type="button" class="btn" id="langSave">Save</button></div></div><div class="panel card" id="licCard">${licCard()}</div>` : ''}
   ${adm && !soleRole() ? '<div class="panel card" id="centralCard"><h3>Central management</h3><span class="muted">Loading…</span></div>' : ''}
+  <div class="panel card" id="clockCard"><h3>Clock</h3><span class="muted">Loading…</span></div>
+  ${prodOn('signage') ? `<div class="panel card"><h3>Changing live screens</h3><label class="ck"><input type="checkbox" id="liveAsk"${liveAskOn() ? ' checked' : ''}> Ask before changing what screens show</label><p class="muted small" style="margin:4px 0 0">Play now, what plays when nothing is scheduled, schedule entries, publishing a playlist, kiosk or layout that is in use, alerts, restarts and removals ask first, and most can be undone for 10 seconds. Recommended; experienced operators can turn it off. This setting is for this browser.</p></div>` : ''}
   <div class="panel card"><h3>Control server</h3><dl class="kv"><dt>Version</dt><dd>${esc(D.server.version)}</dd><dt>Data folder</dt><dd>${esc(D.server.dataDir)}</dd><dt>Console</dt><dd>${esc(location.origin)}</dd><dt>From other PCs</dt><dd>${(D.server.lan || []).map(u => `<code class="k">${esc(u)}</code>`).join(' ') || 'No network address found'}<div class="muted small" style="margin-top:4px">The browser says "Not secure" on these plain addresses. <a href="/trust" target="_blank" rel="noopener">Remove the warning</a>: trust this controller once on a PC, then use the https address.</div></dd><dt>Telnet / RS232</dt><dd>Port ${esc(String(D.settings.telnetPort ?? 23))} on the same addresses</dd></dl></div>
   ${adm ? `<form class="panel card" id="ctlf"><h3>Control systems</h3>
     <label class="f"><span>API key (header X-Api-Key)</span><div class="row"><code class="k" id="key">${esc(s.apiKey)}</code><button type="button" class="btn sm" data-act="copy" data-txt="${esc(s.apiKey)}">Copy</button><button type="button" class="btn sm" data-act="newkey">New key</button></div></label>
@@ -3210,6 +3264,8 @@ function renderSystem(v) {
   const chip = $('#diagChip'); if (chip) chip.onclick = () => { const c = $('#diagCard'); if (c) { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); c.classList.remove('gsflash'); void c.offsetWidth; c.classList.add('gsflash'); } };
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
   if ($('#brandCard')) loadBrand();
+  if ($('#clockCard')) loadClock();
+  if ($('#liveAsk')) $('#liveAsk').onchange = e => { try { localStorage.setItem('hsLiveAsk', e.target.checked ? '1' : '0'); } catch (er) { } toast(e.target.checked ? 'Changes to live screens ask first' : 'Changes to live screens no longer ask'); };
   if ($('#langDef')) {
     fetch('/api/language').then(r => r.json()).then(j => { $('#langDef').value = j.lang || 'en'; }).catch(() => { });
     $('#langSave').onclick = async () => { await api('PUT', '/api/language', { lang: $('#langDef').value }); toast('Saved'); };
@@ -3282,7 +3338,7 @@ async function whPanel(v) {
     try {
       if (k === 'reload') return whPanel(v);
       if (k === 'test') { await api('POST', `/api/webhooks/${encodeURIComponent(h.id)}/test`); toast('Test sent; see Recent calls in a few seconds'); setTimeout(() => whPanel(v), 2500); return; }
-      if (k === 'del') { if (!confirm(`Delete the webhook ${h.name}?`)) return; await api('DELETE', `/api/webhooks/${encodeURIComponent(h.id)}`); return whPanel(v); }
+      if (k === 'del') { if (!(await askBox(`Delete the webhook ${h.name}?`, '', 'Delete', 'Cancel', true))) return; await api('DELETE', `/api/webhooks/${encodeURIComponent(h.id)}`); return whPanel(v); }
       whEdit(h, w.events, () => whPanel(v));
     } catch (e) { fail(e); }
   });
@@ -3531,7 +3587,7 @@ async function rbClick(e) {
     }, k === 'add' ? 'Add' : 'Save');
     rbWireSrc();
   }
-  if (k === 'del') { if (!confirm(`Remove ${s.name}? Its door panels are unpaired and its Wall Pro calendar bookings deleted (Microsoft 365 and Google calendars are not touched).`)) return; await api('DELETE', '/api/spaces/' + id).catch(fail); toast('Room removed'); rbLoad(); }
+  if (k === 'del') { if (!(await askBox(`Remove ${s.name}? Its door panels are unpaired and its Wall Pro calendar bookings deleted (Microsoft 365 and Google calendars are not touched).`, '', 'Remove', 'Cancel', true))) return; await api('DELETE', '/api/spaces/' + id).catch(fail); toast('Room removed'); rbLoad(); }
   if (k === 'test') { t.disabled = true; try { const r = await api('POST', `/api/spaces/${id}/test`); toast(r.ok ? `Calendar OK: ${r.count} meeting${r.count === 1 ? '' : 's'} today and tomorrow` : r.error, r.ok ? '' : 'err'); } catch (err) { fail(err); } t.disabled = false; rbLoad(); }
   if (k === 'pair') rbPair('');
   if (k === 'pairto') rbPair(id);
@@ -3556,7 +3612,7 @@ async function rbClick(e) {
     $('#qL').onchange = () => $('#qCw').hidden = $('#qL').value !== 'custom';
     const qd = () => { const d = $('#qD').value; $('#qIw').hidden = d !== 'idle'; $('#qSw').hidden = $('#qPw').hidden = d !== 'split'; }; $('#qD').onchange = qd; qd();
   }
-  if (k === 'pdel') { if (!confirm('Remove this door panel? It shows its pairing code again.')) return; await api('DELETE', '/api/panels/' + id).catch(fail); toast('Door panel removed'); rbLoad(); }
+  if (k === 'pdel') { if (!(await askBox('Remove this door panel? It shows its pairing code again.', '', 'Remove', 'Cancel', true))) return; await api('DELETE', '/api/panels/' + id).catch(fail); toast('Door panel removed'); rbLoad(); }
   if (k === 'accounts') {
     const a = RB.accounts || {};
     modal('Calendar accounts for all rooms', `<p class="muted" style="margin:0">One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page${a.roomMs || a.roomGoogle ? ' (one is set there)' : ''}.</p>
@@ -3655,7 +3711,7 @@ function renderRoutingWall(v, cols, list, total) {
     const nm = e.target.closest('[data-ledname]'); if (nm) return ledNames(LP.find(p => p.id === nm.dataset.ledname));
     const lp = e.target.closest('[data-ledp]'); if (lp) { const [id, n] = lp.dataset.ledp.split('|'), p = LP.find(x => x.id === id); return ledDo(id, 'preset', { n: +n }, `${p.name}: ${ledPr(p, +n)}`); }
     const ld = e.target.closest('[data-ledd]'); if (ld) { const [id, m] = ld.dataset.ledd.split('|'), p = LP.find(x => x.id === id);
-      if (m === 'black' && p.display !== 'black' && !confirm(`Black out ${p.name}? The LED shows nothing until you press Picture.`)) return;
+      if (m === 'black' && p.display !== 'black' && !(await askBox(`Black out ${p.name}? The LED shows nothing until you press Picture.`, '', 'Black out', 'Cancel', true))) return;
       return ledDo(id, 'display', { mode: m }, `${p.name}: ${m === 'black' ? 'blackout' : m === 'freeze' ? 'frozen' : 'picture'}`); }
     const li = e.target.closest('[data-ledin]'); if (li && selL) { U.rtDest = null; return ledDo(selL.id, 'input', { layer: selLn, input: +li.dataset.ledin }, `${ledIn(selL, +li.dataset.ledin)} → ${selL.name} layer ${selLn}`); }
     const d = e.target.closest('[data-rtdest]'); if (d) { U.rtDest = U.rtDest === d.dataset.rtdest ? null : d.dataset.rtdest; return renderRouting(v); }
@@ -3995,12 +4051,12 @@ function aiwFeaturesWire() {
         async () => done(await api('POST', '/api/ai/features/' + id, { on: true, confirm: true, hours: +$('#aifH').value })));
     }
   });
-  if ($('#aifSetup')) $('#aifSetup').onclick = async () => { if (!confirm('Switch on the AI features that run well on this PC and off the rest?')) return;
+  if ($('#aifSetup')) $('#aifSetup').onclick = async () => { if (!(await askBox('Switch on the AI features that run well on this PC and off the rest?', '', 'OK', 'Cancel'))) return;
     try { const r = await api('POST', '/api/ai/features/setup', {}); toast(r.on.length ? 'On: ' + r.on.join(', ') : 'Basic private AI only'); done(r.view); } catch (err) { toast(err.message, 'bad'); } };
   if ($('#aifTest')) $('#aifTest').onclick = async () => { const x = $('#aifTest'); x.disabled = true; x.textContent = 'Testing… (up to a minute)';
     try { await api('POST', '/api/ai/features/test', {}); aiwLoad(); } catch (err) { toast(err.message, 'bad'); x.disabled = false; x.textContent = 'Run speed test'; } };
   if ($('#aifGuard')) $('#aifGuard').onchange = async () => { const on = $('#aifGuard').checked;
-    if (!on && !confirm('Without the load guard, heavy AI can slow the wall. Switch it off?')) { $('#aifGuard').checked = true; return; }
+    if (!on && !(await askBox('Without the load guard, heavy AI can slow the wall. Switch it off?', '', 'OK', 'Cancel'))) { $('#aifGuard').checked = true; return; }
     try { await api('PUT', '/api/ai/features/guard', { on }); aiwLoad(); } catch (err) { toast(err.message, 'bad'); } };
 }
 // 12 Dec 2026, phase 2: vision. Watching the cameras (with what to look for), searching what they and the recordings
@@ -4171,7 +4227,7 @@ function aiwDraw() {
   };
   if ($('#sopAdd')) $('#sopAdd').onclick = () => sopEdit();
   b.querySelectorAll('[data-sope]').forEach(x => x.onclick = () => sopEdit(AIW.sops.find(p => p.id === x.dataset.sope)));
-  b.querySelectorAll('[data-sopd]').forEach(x => x.onclick = async () => { if (!confirm('Delete this procedure?')) return; try { await sopSave(AIW.sops.filter(p => p.id !== x.dataset.sopd)); } catch (err) { toast(err.message, 'bad'); } });
+  b.querySelectorAll('[data-sopd]').forEach(x => x.onclick = async () => { if (!(await askBox('Delete this procedure?', '', 'Delete', 'Cancel', true))) return; try { await sopSave(AIW.sops.filter(p => p.id !== x.dataset.sopd)); } catch (err) { toast(err.message, 'bad'); } });
   aiwVisionWire(); aiwFeaturesWire();
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => { $('#aiqIn').value = x.dataset.q; $('#aiqIn').focus(); });
   $('#aiqF').onsubmit = async e => { e.preventDefault(); const t = $('#aiqIn').value.trim(); if (!t) return;
@@ -4672,17 +4728,19 @@ async function dgPlan(id) {
       <h4>Next changes <span class="muted small">(7 days, in the screen's time${r.tz ? ': ' + esc(r.tz.replace(/_/g, ' ')) + ' ' + dgOff(r.off) : ''})</span></h4>
       ${r.changes.length ? `<div class="dgplnext">${r.changes.map(c => `<div class="row dgplrow"><span class="nowrap" style="min-width:110px"><b>${esc(dgAt(c.at))}</b></span><span>${c.isDefault ? 'back to the default: ' + esc(dgContent(c.content) || 'nothing') : esc(c.name || '') + ': ' + esc(dgContent(c.content))}</span></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">No change in the next 7 days.</p>'}
       ${ed ? `<div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><button class="btn sm pri" data-pl="playnow">Play now on this screen…</button><button class="btn sm" data-pl="schedule">Schedule for this screen…</button></div>` : ''}`;
-    const sd = $('#plDef'); if (sd) sd.onchange = async () => { try { await api('PUT', '/api/ds/players/' + id, { default: sd.value }); toast('Saved'); await dgLoad(); draw(); } catch (e) { fail(e); } };
+    const sd = $('#plDef'); if (sd) sd.onchange = async () => { const pp = DG.players.find(x => x.id === id), old = (pp && pp.default) || '';
+      if (!(await liveAsk(`Show “${sd.selectedOptions[0]?.textContent || sd.value}” on ${pp ? pp.name : 'this screen'} when nothing is scheduled?`, 'The screen changes within 30 seconds.'))) { sd.value = old; return; }
+      try { await api('PUT', '/api/ds/players/' + id, { default: sd.value }); undoToast('Changed', async () => { await api('PUT', '/api/ds/players/' + id, { default: old }); await dgLoad(); draw(); }); await dgLoad(); draw(); } catch (e) { fail(e); } };
     b.onclick = async e => {
       const t = e.target.closest('[data-pl]'); if (!t) return; const a = t.dataset.pl, x = t.dataset.id;
       try {
         const E = DG.events.find(v => v.id === x);
-        if (a === 'clearal') { await api('DELETE', '/api/ds/alerts/' + x); toast('Alert cleared'); }
-        else if (a === 'delev') { if (!confirm(E && E.priority === 11 ? 'Stop this Play now on every screen it plays on?' : `Delete the schedule entry “${E ? E.name : ''}” for every screen it reaches?`)) return; await api('DELETE', '/api/ds/schedule/' + x); toast(E && E.priority === 11 ? 'Stopped' : 'Deleted'); }
-        else if (a === 'unplayer' && E) { await api('PUT', '/api/ds/schedule', { ...E, players: E.players.filter(v => v !== id) }); toast('This screen is no longer in that entry'); }
-        else if (a === 'exclude' && E) { if (!confirm('Keep this entry on every other screen and take this one out? Screens added later will not get it.')) return; await api('PUT', '/api/ds/schedule', { ...E, players: DG.players.filter(v => v.id !== id).map(v => v.id), groups: [] }); toast('This screen is no longer in that entry'); }
-        else if (a === 'ungroup') { if (!confirm(`Take ${p.name} out of the group “${x}”? It also stops getting everything else scheduled for that group.`)) return; await api('PUT', '/api/ds/players/' + id, { groups: p.groups.filter(g => g !== x) }); toast('Taken out of the group'); }
-        else if (a === 'cleardef') { await api('PUT', '/api/ds/players/' + id, { default: '' }); toast('It now plays the default for every screen'); }
+        if (a === 'clearal') { if (!(await liveAsk('Clear this alert?', 'It comes down from the screens it is on.', 'Clear alert'))) return; await api('DELETE', '/api/ds/alerts/' + x); toast('Alert cleared'); }
+        else if (a === 'delev') { if (!(await askBox(E && E.priority === 11 ? 'Stop this Play now on every screen it plays on?' : `Delete the schedule entry “${E ? E.name : ''}” for every screen it reaches?`, '', 'Stop', 'Cancel', false))) return; await api('DELETE', '/api/ds/schedule/' + x); toast(E && E.priority === 11 ? 'Stopped' : 'Deleted'); }
+        else if (a === 'unplayer' && E) { if (!(await liveAsk(`Take ${p.name} out of “${E.name || 'this entry'}”?`, 'The other screens keep it. This screen changes within 30 seconds.', 'Take out'))) return; await api('PUT', '/api/ds/schedule', { ...E, players: E.players.filter(v => v !== id) }); toast('This screen is no longer in that entry'); }
+        else if (a === 'exclude' && E) { if (!(await askBox('Keep this entry on every other screen and take this one out? Screens added later will not get it.', '', 'OK', 'Cancel'))) return; await api('PUT', '/api/ds/schedule', { ...E, players: DG.players.filter(v => v.id !== id).map(v => v.id), groups: [] }); toast('This screen is no longer in that entry'); }
+        else if (a === 'ungroup') { if (!(await askBox(`Take ${p.name} out of the group “${x}”? It also stops getting everything else scheduled for that group.`, '', 'OK', 'Cancel'))) return; await api('PUT', '/api/ds/players/' + id, { groups: p.groups.filter(g => g !== x) }); toast('Taken out of the group'); }
+        else if (a === 'cleardef') { if (!(await liveAsk(`Use the default for every screen on ${p.name}?`, 'The screen changes within 30 seconds when nothing is scheduled.'))) return; await api('PUT', '/api/ds/players/' + id, { default: '' }); toast('It now plays the default for every screen'); }
         else if (a === 'editev' && E) { return dgEvEditor(E); }
         else if (a === 'playnow') { return dgPlayNow('', id); }
         else if (a === 'schedule') { return dgEvEditor({ id: '', name: '', content: '', players: [id], groups: [], days: [], from: '', to: '', startDate: '', endDate: '', priority: 5, on: true }); }
@@ -4692,6 +4750,8 @@ async function dgPlan(id) {
   };
   draw();
 }
+// 19 Dec 2026: how many screens a choice reaches (every screen, or the ticked groups and screens), for the questions.
+function dgReach(some, groups, players) { const l = DG.players.filter(p => !some || players.includes(p.id) || p.groups.some(g => groups.includes(g))); return `${l.length} screen${l.length === 1 ? '' : 's'}`; }
 async function dgBulk(what) {
   const ids = [...dgSel], ps = DG.players.filter(p => dgSel.has(p.id));
   if (what === 'none') { dgSel.clear(); return dgDraw(); }
@@ -4703,8 +4763,8 @@ async function dgBulk(what) {
   if (what === 'update') { const r = await api('POST', '/api/ds/players/update', { ids }); ps.forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw(); return toast(r.sent ? `Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} on its screen` : '') : 'None of them is online with a player app'); }
   if (what === 'step') return dgSyncWall(ids);
   if (what === 'syncnow') { const ns = [...new Set(ps.map(p => p.sync).filter(Boolean))]; if (!ns.length) return toast('None of these screens plays in step', 'err'); for (const p of DG.players.filter(x => ns.includes(x.sync) && x.online)) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'sync' }); return toast('Clocks set again'); }
-  if (what === 'cleanup') { if (!confirm(`Clean up the storage of ${ids.length} screen${ids.length === 1 ? '' : 's'}? Old files are removed; what each screen plays now and has scheduled stays stored.`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up'); }
-  if (what === 'restart' || what === 'ident') { if (what === 'restart' && !confirm(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`)) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
+  if (what === 'cleanup') { if (!(await askBox(`Clean up the storage of ${ids.length} screen${ids.length === 1 ? '' : 's'}? Old files are removed; what each screen plays now and has scheduled stays stored.`, '', 'Clean up', 'Cancel', false))) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up'); }
+  if (what === 'restart' || what === 'ident') { if (what === 'restart' && !(await askBox(`Restart the player on ${ids.length} screen${ids.length === 1 ? '' : 's'}?`, '', 'Restart', 'Cancel', false))) return; for (const p of ps) if (p.online) await api('POST', `/api/ds/players/${p.id}/cmd`, { cmd: what === 'ident' ? 'identify' : 'restart' }); toast(what === 'ident' ? 'The screens show their names' : 'Restarting'); return; }
   if (what === 'default') return modal(`What ${ids.length} screen${ids.length === 1 ? '' : 's'} play when nothing is scheduled`, `<label class="f"><span>Plays</span><select id="bkD">${dgContentOpts('', 'the default for every screen')}</select></label>`,
     async () => { for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: $('#bkD').value }); toast('Saved'); dgLoad(); }, 'Save');
   if (what === 'group' || what === 'ungroup') {
@@ -4793,7 +4853,9 @@ function dgPlEditor(p) {
     const sig = JSON.stringify(p.items);
     if (!force && sig !== checkedSig) { const iss = await dgCheckPlaylist(p); checkedSig = sig;
       if (iss.length) { const e = new Error(''); e.html = `<b>${iss.length} thing${iss.length === 1 ? '' : 's'} to look at before it goes to the screens</b>${dgCheckList(iss.slice(0, 12))}${iss.length > 12 ? `<p class="muted small">…and ${iss.length - 12} more.</p>` : ''}<p class="small" style="margin:4px 0 0">Fix them, or press Save again to save as it is.</p>`; throw e; } }
-    const r = await api('PUT', '/api/ds/playlists', { ...p, name: $('#plN').value, shuffle: $('#plS').checked }); p.id = r.id; p.items = r.items; return r; };
+    // 19 Dec 2026: a playlist that is already on screens asks before the change goes out.
+    if (p.id && !p._asked) { const u = dgUsedBy('playlist:' + p.id, p.id); if (!u.startsWith('Not used') && !(await liveAsk('Publish the changes to the screens?', `“${esc($('#plN').value)}” is in use (${esc(u.replace('Used by ', ''))}). The screens show the new version within 30 seconds.`, 'Publish'))) { const e = new Error('Not saved.'); throw e; } p._asked = true; setTimeout(() => { p._asked = false; }, 3000); }
+    const r = await api('PUT', '/api/ds/playlists', { ...p, _asked: undefined, name: $('#plN').value, shuffle: $('#plS').checked }); p.id = r.id; p.items = r.items; return r; };
   $('#plPrev').onclick = async () => { try { await save(); await dgLoad(); dgPreview('playlist:' + p.id); } catch (e) { if (e.html) $('#merr').innerHTML = e.html; else $('#merr').textContent = e.message; } };
   const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else if (f.dataset.f === 'proof') it.proof = f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
   const total = () => { const s = dgPlSecs(p), v = p.items.filter(i => i.kind === 'media' && mType(i.src) === 'video' && !i.secs).length; return p.items.length ? `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${s >= 60 ? Math.floor(s / 60) + ' min ' : ''}${s % 60} s${v ? ` + ${v} whole video${v === 1 ? '' : 's'}` : ''}` : ''; };
@@ -4915,6 +4977,7 @@ function dgKiEditor(k0) {
     async () => {
       sync();
       const bad = k.buttons.find(b => !b.label.trim() || !b.target || b.target === 'web' || b.target === 'web:'); if (bad) throw new Error(`Choose what “${bad.label || 'a button'}” opens.`);
+      if (k0) { const u = dgUsedBy('kiosk:' + k0.id); if (!u.startsWith('Not used') && !(await liveAsk('Publish the changes to the screens?', `This kiosk is in use (${esc(u.replace('Used by ', ''))}). The screens show the new version within 30 seconds.`, 'Publish'))) return false; }
       await api('PUT', '/api/ds/kiosks', Object.assign(k, { id: k0 ? k0.id : '' })); toast('Saved'); dgLoad();
     }, 'Save');
   const sync = () => {
@@ -4971,6 +5034,7 @@ function dgLyEditor(l) {
         <div id="lyZ"></div></div></div>
     <p class="muted small" style="margin:0">Drag a part to move it, drag its corner to resize it. Parts are kept in percent, so the layout fits any screen of this shape; the screen size is only needed for odd shapes such as LED walls.</p>`,
     async () => { sideSync(); if (!l.zones.length) throw new Error('Add at least one part.');
+      if (l.id) { const u = dgUsedBy('layout:' + l.id); if (!u.startsWith('Not used') && !(await liveAsk('Publish the changes to the screens?', `This layout is in use (${esc(u.replace('Used by ', ''))}). The screens show the new version within 30 seconds.`, 'Publish'))) return false; }
       await api('PUT', '/api/ds/layouts', { ...l, name: $('#lyN').value, bg: $('#lyB').value }); toast('Layout saved'); dgLoad(); }, 'Save');
   $('#mform').classList.add('wide');
   const C = $('#lyC'), r1 = v => Math.round(v * 2) / 2;
@@ -5195,13 +5259,14 @@ function dgEvEditor(e, pre) {
       if (!body.content) throw new Error('Choose what to play.');
       if (some && !body.players.length && !body.groups.length) throw new Error('Tick at least one screen or group.');
       if (!!body.from !== !!body.to) throw new Error('Set both times, or neither for all day.');
+      if (body.on && !(await liveAsk(`${e.id ? 'Save the changes to' : 'Add'} “${body.name || $('#evC').selectedOptions[0]?.textContent || 'this entry'}” for ${some ? dgReach(true, body.groups, body.players) : 'every screen'}?`, 'Screens it reaches change at its times; if it is on now, within 30 seconds.', 'Save'))) return false;
       await api('PUT', '/api/ds/schedule', body); toast('Scheduled'); dgLoad();
     }, 'Save');
   const tog = () => $('#evSome').style.display = $$('[name=evW]').find(r => r.checked).value === 'some' ? '' : 'none';
   $$('[name=evW]').forEach(r => r.onchange = tog); tog();
   // 14 Dec 2026: delete from the editor too (the calendar opens it when an entry is clicked).
   if (e.id && can(2)) { const d = document.createElement('button'); d.type = 'button'; d.className = 'btn dan'; d.textContent = 'Delete'; d.style.marginRight = 'auto';
-    d.onclick = async () => { if (!confirm('Delete this schedule entry?')) return; try { await api('DELETE', '/api/ds/schedule/' + e.id); $('#modalRoot').innerHTML = ''; toast('Deleted'); dgLoad(); } catch (er) { fail(er); } };
+    d.onclick = async () => { if (!(await askBox('Delete this schedule entry?', '', 'Delete', 'Cancel', true))) return; try { await api('DELETE', '/api/ds/schedule/' + e.id); $('#modalRoot').innerHTML = ''; toast('Deleted'); dgLoad(); } catch (er) { fail(er); } };
     $('#mform .acts').prepend(d); }
   $$('[data-part]').forEach(b => b.onclick = () => { const [f, t] = b.dataset.part.split('|'); $('#evF').value = f; $('#evT').value = t; if (!$('#evN').value && f) $('#evN').placeholder = b.textContent.split(' ')[0]; });
   $$('[data-wdays]').forEach(b => b.onclick = () => { const ds = b.dataset.wdays ? b.dataset.wdays.split(',').map(Number) : []; $$('.evD').forEach(c => c.checked = ds.includes(+c.value)); });
@@ -5347,6 +5412,8 @@ function dgPlayNow(c, pid) {
     async () => { const some = $$('[name=pnW]').find(r => r.checked).value === 'some';
       const body = { content: $('#pnC').value, minutes: +$('#pnM').value, groups: some ? $$('.pnG').filter(x => x.checked).map(x => x.value) : [], players: some ? $$('.pnP').filter(x => x.checked).map(x => x.value) : [] };
       if (!body.content) throw new Error('Choose what to play.'); if (some && !body.groups.length && !body.players.length) throw new Error('Tick at least one screen or group.');
+      { const what = $('#pnC').selectedOptions[0]?.textContent || body.content, where = some ? dgReach(true, body.groups, body.players) : 'every screen', always = $('#pnM').value === 'always';
+        if (!(await liveAsk(always ? `Show “${what}” on ${where} when nothing is scheduled?` : `Play “${what}” now on ${where}?`, always ? 'The screens change within 30 seconds.' : `${body.minutes ? 'For ' + $('#pnM').selectedOptions[0].textContent.toLowerCase() + '. ' : 'Until you stop it. '}It goes over what they show now within 5 seconds.`, always ? 'Change' : 'Play now'))) return false; }
       // 14 Dec 2026: "Always" sets what the screens play when nothing is scheduled (their default), not a Play now.
       if ($('#pnM').value === 'always') {
         if (!some) await api('PUT', '/api/ds/default', { content: body.content });
@@ -5373,6 +5440,7 @@ function dgAlert() {
       const some = $$('[name=alW]').find(r => r.checked).value === 'some';
       const body = { text: $('#alT').value, style: $('#alS').value, pos: $('#alP').value, minutes: +$('#alM').value || 0, groups: some ? $$('.alG').filter(x => x.checked).map(x => x.value) : [], players: some ? $$('.alPl').filter(x => x.checked).map(x => x.value) : [] };
       if (some && !body.groups.length && !body.players.length) throw new Error('Tick at least one screen or group.');
+      if (!(await liveAsk(`Send this alert to ${some ? dgReach(true, body.groups, body.players) : 'every screen'}?`, `“${esc(body.text.slice(0, 120))}” goes over everything on them within 5 seconds.`, 'Send alert', body.style === 'emergency'))) return false;
       await api('POST', '/api/ds/alerts', body); toast('Alert sent'); dgLoad();
     }, 'Send alert');
   $$('[name=alW]').forEach(r => r.onchange = () => { $('#alSome').style.display = $$('[name=alW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
@@ -5417,7 +5485,7 @@ function dgAlertFeed(f0) {
       const on = r.alerts.filter(x => x.show);
       $('#afR').innerHTML = `<p style="margin:6px 0"><b>The feed works.</b> ${r.count} message${r.count === 1 ? '' : 's'} in it; <b>${on.length}</b> would be on the screens now with these settings.</p>${r.alerts.slice(0, 8).map(x => `<div class="row" style="gap:6px;align-items:baseline"><span class="pill ${x.show ? (x.severity === 'Extreme' || x.severity === 'Severe' ? 'bad' : 'warn') : ''}">${esc(x.severity || '–')}</span><span>${esc(x.text)}${x.area ? ` <span class="muted">(${esc(x.area.slice(0, 80))})</span>` : ''}</span></div>`).join('')}`; }
     catch (e) { $('#afR').innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; } };
-  if ($('#afDel')) $('#afDel').onclick = async () => { if (!confirm('Remove this alert feed? Its alerts come down from the screens.')) return; await api('DELETE', '/api/ds/alertfeeds/' + f.id); ($('#modalRoot').innerHTML = ''); toast('Alert feed removed'); dgAlertFeeds(); };
+  if ($('#afDel')) $('#afDel').onclick = async () => { if (!(await askBox('Remove this alert feed? Its alerts come down from the screens.', '', 'Remove', 'Cancel', true))) return; await api('DELETE', '/api/ds/alertfeeds/' + f.id); ($('#modalRoot').innerHTML = ''); toast('Alert feed removed'); dgAlertFeeds(); };
 }
 // 18 Dec 2026 (R2): every kind of screen Sign Pro plays on, with its own steps in "Add a screen".
 const DG_PLATFORMS = [['android', 'HS-Media Box or another Android box'], ['windows', 'Windows PC'], ['linux', 'Linux PC or Raspberry Pi'], ['samsung', 'Samsung professional display (Tizen)'],
@@ -5432,7 +5500,7 @@ function dgPlatformSteps(k, base, addr, inf) {
   if (k === 'android') return row('HS-Media Box or another Android box', `Install the <a href="${b}/app/sign-player.apk">Sign Pro player app</a>, open it and type <b>${a}</b>. It starts by itself when the box powers on.`);
   if (k === 'windows') return row('Windows PC', `Install the <a href="${b}/app/sign-player.exe">Sign Pro player for Windows</a> on it: it already knows this address, opens full screen and starts with Windows. (Or, with nothing to install, Windows 10/11 Pro's own kiosk: <i>Settings → Accounts → Other users → Set up a kiosk → Microsoft Edge → As a digital sign</i>, address <b>${b}/signage?platform=Windows-PC</b>.)`);
   if (k === 'linux') return inf.linux === false ? row('Linux PC or Raspberry Pi', 'The Linux player is not on this controller yet (it comes with the next update). Meanwhile open <b>' + b + '/signage</b> in Chromium full screen.')
-    : row('Linux PC or Raspberry Pi', `Debian, Ubuntu or Raspberry Pi OS (64-bit; Raspberry Pi 4 or 5). Open a terminal on it and run:<br><code style="user-select:all;display:block;margin:6px 0;padding:6px 8px;background:var(--soft,rgba(0,0,0,.06));border-radius:6px;word-break:break-all">${esc(cmd)}</code><button type="button" class="btn sm" data-copy="${esc(cmd)}">Copy command</button> Then restart it: it signs in by itself, opens the player full screen, comes back if closed and updates itself from this controller.`);
+    : row('Linux PC or Raspberry Pi', `Debian, Ubuntu or Raspberry Pi OS (64-bit; Raspberry Pi 4 or 5). Open a terminal on it and run:<br><code class="dgcmd">${esc(cmd)}</code><button type="button" class="btn sm" data-copy="${esc(cmd)}">Copy command</button> Then restart it: it signs in by itself, opens the player full screen, comes back if closed and updates itself from this controller.`);
   if (k === 'samsung') return inf.samsung ? row('Samsung display (SSSP / Tizen)', `On the display: <i>Home → URL Launcher → Settings → Install web app</i>, address <b>${b}/app/tizen</b>. The Sign Pro app installs, asks once for this address (<b>${a}</b>), and updates itself when the display restarts. Screenshots, screen off outside screen hours, volume and restart work from this console.`)
     : row('Samsung display (SSSP / Tizen)', `On the display: <i>Home → URL Launcher → Settings → Install web app</i>, address <b>${b}/signage?platform=Samsung</b>. It plays everything; screenshots and power control come with the Samsung app (not on this controller yet).`);
   if (k === 'lg') return inf.lg ? row('LG display (webOS Signage)', `Install <b>${b}/app/sign-player-lg.ipk</b> from the display's <i>Settings → Ez Settings → Server</i> (or a USB stick), open it and type <b>${a}</b>. Screenshots, screen off outside screen hours, volume and restart work from this console.`)
@@ -5461,7 +5529,7 @@ function dgPair() {
     <div class="dgpairi"><div class="dgaddr"><div class="dgqrb">${qr(base + '/signage', 'dgqr')}<span class="muted small dgqrl">Scan to open the player on a tablet or phone</span></div><div class="dginfo"><span class="muted small">Server address for the screens</span><b class="dgaddrv">${esc(addr)}</b>
       ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}<button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
       <p class="muted small" style="margin:2px 0">Start the player on the screen; it shows a 6-digit code:</p>
-      <label class="f" style="margin:0"><span>What is the screen?</span><select id="pcPf">${DG_PLATFORMS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <label class="f" style="margin:0"><span>What is the screen?</span><select id="pcPf" data-nodirty>${DG_PLATFORMS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
       <div class="dgplayers" id="pcSteps"></div></div></div></div></div>`,
     async () => { const more = $('#pcMore').checked; const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); await dgLoad(); if (more) setTimeout(dgPair, 50); }, 'Add screen');
   // 18 Dec 2026 (R2): the steps for the kind of screen chosen (remembered for next time).
@@ -5534,9 +5602,10 @@ function dgDevLine(p) {
 
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
   const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
-  const co = Math.abs(d.clockOffSec || 0), coTxt = co >= 120 ? `clock ${co >= 3600 ? (co / 3600).toFixed(1) + ' h' : Math.round(co / 60) + ' min'} off` : '';
+  // 19 Dec 2026: from 30 s the card says the box's clock is off; the player already uses the controller's time.
+  const co = Math.abs(d.clockOffSec || 0), coTxt = co >= 30 ? `box clock ${co >= 86400 ? (co / 86400).toFixed(1) + ' days' : co >= 3600 ? (co / 3600).toFixed(1) + ' h' : co >= 60 ? Math.round(co / 60) + ' min' : co + ' s'} off (corrected)` : '';
   const oldWv = bv > 0 && bv < 90;
-  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75 || oldWv || !!coTxt;
+  const warn = (d.freeMb >= 0 && d.freeMb < 1024) || d.tempC >= 75 || oldWv || co >= 120;
   return `<div class="small ${warn ? 'dgwarn' : 'muted'}">${warn ? '⚠ ' : ''}${esc(bits.join(' · '))}${d.freeMb >= 0 && d.freeMb < 1024 ? ' · storage nearly full' : ''}${d.tempC >= 75 ? ' · running hot' : ''}${oldWv ? ' · old built-in browser: update “Android System WebView” on this box if you can' : ''}${coTxt ? ' · ' + coTxt + ': set the box’s date, time and time zone (automatic time)' : ''}</div>`;
 }
 async function dgShowLog(p) {
@@ -5566,32 +5635,32 @@ async function dgClick(ev) {
     if (a === 'shot') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'shot' }); toast('Asking the screen for a screenshot…'); setTimeout(dgLoad, 4000); setTimeout(dgLoad, 9000); return; }
     if (a === 'ident') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'identify' }); return toast('The screen shows its name for 10 seconds'); }
     if (a === 'reload') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'reload' }); return toast('The screen restarts its player'); }
-    if (a === 'restart') { if (!confirm('Restart the player on this screen? It is black for a few seconds.')) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
+    if (a === 'restart') { if (!(await askBox('Restart the player on this screen? It is black for a few seconds.', '', 'Restart', 'Cancel', false))) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'restart' }); return toast('The player starts again within 30 seconds'); }
     if (a === 'syncnow') { const p = DG.players.find(x => x.id === id); for (const x of DG.players.filter(x => x.sync && x.sync === p.sync && x.online)) await api('POST', `/api/ds/players/${x.id}/cmd`, { cmd: 'sync' }); return toast(`The screens of “${p.sync}” set their clocks again`); }
-    if (a === 'cleanup') { const p = DG.players.find(x => x.id === id); if (!confirm(`Clean up the storage of ${p.name}? Old files are removed; what it plays now and has scheduled stays stored, so nothing downloads again.`)) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up: the result shows in its Log and storage within a minute'); }
+    if (a === 'cleanup') { const p = DG.players.find(x => x.id === id); if (!(await askBox(`Clean up the storage of ${p.name}? Old files are removed; what it plays now and has scheduled stays stored, so nothing downloads again.`, '', 'Clean up', 'Cancel', false))) return; await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'cleanup' }); return toast('Cleaning up: the result shows in its Log and storage within a minute'); }
     if (a === 'wake') { await api('POST', `/api/ds/players/${id}/cmd`, { cmd: 'wake' }); return toast('The screen plays for the next hour'); }
     if (a === 'log') return dgShowLog(DG.players.find(p => p.id === id));
     if (a === 'appupd') { const r = await api('POST', '/api/ds/players/update', { ids: [id] }); dgUpd[id] = Date.now(); dgDraw(); return toast(r.ask ? 'The box downloads the new app and asks once on its screen: press OK there' : 'The screen downloads the new app and installs it by itself'); }
-    if (a === 'updall') { if (!confirm('Update the player app on every screen that has an older one? Screens go dark for up to a minute while it installs.')) return;
+    if (a === 'updall') { if (!(await askBox('Update the player app on every screen that has an older one? Screens go dark for up to a minute while it installs.', '', 'Update', 'Cancel', false))) return;
       const r = await api('POST', '/api/ds/players/update', {}); DG.players.filter(p => p.online && dgAppOld(p)).forEach(p => { dgUpd[p.id] = Date.now(); }); dgDraw();
       return toast(`Sent to ${r.sent} screen${r.sent === 1 ? '' : 's'}` + (r.ask ? `; ${r.ask} Android box${r.ask === 1 ? ' asks' : 'es ask'} once on its screen (press OK there)` : '')); }
-    if (a === 'rm') { const p = DG.players.find(x => x.id === id); if (!confirm(`Remove ${p.name}? It stops playing and shows a new code to pair again.`)) return; await api('DELETE', '/api/ds/players/' + id); toast('Removed'); return dgLoad(); }
+    if (a === 'rm') { const p = DG.players.find(x => x.id === id); if (!(await askBox(`Remove ${p.name}? It stops playing and shows a new code to pair again.`, '', 'Remove', 'Cancel', true))) return; await api('DELETE', '/api/ds/players/' + id); toast('Removed'); return dgLoad(); }
     if (a === 'newpl') return dgPlEditor(null);
     if (a === 'editpl') return dgPlEditor(DG.playlists.find(p => p.id === id));
     if (a === 'copypl') { const p = DG.playlists.find(x => x.id === id); return dgPlEditor({ ...JSON.parse(JSON.stringify(p)), id: '', name: p.name + ' (copy)', items: p.items.map(i => ({ ...i, id: '' })) }); }
-    if (a === 'delpl') { if (!confirm('Delete this playlist?')) return; await api('DELETE', '/api/ds/playlists/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'delpl') { if (!(await askBox('Delete this playlist?', '', 'Delete', 'Cancel', true))) return; await api('DELETE', '/api/ds/playlists/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'newly') return dgLyEditor(null);
     if (a === 'newki') return dgKiEditor(null);
     if (a === 'editki') return dgKiEditor(DG.kiosks.find(k => k.id === id));
-    if (a === 'delki') { if (!confirm('Delete this kiosk?')) return; await api('DELETE', '/api/ds/kiosks/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'delki') { if (!(await askBox('Delete this kiosk?', '', 'Delete', 'Cancel', true))) return; await api('DELETE', '/api/ds/kiosks/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'editly') return dgLyEditor(DG.layouts.find(l => l.id === id));
-    if (a === 'delly') { if (!confirm('Delete this layout?')) return; await api('DELETE', '/api/ds/layouts/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'delly') { if (!(await askBox('Delete this layout?', '', 'Delete', 'Cancel', true))) return; await api('DELETE', '/api/ds/layouts/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'newev') { if (!DG.layouts.length && !DG.playlists.length) return toast('Make a playlist or layout first', 'err'); return dgEvEditor(null); }
     if (a === 'editev') return dgEvEditor(DG.events.find(e => e.id === id));
-    if (a === 'delev') { if (!confirm('Delete this schedule entry?')) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
+    if (a === 'delev') { if (!(await askBox('Delete this schedule entry?', '', 'Delete', 'Cancel', true))) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'prev') return dgPreview(id);
     if (a === 'playnow') return dgPlayNow(id);
-    if (a === 'pnstop') { await api('DELETE', '/api/ds/schedule/' + id); toast('Stopped: the screens go back to their schedule'); return dgLoad(); }
+    if (a === 'pnstop') { const e = DG.events.find(x => x.id === id); if (!(await liveAsk(`Stop “${e ? e.name : 'this Play now'}”?`, 'The screens go back to their schedule within 5 seconds.', 'Stop'))) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Stopped: the screens go back to their schedule'); return dgLoad(); }
     if (a === 'dgwall') return dgSyncWall();
     if (a === 'usb') return dgUsb(id);
     if (a === 'phone') {
@@ -5605,8 +5674,13 @@ async function dgClick(ev) {
 }
 document.addEventListener('change', async ev => {
   const t = ev.target;
-  if (t.matches('[data-dgdef]')) { try { await api('PUT', '/api/ds/default', { content: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
-  if (t.matches('[data-dgpdef]')) { try { await api('PUT', '/api/ds/players/' + t.dataset.dgpdef, { default: t.value }); toast('Saved'); dgLoad(); } catch (e) { fail(e); } }
+  // 19 Dec 2026: what plays when nothing is scheduled changes live screens, so it asks first (and can be undone).
+  if (t.matches('[data-dgdef]')) { const old = DG.def || '', what = t.selectedOptions[0]?.textContent || t.value, n = DG.players.filter(p => !p.default).length;
+    if (!(await liveAsk(`Show “${what}” when nothing is scheduled?`, `On every screen without its own choice (${n} screen${n === 1 ? '' : 's'}). They change within 30 seconds.`))) { t.value = old; return; }
+    try { await api('PUT', '/api/ds/default', { content: t.value }); undoToast('Changed for all screens', async () => { await api('PUT', '/api/ds/default', { content: old }); dgLoad(); }); dgLoad(); } catch (e) { t.value = old; fail(e); } }
+  if (t.matches('[data-dgpdef]')) { const p = DG.players.find(x => x.id === t.dataset.dgpdef), old = (p && p.default) || '', what = t.selectedOptions[0]?.textContent || t.value;
+    if (!(await liveAsk(`Show “${what}” on ${p ? p.name : 'this screen'} when nothing is scheduled?`, 'The screen changes within 30 seconds.'))) { t.value = old; return; }
+    try { await api('PUT', '/api/ds/players/' + t.dataset.dgpdef, { default: t.value }); undoToast(`Changed on ${p ? p.name : 'the screen'}`, async () => { await api('PUT', '/api/ds/players/' + t.dataset.dgpdef, { default: old }); dgLoad(); }); dgLoad(); } catch (e) { t.value = old; fail(e); } }
   if (t.matches('[data-dglive]')) { dgLive = t.checked; dgLiveTick(); }
   if (t.matches('[data-dgstat]')) { dgStat = t.value; dgDraw(); }
   if (t.matches('[data-dgsel]')) { t.checked ? dgSel.add(t.dataset.dgsel) : dgSel.delete(t.dataset.dgsel); dgDraw(); }
@@ -6457,7 +6531,7 @@ async function dgAds() {
       if (k === 'new' || k === 'edit') return adCampaign(c, A);
       if (k === 'adv' || k === 'advedit') return adAdvertiser(A.advertisers.find(y => y.id === id), () => dgAds());
       if (k === 'advdel') { if (!confirm('Delete this advertiser?')) return; await api('DELETE', '/api/ds/ads/advertisers/' + id); return dgAds(); }
-      if (k === 'approve') { await api('POST', `/api/ds/ads/campaigns/${id}/approve`); toast('Approved: it plays on the screens now'); return dgAds(); }
+      if (k === 'approve') { const c = (A.campaigns || []).find(x => x.id === id); if (!(await liveAsk(`Approve ${c ? '“' + c.name + '”' : 'this campaign'}?`, 'It goes into the ad breaks on its screens straight away (from its start date).', 'Approve'))) return; await api('POST', `/api/ds/ads/campaigns/${id}/approve`); toast('Approved: it plays on the screens now'); return dgAds(); }
       if (k === 'reject') { const note = prompt('Why is it turned down? (the booker sees this)', ''); if (note === null) return; await api('POST', `/api/ds/ads/campaigns/${id}/reject`, { note }); return dgAds(); }
       if (k === 'stop') { if (!confirm(`Stop ${c.name}? It goes back to draft and leaves the screens.`)) return; await api('POST', `/api/ds/ads/campaigns/${id}/stop`); return dgAds(); }
       if (k === 'del') { if (!confirm(`Delete ${c.name}?`)) return; await api('DELETE', '/api/ds/ads/campaigns/' + id); return dgAds(); }

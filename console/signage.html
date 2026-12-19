@@ -340,10 +340,15 @@ function fitStage() {
 // 13 Dec 2026 (Sign Pro 3): screens that play in step need the same clock to a few milliseconds. Several readings of
 // the server's clock; the one with the fastest answer counts (half its round trip is the delay).
 let clockAt = 0, clockLog = {};
+// 19 Dec 2026: every screen now follows the controller's clock, not only screens in step: a box with no battery can
+// start with a wrong date after a power cut, and Android may correct its clock later (which made an old correction
+// wrong). Screens in step read it 8 times every 5 minutes; the others 3 times every 10 minutes, and at once when the
+// box's own clock jumps.
 async function syncClock() {
-  if (PREVIEW || !B || !B.screen || !B.screen.sync) return;
+  if (PREVIEW || USB || !B || !B.screen) return;
+  const step = !!B.screen.sync;
   let best = null;
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < (step ? 8 : 3); n++) {
     try { const t0 = performance.now(), d0 = Date.now(); const r = await fetch('/signage/api/time', { cache: 'no-store' }); const j = await r.json(); const rtt = performance.now() - t0;
       if (!best || rtt < best.rtt) best = { rtt, skew: j.ms + rtt / 2 - (d0 + rtt) }; } catch (e) { }
     await new Promise(r => setTimeout(r, 120));
@@ -351,12 +356,23 @@ async function syncClock() {
   // 18 Dec 2026: a reading over a slow network (±1–2 s was seen on 17 Dec) does not replace a good one from the
   // last 30 minutes; it is tried again in a minute.
   if (best && best.rtt / 2 > 150 && clockLog.acc != null && clockLog.acc <= 150 && Date.now() - (clockLog.t || 0) < 1800000) { plog(`Clock reading too slow (±${Math.round(best.rtt / 2)} ms): kept the setting of ±${clockLog.acc} ms`); clockAt = Date.now() - 240000; best = null; }
+  if (best && !step) { const was = skew; skew = best.skew; clockAt = Date.now(); LS.set('skew', String(skew));
+    if (Math.abs(skew) >= 30000 && (Math.abs(was - skew) > 5000 || !clockLog.off)) { plog(`This box's clock is ${fmtOff(skew)} off: the controller's time is used`); clockLog.off = 1; }
+    else if (Math.abs(skew) < 30000 && clockLog.off) { plog('This box\'s clock is right again'); clockLog.off = 0; }
+    best = null; }
   if (best) { skew = best.skew; clockAt = Date.now(); LS.set('skew', String(skew));
     // 15 Dec 2026: logged when it first runs, when the accuracy changes noticeably, and hourly (not every 5 minutes).
     const acc = Math.round(best.rtt / 2);
     if (!clockLog.t || Math.abs(acc - clockLog.acc) > 25 || Date.now() - clockLog.t > 3600000) { plog(`Clock set for playing in step (±${acc} ms)`); clockLog = { t: Date.now(), acc }; } }
 }
-setInterval(() => { if (B && B.screen && B.screen.sync && Date.now() - clockAt > 300000) syncClock(); }, 30000);
+const fmtOff = ms => { const a = Math.abs(ms) / 1000; return a >= 86400 ? (a / 86400).toFixed(1) + ' days' : a >= 3600 ? (a / 3600).toFixed(1) + ' h' : a >= 60 ? Math.round(a / 60) + ' min' : Math.round(a) + ' s'; };
+let jumpW = Date.now(), jumpP = performance.now();
+setInterval(() => {
+  // The box's own clock jumped (Android or the PC set its time): read the controller's again straight away.
+  const dw = Date.now() - jumpW, dp = performance.now() - jumpP; jumpW = Date.now(); jumpP = performance.now();
+  if (B && B.screen && Math.abs(dw - dp) > 2000) { plog(`The box's own clock jumped ${fmtOff(dw - dp)}: reading the controller's time again`); clockAt = 0; }
+  if (B && B.screen && Date.now() - clockAt > (B.screen.sync ? 300000 : 600000)) syncClock();
+}, 30000);
 const SYNC_EPOCH = Date.UTC(2026, 0, 1);
 const syncOn = () => !PREVIEW && !!(B && B.screen && B.screen.sync);
 // How long an item lasts on screens in step: its seconds, or a video's own length.
@@ -949,7 +965,7 @@ async function devInfo() {
   // 18 Dec 2026: how exactly this screen's clock is set for playing in step (ms), for the console's badge.
   const stepMs = syncOn() && clockLog.acc != null ? clockLog.acc : undefined;
   if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
-  const d = { stepMs }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; if (updPct >= 0 && Date.now() - updAt < 15 * 60000) d.upd = updPct; }   // 15 Dec 2026: the Windows player's own version
+  const d = { stepMs, clockOffSec: cOff }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; if (updPct >= 0 && Date.now() - updAt < 15 * 60000) d.upd = updPct; }   // 15 Dec 2026: the Windows player's own version
   // 18 Dec 2026 (R2): the Linux / Raspberry Pi player and the Samsung (Tizen) and LG (webOS) apps say what they are.
   else if (['linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS', brightsign: 'BrightSignOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
@@ -1289,7 +1305,7 @@ async function loadBundle() {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const nb = await r.json();
   const wasSync = B && B.screen && B.screen.sync;
-  if (!(nb.screen && nb.screen.sync && clockAt)) skew = new Date(nb.now).getTime() - Date.now();
+  if (!(clockAt && Date.now() - clockAt < 900000)) skew = new Date(nb.now).getTime() - Date.now();
   B = nb; LS.set('bundle', JSON.stringify(nb)); LS.set('skew', String(skew));
   // 18 Dec 2026: the console's watchdog setting goes to the player app (Android, Windows).
   try { const wd = nb.screen && nb.screen.watchdog; if (wd != null) { if (window.HipersignPlayer && window.HipersignPlayer.setWatchdog) window.HipersignPlayer.setWatchdog(wd); else if (window.chrome && window.chrome.webview && Q.get('app') === 'win') window.chrome.webview.postMessage({ cmd: 'watchdog', sec: wd }); } } catch (e) { }

@@ -496,3 +496,11 @@ ul.profeat{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-si
 /* 18 Dec 2026 (R4): ad sales booking calendar */
 .adcal{border-collapse:separate;border-spacing:2px;font-size:12px}.adcal th{font-weight:600;text-align:center;padding:2px 4px;white-space:nowrap}.adcal tbody th{text-align:left;padding-right:10px}
 .adcal td{min-width:26px;height:30px;text-align:center;border-radius:4px;font-weight:600}.adc{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin:0 2px 0 8px}
+/* 19 Dec 2026: the console's own question box, the Undo toast, and a tidy server address in "Add a screen". */
+.askmask .askbox{max-width:440px}
+.btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.undotoast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30001;display:flex;gap:12px;align-items:center;background:var(--ink);color:var(--bg);padding:8px 10px 8px 16px;border-radius:10px;box-shadow:0 6px 18px #0004;font-weight:500}
+.undotoast .btn{background:transparent;color:inherit;border-color:currentColor}
+.dgaddr .dginfo{min-width:0}
+.dgaddrv{font-size:16px;font-weight:600;letter-spacing:0;display:block;max-width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.dgcmd{display:block;margin:6px 0;padding:6px 8px;background:var(--soft,rgba(0,0,0,.06));border-radius:6px;white-space:nowrap;overflow-x:auto;user-select:all;font-size:12.5px}

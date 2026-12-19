@@ -5,7 +5,7 @@
 // In a pattern key {n} stands for a number and {x} for any text (a name); in the translation {1}, {2}… are those values
 // in the order they appear in the English. A value that is itself in "exact" is translated too.
 (function () {
-  const LANGS = { en: { name: 'English', dir: 'ltr' }, ar: { name: 'العربية', dir: 'rtl' } };
+  const LANGS = { en: { name: 'English', dir: 'ltr' }, ar: { name: 'العربية', dir: 'rtl' }, zh: { name: '简体中文', dir: 'ltr' } };   // 19 Dec 2026: Chinese (Simplified)
   const I = window.I18N = { lang: 'en', langs: LANGS, ready: null, missing: new Set(), t: s => s };
   const pick = () => {
     try { const q = new URLSearchParams(location.search).get('lang'); if (q && LANGS[q]) return q; } catch (e) { }

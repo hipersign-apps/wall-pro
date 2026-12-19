@@ -61,6 +61,7 @@ builder.Services.AddSingleton<Auth>();
 builder.Services.AddSingleton<Sso>();
 builder.Services.AddSingleton<SignageAiImage>();
 builder.Services.AddSingleton<Webhooks>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<Webhooks>());
+builder.Services.AddSingleton<Clock>(); builder.Services.AddHostedService(sp => sp.GetRequiredService<Clock>());   // 19 Dec 2026
 builder.Services.AddSingleton<Licence>();
 builder.Services.AddSingleton<Brand>();
 builder.Services.AddSingleton<EngineLink>();
@@ -716,9 +717,9 @@ app.MapGet("/api/language", () => Results.Ok(new { lang = store.Settings.Languag
 app.MapPut("/api/language", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
-    var l = Str(b, "lang"); if (l is not ("en" or "ar")) return Bad("Choose English or Arabic.");
+    var l = Str(b, "lang"); if (l is not ("en" or "ar" or "zh")) return Bad("Choose English, Arabic or Chinese.");   // 19 Dec 2026: Chinese
     store.Settings.Language = l == "en" ? null : l; store.SaveSettings(store.Settings);
-    store.Log(a, "System", $"Default language: {(l == "ar" ? "Arabic" : "English")}");
+    store.Log(a, "System", $"Default language: {(l == "ar" ? "Arabic" : l == "zh" ? "Chinese" : "English")}");
     link.SendScene(); store.Touch("all");   // the wall's own pages (welcome, sharing) reload in the new language
     return Results.Ok(new { lang = l });
 });
@@ -5275,6 +5276,24 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     store.SaveSettings(s); store.Log(a, "System", "Changed system settings");
     link.SendScene();
     return Results.Ok(new { ok = true, restartNeeded = b.TryGetProperty("telnetPort", out _) || b.TryGetProperty("serialPort", out _) });
+});
+// 19 Dec 2026: the controller's clock (every Sign Pro screen follows it): time server, last check, Sync now.
+app.MapGet("/api/clock", (HttpContext c, Clock clk) => { var a = Who(c); if (a is null) return Deny(a); var st = clk.Now;
+    return Results.Ok(new { server = st.Server, checkedAt = st.CheckedAt, offsetMs = st.OffsetMs, delayMs = st.DelayMs, result = st.Result, ok = st.Ok, setAt = st.SetAt, setResult = st.SetResult, canSet = st.CanSet, cloud = ServerRole.Cloud, now = DateTime.UtcNow.ToString("o") }); });
+app.MapPut("/api/clock", async (HttpContext c, JsonElement b, Clock clk) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var srv = Clean(Str(b, "server") ?? "", 100).Trim();
+    if (srv.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(srv, @"^[A-Za-z0-9.\-:\[\]]+$")) return Bad("Type a time server name or address, e.g. pool.ntp.org or 192.168.1.1.");
+    var s = store.Settings; s.Ntp = srv.Length > 0 ? srv : "pool.ntp.org"; store.SaveSettings(s); store.Log(a, "System", "Time server set to " + s.Ntp);
+    var st = await clk.Sync(true);
+    return Results.Ok(new { server = st.Server, checkedAt = st.CheckedAt, offsetMs = st.OffsetMs, result = st.Result, ok = st.Ok, setAt = st.SetAt, setResult = st.SetResult, canSet = st.CanSet });
+});
+app.MapPost("/api/clock/sync", async (HttpContext c, Clock clk) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var st = await clk.Sync(true); store.Log(a, "System", "Clock synced: " + st.Result);
+    return Results.Ok(new { server = st.Server, checkedAt = st.CheckedAt, offsetMs = st.OffsetMs, result = st.Result, ok = st.Ok, setAt = st.SetAt, setResult = st.SetResult, canSet = st.CanSet });
 });
 app.MapPut("/api/audio", (HttpContext c, JsonElement b) =>
 {
