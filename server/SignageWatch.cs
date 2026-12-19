@@ -18,6 +18,10 @@ public class SignageWatch : BackgroundService
     public SignageWatch(Store store, DigitalSignage ds, Alerts alerts, SignageAudience aud, ILogger<SignageWatch> log) { _store = store; _ds = ds; _alerts = alerts; _aud = aud; _log = log; }
     class St { public bool Off; public DateTime OffSince; public DateTime LowAt; public DateTime HotAt; }
     readonly ConcurrentDictionary<string, St> _st = new();
+    // 19 Dec 2026 (Adipoly: Android screens offline for hours): every time a screen was out of touch for over 3 minutes
+    // goes in the activity log when it comes back (with or without the e-mail alerts), so there is a record of when.
+    readonly ConcurrentDictionary<string, DateTime> _gone = new();
+    readonly DateTime _up = DateTime.UtcNow;
     /// <summary>The last messages, newest first (for the console).</summary>
     public static readonly List<(DateTime at, string text, string result)> Recent = new();
     // Tests set WALLPRO_DSWATCH_FAST=1: checks every 2 s, and "minutes" of the offline delay count as seconds.
@@ -77,6 +81,14 @@ public class SignageWatch : BackgroundService
         try { await AdReports(); } catch (Exception e) { _log.LogDebug(e, "ad reports"); }
         // Once a day: proof of play, audience and proof photos past their keeping time.
         if (DateTime.UtcNow - _cleaned > TimeSpan.FromDays(1)) { _cleaned = DateTime.UtcNow; try { _ds.Clean(); } catch { } }
+        if (DateTime.UtcNow - _up > TimeSpan.FromMinutes(5)) foreach (var p in _store.DsPlayers.ToList())
+        {
+            var l = _ds.LiveOf(p.Id); if (l == null) continue;
+            var quiet = DateTime.UtcNow - l.Seen;
+            if (quiet > TimeSpan.FromMinutes(3)) _gone.TryAdd(p.Id, l.Seen);
+            else if (_gone.TryRemove(p.Id, out var from) && l.Seen - from > TimeSpan.FromMinutes(3))
+                _store.Log(new Actor("", "system", ""), "Signage", $"Screen {p.Name} was out of touch from {DigitalSignage.ToZone(p, from):HH:mm} to {DigitalSignage.ToZone(p, l.Seen):HH:mm} ({Mins(l.Seen - from)})");
+        }
         var n = _store.Settings.DsNotify; if (!n.On) return;
         var now = DateTime.UtcNow; var local = DateTime.Now;
         foreach (var p in _store.DsPlayers.ToList())

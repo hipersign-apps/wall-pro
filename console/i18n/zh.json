@@ -5068,6 +5068,7 @@
 "+ Add to group {x}": "+ 加入分组 {1}",
 "📁 Move to {x}": "📁 移到 {1}",
 "{x} screens": "{1} 块屏幕",
-"{x} files": "{1} 个文件"
+"{x} files": "{1} 个文件",
+"page {x} MB": "页面 {1} MB"
 }
 }

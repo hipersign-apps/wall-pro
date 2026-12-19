@@ -39,6 +39,31 @@ object Life {
     @Volatile var setupOpen = false
     @Volatile var lastTouch = 0L
     @Volatile var hiddenSince = 0L
+    /** 19 Dec 2026: when the page last said it was alive (0: this page does not say), and the activity to repair. */
+    @Volatile var aliveAt = 0L
+    @Volatile var act: java.lang.ref.WeakReference<MainActivity>? = null
+    private val heals = ArrayDeque<Long>()
+    const val FROZEN_MS = 120_000L
+
+    /** 19 Dec 2026: the page is on screen but has not said it is alive for 2 minutes (frozen, or stuck on start). */
+    fun pageFrozen(c: Context): Boolean {
+        val a = aliveAt; if (a == 0L || !visible || setupOpen) return false
+        if (System.currentTimeMillis() - prefs(c).getLong("updating", 0) < 3 * 60_000L) return false
+        return System.currentTimeMillis() - a > FROZEN_MS
+    }
+    /** A new page engine; after three in 30 minutes, the whole app starts again (a fresh process). */
+    fun heal(c: Context) {
+        val now = System.currentTimeMillis(); val secs = (now - aliveAt) / 1000
+        synchronized(heals) { heals.addLast(now); while (heals.isNotEmpty() && now - heals.first() > 30 * 60_000L) heals.removeFirst() }
+        aliveAt = now
+        val a = act?.get()
+        if (a != null && heals.size < 3) { Handler(Looper.getMainLooper()).post { a.recreateWeb("Watchdog: the player page stopped answering for $secs s (frozen). A new page engine was started") }; return }
+        log(c, "Watchdog ${at(now)}: the player page stopped answering again (${heals.size} times in 30 min). The whole app was started again")
+        synchronized(heals) { heals.clear() }
+        val pi = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).set(AlarmManager.RTC, now + 1500, pi)
+        Handler(Looper.getMainLooper()).postDelayed({ a?.finishAffinity(); Runtime.getRuntime().exit(0) }, 300)
+    }
     const val SETUP_IDLE_MS = 5 * 60_000L   // 18 Dec 2026: 5 minutes (was 10)
     private val fmt get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     fun at(ms: Long): String = fmt.format(Date(ms))
@@ -150,6 +175,7 @@ class KeepAliveService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             Life.beat(this@KeepAliveService)
+            if (Life.pageFrozen(this@KeepAliveService)) Life.heal(this@KeepAliveService)
             if (Life.shouldComeBack(this@KeepAliveService)) { Life.log(this@KeepAliveService, "Watchdog ${Life.at(System.currentTimeMillis())}: the player was not on screen, brought back"); Life.hiddenSince = 0; comeBack(this@KeepAliveService, false) }
             h.postDelayed(this, 20_000)
         }

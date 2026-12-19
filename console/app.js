@@ -5815,7 +5815,8 @@ function dgClock(p) { const w = p.why || {}; if (w.off == null) return ''; const
 function dgDevLine(p) {
   const d = p.dev; if (!d || !p.online) return '';
   const bits = [d.device, d.app ? dgAppLine(p) : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',
-    d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : ''].filter(Boolean);
+    d.tempC > 0 ? `${Math.round(d.tempC)} °C` : '', d.upMin ? 'up ' + (d.upMin >= 1440 ? Math.floor(d.upMin / 1440) + ' d' : d.upMin >= 60 ? Math.floor(d.upMin / 60) + ' h' : d.upMin + ' min') : '',
+    d.heapMb > 0 ? `page ${d.heapMb} MB` : ''].filter(Boolean);   // 19 Dec 2026: the player page's memory (it starts fresh over 600 MB)
   if (p.audience) bits.push(p.watching != null ? `👀 ${p.watching} watching` : '👀 counting');
   // 15 Dec 2026: an Android box where the player may not reopen itself after an app update.
 

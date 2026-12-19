@@ -88,7 +88,23 @@ class MainActivity : Activity() {
         // An installer (or a test) can hand over the server: adb shell am start -n com.hipersign.signage/.MainActivity --es server 192.168.1.20:8080
         intent?.getStringExtra("server")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("server", normal(it)).apply() }
         server = prefs.getString("server", null)
-        web = WebView(this)
+        Life.act = java.lang.ref.WeakReference(this)
+        web = makeWeb()
+        setContentView(web)
+        if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8"))
+        else if (server == null) setup() else web.loadUrl(playerUrl())
+        kiosk()
+        // A USB stick with content: now (if one is in) and whenever one is plugged in.
+        try { registerReceiver(usbReceiver, IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply { addDataScheme("file") }) } catch (_: Exception) { }
+        if (Build.VERSION.SDK_INT in 23..32 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 8)
+        else Thread { scanUsb() }.start()
+    }
+
+    /** 19 Dec 2026: the page engine is made here, so a frozen one can be thrown away and a new one made (recreateWeb). */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWeb(): WebView {
+        val web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
         with(web.settings) {
             javaScriptEnabled = true
@@ -162,16 +178,35 @@ class MainActivity : Activity() {
                 return usbFile(request.url.path ?: "/")
             }
         }
+        // 19 Dec 2026: Android 10+ says when the page engine stops answering; it is ended, and onRenderProcessGone
+        // starts the player again.
+        if (Build.VERSION.SDK_INT >= 29) try {
+            web.setWebViewRenderProcessClient(object : android.webkit.WebViewRenderProcessClient() {
+                override fun onRenderProcessUnresponsive(view: WebView, renderer: android.webkit.WebViewRenderProcess?) {
+                    Life.log(this@MainActivity, "Page engine stopped answering ${Life.at(System.currentTimeMillis())}: ended, the player starts again")
+                    try { renderer?.terminate() } catch (_: Exception) { }
+                }
+                override fun onRenderProcessResponsive(view: WebView, renderer: android.webkit.WebViewRenderProcess?) { }
+            })
+        } catch (_: Exception) { }
         web.addJavascriptInterface(Bridge(), "HipersignPlayer")
-        setContentView(web)
+        return web
+    }
+
+    /** 19 Dec 2026 (Adipoly: two Android screens offline for hours with the network fine; "exit and connect again"
+     *  fixed them). The same, done by the player: the old page engine goes and a new one starts the page. Called by
+     *  the page itself (its connection or storage is stuck, or a fresh start for memory) and by the watchdog when the
+     *  page stopped answering. */
+    fun recreateWeb(why: String) {
+        if (isFinishing) return
+        Life.log(this, "${Life.at(System.currentTimeMillis())} $why")
+        Life.aliveAt = System.currentTimeMillis()
+        val old = web
+        try { old.stopLoading(); (old.parent as? android.view.ViewGroup)?.removeView(old); old.removeJavascriptInterface("HipersignPlayer"); old.destroy() } catch (_: Exception) { }
+        loadedOk = false
+        web = makeWeb(); setContentView(web); immersive()
         if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8"))
-        else if (server == null) setup() else web.loadUrl(playerUrl())
-        kiosk()
-        // A USB stick with content: now (if one is in) and whenever one is plugged in.
-        try { registerReceiver(usbReceiver, IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply { addDataScheme("file") }) } catch (_: Exception) { }
-        if (Build.VERSION.SDK_INT in 23..32 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 8)
-        else Thread { scanUsb() }.start()
+        else if (server != null) web.loadUrl(playerUrl()) else setup()
     }
 
     private val cam by lazy { Cam() }
@@ -544,6 +579,17 @@ class MainActivity : Activity() {
         /** 18 Dec 2026: storage clean-up from the console: the page engine's own cache. */
         @JavascriptInterface fun clearCache() { main.post { try { web.clearCache(true) } catch (_: Exception) { } } }
         @JavascriptInterface fun takeLog(): String = Life.take(this@MainActivity)
+        /** 19 Dec 2026: the page says it is alive (every 15 s); the watchdog starts a new page engine when it stops. */
+        @JavascriptInterface fun alive() { Life.aliveAt = System.currentTimeMillis() }
+        /** 19 Dec 2026: can the box itself reach the controller (outside the page engine)? true: the network is fine,
+         *  so a page that cannot is stuck; false: the network or the controller is down, keep playing from storage. */
+        @JavascriptInterface fun probe(): Boolean {
+            val srv = server ?: return false
+            return try { val c = (URL("$srv/signage/api/time").openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000; useCaches = false }
+                val ok = c.responseCode in 200..499; c.disconnect(); ok } catch (_: Exception) { false }
+        }
+        /** 19 Dec 2026: a fresh start in a new page engine (the old one's memory really goes, unlike a reload). */
+        @JavascriptInterface fun freshPage(why: String) { main.post { recreateWeb(why.take(200).ifBlank { "Fresh start of the page" }) } }
         /** Seconds the player may be off screen before the watchdog brings it back (0 = off), from the console. */
         @JavascriptInterface fun setWatchdog(sec: Int) { val v = sec.coerceIn(0, 3600); if (Life.watchSec(this@MainActivity) != v) prefs.edit().putInt("watchSec", v).apply() }
         /** The setup page: play from a USB stick (the folder picker), or back to a server. */

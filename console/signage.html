@@ -181,13 +181,23 @@ let lastError = '';
 const status = (t, ms) => { const s = $('status'); s.textContent = t; s.style.display = t ? 'block' : 'none'; if (ms) setTimeout(() => { if (s.textContent === t) s.style.display = 'none'; }, ms); };
 
 // ---------- media cache (IndexedDB: works on plain http too, so media keeps playing offline) ----------
+// 19 Dec 2026 (Adipoly: Android screens offline for hours while the network was fine): nothing may wait forever. One
+// request with no answer held up the screen's reports (offline in the console) or its start (nothing on the screen),
+// and a stuck stored-media store held up the pictures. Every request gives up after a while (the answer is not
+// needed after that); the stored media answer within 15 s or count as missing (the file then plays from the server).
+function fetchT(url, opt, ms) { opt = opt || {}; const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (ac) { setTimeout(() => ac.abort(), ms || 20000); opt = Object.assign({}, opt, { signal: ac.signal }); } return fetch(url, opt); }
+let dbSlowAt = 0, dbSlowN = 0;
+const dbWait = (p, dflt, what) => new Promise(res => { let done = false; const t = setTimeout(() => { if (done) return; done = true; dbSlowN++;
+  if (Date.now() - dbSlowAt > 600000) { dbSlowAt = Date.now(); plog('Stored media did not answer within 15 s (' + what + '): playing from the server meanwhile'); } res(dflt); }, 15000);
+  p.then(v => { if (done) return; done = true; clearTimeout(t); res(v); }, () => { if (done) return; done = true; clearTimeout(t); res(dflt); }); });
 const DB = { db: null, urls: {},
-  open() { return new Promise(res => { if (!window.indexedDB) return res(null); const r = indexedDB.open('hsds', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => res(null); }); },
+  open() { return dbWait(new Promise(res => { if (!window.indexedDB) return res(null); const r = indexedDB.open('hsds', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => res(null); r.onblocked = () => res(null); }), null, 'open'); },
   tx(mode) { return this.db.transaction('m', mode).objectStore('m'); },
-  get(k) { return new Promise(res => { if (!this.db) return res(null); const r = this.tx('readonly').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); },
-  put(k, v) { return new Promise(res => { if (!this.db) return res(false); const r = this.tx('readwrite').put(v, k); r.onsuccess = () => res(true); r.onerror = () => res(false); }); },
-  keys() { return new Promise(res => { if (!this.db) return res([]); const r = this.tx('readonly').getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); },
-  del(k) { return new Promise(res => { if (!this.db) return res(); const r = this.tx('readwrite').delete(k); r.onsuccess = r.onerror = () => res(); }); },
+  get(k) { return dbWait(new Promise(res => { if (!this.db) return res(null); const r = this.tx('readonly').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }), null, 'read'); },
+  put(k, v) { return dbWait(new Promise(res => { if (!this.db) return res(false); const r = this.tx('readwrite').put(v, k); r.onsuccess = () => res(true); r.onerror = () => res(false); }), false, 'save'); },
+  keys() { return dbWait(new Promise(res => { if (!this.db) return res([]); const r = this.tx('readonly').getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }), [], 'list'); },
+  del(k) { return dbWait(new Promise(res => { if (!this.db) return res(); const r = this.tx('readwrite').delete(k); r.onsuccess = r.onerror = () => res(); }), undefined, 'remove'); },
 };
 let cached = 0, needed = 0, cacheBytes = 0, syncing = false;
 async function syncMedia() {
@@ -202,7 +212,7 @@ async function syncMedia() {
       if (await DB.get(k)) { n++; bytes += m.size; continue; }
       try {
         status(`Downloading ${m.name || 'media'} (${n + 1} of ${needed})`);
-        const r = await fetch(m.url); if (!r.ok) throw new Error('HTTP ' + r.status);
+        const r = await fetchT(m.url, {}, 20 * 60000); if (!r.ok) throw new Error('HTTP ' + r.status);
         const blob = await r.blob();
         if (await DB.put(k, blob)) { n++; bytes += m.size; }
       } catch (e) { lastError = 'Download failed: ' + (m.name || id) + ' (' + e.message + ')'; }
@@ -293,13 +303,13 @@ async function factsTick() {
   if (PREVIEW || !KEY || !B) return; const need = rulesNeed();
   if (need.sheets.length && !sheetsBusy) {
     sheetsBusy = true;
-    try { for (const u of need.sheets) { if (SHEETS[u] && Date.now() - SHEETS[u].at < 120000) continue; try { const r = await fetch('/signage/api/feed?k=' + encodeURIComponent(KEY) + '&u=' + encodeURIComponent(u), { cache: 'no-store' }); if (r.ok) SHEETS[u] = { rows: (await r.json()).rows || [], at: Date.now() }; } catch (e) { } } }
+    try { for (const u of need.sheets) { if (SHEETS[u] && Date.now() - SHEETS[u].at < 120000) continue; try { const r = await fetchT('/signage/api/feed?k=' + encodeURIComponent(KEY) + '&u=' + encodeURIComponent(u), { cache: 'no-store' }); if (r.ok) SHEETS[u] = { rows: (await r.json()).rows || [], at: Date.now() }; } catch (e) { } } }
     finally { sheetsBusy = false; }
   }
   if (factsBusy || (!need.weather && !need.audience)) return;
   if (!need.audience && Date.now() - factsAt < 60000) return;
   factsBusy = true;
-  try { const r = await fetch('/signage/api/facts?k=' + encodeURIComponent(KEY) + (need.air ? '&air=1' : ''), { cache: 'no-store' }); if (r.ok) { FACTS = await r.json(); factsAt = Date.now(); } } catch (e) { }
+  try { const r = await fetchT('/signage/api/facts?k=' + encodeURIComponent(KEY) + (need.air ? '&air=1' : ''), { cache: 'no-store' }); if (r.ok) { FACTS = await r.json(); factsAt = Date.now(); } } catch (e) { }
   finally { factsBusy = false; }
 }
 setInterval(factsTick, 10000);
@@ -349,7 +359,7 @@ async function syncClock() {
   const step = !!B.screen.sync;
   let best = null;
   for (let n = 0; n < (step ? 8 : 3); n++) {
-    try { const t0 = performance.now(), d0 = Date.now(); const r = await fetch('/signage/api/time', { cache: 'no-store' }); const j = await r.json(); const rtt = performance.now() - t0;
+    try { const t0 = performance.now(), d0 = Date.now(); const r = await fetchT('/signage/api/time', { cache: 'no-store' }); const j = await r.json(); const rtt = performance.now() - t0;
       if (!best || rtt < best.rtt) best = { rtt, skew: j.ms + rtt / 2 - (d0 + rtt) }; } catch (e) { }
     await new Promise(r => setTimeout(r, 120));
   }
@@ -422,7 +432,7 @@ const wLocal = () => new Date(serverNow().getTime() + (zoneOff(serverNow().getTi
 const wEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 async function wGet(path) {
   const sep = path.includes('?') ? '&' : '?', ck = 'w:' + path;
-  try { const r = await fetch(path + (KEY ? sep + 'k=' + encodeURIComponent(KEY) : ''), { cache: 'no-store' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); LS.set(ck, JSON.stringify(j)); return j.stale ? j.data : j; }
+  try { const r = await fetchT(path + (KEY ? sep + 'k=' + encodeURIComponent(KEY) : ''), { cache: 'no-store' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); LS.set(ck, JSON.stringify(j)); return j.stale ? j.data : j; }
   catch (e) { const c = LS.get(ck); if (c) { const j = JSON.parse(c); return j.stale ? j.data : j; } throw e; }
 }
 const WMO = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['🌤️', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫️', 'Fog'] : c <= 57 ? ['🌦️', 'Drizzle'] : c <= 67 ? ['🌧️', 'Rain'] : c <= 77 ? ['🌨️', 'Snow'] : c <= 82 ? ['🌧️', 'Showers'] : c <= 86 ? ['🌨️', 'Snow showers'] : ['⛈️', 'Thunderstorm'];
@@ -714,7 +724,7 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
     lay(); tm.push(setInterval(lay, 5000));
     let at = Date.now(); f.src = w.url; badge.style.display = 'none';
     if (w.refresh > 0) tm.push(setInterval(async () => {
-      try { await fetch(w.url, { mode: 'no-cors', cache: 'no-store' }); f.src = w.url; at = Date.now(); badge.style.display = 'none'; }
+      try { await fetchT(w.url, { mode: 'no-cors', cache: 'no-store' }); f.src = w.url; at = Date.now(); badge.style.display = 'none'; }
       catch (e) { badge.textContent = 'Last updated ' + wTime(wAt(new Date(at).toISOString()), true); badge.style.display = ''; }
     }, w.refresh * 60000));
     return;
@@ -843,7 +853,10 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
 // A short log the console can ask for (what happened on this screen, newest last).
 const PLOG = (() => { try { return JSON.parse(LS.get('log') || '[]'); } catch (e) { return []; } })();
 // 14 Dec 2026: log times in the controller's time and time zone (some boxes' own clocks were hours off).
-function plog(m) { let t = new Date(); try { t = new Date(serverNow().getTime() + (zoneOff(serverNow().getTime()) + new Date().getTimezoneOffset()) * 60000); } catch (e) { } const z = n => String(n).padStart(2, '0'); PLOG.push(`${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
+function plog(m) { let t = new Date(); try { t = new Date(serverNow().getTime() + (zoneOff(serverNow().getTime()) + new Date().getTimezoneOffset()) * 60000); } catch (e) { } const z = n => String(n).padStart(2, '0'); const line = `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())} ${m}`;
+  // 19 Dec 2026: the same line again is counted on the line before (a loop filled the whole log and hid what came before).
+  const prev = PLOG[PLOG.length - 1], pm = prev && prev.slice(20).replace(/ \(×\d+\)$/, '');
+  if (pm === m) { const n = +((prev.match(/ \(×(\d+)\)$/) || [])[1] || 1) + 1; PLOG[PLOG.length - 1] = line + ' (×' + n + ')'; } else PLOG.push(line); if (PLOG.length > 300) PLOG.splice(0, PLOG.length - 300); try { LS.set('log', JSON.stringify(PLOG)); } catch (e) { } }
 window.plog = plog;
 // 16 Dec 2026: the Windows player takes a real picture of the screen too (WebView2 CapturePreview), like the Android app;
 // before, Windows screens only had the drawn approximation.
@@ -899,12 +912,51 @@ function screenTick() {
 // (17 Dec log). The page starts fresh between two items every 4 hours, or sooner when it holds over 600 MB; the media
 // stays stored, so the screen is black for only a moment.
 const pageStart = Date.now();
+// 19 Dec 2026 (Adipoly: both Android screens offline for hours). The fresh start went round in circles: just after a
+// reload the old page's memory was not given back yet, so the new page measured over 600 MB again and reloaded at
+// once, about 200 times in 50 s (at 11:36 and 18:22, when the cloud update rebuilt the screens' layouts). The page that
+// came out of it hung: one screen black, one playing without reporting, until someone restarted the app. Now: never
+// in the first 20 minutes of a page, at most once every 30 minutes, and in the Android app in a new page engine (so
+// the memory really goes).
 function freshDue() {
+  const age = Date.now() - pageStart; if (age < 20 * 60000) return '';
+  const last = +(LS.get('freshAt') || 0); if (last && last <= Date.now() && Date.now() - last < 30 * 60000) return '';
   try { if (performance.memory && performance.memory.usedJSHeapSize > 600 * 1048576) return 'memory'; } catch (e) { }
-  return Date.now() - pageStart > 4 * 3600e3 ? 'time' : '';
+  return age > 4 * 3600e3 ? 'time' : '';
 }
-function freshStart() { const why = freshDue(); plog('Fresh start of the page (' + (why === 'memory' ? 'memory over 600 MB' : 'every 4 hours') + '), to keep the player light');
-  LS.set('plays', JSON.stringify(plays)); setTimeout(() => location.reload(), 200); }
+let freshing = false;
+function freshStart(why) {
+  if (freshing) return; freshing = true; why = why || freshDue(); LS.set('freshAt', String(Date.now()));
+  const text = why === 'memory' ? 'Fresh start of the page (memory over ' + heapMb() + ' MB), to keep the player light' : why === 'time' ? 'Fresh start of the page (every 4 hours), to keep the player light' : why;
+  plog(text); LS.set('plays', JSON.stringify(plays));
+  setTimeout(() => { if (BR && BR.freshPage) try { BR.freshPage(text); return; } catch (e) { } location.reload(); }, 300);
+}
+const heapMb = () => { try { return performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1; } catch (e) { return -1; } };
+// 19 Dec 2026: the player checks itself every 15 s, and tells the Android app it is alive (the app starts a new page
+// engine when that stops for 2 minutes: a frozen page). A report or check with no answer for a minute is dropped (so
+// the next one goes). No contact with the controller for 3 minutes: the app tries the controller by itself; if it
+// gets through, the page's own connection is stuck and the page starts again (at most every 10 minutes); if not, the
+// network or the controller is down and the screen keeps playing from its storage. A page that has not finished
+// starting after 2 minutes starts again too.
+let started = false, offSince = 0, lastFail = '';
+const reachable = () => { try { return !!(BR && BR.probe && BR.probe()); } catch (e) { return false; } };
+function healDue() { const h = +(LS.get('healAt') || 0); return !(h && h <= Date.now() && Date.now() - h < 10 * 60000); }
+function heal(why) { if (freshing || !healDue()) return; LS.set('healAt', String(Date.now())); freshStart(why); }
+function healthTick() {
+  if (PREVIEW || USB) return;
+  try { if (BR && BR.alive) BR.alive(); } catch (e) { }
+  const now = Date.now();
+  if (reportBusy && now - reportAt > 60000) { reportBusy = false; plog('A report to the controller had no answer for a minute: dropped, the next one goes'); }
+  if (cvBusy && now - cvAt > 60000) cvBusy = false;
+  if (!KEY) return;
+  if (!started) { if (now - pageStart > 120000 && (B || reachable())) heal('The player had not finished starting after 2 minutes: started again'); return; }
+  if (now - lastOk > 180000) {
+    const reach = lastFail !== 'http' && reachable();
+    if (reach) heal('No answer from the controller for ' + Math.round((now - lastOk) / 60000) + ' min, though the box reaches it: the page\'s connection was stuck, started again');
+    else if (!offSince) { offSince = lastOk; plog('Controller not reachable since ' + new Date(lastOk + skew).toTimeString().slice(0, 5) + ': playing from storage'); }
+  } else if (offSince) { plog('Controller reachable again after ' + Math.max(1, Math.round((now - offSince) / 60000)) + ' min'); offSince = 0; }
+}
+setInterval(healthTick, 15000);
 function restartPlayer() { LS.set('plays', JSON.stringify(plays)); if (BR && BR.restart) try { BR.restart(); return; } catch (e) { } location.reload(); }
 // 13 Dec 2026 (Sign Pro AI, audience counter): with "Count people watching" on, a small picture from the camera at
 // the screen goes to the controller every 3 s with what is showing; it counts the faces and drops the picture.
@@ -920,7 +972,7 @@ async function audienceTick() {
     if (BR && BR.cameraJpeg) img = BR.cameraJpeg() || '';
     else if (camVideo && camVideo.videoWidth) { const c = document.createElement('canvas'), k = 320 / camVideo.videoWidth; c.width = 320; c.height = Math.round(camVideo.videoHeight * k); c.getContext('2d').drawImage(camVideo, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .75); }
     if (!img) return;
-    const r = await fetch('/signage/api/look?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img, items: Object.values(showingItems).join(',') }), cache: 'no-store' });
+    const r = await fetchT('/signage/api/look?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img, items: Object.values(showingItems).join(',') }), cache: 'no-store' });
     const j = await r.json().catch(() => ({}));
     if (r.ok) { FACTS = Object.assign({}, FACTS || {}, { audience: j.n }); factsAt = Date.now(); }
     else if (j.stop) { plog('Audience counter: ' + (j.error || 'stopped')); camStop(); B.screen.audience = false; }
@@ -964,13 +1016,13 @@ async function devInfo() {
   const cOff = Math.round(-skew / 1000);
   // 18 Dec 2026: how exactly this screen's clock is set for playing in step (ms), for the console's badge.
   const stepMs = syncOn() && clockLog.acc != null ? clockLog.acc : undefined;
-  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; return j; } catch (e) { }
+  if (BR && BR.info) try { const j = JSON.parse(BR.info()); j.browser = brv; j.clockOffSec = cOff; j.stepMs = stepMs; j.heapMb = heapMb(); j.pageMin = Math.round((Date.now() - pageStart) / 60000); return j; } catch (e) { }
   const d = { stepMs, clockOffSec: cOff }; if (Q.get('app') === 'win') { d.app = Q.get('ver') || ''; d.os = 'Windows'; if (updPct >= 0 && Date.now() - updAt < 15 * 60000) d.upd = updPct; }   // 15 Dec 2026: the Windows player's own version
   // 18 Dec 2026 (R2): the Linux / Raspberry Pi player and the Samsung (Tizen) and LG (webOS) apps say what they are.
   else if (['linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) { d.app = Q.get('ver') || ''; d.os = { linux: 'Linux', tizen: 'Tizen', webos: 'webOS', brightsign: 'BrightSignOS' }[Q.get('app')]; if (Q.get('model')) d.device = Q.get('model').replace(/\s+/g, ' ').trim().slice(0, 60); }
-  try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
+  try { if (navigator.storage && navigator.storage.estimate) { const e = await Promise.race([navigator.storage.estimate(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000))]); d.freeMb = Math.round((e.quota - e.usage) / 1048576); d.usedMb = Math.round(e.usage / 1048576); } } catch (e) { }
   if (liveDev) d.capture = liveDev.slice(0, 60);   // 18 Dec 2026: the capture device in use
-  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = d.device || navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; return d;
+  d.upMin = Math.round((Date.now() - t0) / 60000); d.device = d.device || navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1').slice(0, 80); d.browser = brv; d.clockOffSec = cOff; d.heapMb = heapMb(); d.pageMin = Math.round((Date.now() - pageStart) / 60000); return d;
 }
 let rpT = null;
 function show(content) {
@@ -1296,11 +1348,11 @@ function screenshot() {
 // ---------- talking to the server ----------
 async function loadBundle() {
   if (PREVIEW) {
-    const r = await fetch('/api/ds/preview?content=' + encodeURIComponent(PREVIEW), { credentials: 'same-origin', cache: 'no-store' });
+    const r = await fetchT('/api/ds/preview?content=' + encodeURIComponent(PREVIEW), { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) throw new Error('Preview not available');
     B = await r.json(); B.tz = -new Date().getTimezoneOffset(); return true;
   }
-  const r = await fetch('/signage/api/bundle?k=' + encodeURIComponent(KEY), { cache: 'no-store' });
+  const r = await fetchT('/signage/api/bundle?k=' + encodeURIComponent(KEY), { cache: 'no-store' }, 45000);
   if (r.status === 401) { LS.set('key', null); LS.set('bundle', null); KEY = null; location.reload(); return false; }
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const nb = await r.json();
@@ -1316,9 +1368,9 @@ async function loadBundle() {
   setTimeout(factsTick, 0);
   return true;
 }
-let reportBusy = false, wantShot = false; const popAt = {}, pops = [];
+let reportBusy = false, reportAt = 0, lastOk = Date.now(), wantShot = false; const popAt = {}, pops = [];
 async function report() {
-  if (PREVIEW || !KEY || reportBusy) return; reportBusy = true;
+  if (PREVIEW || !KEY || reportBusy) return; reportBusy = true; reportAt = Date.now(); lastFail = '';
   const sending = plays.splice(0, 500);
   try {
     const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
@@ -1327,10 +1379,10 @@ async function report() {
     if (wantShot) { let real = ''; try { if (BR && BR.shotGet) { real = BR.shotGet(); if (real === '-') real = ''; } } catch (e) { } body.shot = real || screenshot(); wantShot = false; }
     const popsSent = pops.splice(0, 3); if (popsSent.length) body.pops = popsSent;
     body.asleep = asleep; body.dev = await devInfo(); if (wantLog) { body.log = PLOG.slice(-300); wantLog = false; }
-    const r = await fetch('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    const r = await fetchT('/signage/api/report?k=' + encodeURIComponent(KEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
     if (r.status === 401) { LS.set('key', null); location.reload(); return; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const res = await r.json(); lastError = '';
+    if (!r.ok) { lastFail = 'http'; throw new Error('HTTP ' + r.status); }
+    const res = await r.json(); lastError = ''; lastOk = Date.now();
     if (res.v && B && res.v !== B.v) await refresh();
     for (const c of res.cmds || []) {
       if (c === 'reload') { LS.set('plays', JSON.stringify(plays)); location.reload(); }
@@ -1354,17 +1406,17 @@ async function report() {
         else if (Q.get('app') === 'linux') plog('App update: the Linux player installs the new version by itself within 15 minutes');
         else plog('App update: this player is a web browser, nothing to install'); }
     }
-  } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; }
+  } catch (e) { plays.unshift(...sending); lastError = 'Server not reachable: ' + e.message; if (lastFail !== 'http') lastFail = 'net'; }
   finally { LS.set('plays', JSON.stringify(plays.slice(-3000))); reportBusy = false; }
 }
 // 14 Dec 2026 (live test): on Android boxes a change sometimes arrived only after a minute. A check whose answer
 // never came (busy connections while videos stream) held up all later ones. Each check now gives up after 8 s,
 // and checks never pile up.
-let cvBusy = false;
+let cvBusy = false, cvAt = 0;
 async function checkVersion() {   // every 5 s: a change or an alert arrives within seconds
   if (!KEY || !B || cvBusy) return;
-  cvBusy = true; const ac = typeof AbortController !== 'undefined' ? new AbortController() : null; const t = ac ? setTimeout(() => ac.abort(), 8000) : 0;
-  try { const r = await fetch('/signage/api/v?k=' + encodeURIComponent(KEY), { cache: 'no-store', signal: ac ? ac.signal : undefined }); if (r.status === 401) { LS.set('key', null); location.reload(); return; } const j = await r.json(); if (j.v && j.v !== B.v) await refresh(); } catch (e) { }
+  cvBusy = true; cvAt = Date.now(); const ac = typeof AbortController !== 'undefined' ? new AbortController() : null; const t = ac ? setTimeout(() => ac.abort(), 8000) : 0;
+  try { const r = await fetch('/signage/api/v?k=' + encodeURIComponent(KEY), { cache: 'no-store', signal: ac ? ac.signal : undefined }); if (r.status === 401) { LS.set('key', null); location.reload(); return; } const j = await r.json(); lastOk = Date.now(); if (j.v && j.v !== B.v) await refresh(); } catch (e) { }
   finally { clearTimeout(t); cvBusy = false; }
 }
 // What a content is made of (its layout, its playlists and their media), so an edited playlist or layout restarts on
@@ -1392,8 +1444,8 @@ async function pair() {
   let id = null;
   for (;;) {
     try {
-      if (!id) { const r = await fetch('/signage/api/pair', { method: 'POST' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); id = j.id; $('pcode').textContent = j.code.replace(/(\d{3})(\d{3})/, '$1 $2'); }
-      const r = await fetch('/signage/api/pair/' + id, { cache: 'no-store' });
+      if (!id) { const r = await fetchT('/signage/api/pair', { method: 'POST' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); id = j.id; $('pcode').textContent = j.code.replace(/(\d{3})(\d{3})/, '$1 $2'); }
+      const r = await fetchT('/signage/api/pair/' + id, { cache: 'no-store' });
       if (r.status === 404) { id = null; continue; }
       const j = await r.json();
       if (j.state === 'paired') { LS.set('key', j.key); KEY = j.key; if (window.HipersignPlayer && HipersignPlayer.paired) try { HipersignPlayer.paired(j.key); } catch (e) { } $('pair').style.display = 'none'; return start(); }
@@ -1407,7 +1459,7 @@ async function start() {
   await DB.open();
   if (USB) {
     // Played from the stick's copy: the bundle once, then a look every minute for a newer stick.
-    const load = async () => { try { const r = await fetch('/bundle.json', { cache: 'no-store' }); const nb = await r.json(); if (!B || nb.v !== B.v) { B = nb; B.tz = -new Date().getTimezoneOffset(); skew = 0; fitStage(); show(pickContent()); plog('Playing content from a USB stick made ' + new Date(nb.usb).toLocaleString()); } } catch (e) { if (!B) status('No content from the USB stick'); } };
+    const load = async () => { try { const r = await fetchT('/bundle.json', { cache: 'no-store' }); const nb = await r.json(); if (!B || nb.v !== B.v) { B = nb; B.tz = -new Date().getTimezoneOffset(); skew = 0; fitStage(); show(pickContent()); plog('Playing content from a USB stick made ' + new Date(nb.usb).toLocaleString()); } } catch (e) { if (!B) status('No content from the USB stick'); } };
     await load(); setInterval(load, 60000);
     setInterval(() => { if (!B) return; const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
     setInterval(screenTick, 20000); screenTick(); applyVolume();
@@ -1421,6 +1473,7 @@ async function start() {
   await refresh();
   if (!B) { status('Waiting for the server…'); setTimeout(start, 10000); return; }
   setInterval(() => { const c = pickContent(); if (c !== contentNow) show(c); drawAlert(); }, 5000);
+  started = true;
   if (!PREVIEW) { setInterval(report, 30000); setTimeout(report, 3000); setInterval(syncMedia, 10 * 60000); setInterval(checkVersion, 5000); setInterval(screenTick, 20000); screenTick(); applyVolume(); plog('Player started (' + PLATFORM + ', page ' + VERSION + (BR && BR.info ? (() => { try { return ', app ' + JSON.parse(BR.info()).app; } catch (e) { return ''; } })() : '') + ')');
     // 18 Dec 2026: what the app wrote down while the page was not running: why it stopped, how long the screen was dark,
     // the watchdog, updates not installed. Taken again every 30 s for lines written while playing.
