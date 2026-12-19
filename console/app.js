@@ -148,6 +148,130 @@ const cur = () => lay(U.active) || lay(D.onWall) || D.layouts[0];
 const WW = () => D.wall.cols * D.wall.dw, HH = () => D.wall.rows * D.wall.dh;
 function toast(msg, kind) { if (U.toastHold > Date.now() && kind !== 'err' && kind !== 'info') return; const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
 const fail = e => toast(e.message || String(e), 'err');
+
+// ---------- 19 Dec 2026: drag and drop (mouse, finger and pen) ----------
+// One engine for the whole console. A drag source is any element with data-dk="<kind>" (data-dk-id, data-dk-label,
+// data-dk-ids for several selected at once, data-dk-thumb: a selector inside it whose copy becomes the picture). A
+// place to drop on is data-dt="<type>"; what a drop does is a rule: HSDrag.rule(type, kinds, drop, {label, ok,
+// insert}). Lists that reorder use HSDrag.sortable(list, {items, handle, axis, move}). A mouse or pen starts a drag
+// after 6 px; a finger after a short press (so the page still scrolls), or at once on a ⋮⋮ grip. Esc puts it back.
+// Every drop stays possible without dragging (buttons and pickers are unchanged).
+const HSDrag = (() => {
+  const rules = [], lists = new Map(); let S = null, supUntil = 0;
+  const rule = (type, kinds, drop, o = {}) => { rules.push({ type, kinds: [].concat(kinds), drop, ...o }); };
+  const ruleFor = (src, el) => el && el.dataset && rules.find(r => r.type === el.dataset.dt && r.kinds.includes(src.kind) && (!r.ok || r.ok(src, el)));
+  const sortable = (list, o) => { lists.set(list, o); list.classList.add('dksort'); };
+  const rtl = () => document.documentElement.dir === 'rtl';
+  const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) { } };
+  const FLIP = (els, mutate) => { const r0 = new Map(els.map(e => [e, e.getBoundingClientRect()])); mutate();
+    els.forEach(e => { const a = r0.get(e), b = e.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if ((dx || dy) && e.animate) e.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.9,.25,1)' }); }); };
+  const scroller = el => { for (let p = el; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (p.scrollHeight > p.clientHeight + 2 || p.scrollWidth > p.clientWidth + 2)) return p; } return document.scrollingElement; };
+  function ghostFor(s) {
+    const g = document.createElement('div');
+    if (s.list) { const r = s.el.getBoundingClientRect(); g.className = 'dkghost dkrow'; g.appendChild(s.el.cloneNode(true)); g.style.width = r.width + 'px'; s.offX = s.x0 - r.left; s.offY = s.y0 - r.top; }
+    else { g.className = 'dkghost'; const th = s.el.dataset.dkThumb ? s.el.querySelector(s.el.dataset.dkThumb) : s.el.querySelector('img,video,.dgtxt');
+      g.innerHTML = `<div class="dkgt"></div><div class="dkgm"><b></b><span class="dkhint"></span></div>${s.ids.length > 1 ? `<i class="dkcount">${s.ids.length}</i>` : ''}`;
+      if (th) { const c = th.cloneNode(true); c.removeAttribute('id'); g.firstChild.appendChild(c); } else g.firstChild.textContent = s.el.dataset.dkIcon || '▦';
+      g.querySelector('b').textContent = s.label; s.offX = 26; s.offY = 30; }
+    document.body.appendChild(g); return g;
+  }
+  function start() {
+    const s = S; s.started = true; clearTimeout(s.timer); s.el.classList.remove('dkpress');
+    document.body.classList.add('dking'); getSelection && getSelection().removeAllRanges();
+    s.g = ghostFor(s); s.tilt = 0; s.lx = s.x;
+    if (s.list) { s.items = [...s.list.querySelectorAll(s.opt.items)].filter(e => e.parentElement === s.el.parentElement); s.from = s.items.indexOf(s.el); s.el.classList.add('dkhole'); }
+    else { s.oks = new Set(); rules.filter(r => r.kinds.includes(s.kind)).forEach(r => document.querySelectorAll(`[data-dt="${r.type}"]`).forEach(t => { if (ruleFor(s, t)) { s.oks.add(t); t.classList.add('dkok'); } }));
+      s.g.querySelector('.dkhint').textContent = s.oks.size ? s.hint : 'Nothing here takes this'; }
+    requestAnimationFrame(() => s.g && s.g.classList.add('up')); buzz(8);
+    const loop = () => { if (S !== s || !s.started) return; frame(s); s.raf = requestAnimationFrame(loop); }; loop();
+  }
+  function frame(s) {
+    s.tilt += (Math.max(-9, Math.min(9, (s.x - s.lx) * .6)) - s.tilt) * .25; s.lx = s.x;
+    s.g.style.transform = `translate3d(${s.x - s.offX}px,${s.y - s.offY}px,0) rotate(${s.tilt.toFixed(2)}deg)`;
+    const hit = document.elementFromPoint(s.x, s.y);
+    // Near an edge: the page (or the box) scrolls.
+    const sc = scroller(hit || document.body), b = sc === document.scrollingElement ? { top: 0, left: 0, bottom: innerHeight, right: innerWidth } : sc.getBoundingClientRect(), E = 56;
+    const vy = s.y < b.top + E ? -(b.top + E - s.y) : s.y > b.bottom - E ? s.y - (b.bottom - E) : 0;
+    if (vy) sc.scrollTop += Math.max(-22, Math.min(22, vy / 2.5));
+    if (s.list) {
+      const it = hit && hit.closest(s.opt.items);
+      if (!it || it === s.el || !s.items.includes(it)) return;
+      const r = it.getBoundingClientRect(), after = s.opt.axis === 'x' ? (s.x > r.left + r.width / 2) !== rtl() : s.y > r.top + r.height / 2;
+      const ref = after ? it.nextSibling : it; if (ref === s.el) return;
+      if ((after && it.nextElementSibling === s.el) || (!after && it.previousElementSibling === s.el)) return;
+      FLIP(s.items, () => s.el.parentElement.insertBefore(s.el, ref)); return;
+    }
+    let t = hit && hit.closest('[data-dt]'); while (t && !s.oks.has(t)) t = t.parentElement && t.parentElement.closest('[data-dt]');
+    if (t !== s.over) { if (s.over) s.over.classList.remove('dkover'); s.over = t; s.rule = t ? ruleFor(s, t) : null; if (t) { t.classList.add('dkover'); buzz(4); } s.g.classList.toggle('ok', !!t); }
+    const ht = t ? (s.rule.label ? s.rule.label(s, t) : 'Drop here') : s.oks.size ? s.hint : 'Nothing here takes this', he = s.g.querySelector('.dkhint'); if (he.textContent !== ht) he.textContent = ht;
+    // A list to drop into: a line shows where it goes.
+    s.index = null;
+    if (t && s.rule.insert) { const its = [...t.querySelectorAll(s.rule.insert)]; let i = its.findIndex(e => { const r = e.getBoundingClientRect(); return s.y < r.top + r.height / 2; }); if (i < 0) i = its.length; s.index = i;
+      const ln = s.line || (s.line = Object.assign(document.createElement('div'), { className: 'dkline' })); if (!ln.parentElement) document.body.appendChild(ln);
+      const tr = t.getBoundingClientRect(), ref = its[i] || its[its.length - 1], rr = ref ? ref.getBoundingClientRect() : tr;
+      Object.assign(ln.style, { left: tr.left + 8 + 'px', width: tr.width - 16 + 'px', top: (its[i] ? rr.top - 3 : ref ? rr.bottom + 1 : tr.top + 8) + 'px' }); }
+    else if (s.line) s.line.remove();
+  }
+  function fly(s, to, ok) {
+    const g = s.g; if (!g) return; const r = g.getBoundingClientRect();
+    const tx = to ? to.left + to.width / 2 - r.width / 2 : 0, ty = to ? to.top + to.height / 2 - r.height / 2 : 0;
+    g.classList.add('dkbye'); g.style.transition = 'transform .26s cubic-bezier(.3,.8,.3,1), opacity .26s';
+    g.style.transform = to ? `translate3d(${s.list ? to.left : tx}px,${s.list ? to.top : ty}px,0) scale(${s.list || !ok ? 1 : .35})` : g.style.transform; g.style.opacity = s.list ? '1' : '0';
+    setTimeout(() => g.remove(), 270);
+  }
+  function end(drop) {
+    const s = S; S = null; if (!s) return; clearTimeout(s.timer); s.el.classList.remove('dkpress'); cancelAnimationFrame(s.raf);
+    if (!s.started) return;
+    supUntil = Date.now() + 400; document.body.classList.remove('dking'); if (s.line) s.line.remove();
+    (s.oks || []).forEach(t => t.classList.remove('dkok', 'dkover'));
+    if (s.list) { const to = [...s.list.querySelectorAll(s.opt.items)].filter(e => e.parentElement === s.el.parentElement).indexOf(s.el);
+      if (!drop && to !== s.from) FLIP(s.items, () => s.el.parentElement.insertBefore(s.el, s.items[s.from + (s.from > to ? 1 : 0)] || null));
+      fly(s, s.el.getBoundingClientRect(), true); setTimeout(() => { s.el.classList.remove('dkhole'); if (drop && to !== s.from) { buzz(12); s.opt.move(s.from, to); } }, 240); return; }
+    if (drop && s.over && s.rule) { const t = s.over, r = s.rule; fly(s, t.getBoundingClientRect(), true); t.classList.add('dkland'); setTimeout(() => t.classList.remove('dkland'), 700); buzz(14);
+      Promise.resolve().then(() => r.drop(s, t, { x: s.x, y: s.y, index: s.index })).catch(fail); }
+    else fly(s, s.el.isConnected ? s.el.getBoundingClientRect() : null, false);
+  }
+  document.addEventListener('pointerdown', e => {
+    if (S || e.button > 0 || !e.isPrimary || !e.target.closest) return;
+    const tg = e.target; let el = null, list = null, opt = null;
+    for (const [l, o] of lists) { if (!l.isConnected) { lists.delete(l); continue; } const it = tg.closest(o.items); if (it && l.contains(it)) { el = it; list = l; opt = o; break; } }
+    if (!el) el = tg.closest('[data-dk]'); if (!el || el.closest('[data-nodk]')) return;
+    const grip = !!tg.closest('.dkgrip,' + ((opt && opt.handle) || '.dkgrip'));
+    if (!grip && tg.closest('input,select,textarea,button,a,label,[contenteditable],.dgzr,.dgcrs')) return;
+    if (opt && opt.handle && !grip && e.pointerType === 'touch') return;
+    const ids = (el.dataset.dkIds || '').split(',').filter(Boolean);
+    S = { el, list, opt, kind: list ? 'sort' : el.dataset.dk, id: el.dataset.dkId || '', label: el.dataset.dkLabel || el.textContent.trim().slice(0, 60), hint: el.dataset.dkHint || 'Drop it on a glowing place',
+      ids: ids.length ? ids : [el.dataset.dkId || ''], x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch', grip, started: false };
+    if (S.touch && !grip) { el.classList.add('dkpress'); S.timer = setTimeout(() => { if (S && !S.started) start(); }, 300); }
+  }, true);
+  document.addEventListener('pointermove', e => {
+    const s = S; if (!s || e.pointerId !== s.pid) return; s.x = e.clientX; s.y = e.clientY;
+    if (!s.started) { const d = Math.hypot(s.x - s.x0, s.y - s.y0); if (s.touch && !s.grip) { if (d > 10) end(false); return; } if (d < 6) return; start(); }
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', e => { if (S && (S.started || S.grip)) e.preventDefault(); }, { passive: false });
+  document.addEventListener('pointerup', e => { if (S && e.pointerId === S.pid) end(true); }, true);
+  document.addEventListener('pointercancel', e => { if (S && e.pointerId === S.pid) end(false); }, true);
+  document.addEventListener('contextmenu', e => { if (S) e.preventDefault(); }, true);
+  document.addEventListener('click', e => { if (Date.now() < supUntil) { e.preventDefault(); e.stopPropagation(); supUntil = 0; } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S && S.started) { e.preventDefault(); e.stopImmediatePropagation(); end(false); } }, true);
+  document.addEventListener('dragstart', e => { if (S) e.preventDefault(); }, true);
+  // A small menu at the drop: what to do with it, or Cancel. items: [{icon, label, sub, danger, run}]
+  function menu(x, y, title, sub, items) {
+    document.querySelectorAll('.dkmenu').forEach(m => m.remove());
+    const m = document.createElement('div'); m.className = 'dkmenu'; m.setAttribute('role', 'menu');
+    m.innerHTML = `<div class="dkmh"><b>${esc(title)}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}</div>${items.map((it, i) => `<button type="button" role="menuitem" class="dkmi${it.danger ? ' bad' : ''}" data-i="${i}"><span class="dkmic">${it.icon || ''}</span><span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('')}<button type="button" class="dkmi dkmx" data-i="-1"><span class="dkmic">✕</span><span><b>Cancel</b></span></button>`;
+    document.body.appendChild(m); const r = { width: m.offsetWidth, height: m.offsetHeight };   // (the opening animation scales it)
+    m.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x - r.width / 2)) + 'px'; m.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y + 14)) + 'px';
+    const off = () => { m.classList.add('bye'); setTimeout(() => m.remove(), 160); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); };
+    const out = ev => { if (!m.contains(ev.target)) off(); }, key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); off(); } };
+    setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true); }, 0);
+    m.onclick = ev => { const b = ev.target.closest('[data-i]'); if (!b) return; off(); const it = items[+b.dataset.i]; if (it) Promise.resolve().then(it.run).catch(fail); };
+    m.querySelector('.dkmi').focus();
+  }
+  return { rule, sortable, menu, get active() { return !!(S && S.started); } };
+})();
+
 const fmtTime = iso => { const d = new Date(iso), n = new Date(); return (d.toDateString() === n.toDateString() ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(); };
 
 // ---------- sign-in ----------
@@ -492,6 +616,16 @@ async function aiPicture(done) {
     catch (e) { q('#aiE').textContent = e.message; }
     b.disabled = false; b.textContent = 'Make another'; };
 }
+// 19 Dec 2026: drag files (or the selected files) onto a folder.
+async function mediaToFolder(ids, f) {
+  const old = new Map(); ids.forEach(id => { const x = D.sources.find(y => y.id === id); if (x) { const k = x.folder || ''; old.set(k, [...(old.get(k) || []), id]); } });
+  const r = await api('POST', '/api/media/bulk', { ids, action: 'folder', value: f }); if (U.media) U.media.usage = null;
+  undoToast(`${r.done} file${r.done === 1 ? '' : 's'} moved to ${f ? '📁 ' + f : 'no folder'}`, async () => { for (const [k, l] of old) await api('POST', '/api/media/bulk', { ids: l, action: 'folder', value: k }); reload(); }); reload();
+}
+HSDrag.rule('mfolder', 'mfile', (s, t) => { const f = t.dataset.f;
+  if (f !== '+') return mediaToFolder(s.ids, f);
+  modal('New folder', `<label class="f"><span>Folder name</span><input type="text" id="nfN" maxlength="60" placeholder="Offers"></label>`, async () => { const n = $('#nfN').value.trim(); if (!n) throw new Error('Type a name for the folder.'); await mediaToFolder(s.ids, n); }, 'Move'); },
+  { label: (s, t) => t.dataset.f === '+' ? '+ Make a new folder' : t.dataset.f ? `📁 Move to ${t.dataset.f}` : 'Take out of its folder' });
 function renderMedia(v) {
   // 12 Dec 2026 (Sign Pro phase 2b): folders, tags, expiry dates, where each file is used, video length and size, and
   // many files at once. Filters stay as they were when the page redraws.
@@ -517,8 +651,9 @@ function renderMedia(v) {
       ${tags.length ? `<select id="mT"><option value="">Every tag</option>${tags.map(t => `<option value="${esc(t)}"${M.tag === t ? ' selected' : ''}># ${esc(t)}</option>`).join('')}</select>` : ''}
       ${ed && items.length ? `<label class="ck small"><input type="checkbox" id="mAll"${items.length && items.every(x => M.sel.has(x.id)) ? ' checked' : ''}> Select all ${items.length}</label>` : ''}</div>
     ${ed && M.sel.size ? `<div class="panel card mbulk"><b>${M.sel.size} selected</b><button class="btn sm" data-mb="folder">Move to folder…</button><button class="btn sm" data-mb="tag">Add a tag…</button>${tags.length ? '<button class="btn sm" data-mb="untag">Remove a tag…</button>' : ''}<button class="btn sm" data-mb="expires">Expiry date…</button><button class="btn sm dan" data-mb="delete">Delete</button><button class="btn sm" data-mb="none">Clear selection</button></div>` : ''}
+    ${ed && all.length ? `<div class="dkshelf row"><span class="muted small">📁 Folders</span>${folders.map(f => `<button type="button" class="chip${M.folder === f ? ' on' : ''}" data-dt="mfolder" data-f="${esc(f)}" data-mfold="${esc(f)}">📁 ${esc(f)} <span class="muted">${all.filter(x => x.folder === f).length}</span></button>`).join('')}<button type="button" class="chip${M.folder === '-' ? ' on' : ''}" data-dt="mfolder" data-f="" data-mfold="-">Not in a folder</button><button type="button" class="chip dkdash" data-dt="mfolder" data-f="+" data-mnew>+ New folder</button><span class="dktip">${folders.length ? 'Drag files onto a folder to move them' : 'Drag files onto “+ New folder” to sort them'}</span></div>` : ''}
     <div class="mgrid">${items.map(x => { const u = use(x.id), ex = x.expires && x.expires < today, exs = x.expires && !ex && x.expires <= soon;
-      return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}">${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
+      return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}"${ed ? ` data-dk="mfile" data-dk-id="${esc(x.id)}" data-dk-label="${esc(M.sel.has(x.id) && M.sel.size > 1 ? M.sel.size + ' files' : x.name)}" data-dk-thumb=".mth>*" data-dk-hint="Drop on a folder to move ${M.sel.has(x.id) && M.sel.size > 1 ? 'them' : 'it'}"${M.sel.has(x.id) && M.sel.size > 1 ? ` data-dk-ids="${esc([...M.sel].join(','))}"` : ''}` : ''}>${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
       <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${esc(info(x))}</span>
         <div class="mtags">${x.folder ? `<span class="pill off">📁 ${esc(x.folder)}</span>` : ''}${(x.tags || []).map(t => `<span class="pill off"># ${esc(t)}</span>`).join('')}
         ${ex ? `<span class="pill bad" title="Stopped playing in Sign Pro after ${esc(x.expires)}">Expired ${esc(x.expires)}</span>` : x.expires ? `<span class="pill${exs ? ' warn' : ' off'}">Until ${esc(x.expires)}</span>` : ''}
@@ -528,7 +663,9 @@ function renderMedia(v) {
   const rd = () => renderMedia(v);
   $('#mQ').oninput = e => { M.q = e.target.value; const p = e.target.selectionStart; rd(); const q = $('#mQ'); q.focus(); q.setSelectionRange(p, p); };
   $$('[data-mk]').forEach(b => b.onclick = () => { M.kind = b.dataset.mk; rd(); });
-  $('#mF').onchange = e => { M.folder = e.target.value; rd(); }; if ($('#mT')) $('#mT').onchange = e => { M.tag = e.target.value; rd(); };
+  $('#mF').onchange = e => { M.folder = e.target.value; rd(); };
+  $$('[data-mfold]').forEach(b => b.onclick = () => { M.folder = M.folder === b.dataset.mfold ? '' : b.dataset.mfold; rd(); });
+  if ($('[data-mnew]')) $('[data-mnew]').onclick = () => M.sel.size ? modal('New folder', `<label class="f"><span>Folder name</span><input type="text" id="nfN" maxlength="60" placeholder="Offers"></label><p class="muted small" style="margin:0">The ${M.sel.size} selected file${M.sel.size === 1 ? ' goes' : 's go'} into it.</p>`, async () => { const n = $('#nfN').value.trim(); if (!n) throw new Error('Type a name for the folder.'); await mediaToFolder([...M.sel], n); }, 'Move') : toast('Drag files onto it, or tick files first'); if ($('#mT')) $('#mT').onchange = e => { M.tag = e.target.value; rd(); };
   if ($('#mAll')) $('#mAll').onchange = e => { items.forEach(x => e.target.checked ? M.sel.add(x.id) : M.sel.delete(x.id)); rd(); };
   $$('.mck').forEach(c => c.onchange = () => { c.checked ? M.sel.add(c.dataset.mid) : M.sel.delete(c.dataset.mid); rd(); });
   const bulk = async (action, value = '') => { try { const r = await api('POST', '/api/media/bulk', { ids: [...M.sel], action, value }); toast(`${r.done} file${r.done === 1 ? '' : 's'} ${action === 'delete' ? 'deleted' : 'changed'}`); if (action === 'delete') M.sel.clear(); M.usage = null; } catch (e) { fail(e); } };
@@ -711,6 +848,7 @@ const liveAskOn = () => { try { return localStorage.getItem('hsLiveAsk') !== '0'
 const liveAsk = (title, text, yes = 'Change', danger = false) => liveAskOn() ? askBox(title, text, yes, 'Cancel', danger) : Promise.resolve(true);
 // After a change: "Changed · Undo" for 10 seconds.
 function undoToast(msg, undo) {
+  document.querySelectorAll('.undotoast').forEach(x => x.remove());   // the newest change is the one to undo
   const t = document.createElement('div'); t.className = 'undotoast'; t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn sm">Undo</button>`;
   document.body.appendChild(t); const k = setTimeout(() => t.remove(), 10000);
   t.querySelector('button').onclick = async () => { clearTimeout(k); t.remove(); try { await undo(); toast('Undone'); } catch (er) { toast(er.message, 'bad'); } };
@@ -4585,7 +4723,7 @@ const dgContent = c => { if (!c || !DG) return ''; if (c.startsWith('kiosk:')) {
 const dgContentOpts = (cur, none) => `<option value="">${esc(none)}</option>${DG.layouts.length ? `<optgroup label="Layouts">${DG.layouts.map(l => `<option value="layout:${esc(l.id)}"${cur === 'layout:' + l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${DG.playlists.length ? `<optgroup label="Playlists (full screen)">${DG.playlists.map(p => `<option value="playlist:${esc(p.id)}"${cur === 'playlist:' + p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}${(DG.kiosks || []).length ? `<optgroup label="Touch kiosks">${DG.kiosks.map(k => `<option value="kiosk:${esc(k.id)}"${cur === 'kiosk:' + k.id ? ' selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>` : ''}`;
 const dgAgo = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : fmtTime(iso); };
 function dgDraw() {
-  const b = $('#dgBody'); if (!b || !DG || DGC.drag) return;
+  const b = $('#dgBody'); if (!b || !DG || DGC.drag || HSDrag.active) return;
   if (U.dgSec === 'alerts' && $('#nOn', b)) return;   // a form being filled in: not redrawn under the hands
   const sec = U.dgSec || 'screens';
   // 16 Dec 2026 (R1): the free plan, and how much of the content storage is used (Sign Pro Cloud).
@@ -4619,15 +4757,15 @@ function dgScreens() {
   // 14 Dec 2026: what is playing now over the schedule, with Stop.
   const pn = DG.events.filter(e => e.priority === 11 && (!e.until || new Date(e.until) > new Date()));
   const pnHTML = pn.length ? `<div class="panel card dgpn">${pn.map(e => `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><b>▶ ${esc(e.name)}</b><span class="muted small">${e.groups.length || e.players.length ? esc([...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'every screen'} · ${e.until ? 'until ' + esc(new Date(e.until).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })) : 'until stopped'}</span><span class="sp"></span>${can(2) ? `<button class="btn sm" data-dg="pnstop" data-id="${esc(e.id)}">■ Stop</button>` : ''}</div>`).join('')}</div>` : '';
-  return dgStart() + dgCounters() + pnHTML + `<div class="panel card row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+  return dgStart() + dgCounters() + pnHTML + (can(2) && DG.players.length ? dgTray() : '') + `<div class="panel card row" data-dt="group" data-id="" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
       <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
-    ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}">${esc(g)}</button>`).join('')}` : ''}
+    ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="" data-dt="group">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}" data-dt="group">${esc(g)}</button>`).join('')}` : ''}${can(2) ? '<span class="chip dknew" data-dt="newgrp">+ New group</span>' : ''}
       <select data-dgstat title="Show" style="width:auto"><option value="">All screens</option><option value="on"${dgStat === 'on' ? ' selected' : ''}>Online</option><option value="off"${dgStat === 'off' ? ' selected' : ''}>Offline</option><option value="prob"${dgStat === 'prob' ? ' selected' : ''}>Needing attention</option><option value="pn"${dgStat === 'pn' ? ' selected' : ''}>On Play now</option></select>
       ${can(2) && DG.players.some(p => p.online && dgAppOld(p)) ? `<button class="btn sm pri" data-dg="updall" title="Android boxes and Windows players with an older app">⬆ Update players (${DG.players.filter(p => p.online && dgAppOld(p)).length})</button>` : ''}
       <span class="dgvt" role="group" aria-label="View"><button class="chip${dgView === 'cards' ? ' on' : ''}" data-dg="view" data-id="cards" title="Cards with pictures">▦ Cards</button><button class="chip${dgView === 'list' ? ' on' : ''}" data-dg="view" data-id="list" title="A list, for many screens">☰ List</button></span>
       <span class="sp"></span>${dgView === 'cards' ? `<label class="ck small"><input type="checkbox" data-dglive${dgLive ? ' checked' : ''}> Live pictures (every 30 s)</label>` : ''}${can(2) ? '<button class="btn sm" data-dg="playnow" data-id="">Play now…</button><button class="btn sm" data-dg="dgwall" data-id="" title="Several separate screens playing in step, or one picture spread across them">▦ Screens in step…</button><button class="btn sm" data-dg="usb" data-id="" title="Content on a USB stick, for screens with no network">💾 USB stick…</button><button class="btn sm" data-dg="phone" data-id="" title="Screens, Play now, Alert and approvals on a phone">📱 On your phone</button>' : ''}</div>` : ''}
-    ${dgView === 'list' ? dgList(list) : ''}<div class="dggrid"${dgView === 'list' ? ' hidden' : ''}>${(dgView === 'list' ? [] : list).map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}">
+    ${dgView === 'list' ? dgList(list) : ''}<div class="dggrid"${dgView === 'list' ? ' hidden' : ''}>${(dgView === 'list' ? [] : list).map(p => `<article class="panel dgcard" data-pid="${esc(p.id)}" data-dt="screen"${dgDk(p)}>
       <div class="dgth${p.orientation !== 'landscape' ? ' por' : ''}">${p.shotAt && Date.now() - new Date(p.shotAt) < 120000 ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : p.online && dgNowThumb(p) ? dgNowThumb(p) : p.shotAt ? `<img src="/api/ds/players/${esc(p.id)}/shot?t=${encodeURIComponent(p.shotAt)}" alt="">` : `<span class="muted small">${p.online ? 'Waiting for the screen' : 'No picture yet'}</span>`}${can(2) ? '<span class="dgdroph">Drop a file here to play it on this screen</span>' : ''}</div>
       ${dgShapeWarn(p)}
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.name)}</b><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span></div>
@@ -4672,6 +4810,61 @@ function dgAt(t) {   // "18:00", "tomorrow 09:00", "Mon 09:00"
   const days = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 864e5);
   return days === 0 ? hm : days === 1 ? 'tomorrow ' + hm : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + hm;
 }
+// ---------- 19 Dec 2026: drag and drop in Sign Pro ----------
+// Screens: drag content from the tray onto a screen, a group or "Every screen"; a menu asks what to do (Play now,
+// until stopped, when nothing is scheduled, or schedule it), with Undo. Drag screens onto a group to add them.
+const dgDk = p => { if (!can(2)) return ''; const many = dgSel.has(p.id) && dgSel.size > 1;
+  return ` data-dk="screen" data-dk-id="${esc(p.id)}" data-dk-label="${esc(many ? dgSel.size + ' screens' : p.name)}" data-dk-thumb=".dgth>*" data-dk-icon="🖥" data-dk-hint="Drop on a group to add ${many ? 'them' : 'it'}"${many ? ` data-dk-ids="${esc([...dgSel].join(','))}"` : ''}`; };
+let dkQ = '', dkMin = (() => { try { return localStorage.getItem('dk.min') === '1'; } catch (e) { return false; } })();
+const dgPlThumb = p => { const f = p && p.items.find(i => i.kind === 'media' || i.kind === 'design'); return f ? (f.kind === 'design' ? dgDesThumb(f.design) : dgThumb(f.src)) : '▶'; };
+function dgTray(what = ['layout', 'playlist', 'kiosk'], tip = 'Drag onto a screen, a group or every screen. A menu asks what to do.') {
+  const q = dkQ.toLowerCase(), hid = n => q && !n.toLowerCase().includes(q) ? ' hidden' : '';
+  const chip = (dk, id, name, th, sub, icon) => `<div class="dkchip" data-dk="${dk}" data-dk-id="${esc(id)}" data-dk-label="${esc(name)}" data-dk-thumb=".dkct>*" data-dk-icon="${icon}" data-dk-hint="Drop it on a glowing place" tabindex="0" title="${esc(name)}"${hid(name)}><span class="dkct">${th}</span><span class="dkcn"><b>${esc(name)}</b><small>${esc(sub)}</small></span></div>`;
+  const parts = [];
+  if (what.includes('playlist') && DG.playlists.length) parts.push('<span class="dkkind">Playlists</span>' + DG.playlists.map(p => chip('content', 'playlist:' + p.id, p.name, dgPlThumb(p), `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${dgDur(dgPlSecs(p))}`, '▶')).join(''));
+  if (what.includes('layout') && DG.layouts.length) parts.push('<span class="dkkind">Layouts</span>' + DG.layouts.map(l => chip('content', 'layout:' + l.id, l.name, '<span>▦</span>', `${l.zones.length} part${l.zones.length === 1 ? '' : 's'}`, '▦')).join(''));
+  if (what.includes('kiosk') && (DG.kiosks || []).length) parts.push('<span class="dkkind">Kiosks</span>' + DG.kiosks.map(k => chip('content', 'kiosk:' + k.id, k.name, '<span>👆</span>', `${k.buttons.length} buttons`, '👆')).join(''));
+  if (what.includes('media')) { const M = DG.media.filter(m => ['image', 'video', 'pdf'].includes(m.type)); if (M.length) parts.push('<span class="dkkind">Media</span>' + M.map(m => chip('media', m.id, m.name, dgThumb(m.id), { image: 'Picture', video: 'Video', pdf: 'PDF' }[m.type], '🖼')).join('')); }
+  if (!parts.length) return '';
+  return `<div class="panel card dktray${dkMin ? ' min' : ''}"><div class="dktrayh"><b>✋ Drag and drop</b><span class="dktip">${esc(tip)}</span><span class="sp"></span>${dkMin ? '' : `<input type="search" data-dkq placeholder="Find content" value="${esc(dkQ)}">`}<button type="button" class="btn sm" data-dkmin>${dkMin ? 'Show' : 'Hide'}</button></div><div class="dkrow2">${parts.join('')}</div></div>`;
+}
+document.addEventListener('input', e => { if (!e.target.matches || !e.target.matches('[data-dkq]')) return; dkQ = e.target.value; const q = dkQ.toLowerCase(), tr = e.target.closest('.dktray');
+  tr.querySelectorAll('.dkchip').forEach(c => c.hidden = !!q && !c.dataset.dkLabel.toLowerCase().includes(q)); });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-dkmin]'); if (!b) return; dkMin = !dkMin; try { localStorage.setItem('dk.min', dkMin ? '1' : '0'); } catch (er) { } const tr = b.closest('.dktray'); tr.classList.toggle('min', dkMin); b.textContent = dkMin ? 'Show' : 'Hide'; const q = tr.querySelector('[data-dkq]'); if (q) q.hidden = dkMin; });
+// Where a drop on the Screens page goes: { pids } (one screen, or the selected ones), { group }, or { all }.
+function dgWhere(t, s) {
+  if (t.dataset.dt === 'screen') { const id = t.dataset.pid; const pids = dgSel.has(id) && dgSel.size > 1 ? [...dgSel] : [id];
+    return { pids, text: pids.length > 1 ? `${pids.length} selected screens` : ((DG.players.find(p => p.id === id) || {}).name || 'the screen'), n: pids.length }; }
+  const g = t.dataset.id; if (!g) return { all: true, text: 'every screen', n: DG.players.length };
+  return { group: g, text: 'group ' + g, n: DG.players.filter(p => p.groups.includes(g)).length };
+}
+function dgDropMenu(c, w, x, y) {
+  const name = dgContent(c).replace(/^(Layout|Kiosk|Playlist): /, '');
+  const pn = async mins => { const e = await api('POST', '/api/ds/playnow', { content: c, minutes: mins, groups: w.group ? [w.group] : [], players: w.pids || [] });
+    undoToast(`${name} is playing on ${w.text}`, async () => { await api('DELETE', '/api/ds/schedule/' + e.id); dgLoad(); }); dgLoad(); };
+  const def = async () => {
+    if (w.all) { const old = DG.def || ''; await api('PUT', '/api/ds/default', { content: c }); undoToast(`Every screen plays ${name} when nothing is scheduled`, async () => { await api('PUT', '/api/ds/default', { content: old }); dgLoad(); }); return dgLoad(); }
+    const ps = w.group ? DG.players.filter(p => p.groups.includes(w.group)) : DG.players.filter(p => w.pids.includes(p.id)), old = ps.map(p => [p.id, p.default || '']);
+    for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { default: c });
+    undoToast(`${w.text[0].toUpperCase() + w.text.slice(1)} play${ps.length === 1 ? 's' : ''} ${name} when nothing is scheduled`, async () => { for (const [id, d] of old) await api('PUT', '/api/ds/players/' + id, { default: d }); dgLoad(); }); dgLoad(); };
+  HSDrag.menu(x, y, name, `on ${w.text}${w.n > 1 && !w.text.startsWith(w.n + ' ') ? ` · ${w.n} screens` : ''}`, [
+    { icon: '▶', label: 'Play now for 1 hour', sub: 'Over the schedule; then the schedule carries on', run: () => pn(60) },
+    { icon: '∞', label: 'Play now until I stop it', sub: 'Stop it from the bar at the top of this page', run: () => pn(0) },
+    { icon: '★', label: 'Play it when nothing is scheduled', sub: w.all ? 'For every screen without its own choice' : w.group ? `Each of the ${w.n} screen${w.n === 1 ? '' : 's'} in the group` : w.n > 1 ? 'Each selected screen' : 'This screen’s own choice', run: def },
+    { icon: '🗓', label: 'Schedule it…', sub: 'Choose the days and hours', run: () => dgEvEditor(null, { content: c, players: w.pids || [], groups: w.group ? [w.group] : [] }) }]);
+}
+const dgName = id => (DG.players.find(p => p.id === id) || {}).name || id;
+HSDrag.rule('screen', 'content', (s, t, at) => dgDropMenu(s.id, dgWhere(t, s), at.x, at.y), { label: (s, t) => '▶ ' + dgWhere(t, s).text });
+HSDrag.rule('group', 'content', (s, t, at) => dgDropMenu(s.id, dgWhere(t, s), at.x, at.y), { label: (s, t) => { const w = dgWhere(t, s); return `▶ ${w.all ? 'Every screen' : w.text} · ${w.n} screen${w.n === 1 ? '' : 's'}`; } });
+async function dgAddToGroup(ids, g) {
+  const ps = ids.map(id => DG.players.find(p => p.id === id)).filter(p => p && !p.groups.includes(g)); if (!ps.length) return toast(`Already in group ${g}`);
+  const old = ps.map(p => [p.id, p.groups.slice()]);
+  for (const p of ps) await api('PUT', '/api/ds/players/' + p.id, { groups: [...p.groups, g] });
+  undoToast(`${ps.length === 1 ? ps[0].name : ps.length + ' screens'} added to group ${g}`, async () => { for (const [id, gs] of old) await api('PUT', '/api/ds/players/' + id, { groups: gs }); dgLoad(); }); dgLoad();
+}
+HSDrag.rule('group', 'screen', (s, t) => dgAddToGroup(s.ids, t.dataset.id), { ok: (s, t) => !!t.dataset.id && s.ids.some(id => !((DG.players.find(p => p.id === id) || {}).groups || []).includes(t.dataset.id)), label: (s, t) => `+ Add to group ${t.dataset.id}` });
+HSDrag.rule('newgrp', 'screen', s => modal('New group', `<label class="f"><span>Group name</span><input type="text" id="ngN" maxlength="60" placeholder="Lobby"></label><p class="muted small" style="margin:0">${esc(s.ids.length === 1 ? dgName(s.ids[0]) : s.ids.length + ' screens')} go into it.</p>`,
+  async () => { const g = $('#ngN').value.trim(); if (!g) throw new Error('Type a name for the group.'); await dgAddToGroup(s.ids, g); }, 'Create'), { label: () => '+ Make a new group' });
 function dgList(list) {
   const key = { name: p => p.name.toLowerCase(), status: p => (p.online ? 0 : 1) + (dgProb(p) ? 0 : 2), playing: p => dgContent((p.why || {}).content || p.content || '').toLowerCase(), why: p => (p.why || {}).source || '', seen: p => p.lastSeen || '' }[dgSort] || (p => p.name);
   const rows = list.slice().sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * (dgSortUp ? 1 : -1); });
@@ -4683,7 +4876,7 @@ function dgList(list) {
       <button class="btn sm" data-dg="bulk" data-id="restart">Restart players</button><button class="btn sm" data-dg="bulk" data-id="update" title="Players on an older app get the newest one">Update app</button><button class="btn sm" data-dg="bulk" data-id="ident">Identify</button><button class="btn sm" data-dg="bulk" data-id="step" title="Make the chosen screens play in step">▦ Play in step</button><button class="btn sm" data-dg="bulk" data-id="syncnow" title="Set their clocks again">Sync now</button><button class="btn sm" data-dg="bulk" data-id="cleanup">Clean up storage</button><button class="btn sm ghost" data-dg="bulk" data-id="none">Clear selection</button></div>` : ''}
     <div class="panel dglist"><table class="tbl"><thead><tr>${ed ? `<th style="width:28px"><input type="checkbox" data-dgall aria-label="Select all"${rows.length && sel === rows.length ? ' checked' : ''}></th>` : ''}${th('name', 'Screen')}${th('status', 'Status')}${th('playing', 'Playing now')}${th('why', 'Why')}<th>Next change</th><th>Device</th>${th('seen', 'Last seen')}<th></th></tr></thead><tbody>
     ${rows.map(p => { const w = p.why || {}, c = w.content || p.content || '';
-      return `<tr data-pid="${esc(p.id)}"${dgSel.has(p.id) ? ' class="sel"' : ''}>${ed ? `<td><input type="checkbox" data-dgsel="${esc(p.id)}"${dgSel.has(p.id) ? ' checked' : ''} aria-label="Select ${esc(p.name)}"></td>` : ''}
+      return `<tr data-pid="${esc(p.id)}" data-dt="screen"${dgDk(p)}${dgSel.has(p.id) ? ' class="sel"' : ''}>${ed ? `<td><input type="checkbox" data-dgsel="${esc(p.id)}"${dgSel.has(p.id) ? ' checked' : ''} aria-label="Select ${esc(p.name)}"></td>` : ''}
         <td><b>${esc(p.name)}</b>${p.groups.length ? `<div class="small muted">${p.groups.map(esc).join(', ')}</div>` : ''}${dgStepBadge(p)}</td>
         <td><span class="pill ${p.online ? (p.asleep ? 'off' : '') : 'off'}">${p.online ? (p.asleep ? 'Off hours' : 'Online') : 'Offline'}</span>${dgProb(p) && p.online ? ' <span title="Needs attention: see the card">⚠</span>' : ''}</td>
         <td>${c ? esc(dgContent(c)) : '<span class="muted">Nothing</span>'}${p.online && p.showing ? `<div class="small muted">${esc(p.showing)}</div>` : ''}</td>
@@ -4813,12 +5006,14 @@ function dgPlaylists() {
     <div class="muted small">${esc(dgUsedBy('playlist:' + p.id, p.id))}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="playlist:${esc(p.id)}">Play now</button><button class="btn sm" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>` : ''}</div></article>`; }).join('')}</div>`;
 }
+let dgPlCur = null;
+HSDrag.rule('plitems', ['media', 'content'], (s, t, at) => dgPlCur && dgPlCur.put(s.id, at.index), { insert: '.dgitem', ok: s => s.kind === 'media' || s.id.startsWith('playlist:'), label: s => s.kind === 'media' ? '+ Add here' : '+ Play that playlist here' });
 function dgPlEditor(p) {
   p = p ? JSON.parse(JSON.stringify(p)) : { id: '', name: '', items: [], shuffle: false };
   const mType = id => (DG.media.find(x => x.id === id) || {}).type;
   const dates = it => it.from || it.until ? `${it.from || '…'} to ${it.until || '…'}` : 'Always';
   const row = (it, n) => { const t = it.kind === 'media' ? mType(it.src) : it.kind;
-    return `<div class="dgitem" draggable="true" data-n="${n}"><span class="dgdrag" title="Drag to reorder">⋮⋮</span>
+    return `<div class="dgitem" data-n="${n}"><span class="dgdrag" title="Drag to reorder">⋮⋮</span>
     <div class="dgith">${it.kind === 'widget' ? `<span class="dgtxt" style="background:${esc(it.widget?.bg || '#0f2a5c')};color:${esc(it.widget?.fg || '#fff')}">${(DG_WIDGETS.find(x => x[0] === it.widget?.type) || [, '?'])[1]}</span>` : it.kind === 'design' ? dgDesThumb(it.design) : it.kind === 'media' ? dgThumb(it.src) : it.kind === 'text' ? `<span class="dgtxt" style="background:${esc(it.bg)};color:${esc(it.fg)}">Aa</span>` : it.kind === 'web' ? '<span class="dgtxt">www</span>' : '<span class="dgtxt">≡</span>'}</div>
     <div class="dgimeta"><b title="${esc(dgItemName(it))}">${esc(dgItemName(it))}</b>
       <div class="dgictl">
@@ -4835,8 +5030,8 @@ function dgPlEditor(p) {
     <div class="row" style="gap:4px">${it.kind === 'text' || it.kind === 'design' || it.kind === 'widget' || it.kind === 'web' || it.kind === 'live' ? `<button type="button" class="btn sm${it.kind === 'design' ? ' pri' : ''}" data-it="edit">${it.kind === 'design' ? 'Open designer' : 'Edit'}</button>` : ''}<button type="button" class="btn sm" data-it="up" title="Earlier">↑</button><button type="button" class="btn sm" data-it="down" title="Later">↓</button><button type="button" class="btn sm dan" data-it="rm" title="Remove">✕</button></div></div>`; };
   modal(p.id ? 'Edit playlist' : 'New playlist', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="plN" maxlength="80" value="${esc(p.name)}" placeholder="Weekend offers"></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="plS"${p.shuffle ? ' checked' : ''}> Shuffle (random order)</label></div>
-    <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
-    <div id="plUp"></div>
+    <div class="dgdrop" id="plDrop"><div id="plItems" class="dgitems" data-dt="plitems"></div><div class="dgdroph">Drop pictures, videos or PDFs here to upload and add them</div></div>
+    <div id="plUp"></div><div id="plTray">${dgTray(['media', 'playlist'], 'Drag into the list above, where it should play (or click to add at the end)')}</div>
     <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><label class="btn sm pri" for="plFile">⬆ Upload files</label><button type="button" class="btn sm pri" data-add="design">✎ Design a slide</button><button type="button" class="btn sm" data-add="widget">+ Widget</button><input type="file" id="plFile" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden>
       <button type="button" class="btn sm" data-add="media">+ From the media library</button><button type="button" class="btn sm" data-add="text">+ Text slide</button><button type="button" class="btn sm" data-add="web">+ Web page</button><button type="button" class="btn sm" data-add="canva" title="A design made in Canva">+ Canva design</button><button type="button" class="btn sm" data-add="ads" title="The slots advertisers book (Ad sales)">📢 Ad break</button><button type="button" class="btn sm" data-add="live" title="HDMI capture stick, IP camera, live stream or YouTube Live">🔴 Live input</button>${DG.playlists.filter(x => x.id !== p.id).length ? '<button type="button" class="btn sm" data-add="playlist">+ Another playlist</button>' : ''}
       <span class="sp"></span><span class="muted small" id="plTot"></span></div>
@@ -4860,7 +5055,6 @@ function dgPlEditor(p) {
   const sync = () => $$('#plItems .dgitem').forEach(el => { const it = p.items[+el.dataset.n]; el.querySelectorAll('[data-f]').forEach(f => { if (f.dataset.f === 'sound') it.mute = !f.checked; else if (f.dataset.f === 'proof') it.proof = f.checked; else it[f.dataset.f] = f.type === 'number' ? +f.value : f.value; }); });
   const total = () => { const s = dgPlSecs(p), v = p.items.filter(i => i.kind === 'media' && mType(i.src) === 'video' && !i.secs).length; return p.items.length ? `${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${s >= 60 ? Math.floor(s / 60) + ' min ' : ''}${s % 60} s${v ? ` + ${v} whole video${v === 1 ? '' : 's'}` : ''}` : ''; };
   const draw = () => { $('#plItems').innerHTML = p.items.length ? p.items.map(row).join('') : '<p class="muted small" style="margin:6px 0">Empty: upload files, or add from the media library, a text slide or a web page.</p>'; $('#plTot').textContent = total(); dgHydrate($('#plItems')); wire(); };
-  let dragN = null;
   const wire = () => $$('#plItems .dgitem').forEach(el => {
     const n = +el.dataset.n;
     el.querySelectorAll('[data-f]').forEach(f => f.onchange = () => { sync(); $('#plTot').textContent = total(); });
@@ -4869,9 +5063,6 @@ function dgPlEditor(p) {
       if (a === 'rule') { const it0 = p.items[n]; return dgWhenEdit(it0.when, w => { it0.when = w; draw(); }); }
       if (a === 'rm') p.items.splice(n, 1); else if (a === 'up' && n > 0) p.items.splice(n - 1, 0, p.items.splice(n, 1)[0]); else if (a === 'down' && n < p.items.length - 1) p.items.splice(n + 1, 0, p.items.splice(n, 1)[0]); else if (a === 'edit') return p.items[n].kind === 'widget' ? dgWidgetForm(p.items[n].widget, w => { p.items[n].widget = w; p.items[n].title = w.title; draw(); }) : p.items[n].kind === 'web' ? dgWebForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'live' ? dgLiveForm(p.items[n], x => { p.items[n] = x; draw(); }) : p.items[n].kind === 'design' ? dgDesigner(p.items[n].design, dd => { p.items[n].design = dd; p.items[n].title = dd.name; draw(); }) : textItem(p.items[n], draw);
       draw(); });
-    el.ondragstart = e => { if (e.target.closest('input,select,button')) { e.preventDefault(); return; } sync(); dragN = n; e.dataTransfer.setData('text/plain', 'item'); };
-    el.ondragover = e => e.preventDefault();
-    el.ondrop = e => { if (dragN == null) return; e.preventDefault(); e.stopPropagation(); if (dragN !== n) p.items.splice(n, 0, p.items.splice(dragN, 1)[0]); dragN = null; draw(); };
   });
   const addMedia = s0 => { const type = s0.type === 'media' ? 'video' : s0.type === 'document' ? 'pdf' : 'image';
     if (!DG.media.some(x => x.id === s0.id)) DG.media.push({ id: s0.id, name: s0.name, type, fmt: s0.fmt });
@@ -4884,6 +5075,15 @@ function dgPlEditor(p) {
   dz.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); dz.classList.add('over'); } };
   dz.ondragleave = () => dz.classList.remove('over');
   dz.ondrop = e => { dz.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); upload([...e.dataTransfer.files]); } };
+  // 19 Dec 2026: drag items to reorder (mouse, finger on ⋮⋮, pen), and drag media or playlists in from the tray.
+  HSDrag.sortable($('#plItems'), { items: '.dgitem', handle: '.dgdrag', move: (f, t) => { sync(); p.items.splice(t, 0, p.items.splice(f, 1)[0]); draw(); } });
+  const put = (id, at) => { sync(); const n0 = p.items.length;
+    if (id.startsWith('playlist:')) { if (id.slice(9) === p.id) return toast('A playlist cannot play inside itself', 'err'); p.items.push({ id: '', kind: 'playlist', src: id.slice(9), secs: 0, transition: 'fade' }); }
+    else { const m = DG.media.find(x => x.id === id); if (!m) return; addMedia({ id, ...m, type: { video: 'media', pdf: 'document', image: 'image' }[m.type] }); }
+    if (p.items.length > n0 && at != null && at < n0) p.items.splice(at, 0, p.items.pop());
+    draw(); const el = $$('#plItems .dgitem')[at != null && at < n0 ? at : p.items.length - 1]; if (el) { el.classList.add('dkland'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+  dgPlCur = { put, id: p.id };
+  $('#plTray').onclick = e => { const c = e.target.closest('.dkchip'); if (c) put(c.dataset.dkId); };
   // 16 Dec 2026: one choice for the whole playlist instead of changing each item (PDFs and widgets keep their own).
   $('#plFitB').onclick = () => { sync(); const v = $('#plFitAll').value; let n = 0; p.items.forEach(i => { if (i.kind === 'media' && mType(i.src) !== 'pdf') { i.fit = v; n++; } }); draw(); toast(n ? `${n} item${n === 1 ? '' : 's'} set to "${$('#plFitAll').selectedOptions[0].text}". Save to keep it.` : 'No pictures or videos in this playlist.'); };
   $('#plTrB').onclick = () => { sync(); const v = $('#plTrAll').value; p.items.forEach(i => { i.transition = v; }); draw(); toast('Every item set to "' + $('#plTrAll').selectedOptions[0].text + '". Save to keep it.'); };
@@ -4962,6 +5162,8 @@ function dgKiosks() {
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="kiosk:${esc(k.id)}">Try it</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="kiosk:${esc(k.id)}">Play now</button><button class="btn sm" data-dg="editki" data-id="${esc(k.id)}">Edit</button><button class="btn sm dan" data-dg="delki" data-id="${esc(k.id)}">Delete</button>` : ''}</div></article>`).join('')}</div>`
     : `<div class="panel card"><p style="margin:0">No touch kiosks yet. A kiosk is a touch screen with big buttons (Menu, Offers, Find a doctor, Floor plan…); each opens a playlist, a picture or a web page. When nobody touches it, it goes back to its loop. ${can(2) ? '<button class="btn pri sm" data-dg="newki">New kiosk</button>' : ''}</p></div>`;
 }
+let dgKiCur = null;
+HSDrag.rule('kibtn', ['content', 'media'], (s, t) => dgKiCur && dgKiCur(+t.dataset.i, s.id), { ok: s => s.kind === 'media' ? ['image', 'video', 'pdf'].includes((DG.media.find(x => x.id === s.id) || {}).type) : s.id.startsWith('playlist:'), label: (s, t) => `👆 “${(t.querySelector('[data-kb=label]') || {}).value || 'This button'}” opens it` });
 function dgKiEditor(k0) {
   const k = JSON.parse(JSON.stringify(k0 || { name: '', title: 'Welcome', subtitle: 'Touch to explore', bg: '#0f172a', fg: '#ffffff', accent: (DG.brand && DG.brand.colors && DG.brand.colors[0]) || '#125aa7', bgSrc: '', logo: true, attract: '', idleSecs: 60,
     buttons: [{ label: 'Menu', icon: '🍽', target: '' }, { label: 'Offers', icon: '🏷', target: '' }, { label: 'Find us', icon: '🗺', target: '' }] }));
@@ -4973,6 +5175,7 @@ function dgKiEditor(k0) {
     <div class="row" style="gap:12px;flex-wrap:wrap;align-items:end"><label class="f"><span>Background</span><input type="color" id="kiBg" value="${esc(k.bg)}"></label><label class="f"><span>Text</span><input type="color" id="kiFg" value="${esc(k.fg)}"></label><label class="f"><span>Buttons</span><input type="color" id="kiAc" value="${esc(k.accent)}"></label>
       <label class="f" style="flex:1"><span>Background picture</span><select id="kiBs"><option value="">None</option>${DG.media.filter(m => m.type === 'image').map(m => `<option value="${esc(m.id)}"${k.bgSrc === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label><label class="ck"><input type="checkbox" id="kiL"${k.logo ? ' checked' : ''}> Logo (brand kit)</label></div>
     <div class="f"><span>Buttons (up to 24; the grid fits them to the screen)</span><div id="kiB"></div><button type="button" class="btn sm" id="kiAdd">+ Add a button</button></div>
+    ${dgTray(['playlist', 'media'], 'Drag onto a button to choose what it opens; drag ⋮⋮ to reorder the buttons')}
     <div id="kiPv" class="dgkipv"></div>`,
     async () => {
       sync();
@@ -4988,11 +5191,15 @@ function dgKiEditor(k0) {
       else b[n] = f.value; });
   };
   const draw = () => {
-    $('#kiB').innerHTML = k.buttons.map((b, i) => `<div class="row dgkirow" style="gap:6px;align-items:center;flex-wrap:wrap"><input type="text" data-kb="icon" data-i="${i}" value="${esc(b.icon || '')}" maxlength="8" placeholder="🙂" style="width:52px;text-align:center"><input type="text" data-kb="label" data-i="${i}" value="${esc(b.label)}" maxlength="40" placeholder="Label" style="width:150px"><input type="text" data-kb="sub" data-i="${i}" value="${esc(b.sub || '')}" maxlength="80" placeholder="Small line (optional)" style="flex:1;min-width:140px">
+    $('#kiB').innerHTML = k.buttons.map((b, i) => `<div class="row dgkirow" data-dt="kibtn" data-i="${i}" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="dgdrag" title="Drag to reorder">⋮⋮</span><input type="text" data-kb="icon" data-i="${i}" value="${esc(b.icon || '')}" maxlength="8" placeholder="🙂" style="width:52px;text-align:center"><input type="text" data-kb="label" data-i="${i}" value="${esc(b.label)}" maxlength="40" placeholder="Label" style="width:150px"><input type="text" data-kb="sub" data-i="${i}" value="${esc(b.sub || '')}" maxlength="80" placeholder="Small line (optional)" style="flex:1;min-width:140px">
       ${tgtSel(b.target || '', i)}${(b.target || '').startsWith('web:') ? `<input type="url" data-kb="url" data-i="${i}" value="${esc(b.target.slice(4))}" placeholder="https://…" style="width:200px">` : ''}<input type="color" data-kb="color" data-i="${i}" value="${esc(b.color || k.accent)}" title="Button colour"><button type="button" class="btn sm" data-ku="${i}" title="Move up">↑</button><button type="button" class="btn sm dan" data-kx="${i}" title="Remove">✕</button></div>`).join('');
     $$('#kiB [data-kb]').forEach(f => { f.oninput = () => { sync(); pv(); }; if (f.tagName === 'SELECT') f.onchange = () => { sync(); draw(); }; });
     $$('#kiB [data-kx]').forEach(b => b.onclick = () => { sync(); k.buttons.splice(+b.dataset.kx, 1); draw(); });
     $$('#kiB [data-ku]').forEach(b => b.onclick = () => { sync(); const i = +b.dataset.ku; if (i > 0) { [k.buttons[i - 1], k.buttons[i]] = [k.buttons[i], k.buttons[i - 1]]; draw(); } });
+    HSDrag.sortable($('#kiB'), { items: '.dgkirow', handle: '.dgdrag', move: (f, t) => { sync(); k.buttons.splice(t, 0, k.buttons.splice(f, 1)[0]); draw(); } });
+    dgKiCur = (i, id) => { sync(); const b = k.buttons[i]; if (!b) return; b.target = id.startsWith('playlist:') ? id : 'media:' + id;
+      const nm = id.startsWith('playlist:') ? (DG.playlists.find(x => x.id === id.slice(9)) || {}).name : (DG.media.find(x => x.id === id) || {}).name;
+      draw(); toast(`“${b.label || 'Button ' + (i + 1)}” opens ${nm}`); const r = $$('#kiB .dgkirow')[i]; if (r) r.classList.add('dkland'); };
     pv();
   };
   const pv = () => { $('#kiPv').innerHTML = dgKiThumb(k); };
@@ -5009,6 +5216,8 @@ function dgLayouts() {
 }
 const DG_SHAPES = [['1920x1080', 'Landscape 16:9 (Full HD, 4K, 8K)'], ['1080x1920', 'Portrait 9:16'], ['3840x1080', 'Two screens side by side (32:9, dual output)'], ['1080x3840', 'Two portrait screens stacked'], ['3840x2160', 'Four screens as one (2×2)'], ['custom', 'Other size (LED wall, stretched display)…']];
 function dgDur(s) { s = Math.round(s); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + s % 60 + ' s' : '') : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min'; }
+let dgLyCur = null;
+HSDrag.rule('zone', 'content', (s, t) => dgLyCur && dgLyCur(+t.dataset.n, s.id), { ok: (s, t) => t.dataset.kind === 'playlist' && s.id.startsWith('playlist:'), label: (s, t) => `▶ Plays in ${t.textContent.trim().split('\n')[0].slice(0, 30) || 'this part'}` });
 function dgLyEditor(l) {
   if (!l) {
     modal('New layout: choose a starting point', `<div class="dgtpls"><button type="button" class="dgtpl" data-t=""><div class="dglay"><i style="left:0;top:0;width:100%;height:100%" class="k-playlist"><span>Draw your own</span></i></div><span>Blank: draw your own parts</span></button>${DG.templates.map(t => `<button type="button" class="dgtpl" data-t="${esc(t.id)}">${dgZoneBoxes(t.zones, t.shape)}<span>${esc(t.name)}</span></button>`).join('')}</div>`, null);
@@ -5032,6 +5241,7 @@ function dgLyEditor(l) {
     <div class="dglyed"><div class="dgcanvas" id="lyC"></div>
       <div class="dglyside"><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm pri" data-lyadd="playlist">+ Playlist part</button><button type="button" class="btn sm" data-lyadd="ticker">+ Scrolling text</button><button type="button" class="btn sm" data-lyadd="clock">+ Clock</button><button type="button" class="btn sm" data-lyadd="text">+ Text</button></div>
         <div id="lyZ"></div></div></div>
+    ${dgTray(['playlist'], 'Drag a playlist onto a playlist part to choose what it plays')}
     <p class="muted small" style="margin:0">Drag a part to move it, drag its corner to resize it. Parts are kept in percent, so the layout fits any screen of this shape; the screen size is only needed for odd shapes such as LED walls.</p>`,
     async () => { sideSync(); if (!l.zones.length) throw new Error('Add at least one part.');
       if (l.id) { const u = dgUsedBy('layout:' + l.id); if (!u.startsWith('Not used') && !(await liveAsk('Publish the changes to the screens?', `This layout is in use (${esc(u.replace('Used by ', ''))}). The screens show the new version within 30 seconds.`, 'Publish'))) return false; }
@@ -5040,7 +5250,7 @@ function dgLyEditor(l) {
   const C = $('#lyC'), r1 = v => Math.round(v * 2) / 2;
   const sizeC = () => { const maxW = C.parentElement.clientWidth - 300, maxH = 420, k = Math.min(maxW / l.width, maxH / l.height); C.style.width = Math.max(200, l.width * k) + 'px'; C.style.height = Math.max(120, l.height * k) + 'px'; C.style.background = $('#lyB').value; };
   const drawC = () => { sizeC();
-    C.innerHTML = l.zones.map((z, n) => `<div class="dgz k-${esc(z.kind)}${n === sel ? ' sel' : ''}" data-n="${n}" style="left:${z.x}%;top:${z.y}%;width:${z.w}%;height:${z.h}%;z-index:${n + 1};background:${z.kind === 'playlist' ? '' : esc(z.bg)};color:${esc(z.fg)}"><span>${esc(z.name)}<small>${KIND[z.kind]}${z.kind === 'playlist' ? ': ' + esc((DG.playlists.find(p => p.id === z.playlist) || {}).name || 'nothing yet') : ''} · ${Math.round(z.w / 100 * l.width)}×${Math.round(z.h / 100 * l.height)}</small></span><i class="dgzr"></i></div>`).join('');
+    C.innerHTML = l.zones.map((z, n) => `<div class="dgz k-${esc(z.kind)}${n === sel ? ' sel' : ''}" data-n="${n}" data-dt="zone" data-kind="${esc(z.kind)}" style="left:${z.x}%;top:${z.y}%;width:${z.w}%;height:${z.h}%;z-index:${n + 1};background:${z.kind === 'playlist' ? '' : esc(z.bg)};color:${esc(z.fg)}"><span>${esc(z.name)}<small>${KIND[z.kind]}${z.kind === 'playlist' ? ': ' + esc((DG.playlists.find(p => p.id === z.playlist) || {}).name || 'nothing yet') : ''} · ${Math.round(z.w / 100 * l.width)}×${Math.round(z.h / 100 * l.height)}</small></span><i class="dgzr"></i></div>`).join('');
     $$('.dgz', C).forEach(el => el.onpointerdown = e => {
       const n = +el.dataset.n; sideSync(); sel = n; const z = l.zones[n], rect = C.getBoundingClientRect(), resize = e.target.classList.contains('dgzr');
       const x0 = e.clientX, y0 = e.clientY, s = { ...z }; e.preventDefault(); el.setPointerCapture(e.pointerId);
@@ -5052,6 +5262,7 @@ function dgLyEditor(l) {
       el.onpointerup = () => { el.onpointermove = el.onpointerup = null; drawC(); drawSide(); };
     });
   };
+  dgLyCur = (n, id) => { sideSync(); const z = l.zones[n]; if (!z) return; z.playlist = id.slice(9); sel = n; drawC(); drawSide(); toast(`${z.name || 'Part ' + (n + 1)} plays ${(DG.playlists.find(x => x.id === z.playlist) || {}).name}`); };
   const sideSync = () => { const z = l.zones[sel]; if (!z) return; $$('#lyZ [data-zf]').forEach(f => { const k = f.dataset.zf; z[k] = ['x', 'y', 'w', 'h'].includes(k) ? Math.max(0, Math.min(100, +f.value || 0)) : f.value; }); z.w = Math.max(1, Math.min(100 - z.x, z.w)); z.h = Math.max(1, Math.min(100 - z.y, z.h)); };
   const drawSide = () => { const z = l.zones[sel];
     $('#lyZ').innerHTML = `<div class="row" style="gap:4px;flex-wrap:wrap;margin:8px 0">${l.zones.map((x, n) => `<button type="button" class="chip${n === sel ? ' on' : ''}" data-lysel="${n}">${esc(x.name || 'Part ' + (n + 1))}</button>`).join('')}</div>` + (!z ? '<p class="muted small">Add a part.</p>' : `
@@ -5121,6 +5332,14 @@ function dgWinner(list, date, min) {
     .sort((a, b) => (b.e.until ? 1 : 0) - (a.e.until ? 1 : 0) || b.e.priority - a.e.priority || String(b.e.created || '').localeCompare(String(a.e.created || '')))[0];
 }
 function dgCalColor(e) { const pal = ['#3b6fd8', '#2f9e6f', '#c9761a', '#8a4fc9', '#c0405a', '#2a8fb0', '#6b7a1a', '#b0447e']; if (e.until) return '#d03a2f'; let h = 0; for (const c of e.id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return pal[h % pal.length]; }
+// 19 Dec 2026: drop content on the calendar: the entry box opens filled in with that day (and hour, in the week).
+const dgDropMin = (t, y) => { const r = t.getBoundingClientRect(); return Math.max(0, Math.min(1380, Math.floor((y - r.top) / r.height * 96) * 15)); };
+const dgDayTxt = ymd => new Date(ymd + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+HSDrag.rule('calday', 'content', (s, t, at) => { const m = dgDropMin(t, at.y), T = dgCalTarget(), d = t.dataset.date;
+  dgEvEditor(null, { content: s.id, days: [+t.dataset.wd], from: dgFmtHm(m), to: dgFmtHm(Math.min(1439, m + 60) % 1440), startDate: d, endDate: d, players: T && T.id ? [T.id] : [], groups: T && !T.id ? T.groups : [] }); },
+  { label: (s, t) => `🗓 ${dgDayTxt(t.dataset.date)}, ${dgFmtHm(dgDropMin(t, s.y))}` });
+HSDrag.rule('calmonth', 'content', (s, t) => { const T = dgCalTarget(), d = t.dataset.day; dgEvEditor(null, { content: s.id, startDate: d, endDate: d, players: T && T.id ? [T.id] : [], groups: T && !T.id ? T.groups : [] }); },
+  { label: (s, t) => `🗓 ${dgDayTxt(t.dataset.day)}, all day` });
 function dgSchedule() {
   if (!DGC.anchor) DGC.anchor = new Date();
   const opts = [['', 'Every screen'], ...DG.groups.map(g => ['g:' + g, 'Group ' + g]), ...DG.players.map(p => ['p:' + p.id, p.name])];
@@ -5132,7 +5351,7 @@ function dgSchedule() {
     <label class="row small" style="gap:6px;align-items:center">Show for <select data-dgcfor>${opts.map(o => `<option value="${esc(o[0])}"${o[0] === DGC.for ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label></div>`;
   if (!DG.events.length && DGC.view === 'list') DGC.view = 'week';
   const body = DGC.view === 'month' ? dgMonth(evs, P) : DGC.view === 'list' ? dgSchedList() : dgWeekCal(evs, P);
-  return head + body + dgConflicts(evs, P) + `<p class="muted small" style="margin:4px 2px">${can(2) ? 'Drag on an empty part of a day to schedule something there; drag an entry to move it, its bottom edge to change when it ends; click it to change the rest. Entries repeat, so moving one moves it on every day it repeats. ' : ''}When entries overlap, the higher priority plays (then the newest). Outside every entry a screen plays its own default or the default for all screens${DG.def ? ': ' + esc(dgContent(DG.def)) : ' (none set)'}.</p>`;
+  return head + (can(2) && DGC.view !== 'list' ? dgTray(['layout', 'playlist', 'kiosk'], DGC.view === 'month' ? 'Drag onto a day to schedule it for that day' : 'Drag onto a day and time to schedule it there (one hour; change it in the box)') : '') + body + dgConflicts(evs, P) + `<p class="muted small" style="margin:4px 2px">${can(2) ? 'Drag on an empty part of a day to schedule something there; drag an entry to move it, its bottom edge to change when it ends; click it to change the rest. Entries repeat, so moving one moves it on every day it repeats. ' : ''}When entries overlap, the higher priority plays (then the newest). Outside every entry a screen plays its own default or the default for all screens${DG.def ? ': ' + esc(dgContent(DG.def)) : ' (none set)'}.</p>`;
 }
 function dgCalTitle() {
   const a = DGC.anchor;
@@ -5161,7 +5380,7 @@ function dgWeekCal(evs, P) {
     <div class="dgcgrid dgchead"><div></div>${days.map(d => `<div class="dgcdh${dgYmd(d) === today ? ' today' : ''}"><b>${DG_DAYS[d.getDay()]}</b> ${d.getDate()}</div>`).join('')}</div>
     <div class="dgcgrid dgcall"><div class="muted small">All day</div>${cols.map((c, i) => `<div class="dgcad">${c.allDay.map(x => `<button type="button" class="dgcev all${x.e.on ? '' : ' off'}${P && dgWinner(c.list, days[i], 720)?.e.id !== x.e.id ? ' under' : ''}" style="--c:${dgCalColor(x.e)}" data-ev="${esc(x.e.id)}" title="${esc(x.e.name + ' · all day · priority ' + x.e.priority)}">${esc(x.e.name)}</button>`).join('')}</div>`).join('')}</div>
     <div class="dgcscroll" id="dgCalScroll"><div class="dgcgrid dgcbody"><div class="dgchours">${hours}</div>
-      ${cols.map((c, i) => `<div class="dgcday${dgYmd(days[i]) === today ? ' today' : ''}" data-date="${dgYmd(days[i])}" data-wd="${days[i].getDay()}">
+      ${cols.map((c, i) => `<div class="dgcday${dgYmd(days[i]) === today ? ' today' : ''}" data-date="${dgYmd(days[i])}" data-wd="${days[i].getDay()}" data-dt="calday">
         ${dgYmd(days[i]) === today ? `<div class="dgcnow" style="top:${nowMin / 14.4}%"></div>` : ''}
         ${c.pcs.map(o => { const e = o.x.e, short = o.p.to - o.p.from < 50;
           return `<div class="dgcev${e.on ? '' : ' off'}${c.win(o) ? '' : ' under'}${o.p.now ? ' now' : ''}${short ? ' short' : ''}" style="--c:${dgCalColor(e)};top:${o.p.from / 14.4}%;height:${(o.p.to - o.p.from) / 14.4}%;left:calc(${o.lane / o.n * 100}% + 2px);width:calc(${100 / o.n}% - 4px)" data-ev="${esc(e.id)}" data-from="${o.p.from}" data-to="${o.p.to}"${o.p.tail ? ' data-tail="1"' : ''}
@@ -5173,7 +5392,7 @@ function dgMonth(evs, P) {
   const cells = Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
   return `<div class="panel card"><div class="dgmon">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dgmh">${d}</div>`).join('')}
     ${cells.map(d => { const list = evs.map(e => ({ e, p: dgPieces(e, d).filter(p => !p.tail) })).filter(x => x.p.length).sort((x, y) => x.p[0].from - y.p[0].from);
-      return `<div class="dgmd${d.getMonth() !== a.getMonth() ? ' out' : ''}${dgYmd(d) === today ? ' today' : ''}" data-day="${dgYmd(d)}"><span class="dgmn">${d.getDate()}</span>
+      return `<div class="dgmd${d.getMonth() !== a.getMonth() ? ' out' : ''}${dgYmd(d) === today ? ' today' : ''}" data-day="${dgYmd(d)}" data-dt="calmonth"><span class="dgmn">${d.getDate()}</span>
         ${list.slice(0, 4).map(x => `<button type="button" class="dgmev${x.e.on ? '' : ' off'}" style="--c:${dgCalColor(x.e)}" data-ev="${esc(x.e.id)}" title="${esc(x.e.name)}">${x.p[0].all ? '' : `<b>${dgFmtHm(x.p[0].from)}</b> `}${esc(x.e.name)}</button>`).join('')}${list.length > 4 ? `<span class="muted small">+${list.length - 4} more</span>` : ''}</div>`; }).join('')}</div></div>`;
 }
 // Entries of the same priority overlapping on the same screen: say which one plays.
@@ -6542,17 +6761,21 @@ async function dgAds() {
     } catch (e) { fail(e); }
   });
 }
+// 19 Dec 2026: drop an advert on the booking calendar: a new campaign opens for that group, from that day, for a week.
+HSDrag.rule('adcell', 'media', (s, t) => { const d = new Date(t.dataset.day + 'T12:00'); d.setDate(d.getDate() + 6); const g = t.dataset.group, gs = new Set(DG.players.flatMap(p => p.groups || []));
+  adCampaign({ from: t.dataset.day, until: d.toISOString().slice(0, 10), groups: gs.has(g) ? [g] : [], media: [s.id], name: (DG.media.find(m => m.id === s.id) || {}).name || '' }, DG.ads); },
+  { ok: s => ['image', 'video'].includes((DG.media.find(m => m.id === s.id) || {}).type), label: (s, t) => `📢 ${t.dataset.group}, from ${dgDayTxt(t.dataset.day)}` });
 async function adCalendar(from) {
   const box = $('#adCal'); if (!box) return;
   let C; try { C = await api('GET', `/api/ds/ads/calendar?from=${from}&days=28`); } catch (e) { box.innerHTML = `<div class="note warn">${esc(e.message)}</div>`; return; }
   const camp = id => (DG.ads.campaigns.find(c => c.id === id) || {}).name || id;
   const day = s => { const d = new Date(s + 'T00:00'); return `<span class="muted">${DG_DAYS[d.getDay()][0]}</span><br>${d.getDate()}`; };
   const shift = n => { const d = new Date(from + 'T00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-  box.innerHTML = `<div class="panel card"><div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><button class="btn sm" data-cs="-28">←</button><b>${esc(from)} – ${esc(shift(27))}</b><button class="btn sm" data-cs="28">→</button><span class="sp"></span>
+  box.innerHTML = (can(2) && C.rows.length ? dgTray(['media'], 'Drag a picture or video onto a screen group and day to book a week from that day') : '') + `<div class="panel card"><div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><button class="btn sm" data-cs="-28">←</button><b>${esc(from)} – ${esc(shift(27))}</b><button class="btn sm" data-cs="28">→</button><span class="sp"></span>
       <span class="small"><i class="adc" style="background:#e7f6ec"></i> free <i class="adc" style="background:#fdf0c7"></i> filling <i class="adc" style="background:#f9d7d3"></i> sold out · number = slots booked of ${C.slots}</span></div>
     ${C.rows.length ? `<div class="scroll"><table class="adcal"><thead><tr><th>Screen group</th>${C.rows[0].cells.map(x => `<th>${day(x.day)}</th>`).join('')}</tr></thead><tbody>${C.rows.map(r => `<tr><th>${esc(r.group)}<div class="muted small">${r.screens} screen${r.screens > 1 ? 's' : ''}</div></th>${r.cells.map(x => {
       const f = x.booked / C.slots, bg = x.booked >= C.slots ? '#f9d7d3' : f >= .5 ? '#fdf0c7' : '#e7f6ec';
-      return `<td style="background:${bg}" title="${esc(x.day)}: ${x.booked} of ${C.slots} slots${x.pending ? ` (${x.pending} waiting for approval)` : ''}${x.campaigns.length ? '\n' + x.campaigns.map(camp).join('\n') : ''}">${x.booked || ''}${x.pending ? '<sup>⏳</sup>' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Pair screens first.</p>'}</div>`;
+      return `<td style="background:${bg}"${can(2) ? ` data-dt="adcell" data-day="${esc(x.day)}" data-group="${esc(r.group)}"` : ''} title="${esc(x.day)}: ${x.booked} of ${C.slots} slots${x.pending ? ` (${x.pending} waiting for approval)` : ''}${x.campaigns.length ? '\n' + x.campaigns.map(camp).join('\n') : ''}">${x.booked || ''}${x.pending ? '<sup>⏳</sup>' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Pair screens first.</p>'}</div>`;
   box.querySelectorAll('[data-cs]').forEach(x => x.onclick = () => { U.adFrom = shift(+x.dataset.cs); adCalendar(U.adFrom); });
 }
 function adAdvertiser(a, done) {
@@ -6567,7 +6790,7 @@ function adCampaign(c, A) {
   const t = new Date(), iso = d => d.toISOString().slice(0, 10), wk = new Date(t.getTime() + 6 * 864e5);
   const x = Object.assign({ advertiser: A.advertisers[0].id, name: '', media: [], secs: 10, slots: 1, from: iso(t), until: iso(wk), groups: [], players: [], discount: 0, report: true, note: '' }, c || {});
   const groups = [...new Set(DG.players.flatMap(p => p.groups || []))].sort(), media = DG.media.filter(m => m.type === 'image' || m.type === 'video');
-  const ov = dgOverlay(`<div class="modal wide" style="max-height:92vh;overflow:auto"><h2>${c ? 'Edit campaign' : 'Book a campaign'}</h2>
+  const ov = dgOverlay(`<div class="modal wide" style="max-height:92vh;overflow:auto"><h2>${c && c.id ? 'Edit campaign' : 'Book a campaign'}</h2>
     ${c && c.status === 'rejected' && c.note ? `<div class="note warn">Turned down: ${esc(c.note)}</div>` : ''}
     <div class="g2"><label class="f"><span>Advertiser</span><select id="cpA">${A.advertisers.map(a => `<option value="${esc(a.id)}"${a.id === x.advertiser ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label><label class="f"><span>Campaign name</span><input type="text" id="cpN" value="${esc(x.name)}" placeholder="Diwali offer"></label>
       <label class="f"><span>First day</span><input type="date" id="cpF" value="${esc(x.from)}"></label><label class="f"><span>Last day</span><input type="date" id="cpU" value="${esc(x.until)}"></label>

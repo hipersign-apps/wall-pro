@@ -169,6 +169,12 @@ jobs:
           python3 tools/live-ask-test.py || rc=$?
           python3 tools/i18n-check.py || rc=$?   # 19 Dec 2026: every English phrase has Arabic and Chinese
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 19 Dec 2026: drag and drop in Sign Pro (mouse, touch, Arabic).
+          mkdir -p /tmp/drag-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/drag-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-dragserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          python3 tools/drag-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           exit $rc
 
       - name: LED processor test (NovaStar frames against a simulator, brightness schedule)
