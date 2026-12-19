@@ -1313,7 +1313,7 @@ function kioskView(st, k, content) {
     const head = document.createElement('div'); head.className = 'khead';
     if (k.logo && B.brand && B.brand.logo && B.media[B.brand.logo]) { const im = document.createElement('img'); mediaUrl(B.brand.logo).then(u => { if (u) im.src = u; }); head.appendChild(im); }
     const tt = document.createElement('div'); tt.innerHTML = `<h1></h1><p></p>`; tt.querySelector('h1').textContent = k.title || ''; tt.querySelector('p').textContent = k.subtitle || ''; if (!k.subtitle) tt.querySelector('p').remove(); head.appendChild(tt);
-    if (d.clock) { const c = document.createElement('div'); c.className = 'kclock'; const tick = () => { if (!c.isConnected) return clearInterval(ci); const t = wLocal(); c.textContent = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }; const ci = setInterval(tick, 15000); tick(); head.appendChild(c); }
+    if (d.clock) { const c = document.createElement('div'); c.className = 'kclock'; const hm = () => { const t = wLocal(); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }; c.textContent = hm(); const ci = setInterval(() => { if (!c.isConnected) return clearInterval(ci); c.textContent = hm(); }, 15000); head.appendChild(c); }
     if (k.title || k.subtitle || head.children.length > 1 || (head.firstChild && head.firstChild.tagName === 'IMG')) pg.appendChild(head);
     const all = k.buttons, hero = d.hero && all.length > 1, n = all.length - (hero ? 1 : 0), list = d.style === 'list';
     const avail = H * (d.banner ? .45 : .62) * (d.footer ? .92 : 1);

@@ -587,7 +587,7 @@ body.dking .dknew{display:inline-flex}
 .ktabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:10px}
 .ktabs button{border:0;background:none;color:var(--muted);padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
 .ktabs button.on{color:var(--text,inherit);border-bottom-color:var(--acc)}
-.kseg{display:inline-flex;flex-wrap:nowrap;max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel2)}
+.kseg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel2)}
 .kseg button{border:0;background:none;color:inherit;font:inherit;font-size:12.5px;padding:6px 9px;white-space:nowrap;cursor:pointer;border-inline-end:1px solid var(--line)}
 .kseg button:last-child{border-inline-end:0}.kseg button.on{background:var(--acc);color:#fff}
 .kthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
