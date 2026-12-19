@@ -633,8 +633,11 @@ function renderMedia(v) {
   const M = U.media = U.media || { q: '', kind: 'all', folder: '', tag: '', sel: new Set(), usage: null };
   const kind = x => x.type === 'image' ? 'Picture' : x.type === 'media' ? 'Video' : 'PDF';
   const today = new Date().toISOString().slice(0, 10), soon = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-  const folders = [...new Set(all.map(x => x.folder).filter(Boolean))].sort(), tags = [...new Set(all.flatMap(x => x.tags || []))].sort();
-  const items = all.filter(x => (M.kind === 'all' || x.type === M.kind) && (!M.folder || (M.folder === '-' ? !x.folder : x.folder === M.folder)) && (!M.tag || (x.tags || []).includes(M.tag))
+  // 19 Dec 2026 (Adipoly: folders, made first and files kept in them): folders from the controller (kept while empty)
+  // and from the files. The library opens on its folders and the files not in any; a folder opens to its files.
+  const folders = [...new Set([...(D.mediaFolders || []), ...all.map(x => x.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b)), tags = [...new Set(all.flatMap(x => x.tags || []))].sort();
+  const browse = !M.flat && !M.q && !M.tag && M.kind === 'all' && M.folder === '';   // the top: folders, then the files not in a folder
+  const items = all.filter(x => (M.kind === 'all' || x.type === M.kind) && (browse ? !x.folder : !M.folder || (M.folder === '-' ? !x.folder : x.folder === M.folder)) && (!M.tag || (x.tags || []).includes(M.tag))
     && (!M.q || (x.name + ' ' + (x.folder || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(M.q.toLowerCase())));
   [...M.sel].forEach(id => { if (!all.some(x => x.id === id)) M.sel.delete(id); });
   const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
@@ -651,7 +654,13 @@ function renderMedia(v) {
       ${tags.length ? `<select id="mT"><option value="">Every tag</option>${tags.map(t => `<option value="${esc(t)}"${M.tag === t ? ' selected' : ''}># ${esc(t)}</option>`).join('')}</select>` : ''}
       ${ed && items.length ? `<label class="ck small"><input type="checkbox" id="mAll"${items.length && items.every(x => M.sel.has(x.id)) ? ' checked' : ''}> Select all ${items.length}</label>` : ''}</div>
     ${ed && M.sel.size ? `<div class="panel card mbulk"><b>${M.sel.size} selected</b><button class="btn sm" data-mb="folder">Move to folder…</button><button class="btn sm" data-mb="tag">Add a tag…</button>${tags.length ? '<button class="btn sm" data-mb="untag">Remove a tag…</button>' : ''}<button class="btn sm" data-mb="expires">Expiry date…</button><button class="btn sm dan" data-mb="delete">Delete</button><button class="btn sm" data-mb="none">Clear selection</button></div>` : ''}
-    ${ed && all.length ? `<div class="dkshelf row"><span class="muted small">📁 Folders</span>${folders.map(f => `<button type="button" class="chip${M.folder === f ? ' on' : ''}" data-dt="mfolder" data-f="${esc(f)}" data-mfold="${esc(f)}">📁 ${esc(f)} <span class="muted">${all.filter(x => x.folder === f).length}</span></button>`).join('')}<button type="button" class="chip${M.folder === '-' ? ' on' : ''}" data-dt="mfolder" data-f="" data-mfold="-">Not in a folder</button><button type="button" class="chip dkdash" data-dt="mfolder" data-f="+" data-mnew>+ New folder</button><span class="dktip">${folders.length ? 'Drag files onto a folder to move them' : 'Drag files onto “+ New folder” to sort them'}</span></div>` : ''}
+    ${browse && (folders.length || ed) ? `<div class="mfolders">${folders.map(f => { const fs = all.filter(x => x.folder === f), th = fs.filter(x => x.type === 'image').slice(0, 4);
+        return `<button type="button" class="mfold" data-dt="mfolder" data-f="${esc(f)}" data-mopen="${esc(f)}" title="Open ${esc(f)}"><span class="mfic">${th.length ? th.map(x => `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">`).join('') : '<span class="mfe">📁</span>'}</span><b>${esc(f)}</b><small>${fs.length ? `${fs.length} file${fs.length === 1 ? '' : 's'} · ${mb(fs.reduce((t, x) => t + (x.bytes || 0), 0))}` : 'Empty'}</small></button>`; }).join('')}
+      ${ed ? `<button type="button" class="mfold mfnew" data-dt="mfolder" data-f="+" data-mnew><span class="mfic"><span class="mfe">＋</span></span><b>New folder</b><small>${M.sel.size ? `moves the ${M.sel.size} selected` : 'or drop files here'}</small></button>` : ''}</div>
+      ${items.length || folders.length ? `<div class="mfhead"><b>${folders.length ? 'Files not in a folder' : 'Files'}</b><span class="muted small">${items.length}</span><span class="sp"></span><button type="button" class="btn sm" data-mflat>Show every file</button></div>` : ''}` : ''}
+    ${M.folder && M.folder !== '-' ? `<div class="mcrumb"><button type="button" class="btn sm" data-mup>← Media library</button><span class="mcf">📁 <b>${esc(M.folder)}</b> <span class="muted small">${items.length} file${items.length === 1 ? '' : 's'}</span></span><span class="sp"></span>${ed ? `<label class="btn sm pri" for="mUp">Upload into this folder</label><button type="button" class="btn sm" data-mren>Rename</button><button type="button" class="btn sm dan" data-mdel>Remove folder</button>` : ''}</div>` : ''}
+    ${M.flat && !M.folder ? `<div class="mcrumb"><button type="button" class="btn sm" data-mflat>← Folders</button><span class="mcf"><b>Every file</b></span></div>` : ''}
+    ${ed && all.length && !browse ? `<div class="dkshelf row"><span class="muted small">📁 Folders</span>${folders.map(f => `<button type="button" class="chip${M.folder === f ? ' on' : ''}" data-dt="mfolder" data-f="${esc(f)}" data-mfold="${esc(f)}">📁 ${esc(f)} <span class="muted">${all.filter(x => x.folder === f).length}</span></button>`).join('')}<button type="button" class="chip${M.folder === '-' ? ' on' : ''}" data-dt="mfolder" data-f="" data-mfold="-">Not in a folder</button><button type="button" class="chip dkdash" data-dt="mfolder" data-f="+" data-mnew>+ New folder</button><span class="dktip">${folders.length ? 'Drag files onto a folder to move them' : 'Drag files onto “+ New folder” to sort them'}</span></div>` : ''}
     <div class="mgrid">${items.map(x => { const u = use(x.id), ex = x.expires && x.expires < today, exs = x.expires && !ex && x.expires <= soon;
       return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}"${ed ? ` data-dk="mfile" data-dk-id="${esc(x.id)}" data-dk-label="${esc(M.sel.has(x.id) && M.sel.size > 1 ? M.sel.size + ' files' : x.name)}" data-dk-thumb=".mth>*" data-dk-hint="Drop on a folder to move ${M.sel.has(x.id) && M.sel.size > 1 ? 'them' : 'it'}"${M.sel.has(x.id) && M.sel.size > 1 ? ` data-dk-ids="${esc([...M.sel].join(','))}"` : ''}` : ''}>${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
       <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${esc(info(x))}</span>
@@ -665,7 +674,15 @@ function renderMedia(v) {
   $$('[data-mk]').forEach(b => b.onclick = () => { M.kind = b.dataset.mk; rd(); });
   $('#mF').onchange = e => { M.folder = e.target.value; rd(); };
   $$('[data-mfold]').forEach(b => b.onclick = () => { M.folder = M.folder === b.dataset.mfold ? '' : b.dataset.mfold; rd(); });
-  if ($('[data-mnew]')) $('[data-mnew]').onclick = () => M.sel.size ? modal('New folder', `<label class="f"><span>Folder name</span><input type="text" id="nfN" maxlength="60" placeholder="Offers"></label><p class="muted small" style="margin:0">The ${M.sel.size} selected file${M.sel.size === 1 ? ' goes' : 's go'} into it.</p>`, async () => { const n = $('#nfN').value.trim(); if (!n) throw new Error('Type a name for the folder.'); await mediaToFolder([...M.sel], n); }, 'Move') : toast('Drag files onto it, or tick files first'); if ($('#mT')) $('#mT').onchange = e => { M.tag = e.target.value; rd(); };
+  $$('[data-mopen]').forEach(b => b.onclick = () => { M.folder = b.dataset.mopen; M.sel.clear(); rd(); window.scrollTo(0, 0); });
+  $$('[data-mup]').forEach(b => b.onclick = () => { M.folder = ''; M.flat = false; rd(); });
+  $$('[data-mflat]').forEach(b => b.onclick = () => { M.flat = !M.flat; M.folder = ''; rd(); });
+  if ($('[data-mren]')) $('[data-mren]').onclick = () => { const f = M.folder; modal('Rename folder', `<label class="f"><span>New name</span><input type="text" id="mrN" maxlength="60" value="${esc(f)}"></label><p class="muted small" style="margin:0">Its files stay in it; playlists keep playing them.</p>`,
+    async () => { const n = $('#mrN').value.trim(); if (!n) throw new Error('Type the new name.'); D.mediaFolders = await api('PUT', '/api/media/folders', { from: f, to: n }); M.folder = n; toast('Renamed'); await reload(); }, 'Rename'); };
+  if ($('[data-mdel]')) $('[data-mdel]').onclick = async () => { const f = M.folder, n = all.filter(x => x.folder === f).length;
+    if (!(await askBox('Remove the folder “' + f + '”?', n ? `Its ${n} file${n === 1 ? ' stays' : 's stay'} in the library, out of any folder. Nothing is deleted and nothing stops playing.` : 'The folder is empty.', 'Remove folder', 'Cancel', true))) return;
+    const r = await api('DELETE', '/api/media/folders?name=' + encodeURIComponent(f)); D.mediaFolders = r.folders; M.folder = ''; toast('Folder removed'); await reload(); };
+  $$('[data-mnew]').forEach(b => b.onclick = () => M.sel.size ? modal('New folder', `<label class="f"><span>Folder name</span><input type="text" id="nfN" maxlength="60" placeholder="Offers"></label><p class="muted small" style="margin:0">The ${M.sel.size} selected file${M.sel.size === 1 ? ' goes' : 's go'} into it.</p>`, async () => { const n = $('#nfN').value.trim(); if (!n) throw new Error('Type a name for the folder.'); await mediaToFolder([...M.sel], n); }, 'Move') : modal('New folder', `<label class="f"><span>Folder name</span><input type="text" id="nfN" maxlength="60" placeholder="Offers"></label>`, async () => { const n = $('#nfN').value.trim(); if (!n) throw new Error('Type a name for the folder.'); D.mediaFolders = await api('POST', '/api/media/folders', { name: n }); toast('Folder made: drop files on it, or open it and upload'); rd(); }, 'Create')); if ($('#mT')) $('#mT').onchange = e => { M.tag = e.target.value; rd(); };
   if ($('#mAll')) $('#mAll').onchange = e => { items.forEach(x => e.target.checked ? M.sel.add(x.id) : M.sel.delete(x.id)); rd(); };
   $$('.mck').forEach(c => c.onchange = () => { c.checked ? M.sel.add(c.dataset.mid) : M.sel.delete(c.dataset.mid); rd(); });
   const bulk = async (action, value = '') => { try { const r = await api('POST', '/api/media/bulk', { ids: [...M.sel], action, value }); toast(`${r.done} file${r.done === 1 ? '' : 's'} ${action === 'delete' ? 'deleted' : 'changed'}`); if (action === 'delete') M.sel.clear(); M.usage = null; } catch (e) { fail(e); } };
@@ -5152,7 +5169,11 @@ const dgZoneBoxes = (zones, shape) => `<div class="dglay ${shape === 'portrait' 
 // or a web page full screen, with Home and Back; nobody touching for a while: back to the attract loop.
 const dgKiTarget = t => !t ? 'nothing' : t.startsWith('playlist:') ? 'playlist ' + ((DG.playlists.find(p => p.id === t.slice(9)) || {}).name || '(deleted)') : t.startsWith('media:') ? ((DG.media.find(m => m.id === t.slice(6)) || {}).name || 'a file') : t.startsWith('web:') ? t.slice(4).replace(/^https?:\/\//, '') : t;
 function dgKiThumb(k) {
-  return `<div class="dgki" style="background:${esc(k.bg)};color:${esc(k.fg)}"><b>${esc(k.title || k.name)}</b><div class="dgkig">${k.buttons.slice(0, 8).map(b => `<span style="background:${esc(b.color || k.accent)}">${esc(b.icon || '')} ${esc(b.label)}</span>`).join('')}</div></div>`;
+  // 19 Dec 2026: the card shows the kiosk's look (gradient, button style, portrait shape).
+  const d = Object.assign({}, DG_KD0, k.design || {}), bg = d.bg2 ? `linear-gradient(160deg,${esc(k.bg)},${esc(d.bg2)})` : esc(k.bg);
+  const btn = b => { const c = esc(b.color || k.accent); return d.style === 'outline' ? `background:transparent;border:2px solid ${c};color:inherit` : d.style === 'glass' ? 'background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);color:inherit' : d.style === 'card' ? `background:#fff;color:#111827;border-bottom:3px solid ${c}` : `background:${c}`; };
+  const r = d.corners === 'round' ? '12px' : d.corners === 'square' ? '1px' : '6px';
+  return `<div class="dgki${d.shape === 'portrait' ? ' por' : ''}${d.style === 'list' ? ' lst' : ''}" style="background:${bg};color:${esc(k.fg)}"><b>${esc(k.title || k.name)}</b><div class="dgkig">${k.buttons.slice(0, 8).map(b => `<span style="${btn(b)};border-radius:${r}">${esc(b.icon || '')} ${esc(b.label)}</span>`).join('')}</div>${d.shape === 'portrait' ? '<i class="dgkis">▯ Portrait</i>' : ''}</div>`;
 }
 function dgKiosks() {
   const K = DG.kiosks || [];
@@ -5163,20 +5184,58 @@ function dgKiosks() {
     : `<div class="panel card"><p style="margin:0">No touch kiosks yet. A kiosk is a touch screen with big buttons (Menu, Offers, Find a doctor, Floor plan…); each opens a playlist, a picture or a web page. When nobody touches it, it goes back to its loop. ${can(2) ? '<button class="btn pri sm" data-dg="newki">New kiosk</button>' : ''}</p></div>`;
 }
 let dgKiCur = null;
+// 19 Dec 2026 (Adipoly: more kiosk designs, and portrait): the design's defaults and the ready-made looks.
+const DG_KD0 = { shape: 'any', theme: '', style: 'tile', columns: 0, hero: false, corners: 'soft', gap: 'normal', textPct: 100, iconPct: 100, font: 'system', align: 'center', clock: false, banner: '', bg2: '', dim: 0, footer: '', homePos: 'bottom-left', homeLabel: '', hint: '', motion: 'rise' };
+const DG_KTHEMES = [
+  { id: 'midnight', name: 'Midnight', bg: '#0f172a', bg2: '#1e3a8a', fg: '#ffffff', accent: '#2563eb', style: 'tile', corners: 'soft', font: 'system' },
+  { id: 'glass', name: 'Glass', bg: '#0b1020', bg2: '#4c1d95', fg: '#ffffff', accent: '#7c3aed', style: 'glass', corners: 'round', font: 'rounded' },
+  { id: 'clean', name: 'Clean white', bg: '#f1f5f9', bg2: '', fg: '#0f172a', accent: '#125aa7', style: 'card', corners: 'soft', font: 'system' },
+  { id: 'bold', name: 'Bold', bg: '#111827', bg2: '', fg: '#ffffff', accent: '#dc2626', style: 'tile', corners: 'square', font: 'condensed', gap: 'tight' },
+  { id: 'neon', name: 'Neon outline', bg: '#020617', bg2: '#0f172a', fg: '#e0f2fe', accent: '#22d3ee', style: 'outline', corners: 'round', font: 'system' },
+  { id: 'hotel', name: 'Hotel', bg: '#1c1917', bg2: '#57290e', fg: '#fef3c7', accent: '#b45309', style: 'glass', corners: 'soft', font: 'serif' },
+  { id: 'fresh', name: 'Fresh', bg: '#ecfdf5', bg2: '#d1fae5', fg: '#064e3b', accent: '#059669', style: 'tile', corners: 'round', font: 'rounded' },
+  { id: 'menu', name: 'Menu list', bg: '#18181b', bg2: '#3f1d0b', fg: '#ffffff', accent: '#ea580c', style: 'list', corners: 'soft', font: 'condensed' },
+  { id: 'photo', name: 'Photo tiles', bg: '#000000', bg2: '', fg: '#ffffff', accent: '#334155', style: 'picture', corners: 'soft', font: 'system', gap: 'tight' }];
 HSDrag.rule('kibtn', ['content', 'media'], (s, t) => dgKiCur && dgKiCur(+t.dataset.i, s.id), { ok: s => s.kind === 'media' ? ['image', 'video', 'pdf'].includes((DG.media.find(x => x.id === s.id) || {}).type) : s.id.startsWith('playlist:'), label: (s, t) => `👆 “${(t.querySelector('[data-kb=label]') || {}).value || 'This button'}” opens it` });
 function dgKiEditor(k0) {
   const k = JSON.parse(JSON.stringify(k0 || { name: '', title: 'Welcome', subtitle: 'Touch to explore', bg: '#0f172a', fg: '#ffffff', accent: (DG.brand && DG.brand.colors && DG.brand.colors[0]) || '#125aa7', bgSrc: '', logo: true, attract: '', idleSecs: 60,
     buttons: [{ label: 'Menu', icon: '🍽', target: '' }, { label: 'Offers', icon: '🏷', target: '' }, { label: 'Find us', icon: '🗺', target: '' }] }));
+  k.design = Object.assign({}, DG_KD0, k.design || {});
+  const D_ = k.design, pics = DG.media.filter(m => m.type === 'image');
+  const seg = (id, val, opts) => `<div class="kseg" id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${esc(String(v))}"${String(val) === String(v) ? ' class="on"' : ''}>${l}</button>`).join('')}</div>`;
+  const picSel = (id, val, none) => `<select id="${id}"><option value="">${none}</option>${pics.map(m => `<option value="${esc(m.id)}"${val === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
   const media = DG.media.filter(m => m.type === 'image' || m.type === 'video' || m.type === 'pdf');
   const tgtSel = (t, i) => `<select data-kb="target" data-i="${i}" style="width:auto;max-width:220px"><option value="">Opens…</option>${DG.playlists.length ? `<optgroup label="Playlists">${DG.playlists.map(p => `<option value="playlist:${esc(p.id)}"${t === 'playlist:' + p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}${media.length ? `<optgroup label="Pictures, videos, PDFs">${media.map(m => `<option value="media:${esc(m.id)}"${t === 'media:' + m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</optgroup>` : ''}<option value="web"${t.startsWith('web:') ? ' selected' : ''}>A web page…</option></select>`;
   modal(k0 ? 'Edit kiosk' : 'New touch kiosk', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="kiN" maxlength="80" value="${esc(k.name)}" placeholder="Lobby kiosk"></label>
       <label class="f"><span>When nobody touches it for <input type="number" id="kiI" min="10" max="3600" value="${k.idleSecs}" style="width:80px;display:inline-block"> s, go back to</span><div class="row" style="gap:6px;align-items:center"><select id="kiA" style="flex:1"><option value="">the home page</option>${DG.playlists.map(p => `<option value="${esc(p.id)}"${k.attract === p.id ? ' selected' : ''}>the loop: ${esc(p.name)}</option>`).join('')}</select></div></label></div>
     <div class="g2"><label class="f"><span>Title on the home page</span><input type="text" id="kiT" maxlength="80" value="${esc(k.title)}"></label><label class="f"><span>Line under it</span><input type="text" id="kiS" maxlength="160" value="${esc(k.subtitle)}"></label></div>
-    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:end"><label class="f"><span>Background</span><input type="color" id="kiBg" value="${esc(k.bg)}"></label><label class="f"><span>Text</span><input type="color" id="kiFg" value="${esc(k.fg)}"></label><label class="f"><span>Buttons</span><input type="color" id="kiAc" value="${esc(k.accent)}"></label>
-      <label class="f" style="flex:1"><span>Background picture</span><select id="kiBs"><option value="">None</option>${DG.media.filter(m => m.type === 'image').map(m => `<option value="${esc(m.id)}"${k.bgSrc === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label><label class="ck"><input type="checkbox" id="kiL"${k.logo ? ' checked' : ''}> Logo (brand kit)</label></div>
-    <div class="f"><span>Buttons (up to 24; the grid fits them to the screen)</span><div id="kiB"></div><button type="button" class="btn sm" id="kiAdd">+ Add a button</button></div>
-    ${dgTray(['playlist', 'media'], 'Drag onto a button to choose what it opens; drag ⋮⋮ to reorder the buttons')}
-    <div id="kiPv" class="dgkipv"></div>`,
+    <div class="kied"><div class="kiset">
+    <div class="ktabs" role="tablist"><button type="button" class="on" data-kt="design">🎨 Design</button><button type="button" data-kt="btns">👆 Buttons</button></div>
+    <div data-kp="design">
+      <div class="f"><span>Ready-made looks</span><div class="kthemes">${DG_KTHEMES.map(t => `<button type="button" class="ktheme${D_.theme === t.id ? ' on' : ''}" data-theme="${t.id}" title="${esc(t.name)}"><span class="kthv" style="background:${t.bg2 ? `linear-gradient(160deg,${t.bg},${t.bg2})` : t.bg}"><i style="background:${t.accent};border-radius:${t.corners === 'round' ? '7px' : t.corners === 'square' ? '1px' : '4px'}${t.style === 'outline' ? `;background:transparent;border:2px solid ${t.accent}` : t.style === 'glass' ? ';background:rgba(255,255,255,.22)' : t.style === 'card' ? ';background:#fff' : ''}"></i><i style="background:${t.accent}${t.style === 'outline' ? `;background:transparent;border:2px solid ${t.accent}` : t.style === 'glass' ? ';background:rgba(255,255,255,.22)' : t.style === 'card' ? ';background:#fff' : ''}"></i></span><small>${esc(t.name)}</small></button>`).join('')}</div></div>
+      <div class="f"><span>Screen shape</span>${seg('kdShape', D_.shape, [['any', '⬚ Fits any screen'], ['landscape', '▭ Landscape'], ['portrait', '▯ Portrait']])}</div>
+      <div class="f"><span>Button style</span>${seg('kdStyle', D_.style, [['tile', 'Tiles'], ['glass', 'Glass'], ['outline', 'Outline'], ['card', 'Cards'], ['list', 'List'], ['picture', 'Pictures']])}</div>
+      <div class="g2"><div class="f"><span>Columns</span>${seg('kdCols', D_.columns, [[0, 'Auto'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']])}</div>
+        <div class="f"><span>Corners</span>${seg('kdCorners', D_.corners, [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])}</div></div>
+      <div class="g2"><div class="f"><span>Space between buttons</span>${seg('kdGap', D_.gap, [['tight', 'Tight'], ['normal', 'Normal'], ['wide', 'Wide']])}</div>
+        <div class="f"><span>Lettering</span>${seg('kdFont', D_.font, [['system', 'Standard'], ['rounded', 'Rounded'], ['serif', 'Classic'], ['condensed', 'Narrow']])}</div></div>
+      <div class="g2"><label class="f"><span>Text size <b id="kdTextV">${D_.textPct}%</b></span><input type="range" id="kdText" min="70" max="150" step="5" value="${D_.textPct}"></label>
+        <label class="f"><span>Icon size <b id="kdIconV">${D_.iconPct}%</b></span><input type="range" id="kdIcon" min="50" max="200" step="10" value="${D_.iconPct}"></label></div>
+      <div class="row" style="gap:14px;flex-wrap:wrap"><label class="ck"><input type="checkbox" id="kdHero"${D_.hero ? ' checked' : ''}> First button large across the top</label><label class="ck"><input type="checkbox" id="kdClock"${D_.clock ? ' checked' : ''}> Clock on the page</label><label class="ck"><input type="checkbox" id="kiL"${k.logo ? ' checked' : ''}> Logo (brand kit)</label></div>
+      <div class="f"><span>Title</span>${seg('kdAlign', D_.align, [['center', 'Centred'], ['left', 'On the left']])}</div>
+      <div class="row" style="gap:12px;flex-wrap:wrap;align-items:end"><label class="f"><span>Background</span><input type="color" id="kiBg" value="${esc(k.bg)}"></label><label class="f"><span>Fades to</span><span class="row" style="gap:4px;align-items:center"><input type="color" id="kdBg2" value="${esc(D_.bg2 || k.bg)}"><label class="ck small"><input type="checkbox" id="kdGrad"${D_.bg2 ? ' checked' : ''}> gradient</label></span></label><label class="f"><span>Text</span><input type="color" id="kiFg" value="${esc(k.fg)}"></label><label class="f"><span>Buttons</span><input type="color" id="kiAc" value="${esc(k.accent)}"></label></div>
+      <div class="g2"><label class="f"><span>Background picture</span>${picSel('kiBs', k.bgSrc, 'None')}</label><label class="f"><span>Darken the picture <b id="kdDimV">${D_.dim}%</b></span><input type="range" id="kdDim" min="0" max="80" step="5" value="${D_.dim}"></label></div>
+      <div class="g2"><label class="f"><span>Picture across the top (banner)</span>${picSel('kdBanner', D_.banner, 'None')}</label><label class="f"><span>Line at the bottom</span><input type="text" id="kdFoot" maxlength="160" value="${esc(D_.footer)}" placeholder="Ask our staff for help · Wi-Fi: Guest"></label></div>
+      <div class="g2"><div class="f"><span>Home button (on opened pages)</span>${seg('kdHome', D_.homePos, [['top-left', '↖'], ['top-right', '↗'], ['bottom-left', '↙'], ['bottom-center', '↓'], ['bottom-right', '↘']])}</div>
+        <label class="f"><span>Its label</span><input type="text" id="kdHomeL" maxlength="30" value="${esc(D_.homeLabel)}" placeholder="Home"></label></div>
+      <div class="g2"><div class="f"><span>Buttons appear</span>${seg('kdMotion', D_.motion, [['none', 'At once'], ['fade', 'Fade in'], ['rise', 'Rise up'], ['pop', 'Pop']])}</div>
+        <label class="f"><span>Words on the loop</span><input type="text" id="kdHint" maxlength="80" value="${esc(D_.hint)}" placeholder="👆 Touch the screen or press OK"></label></div>
+    </div>
+    <div data-kp="btns" hidden><div class="f"><span>Buttons (up to 24)</span><div id="kiB"></div><button type="button" class="btn sm" id="kiAdd">+ Add a button</button></div>
+    ${dgTray(['playlist', 'media'], 'Drag onto a button to choose what it opens; drag ⋮⋮ to reorder the buttons')}</div>
+    </div><div class="kipvw"><div class="row" style="gap:6px;align-items:center;justify-content:space-between"><b class="small">Live preview</b>${seg('kdPvOn', D_.shape === 'portrait' ? 'portrait' : 'landscape', [['landscape', '▭ Landscape screen'], ['portrait', '▯ Portrait screen']])}</div>
+      <div class="kipv" id="kiPvBox"><iframe id="kiPvF" src="/signage?preview=kiosk-draft" title="Kiosk preview" tabindex="-1"></iframe></div>
+      <p class="muted small" style="margin:6px 0 0">This is the home page exactly as the screens draw it. Buttons do nothing here.</p><div id="kiPv" class="dgkipv" hidden></div></div></div>`,
     async () => {
       sync();
       const bad = k.buttons.find(b => !b.label.trim() || !b.target || b.target === 'web' || b.target === 'web:'); if (bad) throw new Error(`Choose what “${bad.label || 'a button'}” opens.`);
@@ -5185,14 +5244,20 @@ function dgKiEditor(k0) {
     }, 'Save');
   const sync = () => {
     Object.assign(k, { name: $('#kiN').value.trim(), title: $('#kiT').value, subtitle: $('#kiS').value, bg: $('#kiBg').value, fg: $('#kiFg').value, accent: $('#kiAc').value, bgSrc: $('#kiBs').value, logo: $('#kiL').checked, attract: $('#kiA').value, idleSecs: +$('#kiI').value || 60 });
+    const sv = id => { const o = $('#' + id + ' .on'); return o ? o.dataset.v : ''; };
+    Object.assign(k.design, { shape: sv('kdShape'), style: sv('kdStyle'), columns: +sv('kdCols') || 0, corners: sv('kdCorners'), gap: sv('kdGap'), font: sv('kdFont'), align: sv('kdAlign'), homePos: sv('kdHome'), motion: sv('kdMotion'),
+      textPct: +$('#kdText').value, iconPct: +$('#kdIcon').value, hero: $('#kdHero').checked, clock: $('#kdClock').checked, bg2: $('#kdGrad').checked ? $('#kdBg2').value : '', dim: +$('#kdDim').value,
+      banner: $('#kdBanner').value, footer: $('#kdFoot').value, homeLabel: $('#kdHomeL').value, hint: $('#kdHint').value });
+    $('#kdTextV').textContent = k.design.textPct + '%'; $('#kdIconV').textContent = k.design.iconPct + '%'; $('#kdDimV').textContent = k.design.dim + '%';
     $$('#kiB [data-kb]').forEach(f => { const b = k.buttons[+f.dataset.i]; if (!b) return; const n = f.dataset.kb;
       if (n === 'target') { if (f.value !== 'web') b.target = f.value; else if (!(b.target || '').startsWith('web:')) b.target = 'web:'; }
       else if (n === 'url') { if ((b.target || '').startsWith('web:')) b.target = 'web:' + f.value.trim(); }
+      else if (n === 'color') b.color = f.value.toLowerCase() === k.accent.toLowerCase() ? '' : f.value;
       else b[n] = f.value; });
   };
   const draw = () => {
     $('#kiB').innerHTML = k.buttons.map((b, i) => `<div class="row dgkirow" data-dt="kibtn" data-i="${i}" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="dgdrag" title="Drag to reorder">⋮⋮</span><input type="text" data-kb="icon" data-i="${i}" value="${esc(b.icon || '')}" maxlength="8" placeholder="🙂" style="width:52px;text-align:center"><input type="text" data-kb="label" data-i="${i}" value="${esc(b.label)}" maxlength="40" placeholder="Label" style="width:150px"><input type="text" data-kb="sub" data-i="${i}" value="${esc(b.sub || '')}" maxlength="80" placeholder="Small line (optional)" style="flex:1;min-width:140px">
-      ${tgtSel(b.target || '', i)}${(b.target || '').startsWith('web:') ? `<input type="url" data-kb="url" data-i="${i}" value="${esc(b.target.slice(4))}" placeholder="https://…" style="width:200px">` : ''}<input type="color" data-kb="color" data-i="${i}" value="${esc(b.color || k.accent)}" title="Button colour"><button type="button" class="btn sm" data-ku="${i}" title="Move up">↑</button><button type="button" class="btn sm dan" data-kx="${i}" title="Remove">✕</button></div>`).join('');
+      ${tgtSel(b.target || '', i)}${(b.target || '').startsWith('web:') ? `<input type="url" data-kb="url" data-i="${i}" value="${esc(b.target.slice(4))}" placeholder="https://…" style="width:200px">` : ''}<input type="color" data-kb="color" data-i="${i}" value="${esc(b.color || k.accent)}" title="Button colour"><select data-kb="image" data-i="${i}" title="A picture on the button" style="width:auto;max-width:150px"><option value="">🖼 No picture</option>${pics.map(m => `<option value="${esc(m.id)}"${b.image === m.id ? ' selected' : ''}>🖼 ${esc(m.name)}</option>`).join('')}</select><button type="button" class="btn sm" data-ku="${i}" title="Move up">↑</button><button type="button" class="btn sm dan" data-kx="${i}" title="Remove">✕</button></div>`).join('');
     $$('#kiB [data-kb]').forEach(f => { f.oninput = () => { sync(); pv(); }; if (f.tagName === 'SELECT') f.onchange = () => { sync(); draw(); }; });
     $$('#kiB [data-kx]').forEach(b => b.onclick = () => { sync(); k.buttons.splice(+b.dataset.kx, 1); draw(); });
     $$('#kiB [data-ku]').forEach(b => b.onclick = () => { sync(); const i = +b.dataset.ku; if (i > 0) { [k.buttons[i - 1], k.buttons[i]] = [k.buttons[i], k.buttons[i - 1]]; draw(); } });
@@ -5202,9 +5267,25 @@ function dgKiEditor(k0) {
       draw(); toast(`“${b.label || 'Button ' + (i + 1)}” opens ${nm}`); const r = $$('#kiB .dgkirow')[i]; if (r) r.classList.add('dkland'); };
     pv();
   };
-  const pv = () => { $('#kiPv').innerHTML = dgKiThumb(k); };
+  // 19 Dec 2026: the live preview is the player itself (signage page in preview mode), sent the kiosk as edited.
+  let pvT = 0, pvOn = k.design.shape === 'portrait' ? 'portrait' : 'landscape';
+  const pvSize = () => { const bx = $('#kiPvBox'), f = $('#kiPvF'); if (!bx || !f) return; const w = pvOn === 'portrait' ? 1080 : 1920, h = pvOn === 'portrait' ? 1920 : 1080;
+    const avail = bx.parentElement.clientWidth, sc = Math.min(avail / w, (pvOn === 'portrait' ? 560 : 340) / h); bx.style.width = Math.round(w * sc) + 'px'; bx.style.height = Math.round(h * sc) + 'px';
+    Object.assign(f.style, { width: w + 'px', height: h + 'px', transform: `scale(${sc})` }); };
+  const pv = () => { $('#kiPv').innerHTML = dgKiThumb(k); clearTimeout(pvT); pvT = setTimeout(() => { const f = $('#kiPvF'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'hsKiosk', kiosk: JSON.parse(JSON.stringify(k)) }, location.origin); }, 200); };
   $('#kiAdd').onclick = () => { sync(); if (k.buttons.length >= 24) return; k.buttons.push({ label: '', icon: '', target: '' }); draw(); };
-  ['#kiT', '#kiS', '#kiBg', '#kiFg', '#kiAc'].forEach(x => $(x).oninput = () => { sync(); pv(); });
+  ['#kiT', '#kiS', '#kiBg', '#kiFg', '#kiAc', '#kdText', '#kdIcon', '#kdDim', '#kdBg2', '#kdFoot', '#kdHomeL', '#kdHint'].forEach(x => $(x).oninput = () => { sync(); pv(); });
+  ['#kiBs', '#kdBanner', '#kdHero', '#kdClock', '#kdGrad', '#kiL'].forEach(x => $(x).onchange = () => { sync(); pv(); });
+  $$('.kseg').forEach(g => g.onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (g.id === 'kdPvOn') { pvOn = b.dataset.v; pvSize(); return; }
+    if (g.id === 'kdShape' && b.dataset.v !== 'any') { pvOn = b.dataset.v; $$('#kdPvOn button').forEach(x => x.classList.toggle('on', x.dataset.v === pvOn)); pvSize(); }
+    sync(); pv(); });
+  $$('[data-theme]').forEach(t => t.onclick = () => { const th = DG_KTHEMES.find(x => x.id === t.dataset.theme); if (!th) return;
+    $('#kiBg').value = th.bg; $('#kiFg').value = th.fg; $('#kiAc').value = th.accent; $('#kdGrad').checked = !!th.bg2; $('#kdBg2').value = th.bg2 || th.bg;
+    [['kdStyle', th.style], ['kdCorners', th.corners], ['kdFont', th.font], ['kdGap', th.gap || 'normal']].forEach(([id, v]) => $$('#' + id + ' button').forEach(x => x.classList.toggle('on', x.dataset.v === v)));
+    $$('[data-theme]').forEach(x => x.classList.toggle('on', x === t)); sync(); k.design.theme = th.id; k.buttons.forEach(b => { b.color = ''; }); draw(); });
+  $$('[data-kt]').forEach(t => t.onclick = () => { $$('[data-kt]').forEach(x => x.classList.toggle('on', x === t)); $$('[data-kp]').forEach(p => p.hidden = p.dataset.kp !== t.dataset.kt); });
+  $('#mform').classList.add('wide'); $('#kiPvF').onload = () => pv(); new ResizeObserver(pvSize).observe($('#kiPvBox').parentElement); pvSize();
   draw();
 }
 function dgLayouts() {

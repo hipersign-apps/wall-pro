@@ -236,7 +236,9 @@
 "zones ticker template design",
 "· RS232",
 "dkghost dkrow",
-"transform .26s cubic-bezier(.3,.8,.3,1), opacity .26s"
+"transform .26s cubic-bezier(.3,.8,.3,1), opacity .26s",
+"Remove the folder “",
+"s stay"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",
@@ -248,6 +250,7 @@
 "repeat({x}, 1fr) / repeat({x}, 1fr)",
 "{x} “{x}” for {x}?",
 "{x}://{x}/ws/ink?{x}",
-"· {x} · {x}×{x}, {x} fps{x}"
+"· {x} · {x}×{x}, {x} fps{x}",
+"linear-gradient(160deg,{x},{x})"
 ]
 }

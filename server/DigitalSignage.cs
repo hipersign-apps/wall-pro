@@ -332,11 +332,12 @@ public class DigitalSignage
         }
         else if (c.StartsWith("playlist:")) AddPlaylist(c[9..], playlists, media, key);
         // 13 Dec 2026: a touch kiosk, with what its buttons open and its attract loop.
-        else if (c.StartsWith("kiosk:") && _store.DsKiosks.FirstOrDefault(k => k.Id == c[6..]) is DsKiosk k)
+        else if (c.StartsWith("kiosk:") && (c == "kiosk:draft" && _draft != null ? _draft : _store.DsKiosks.FirstOrDefault(k => k.Id == c[6..])) is DsKiosk k)
         {
             kiosks[k.Id] = k;
             if (k.Attract.Length > 0) AddPlaylist(k.Attract, playlists, media, key);
-            AddMedia(k.BgSrc, media, key);
+            AddMedia(k.BgSrc, media, key); AddMedia(k.Design?.Banner ?? "", media, key);   // 19 Dec 2026: the banner and button pictures
+            foreach (var b in k.Buttons.Where(b => b.Image.Length > 0)) AddMedia(b.Image, media, key);
             foreach (var b in k.Buttons)
                 if (b.Target.StartsWith("playlist:")) AddPlaylist(b.Target[9..], playlists, media, key);
                 else if (b.Target.StartsWith("media:")) AddMedia(b.Target[6..], media, key);
@@ -344,6 +345,8 @@ public class DigitalSignage
     }
 
     DsPlayer? _bp;   // the screen whose bundle is being made (under _bundleLock)
+    DsKiosk? _draft;  // 19 Dec 2026: the kiosk being edited, for the editor's live preview (under _bundleLock)
+    public object PreviewKiosk(DsPlayer p, DsKiosk draft) { lock (_bundleLock) { _draft = draft; try { return Bundle(p, ""); } finally { _draft = null; } } }
     void AddPlaylist(string id, Dictionary<string, object> playlists, Dictionary<string, object> media, string key)
     {
         if (playlists.ContainsKey(id) || _store.DsPlaylists.FirstOrDefault(x => x.Id == id) is not DsPlaylist pl) return;

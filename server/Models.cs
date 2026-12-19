@@ -522,6 +522,8 @@ public class AccessGroup
 
 public class Settings
 {
+    /// <summary>19 Dec 2026: media library folders, kept even while empty (a file's folder is its Folder).</summary>
+    public List<string> MediaFolders { get; set; } = new();
     public bool AutoStart { get; set; } = true;
     public bool Kiosk { get; set; } = true;
     public string Ntp { get; set; } = "pool.ntp.org";
@@ -1284,10 +1286,38 @@ public class DsKiosk
     public string Attract { get; set; } = "";
     public int IdleSecs { get; set; } = 60;
     public List<DsKButton> Buttons { get; set; } = new();
+    /// <summary>19 Dec 2026 (Adipoly: more design options, and portrait): how the home page looks.</summary>
+    public DsKDesign Design { get; set; } = new();
     public DateTime Updated { get; set; } = DateTime.UtcNow;
 }
-/// <summary>Target: playlist:{id}, media:{id} or web:{url}.</summary>
-public class DsKButton { public string Id { get; set; } = ""; public string Label { get; set; } = ""; public string Sub { get; set; } = ""; public string Icon { get; set; } = ""; public string Color { get; set; } = ""; public string Target { get; set; } = ""; }
+/// <summary>Target: playlist:{id}, media:{id} or web:{url}. 19 Dec 2026: Image, a picture from the library on the button.</summary>
+public class DsKButton { public string Id { get; set; } = ""; public string Label { get; set; } = ""; public string Sub { get; set; } = ""; public string Icon { get; set; } = ""; public string Color { get; set; } = ""; public string Target { get; set; } = ""; public string Image { get; set; } = ""; }
+/// <summary>19 Dec 2026: a touch kiosk's design. Shape: any (fits the screen), landscape or portrait (the page keeps that
+/// shape, centred on a screen of the other shape). Style: tile, glass, outline, card, list or picture. Columns: 0 = fitted
+/// to the screen. Hero: the first button large across the top.</summary>
+public class DsKDesign
+{
+    public string Shape { get; set; } = "any";
+    public string Theme { get; set; } = "";
+    public string Style { get; set; } = "tile";
+    public int Columns { get; set; }
+    public bool Hero { get; set; }
+    public string Corners { get; set; } = "soft";    // square, soft, round
+    public string Gap { get; set; } = "normal";      // tight, normal, wide
+    public int TextPct { get; set; } = 100;          // 70-150
+    public int IconPct { get; set; } = 100;          // 50-200
+    public string Font { get; set; } = "system";     // system, rounded, serif, condensed
+    public string Align { get; set; } = "center";    // the title: center or left
+    public bool Clock { get; set; }
+    public string Banner { get; set; } = "";         // a picture across the top
+    public string Bg2 { get; set; } = "";            // a second colour: a gradient
+    public int Dim { get; set; }                     // 0-80: darkens the background picture
+    public string Footer { get; set; } = "";
+    public string HomePos { get; set; } = "bottom-left";   // bottom-left, bottom-center, bottom-right, top-left, top-right
+    public string HomeLabel { get; set; } = "";
+    public string Hint { get; set; } = "";
+    public string Motion { get; set; } = "rise";     // none, fade, rise, pop
+}
 public class DsLayout
 {
     public string Id { get; set; } = "";

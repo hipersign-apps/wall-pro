@@ -446,6 +446,7 @@ object StateFor(Actor a)
     walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id) }),
     onWall = store.Settings.OnWall,
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
+    mediaFolders = MediaFolderList(),   // 19 Dec 2026
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
     licence = new { lic.State, lic.Message, lic.Edition, lic.DaysLeft, watermark = lic.Watermark != null, lic.Tier, lic.Pro },
@@ -3767,6 +3768,22 @@ static string? DsYouTubeId(string u)
     var m = System.Text.RegularExpressions.Regex.Match(u, @"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})");
     return m.Success ? m.Groups[1].Value : null;
 }
+// 19 Dec 2026: a kiosk's design, every value kept within what the player draws.
+DsKDesign DsKDesignClean(DsKDesign? d)
+{
+    d ??= new DsKDesign();
+    string One(string? v, string dflt, params string[] ok) => ok.Contains(v ?? "") ? v! : dflt;
+    return new DsKDesign
+    {
+        Shape = One(d.Shape, "any", "any", "landscape", "portrait"), Theme = Clean(d.Theme ?? "", 30), Style = One(d.Style, "tile", "tile", "glass", "outline", "card", "list", "picture"),
+        Columns = Math.Clamp(d.Columns, 0, 6), Hero = d.Hero, Corners = One(d.Corners, "soft", "square", "soft", "round"), Gap = One(d.Gap, "normal", "tight", "normal", "wide"),
+        TextPct = Math.Clamp(d.TextPct <= 0 ? 100 : d.TextPct, 70, 150), IconPct = Math.Clamp(d.IconPct <= 0 ? 100 : d.IconPct, 50, 200),
+        Font = One(d.Font, "system", "system", "rounded", "serif", "condensed"), Align = One(d.Align, "center", "center", "left"), Clock = d.Clock,
+        Banner = store.Sources.Any(s => s.Id == d.Banner && s.Type == SourceTypes.Image) ? d.Banner : "", Bg2 = d.Bg2 is { Length: > 0 } ? DsColor(d.Bg2, "") : "",
+        Dim = Math.Clamp(d.Dim, 0, 80), Footer = Clean(d.Footer ?? "", 160), HomePos = One(d.HomePos, "bottom-left", "bottom-left", "bottom-center", "bottom-right", "top-left", "top-right"),
+        HomeLabel = Clean(d.HomeLabel ?? "", 30), Hint = Clean(d.Hint ?? "", 80), Motion = One(d.Motion, "rise", "none", "fade", "rise", "pop"),
+    };
+}
 static string DsColor(string? s, string d) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$") ? s! : d;
 static string DsDate(string? s) => DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _) ? s! : "";
 static string DsTime(string? s) => TimeSpan.TryParseExact(s ?? "", "hh\\:mm", null, out _) ? s! : "";
@@ -3854,12 +3871,12 @@ app.MapPut("/api/ds/kiosks", (HttpContext c, DsKiosk b) =>
         if (t.StartsWith("playlist:") ? !store.DsPlaylists.Any(p => p.Id == t[9..]) : t.StartsWith("media:") ? !store.Sources.Any(s => s.Id == t[6..]) :
             t.StartsWith("web:") ? !Uri.TryCreate(t[4..], UriKind.Absolute, out var wu) || (wu.Scheme != "http" && wu.Scheme != "https") : true)
             return Bad($"Choose what the button {label} opens.");
-        btns.Add(new DsKButton { Id = string.IsNullOrEmpty(x.Id) ? Store.NewId("kb") : Clean(x.Id, 20), Label = label, Sub = Clean(x.Sub, 80), Icon = Clean(x.Icon, 8), Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "", Target = t.Length > 600 ? t[..600] : t });
+        btns.Add(new DsKButton { Id = string.IsNullOrEmpty(x.Id) ? Store.NewId("kb") : Clean(x.Id, 20), Label = label, Sub = Clean(x.Sub, 80), Icon = Clean(x.Icon, 8), Image = store.Sources.Any(s => s.Id == x.Image && s.Type == SourceTypes.Image) ? x.Image : "", Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "", Target = t.Length > 600 ? t[..600] : t });
     }
     if (btns.Count == 0) return Bad("Add at least one button.");
     var k = old ?? new DsKiosk { Id = Store.NewId("ki") };
     k.Name = name; k.Title = Clean(b.Title, 80); k.Subtitle = Clean(b.Subtitle, 160); k.Bg = DsColor(b.Bg, "#0f172a"); k.Fg = DsColor(b.Fg, "#ffffff"); k.Accent = DsColor(b.Accent, "#125aa7");
-    k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Updated = DateTime.UtcNow;
+    k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Design = DsKDesignClean(b.Design); k.Updated = DateTime.UtcNow;
     store.SaveDs(k); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} kiosk {k.Name}");
     return Results.Json(k, Json.Opts);
 });
@@ -4237,6 +4254,21 @@ app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content,
     store.Log(a, "Signage", $"Content for a USB stick: {(string.IsNullOrEmpty(player) ? content : "screen " + p.Name)} ({files.Count} files)");
     var outFs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
     return Results.File(outFs, "application/zip", "hipersign-signage-usb.zip");
+});
+// 19 Dec 2026: the kiosk editor's live preview, with the kiosk as it is being edited (nothing is saved).
+app.MapPost("/api/ds/preview/kiosk", (HttpContext c, DsKiosk b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);
+    var k = new DsKiosk { Id = "draft", Name = Clean(b.Name ?? "", 80), Title = Clean(b.Title ?? "", 80), Subtitle = Clean(b.Subtitle ?? "", 160), Bg = DsColor(b.Bg, "#0f172a"), Fg = DsColor(b.Fg, "#ffffff"), Accent = DsColor(b.Accent, "#125aa7"),
+        BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : "", Logo = b.Logo, IdleSecs = 60, Design = DsKDesignClean(b.Design),
+        Buttons = (b.Buttons ?? new()).Take(24).Select((x, i) => new DsKButton { Id = "kb" + i, Label = Clean(x.Label ?? "", 40), Sub = Clean(x.Sub ?? "", 80), Icon = Clean(x.Icon ?? "", 8), Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "",
+            Image = store.Sources.Any(s => s.Id == x.Image && s.Type == SourceTypes.Image) ? x.Image : "", Target = "" }).ToList() };
+    var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape", Default = "kiosk:draft" };
+    var json = JsonNode.Parse(JsonSerializer.Serialize(ds.PreviewKiosk(fake, k), Json.Opts))!.AsObject();
+    json["entries"] = new JsonArray(); json["def"] = "kiosk:draft"; json["alerts"] = new JsonArray(); json["mark"] = null;
+    if (json["media"] is JsonObject m) foreach (var kv in m.ToList()) if (kv.Value is JsonObject mo) mo["url"] = $"/api/media/{kv.Key}/file";
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(json);
 });
 app.MapGet("/api/ds/preview", (HttpContext c, string content) =>
 {
@@ -4922,6 +4954,40 @@ app.MapPost("/api/media/bulk", (HttpContext c, JsonObject b) =>
     }
     store.Touch("signage"); store.Log(a, "Source", $"Media library: {act} on {list.Count} file{(list.Count == 1 ? "" : "s")}" + (val.Length > 0 && act != "delete" ? $" ({val})" : ""));
     return Results.Ok(new { done = list.Count });
+});
+// 19 Dec 2026 (Adipoly: folders in the media library, made first and files kept in them): folders kept even while empty,
+// renamed (their files move with them) and removed (their files stay, out of any folder).
+List<string> MediaFolderList() => store.Settings.MediaFolders.Concat(store.Sources.Where(x => x.Type is SourceTypes.Image or SourceTypes.Media or SourceTypes.Document).Select(x => x.Folder ?? "")).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+app.MapGet("/api/media/folders", (HttpContext c) => Who(c) is { } a ? Results.Ok(MediaFolderList()) : Deny(null));
+app.MapPost("/api/media/folders", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var name = Clean((string?)b["name"] ?? "", 60).Replace("/", "-").Trim(); if (name.Length == 0) return Bad("Type a name for the folder.");
+    if (MediaFolderList().Any(f => f.Equals(name, StringComparison.OrdinalIgnoreCase))) return Bad($"There is already a folder {name}.");
+    store.Settings.MediaFolders.Add(name); store.SaveSettings(store.Settings); store.Touch("all"); store.Log(a, "Source", $"Media library: new folder {name}");
+    return Results.Ok(MediaFolderList());
+});
+app.MapPut("/api/media/folders", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var from = (string?)b["from"] ?? ""; var to = Clean((string?)b["to"] ?? "", 60).Replace("/", "-").Trim();
+    if (to.Length == 0) return Bad("Type the new name.");
+    if (!MediaFolderList().Any(f => f.Equals(from, StringComparison.OrdinalIgnoreCase))) return Results.NotFound();
+    if (!to.Equals(from, StringComparison.OrdinalIgnoreCase) && MediaFolderList().Any(f => f.Equals(to, StringComparison.OrdinalIgnoreCase))) return Bad($"There is already a folder {to}.");
+    store.Settings.MediaFolders = store.Settings.MediaFolders.Select(f => f.Equals(from, StringComparison.OrdinalIgnoreCase) ? to : f).Distinct().ToList();
+    if (!store.Settings.MediaFolders.Contains(to)) store.Settings.MediaFolders.Add(to);
+    store.SaveSettings(store.Settings);
+    foreach (var s in store.Sources.Where(x => string.Equals(x.Folder, from, StringComparison.OrdinalIgnoreCase)).ToList()) { s.Folder = to; store.SaveSource(s); }
+    store.Touch("all"); store.Log(a, "Source", $"Media library: folder {from} renamed {to}");
+    return Results.Ok(MediaFolderList());
+});
+app.MapDelete("/api/media/folders", (HttpContext c, string name) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    store.Settings.MediaFolders = store.Settings.MediaFolders.Where(f => !f.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList(); store.SaveSettings(store.Settings);
+    var n = 0; foreach (var s in store.Sources.Where(x => string.Equals(x.Folder, name, StringComparison.OrdinalIgnoreCase)).ToList()) { s.Folder = null; store.SaveSource(s); n++; }
+    store.Touch("all"); store.Log(a, "Source", $"Media library: folder {name} removed ({n} file{(n == 1 ? "" : "s")} kept, out of any folder)");
+    return Results.Ok(new { moved = n, folders = MediaFolderList() });
 });
 app.MapGet("/api/media/usage", (HttpContext c) =>
 {

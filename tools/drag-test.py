@@ -139,9 +139,11 @@ with sync_playwright() as p:
     if cp.locator('.askmask').count(): cp.locator('.askmask [data-yes]').click(); cp.wait_for_timeout(300)
     # Kiosk.
     cp.evaluate("() => location.hash='signage/kiosks'"); cp.wait_for_timeout(1500); cp.locator(f'[data-dg=editki][data-id="{ki["id"]}"]').click(); cp.wait_for_timeout(900)
+    cp.locator('[data-kt=btns]').click(); cp.wait_for_timeout(300)   # 19 Dec 2026: the buttons have their own tab
     lab = lambda: cp.evaluate("() => [...document.querySelectorAll('#kiB [data-kb=label]')].map(i => i.value)")
     mdrag(cp, centre(cp, '#kiB .dgkirow .dgdrag', 2), (centre(cp, '#kiB .dgkirow', 0)[0], cp.locator('#kiB .dgkirow').nth(0).bounding_box()['y'] + 4))
     ok(lab() == ['Find us', 'Menu', 'Offers'], 'kiosk: drag a button by ⋮⋮ to reorder', lab())
+    cp.locator('#kiB .dgkirow').nth(1).scroll_into_view_if_needed(); cp.locator('.modal ' + CHIP('Menu')).scroll_into_view_if_needed(); cp.wait_for_timeout(200)
     mdrag(cp, centre(cp, '.modal ' + CHIP('Menu')), centre(cp, '#kiB .dgkirow', 1))
     ok(cp.evaluate("() => document.querySelectorAll('#kiB [data-kb=target]')[1].value") == 'playlist:' + pl1['id'], 'kiosk: a playlist dropped on the "Menu" button: it opens that playlist')
     cp.click('#mcancel'); cp.wait_for_timeout(300)
@@ -161,6 +163,7 @@ with sync_playwright() as p:
     cp.fill('#nfN', 'Food'); cp.click('#mok'); cp.wait_for_timeout(1500)
     fold = lambda i: next(x for x in r('GET', '/api/state')[1]['sources'] if x['id'] == i).get('folder', '')
     ok(fold(m1) == 'Food', 'media: a file dropped on "+ New folder" goes into it', fold(m1))
+    cp.locator('[data-mflat]').first.click(); cp.wait_for_timeout(600)   # 19 Dec 2026: the library opens on its folders; every file here
     cp.locator(f'.mck[data-mid="{m1}"]').check(); cp.wait_for_timeout(300); cp.locator(f'.mck[data-mid="{m2}"]').check(); cp.wait_for_timeout(300)
     seen.clear(); mdrag(cp, centre(cp, f'.mcard[data-mid="{m2}"] .mth'), centre(cp, '[data-dt=mfolder][data-f="Food"]'), hold=lambda: seen.update(c=cp.inner_text('.dkghost .dkcount') if cp.locator('.dkcount').count() else ''))
     cp.wait_for_timeout(900); ok(seen.get('c') == '2' and fold(m2) == 'Food', 'two selected files dragged together (the card shows 2) into the folder', seen)
