@@ -4879,7 +4879,8 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
-    if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
+    // A capture input cannot be deleted, unless another input already uses the same capture channel (a duplicate).
+    if (s.Type == SourceTypes.Hdmi && !store.Sources.Any(x => x.Id != s.Id && x.Type == SourceTypes.Hdmi && x.Addr == s.Addr)) return Bad("Capture inputs come from the hardware and cannot be deleted.");
     if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");
