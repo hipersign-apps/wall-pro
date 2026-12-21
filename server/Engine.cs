@@ -49,6 +49,8 @@ public class EngineLink : BackgroundService
     /// <summary>0.8 alarms: sources to outline in red (value = blink, i.e. not yet acknowledged).</summary>
     public static Func<Dictionary<string, bool>>? Highlight;
 
+    static readonly object _detectLock = new();
+
     public EngineLink(Store store, ILogger<EngineLink> log)
     {
         _store = store; _log = log;
@@ -174,7 +176,10 @@ public class EngineLink : BackgroundService
                 AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone(); Windows = msg["windows"]?.DeepClone();
                 StatusChanged?.Invoke();
                 // Capture devices the engine can see. New ones become HDMI sources automatically.
+                // Each engine connection is served on its own thread, and during a restart loop two or more engines can be
+                // connected at once. The check and the save below must be one step, or each thread adds the same input.
                 if (msg["list"] is JsonArray devs)
+                    lock (_detectLock)
                     foreach (var d in devs)
                     {
                         var name = (string?)d?["name"]; if (string.IsNullOrWhiteSpace(name)) continue;
