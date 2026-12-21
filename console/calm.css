@@ -1,0 +1,141 @@
+/* 21 Dec 2026: "Calm Control", the new look of the console. Look only: nothing here hides, removes or moves a
+   control (tools/parity-test.py checks every control of every page against today's console). Everything is under
+   html.look-calm; with "Classic look" chosen in the account menu the class is not set and the old look is untouched.
+   Quiet light surfaces so screens, thumbnails and charts carry the colour; one blue accent; status in green/amber/red
+   with a word as well. Fonts are served by the controller itself (offline V-Servers). */
+@font-face{font-family:'HS Manrope';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-style:normal;font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-style:normal;font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-style:normal;font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:'HS UI Arabic';font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS UI Arabic';font-style:normal;font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}
+
+/* ---- tokens ---- */
+html.look-calm{
+--bg:light-dark(#f4f6f9,#0c0f14);
+--panel:light-dark(#ffffff,#151a22);
+--panel2:light-dark(#f0f2f6,#1c222c);
+--line:light-dark(#e3e7ed,#29303c);
+--ink:light-dark(#121722,#e9edf3);
+--muted:light-dark(#5b6576,#9aa4b4);
+--acc:#125aa7;
+--acc-ink:light-dark(#125aa7,#7fb2ee);
+--acc-bg:light-dark(#e8f0fa,#14263c);
+--good:#1a8f5a;--warn:#c27803;--bad:#d1343f;
+--r:14px;
+--sh:0 1px 2px rgb(16 24 40/.05),0 6px 20px -10px rgb(16 24 40/.16);
+--sh2:0 18px 48px -14px rgb(16 24 40/.32);
+--ui:'HS Manrope','HS UI Arabic',Inter,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+html.look-calm body{font:14.5px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
+html.look-calm[lang=ar] body,html.look-calm[dir=rtl] body{--ui:'HS UI Arabic','HS Manrope',system-ui,sans-serif}
+html.look-calm h1,html.look-calm h2,html.look-calm h3{font-family:var(--ui);letter-spacing:-.015em}
+html.look-calm h1{font-size:28px;font-weight:800;line-height:1.15}
+html.look-calm h2{font-size:17px;font-weight:700}
+html.look-calm h3{font-size:15.5px;font-weight:700}
+html.look-calm button,html.look-calm input,html.look-calm select,html.look-calm textarea{font-family:var(--ui)}
+
+/* ---- top bar ---- */
+@media(min-width:901px){html.look-calm .app{grid-template-rows:60px minmax(0,1fr)}}   /* phones keep the console's own two-row top and menu row */
+html.look-calm .top{gap:10px;padding:0 14px;box-shadow:0 1px 0 var(--line);border-bottom:0}
+html.look-calm .prodbtn{height:42px;border-radius:12px}
+html.look-calm .prodbtn .pn{font:700 16px/1 var(--ui)}
+html.look-calm .prodbtn .pn b{font-weight:800}
+html.look-calm .verchip{font:700 11px var(--ui);border-radius:999px;padding:3px 9px;background:var(--panel2);border-color:transparent}
+html.look-calm .gsbtn{height:40px;border-radius:12px;background:var(--panel2);border-color:transparent;font-size:14px;padding:0 12px}
+@media(min-width:901px){html.look-calm .gsbtn{min-width:min(380px,30vw)}}
+html.look-calm .gsbtn:hover{border-color:var(--line);background:var(--panel)}
+html.look-calm .gsbtn span{text-align:start}
+html.look-calm .stat{border-color:transparent;font-weight:600;font-size:12.5px}
+html.look-calm .userchip{background:var(--panel);border-color:var(--line);padding:3px 12px 3px 3px}
+html.look-calm .av{background:linear-gradient(135deg,#125aa7,#3e8be0)}
+html.look-calm #langSel{border-radius:10px}
+
+/* ---- side menu ---- */
+html.look-calm .side{padding:12px 10px;gap:2px;border-right:0;box-shadow:1px 0 0 var(--line)}
+html.look-calm .side a{border-radius:11px;min-height:42px;padding:9px 12px;font-weight:600;gap:12px;transition:background .15s,color .15s}
+html.look-calm .side a.on{box-shadow:inset 3px 0 0 var(--acc)}
+html.look-calm[dir=rtl] .side a.on{box-shadow:inset -3px 0 0 var(--acc)}
+html.look-calm .side a svg.i{width:19px;height:19px}
+html.look-calm .navh{font-size:11px;letter-spacing:.08em;padding:8px 12px 6px}
+
+/* ---- page ---- */
+html.look-calm main{padding:22px clamp(14px,2.4vw,30px) 40px}
+html.look-calm .pghead{margin-bottom:18px;gap:16px}
+html.look-calm .pghead p{font-size:14.5px}
+html.look-calm .panel{border-radius:var(--r);box-shadow:var(--sh);border-color:var(--line)}
+html.look-calm .cards{gap:16px}
+html.look-calm .card{padding:18px;gap:12px}
+html.look-calm .modal{border-radius:18px;padding:22px;box-shadow:var(--sh2);border:0}
+html.look-calm .menu{border-radius:12px;padding:6px;box-shadow:var(--sh2)}
+html.look-calm .menu button{border-radius:8px;padding:9px 12px;text-align:start}
+html.look-calm .prodpop{border-radius:16px;box-shadow:var(--sh2)}
+html.look-calm .ptile{text-align:start;border-radius:12px}
+
+/* ---- controls ---- */
+html.look-calm .btn{min-height:38px;border-radius:10px;padding:0 14px;font-weight:600;transition:background .15s,border-color .15s,box-shadow .15s}
+html.look-calm .btn.sm{min-height:32px;border-radius:9px;padding:0 11px}
+html.look-calm .btn.pri{box-shadow:0 1px 2px rgb(18 90 167/.25)}
+html.look-calm .btn:focus-visible,html.look-calm .side a:focus-visible,html.look-calm input:focus-visible,html.look-calm select:focus-visible,html.look-calm textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+html.look-calm input[type=text],html.look-calm input[type=search],html.look-calm input[type=number],html.look-calm input[type=password],html.look-calm input[type=time],html.look-calm input[type=url],html.look-calm input[type=email],html.look-calm input[type=tel],html.look-calm input[type=date],html.look-calm input[type=datetime-local],html.look-calm select,html.look-calm textarea{border-radius:10px}
+html.look-calm .tab{border-radius:10px;font-weight:600}
+html.look-calm .tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+html.look-calm .seg{border-radius:10px}
+html.look-calm .pill{font-weight:600}
+html.look-calm table th{font-weight:700;color:var(--muted);font-size:12.5px}
+html.look-calm .toast{border-radius:12px;padding:11px 16px;box-shadow:var(--sh2)}
+html.look-calm ::-webkit-scrollbar{width:10px;height:10px}
+html.look-calm ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+@media (prefers-reduced-motion:reduce){html.look-calm *{transition:none!important}}
+
+/* ---- Sign Pro Screens page (21 Dec 2026, notes 2 to 4) ---- */
+html.look-calm .dgsum{padding:10px 16px;gap:10px 18px}
+html.look-calm .dgonl{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;background:var(--panel2);font-size:13.5px}
+html.look-calm .dgonl::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+html.look-calm .dgonl.ok{background:color-mix(in srgb,var(--good) 12%,var(--panel));color:var(--good)}html.look-calm .dgonl.ok::before{background:var(--good)}
+html.look-calm .dgonl.warn{background:color-mix(in srgb,var(--warn) 13%,var(--panel));color:var(--warn)}html.look-calm .dgonl.warn::before{background:var(--warn)}
+html.look-calm .dgonl.bad{background:color-mix(in srgb,var(--bad) 11%,var(--panel));color:var(--bad)}html.look-calm .dgonl.bad::before{background:var(--bad)}
+html.look-calm .dgctrbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 14px;margin-bottom:12px}
+html.look-calm .dgctrc{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border-radius:999px;background:var(--acc-bg)}
+html.look-calm .dgctrc>b{font-size:17px;min-width:2ch;text-align:center;color:var(--acc-ink)}
+html.look-calm .dgpnbar{margin-bottom:12px;padding:0}
+html.look-calm .dgpnbar>summary{display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;list-style:none;min-height:46px}
+html.look-calm .dgpnbar>summary::-webkit-details-marker{display:none}
+html.look-calm .dgpnbar>summary::after{content:"▾";margin-inline-start:auto;color:var(--muted)}
+html.look-calm .dgpnbar[open]>summary::after{content:"▴"}
+html.look-calm .dgpnn{font-weight:700;color:var(--acc-ink);white-space:nowrap}
+html.look-calm .dgpns{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.look-calm .dgpnn{flex:none}
+@media(max-width:600px){html.look-calm .dgpns{display:none}}
+html.look-calm .dgpnr{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;border-top:1px solid var(--line)}
+html.look-calm .dgcard{padding:12px 12px 14px;gap:8px}
+html.look-calm .dgth{border-radius:10px}
+html.look-calm .dgacts{flex-wrap:wrap;gap:6px;margin-top:2px}
+html.look-calm .dgacts>.btn.pri{flex:1}
+html.look-calm .dgmore{position:relative}
+html.look-calm .dgmore>summary{list-style:none}
+html.look-calm .dgmore>summary::-webkit-details-marker{display:none}
+html.look-calm .dgmore .menu{min-width:220px}
+html.look-calm .dgmenu{display:grid!important;gap:2px!important}
+html.look-calm .dgmenu .btn{justify-content:flex-start;border:0;background:none;box-shadow:none;min-height:38px;width:100%}
+html.look-calm .dgmenu .btn:hover:not(:disabled){background:var(--panel2)}
+html.look-calm .dgmenu .btn.dan{color:var(--bad)}
+
+/* The drag-and-drop tray becomes a vertical panel at the side of the page on wide windows (note 4). On narrower
+   windows it stays across the page as before. "Hide" leaves a small button to bring it back. Trays inside a dialog
+   (the playlist editor) stay as they were, inside the dialog. */
+@media (min-width:1200px){
+html.look-calm main:has(.dktray:not(.min)){padding-inline-end:336px}
+html.look-calm main .dktray{position:fixed;top:72px;bottom:12px;inset-inline-end:12px;width:308px;z-index:20;margin:0;overflow:auto;gap:10px;padding:14px;flex-direction:column}
+html.look-calm main .dktrayh{flex-direction:column;align-items:stretch;gap:8px}
+html.look-calm main .dktrayh .sp{display:none}
+html.look-calm main .dktrayh input[type=search]{width:100%}
+html.look-calm main .dktrayh [data-dkmin]{align-self:flex-start}
+html.look-calm main .dkrow2{flex-direction:column;overflow:visible;gap:6px;padding:0;scroll-snap-type:none}
+html.look-calm main .dkkind{align-self:flex-start;padding:8px 2px 2px}
+html.look-calm main .dkchip{width:100%}
+html.look-calm main .dkchip .dkct{width:56px;height:34px}
+html.look-calm main .dktray.min{top:auto;bottom:16px;width:auto;padding:8px 12px;overflow:visible}
+html.look-calm main .dktray.min .dktrayh{flex-direction:row;align-items:center}
+html.look-calm main .dktray.min .dktip{display:none}
+}

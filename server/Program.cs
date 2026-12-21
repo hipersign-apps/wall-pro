@@ -3542,6 +3542,7 @@ app.MapGet("/api/ds/players/{id}/plan", (HttpContext c, string id, DigitalSignag
     var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     return Results.Ok(ds.Plan(p));
 });
+System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime at, List<DsEvent> list)> PlayNowUndo = new();
 app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
@@ -3550,8 +3551,39 @@ app.MapPost("/api/ds/playnow", (HttpContext c, JsonObject b) =>
     var mins = (int?)b["minutes"] is 0 ? 0 : Math.Clamp((int?)b["minutes"] ?? 60, 1, 7 * 1440);
     var e = new DsEvent { Id = Store.NewId("ev"), Content = content, Players = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList(), Groups = DsGroups(b["groups"]), Priority = 11, On = true, Until = mins == 0 ? null : DateTime.UtcNow.AddMinutes(mins) };
     e.Name = "Play now: " + (content.StartsWith("layout:") ? store.DsLayouts.First(l => l.Id == content[7..]).Name : content.StartsWith("kiosk:") ? store.DsKiosks.First(k => k.Id == content[6..]).Name : store.DsPlaylists.First(p => p.Id == content[9..]).Name);
-    store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} {(mins == 0 ? "until stopped" : $"for {mins} min")}");
-    return Results.Json(e, Json.Opts);
+    // 21 Dec 2026 (Adipoly's note 3): a new Play now replaces the earlier one on the same screens, instead of piling up
+    // (the earlier ones used to stay active and come back when the newer one was stopped). An earlier Play now on
+    // every screen ends when the new one is on every screen too; one on other screens as well goes on for those.
+    // What was ended or trimmed is kept for a few minutes, so Undo puts it back exactly.
+    var replaced = new List<object>(); var before = new List<DsEvent>();
+    bool newAll = e.Players.Count + e.Groups.Count == 0;
+    bool covered(string pid) => e.Players.Contains(pid) || (store.DsPlayers.FirstOrDefault(p => p.Id == pid)?.Groups.Any(g => e.Groups.Contains(g, StringComparer.OrdinalIgnoreCase)) ?? false);
+    foreach (var old in store.DsEvents.Where(x => x.Priority == 11 && x.On && (x.Until == null || x.Until > DateTime.UtcNow)).ToList())
+    {
+        bool oldAll = old.Players.Count + old.Groups.Count == 0;
+        if (oldAll && !newAll) continue;
+        var copy = System.Text.Json.JsonSerializer.Deserialize<DsEvent>(System.Text.Json.JsonSerializer.Serialize(old, Json.Opts), Json.Opts)!;
+        if (newAll) { store.DeleteDs("dsevent", old.Id); before.Add(copy); replaced.Add(new { id = old.Id, name = old.Name, ended = true }); continue; }
+        var keepP = old.Players.Where(pid => !covered(pid)).ToList();
+        var keepG = old.Groups.Where(g => !e.Groups.Contains(g, StringComparer.OrdinalIgnoreCase) && !(store.DsPlayers.Where(p => p.Groups.Contains(g, StringComparer.OrdinalIgnoreCase)).All(p => covered(p.Id)) && store.DsPlayers.Any(p => p.Groups.Contains(g, StringComparer.OrdinalIgnoreCase)))).ToList();
+        if (keepP.Count == old.Players.Count && keepG.Count == old.Groups.Count) continue;
+        before.Add(copy);
+        if (keepP.Count + keepG.Count == 0) { store.DeleteDs("dsevent", old.Id); replaced.Add(new { id = old.Id, name = old.Name, ended = true }); }
+        else { old.Players = keepP; old.Groups = keepG; store.SaveDs(old); replaced.Add(new { id = old.Id, name = old.Name, ended = false }); }
+    }
+    if (before.Count > 0) { PlayNowUndo[e.Id] = (DateTime.UtcNow, before); foreach (var k in PlayNowUndo.Where(x => x.Value.at < DateTime.UtcNow.AddMinutes(-15)).Select(x => x.Key).ToList()) PlayNowUndo.TryRemove(k, out _); }
+    store.SaveDs(e); store.Log(a, "Signage", $"{e.Name} on {(e.Players.Count + e.Groups.Count == 0 ? "every screen" : string.Join(", ", e.Groups.Concat(e.Players.Select(id => store.DsPlayers.First(p => p.Id == id).Name))))} {(mins == 0 ? "until stopped" : $"for {mins} min")}{(replaced.Count > 0 ? $" (replaces {string.Join(", ", before.Select(x => x.Name))})" : "")}");
+    var res = System.Text.Json.JsonSerializer.SerializeToNode(e, Json.Opts)!.AsObject(); res["replaced"] = System.Text.Json.JsonSerializer.SerializeToNode(replaced, Json.Opts);
+    return Results.Json(res, Json.Opts);
+});
+// 21 Dec 2026: Undo of a Play now: it stops, and what it replaced comes back as it was.
+app.MapPost("/api/ds/playnow/{id}/undo", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (store.DsEvents.FirstOrDefault(x => x.Id == id) is { Priority: 11 } ev) store.DeleteDs("dsevent", ev.Id);
+    var back = 0; if (PlayNowUndo.TryRemove(id, out var u)) foreach (var old in u.list) { store.SaveDs(old); back++; }
+    store.Log(a, "Signage", back > 0 ? $"Play now undone; {back} earlier Play now back" : "Play now undone");
+    return Results.Ok(new { back });
 });
 List<string> DsGroups(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 60)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList() ?? new();
 List<string> DsIds(JsonNode? n) => (n as JsonArray)?.Select(x => Clean((string?)x, 40)).Where(x => x.Length > 0).Distinct().Take(500).ToList() ?? new();

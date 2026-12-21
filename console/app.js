@@ -387,7 +387,7 @@ setInterval(async () => {
   if (mins > 0 && now - IDLE.last < 60000 && now - IDLE.ping > 60000) { IDLE.ping = now; api('POST', '/api/me/ping').catch(() => { }); }
 }, 15000);
 async function start() {
-  IDLE.last = Date.now();
+  IDLE.last = Date.now(); lookLabel();
   D = prep(await api('GET', '/api/state'));
   if (D.me.setup2fa) { $('#app').hidden = true; $('#login').hidden = false; return twoStepSetup(true); }
   $('#login').hidden = true; $('#app').hidden = false;
@@ -544,13 +544,13 @@ function prodMenu() {
   const pr = curProduct(), own = PRODUCTS.filter(p => prodOn(p.id) && !soleRole() || soleRole() === p.id), more = PRODUCTS.filter(p => !own.includes(p));
   // 14 Dec 2026: in the person's order; hidden products stay out (the one in use always shows).
   const PA = menuArrange(own.map(p => p.id), menuPref(), 'p:'), mine = PA.all.filter(id => id === pr || !PA.hidden.includes(id)).map(id => own.find(p => p.id === id));
-  const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · trial' : ''}</small></span></button>`;
+  const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · <span>trial</span>' : ''}</small></span></button>`;
   const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
   pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}${soleRole() ? '' : `<button type="button" class="pcust" data-act="menucust" data-tab="prods">Customise this list and the menu</button>`}
     ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : 'signage')}<span><b>${esc(p.name)}</b><small>${esc(p.long)}</small>
       ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px">${(D.products || []).find(x => x.id === p.id)?.state === 'trial-ended' ? '<em class="pill bad">Trial ended</em>' : `<button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button>`}<button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
   document.body.append(pop);
-  const r = $('#prodSw').getBoundingClientRect(); pop.style.left = Math.max(8, r.left) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
+  const r = $('#prodSw').getBoundingClientRect(), pw = pop.offsetWidth, rtl = getComputedStyle(document.documentElement).direction === 'rtl'; pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, rtl ? r.right - pw : r.left)) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
   pop.onclick = e => {
     const t = e.target.closest('[data-prod]'); if (t) { pop.remove(); setProduct(t.dataset.prod); return; }
     if (e.target.closest('[data-act]')) { pop.remove(); return; }
@@ -893,6 +893,8 @@ const folderSel = (id, list, cur) => `<select id="${id}" aria-label="Folder" cla
 document.addEventListener('click', e => { $$('details.more[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.menu button')) d.open = false; }); });
 // 10 Dec 2026 (note 6): a ⋯ menu opens above everything and inside the window, never under the side menu or cut off
 // by the page's scrolling area: it is placed in window coordinates next to its button, flipped up or left if needed.
+const CALM = () => document.documentElement.classList.contains('look-calm');
+function lookLabel() { const b = document.getElementById('lookBtn'); if (b) b.textContent = document.documentElement.classList.contains('look-calm') ? 'Classic look' : 'New look'; }
 function placeMenu(d) {
   const m = d.querySelector('.menu'), b = d.querySelector('summary'); if (!m || !b) return;
   m.style.position = 'fixed'; m.style.right = 'auto'; m.style.left = '0px'; m.style.top = '0px'; m.style.zIndex = 1000;
@@ -1713,6 +1715,8 @@ const ACT = {
   recset: async () => { try { await api('POST', '/api/recordings/settings', { dir: $('#rsD').value.trim(), quality: $('#rsQ').value, fps: +$('#rsF').value, pieceMin: +$('#rsP').value, keepDays: +$('#rsK').value || 0, maxGB: +$('#rsG').value || 0, makeRoom: $('#rsR').checked, sound: $('#rsS').checked }); toast('Saved'); $('#recSet').dataset.on = ''; loadRecordings(); } catch (e) { toast(e.message, 'bad'); } },
   prodmenu: () => prodMenu(),
   mypw: () => changePassword(false),
+  // 21 Dec 2026: the new look ("Calm Control") or the classic one, per browser; nothing else changes.
+  looktoggle: () => { const calm = !document.documentElement.classList.contains('look-calm'); document.documentElement.classList.toggle('look-calm', calm); try { localStorage.setItem('wp.look', calm ? 'calm' : 'classic'); } catch (e) { } document.querySelectorAll('details.usermenu[open]').forEach(d => d.open = false); lookLabel(); render(); toast(calm ? 'New look' : 'Classic look'); },
   menucust: (id, b) => { document.querySelectorAll('details.usermenu[open]').forEach(d => d.open = false); menuEditor(null, b?.dataset?.tab); },
   navall: () => { U.navAll = !U.navAll; renderNav(); },
   logout: async () => { try { await api('POST', '/api/logout'); } catch (e) { } showLogin(); },
@@ -4774,8 +4778,11 @@ function dgScreens() {
   // 14 Dec 2026: what is playing now over the schedule, with Stop.
   const pn = DG.events.filter(e => e.priority === 11 && (!e.until || new Date(e.until) > new Date()));
   const pnHTML = pn.length ? `<div class="panel card dgpn">${pn.map(e => `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><b>▶ ${esc(e.name)}</b><span class="muted small">${e.groups.length || e.players.length ? esc([...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ')) : 'every screen'} · ${e.until ? 'until ' + esc(new Date(e.until).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })) : 'until stopped'}</span><span class="sp"></span>${can(2) ? `<button class="btn sm" data-dg="pnstop" data-id="${esc(e.id)}">■ Stop</button>` : ''}</div>`).join('')}</div>` : '';
-  return dgStart() + dgCounters() + pnHTML + (can(2) && DG.players.length ? dgTray() : '') + `<div class="panel card row" data-dt="group" data-id="" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-      <div><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
+  // 21 Dec 2026 (note 2): in the new look, Play now is one slim strip ("▶ 2 playing now") that opens to the list with a Stop each.
+  const pnWhere = e => e.groups.length || e.players.length ? [...e.groups.map(g => 'group ' + g), ...e.players.map(id => (DG.players.find(p => p.id === id) || {}).name || id)].join(', ') : 'every screen';
+  const pnBar = pn.length ? `<details class="panel dgpnbar"${dgPnOpen ? ' open' : ''}><summary><span class="dgpnn">▶ ${pn.length} playing now</span><span class="muted small dgpns">${esc(pn.map(e => e.name.replace(/^Play now: /, '') + ' → ' + pnWhere(e)).join(' · '))}</span></summary>${pn.map(e => `<div class="dgpnr"><b>${esc(e.name.replace(/^Play now: /, ''))}</b><span class="muted small">${esc(pnWhere(e))} · ${e.until ? 'until ' + esc(new Date(e.until).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })) : 'until stopped'}</span><span class="sp"></span>${can(2) ? `<button class="btn sm" data-dg="pnstop" data-id="${esc(e.id)}">■ Stop</button>` : ''}</div>`).join('')}</details>` : '';
+  return dgStart() + dgCounters() + (CALM() ? pnBar : pnHTML) + (can(2) && DG.players.length ? dgTray() : '') + `<div class="panel card row dgsum" data-dt="group" data-id="" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <div class="dgonl${on === DG.players.length ? ' ok' : on ? ' warn' : ' bad'}"><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
     ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="" data-dt="group">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}" data-dt="group">${esc(g)}</button>`).join('')}` : ''}${can(2) ? '<span class="chip dknew" data-dt="newgrp">+ New group</span>' : ''}
       <select data-dgstat title="Show" style="width:auto"><option value="">All screens</option><option value="on"${dgStat === 'on' ? ' selected' : ''}>Online</option><option value="off"${dgStat === 'off' ? ' selected' : ''}>Offline</option><option value="prob"${dgStat === 'prob' ? ' selected' : ''}>Needing attention</option><option value="pn"${dgStat === 'pn' ? ' selected' : ''}>On Play now</option></select>
@@ -4794,14 +4801,18 @@ function dgScreens() {
       ${dgDevLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
-      <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
+      ${CALM() ? `<div class="row dgacts">${can(2) ? `<button class="btn sm pri" data-dg="pnscreen" data-id="${esc(p.id)}" title="Play something now on ${esc(p.name)}">▶ Play now…</button>` : ''}${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}<details class="more dgmore" data-pid="${esc(p.id)}"${dgMoreOpen === p.id ? ' open' : ''}><summary class="btn sm" aria-label="More for ${esc(p.name)}">⋯ More</summary><div class="menu">` : ''}<div class="row${CALM() ? ' dgmenu' : ''}" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
         ${can(2) ? `<button class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Settings</button><button class="btn sm" data-dg="restart" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Restart player</button>` : ''}<button class="btn sm" data-dg="log" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Log</button>
  ${p.sync && can(1) ? `<button class="btn sm" data-dg="syncnow" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'} title="Set the clocks of the screens in step again">Sync now</button>` : ''}${can(2) ? `<button class="btn sm" data-dg="cleanup" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'} title="Remove stored files and download only what it plays now">Clean up storage</button>` : ''}
-        ${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div></article>`).join('')}</div>
+        ${!CALM() && p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${!CALM() && can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}${can(3) ? `<button class="btn sm dan" data-dg="rm" data-id="${esc(p.id)}">Remove</button>` : ''}</div>${CALM() ? '</div></details></div>' : ''}</article>`).join('')}</div>
     ${!DG.players.length ? '' : `<p class="muted small">Screens report every 30 seconds; a change or an alert reaches them within 5 seconds. They keep playing from their own storage if the network or this server goes down.</p>`}`;
 }
 
 // ---------- 15 Dec 2026: Screens as a list, and what each screen plays and why ----------
+let dgPnOpen = false, dgMoreOpen = '';
+// The page redraws as screens report in; an open strip or More menu stays open through that.
+document.addEventListener('toggle', e => { const d = e.target; if (d?.classList?.contains('dgpnbar')) dgPnOpen = d.open; if (d?.classList?.contains('dgmore')) { if (d.open) dgMoreOpen = d.dataset.pid; else if (dgMoreOpen === d.dataset.pid && d.isConnected) dgMoreOpen = ''; } }, true);
+document.addEventListener('click', e => { const b = e.target.closest?.('details.dgmore .menu button'); if (b) setTimeout(() => { const d = b.closest('details'); if (d) d.open = false; }, 0); });
 let dgView = (() => { try { return localStorage.getItem('dg.view') || 'cards'; } catch (e) { return 'cards'; } })(), dgStat = '', dgSort = 'name', dgSortUp = true;
 const dgSel = new Set();
 // 15 Dec 2026: player apps. Android app 1.0.N, Windows player 0.9.N; the controller hands out the newest of each.
@@ -4858,7 +4869,7 @@ function dgWhere(t, s) {
 function dgDropMenu(c, w, x, y) {
   const name = dgContent(c).replace(/^(Layout|Kiosk|Playlist): /, '');
   const pn = async mins => { const e = await api('POST', '/api/ds/playnow', { content: c, minutes: mins, groups: w.group ? [w.group] : [], players: w.pids || [] });
-    undoToast(`${name} is playing on ${w.text}`, async () => { await api('DELETE', '/api/ds/schedule/' + e.id); dgLoad(); }); dgLoad(); };
+    if (!e.pending) undoToast(`${name} is playing on ${w.text}${pnRepl(e)}`, async () => { await api('POST', '/api/ds/playnow/' + e.id + '/undo'); dgLoad(); }); dgLoad(); };
   const def = async () => {
     if (w.all) { const old = DG.def || ''; await api('PUT', '/api/ds/default', { content: c }); undoToast(`Every screen plays ${name} when nothing is scheduled`, async () => { await api('PUT', '/api/ds/default', { content: old }); dgLoad(); }); return dgLoad(); }
     const ps = w.group ? DG.players.filter(p => p.groups.includes(w.group)) : DG.players.filter(p => w.pids.includes(p.id)), old = ps.map(p => [p.id, p.default || '']);
@@ -5703,6 +5714,8 @@ async function dgQuickSend(f, pid) {
     await dgLoad(); dgPlayNow('playlist:' + pl.id, pid);
   } catch (e) { fail(e); }
 }
+// 21 Dec 2026: what a new Play now replaced (the earlier Play now on the same screens ends).
+const pnRepl = e => e && e.replaced && e.replaced.length ? ` (replaces ${e.replaced.map(x => x.name.replace(/^Play now: /, '')).join(', ')})` : '';
 function dgPlayNow(c, pid) {
   modal('Play now', `<p class="muted" style="margin:0">Plays over everything scheduled on the chosen screens, then the schedule carries on by itself.</p>
     <label class="f"><span>Play</span><select id="pnC">${dgContentOpts(c, 'Choose a layout or playlist')}</select></label>
@@ -5721,7 +5734,7 @@ function dgPlayNow(c, pid) {
         toast(some ? 'Set as what these screens play' : 'Set as what every screen plays'); return dgLoad();
       }
       body.minutes = +$('#pnM').value;
-      await api('POST', '/api/ds/playnow', body); toast(body.minutes ? 'Playing now' : 'Playing now, until you stop it'); dgLoad(); }, 'Play now');
+      const pe = await api('POST', '/api/ds/playnow', body); if (!pe.pending) undoToast((body.minutes ? 'Playing now' : 'Playing now, until you stop it') + pnRepl(pe), async () => { await api('POST', '/api/ds/playnow/' + pe.id + '/undo'); dgLoad(); }); dgLoad(); }, 'Play now');
   $$('[name=pnW]').forEach(r => r.onchange = () => { $('#pnSome').style.display = $$('[name=pnW]').find(x => x.checked).value === 'some' ? '' : 'none'; });
   const pids = Array.isArray(pid) ? pid : pid ? [pid] : [];   // 15 Dec 2026: several screens from the list view
   if (pids.length) { $$('[name=pnW]').find(x => x.value === 'some').checked = true; $('#pnSome').style.display = ''; $$('.pnP').forEach(x => { if (pids.includes(x.value)) x.checked = true; }); }
@@ -5961,6 +5974,7 @@ async function dgClick(ev) {
     if (a === 'delev') { if (!(await askBox('Delete this schedule entry?', '', 'Delete', 'Cancel', true))) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Deleted'); return dgLoad(); }
     if (a === 'prev') return dgPreview(id);
     if (a === 'playnow') return dgPlayNow(id);
+    if (a === 'pnscreen') return dgPlayNow('', id);
     if (a === 'pnstop') { const e = DG.events.find(x => x.id === id); if (!(await liveAsk(`Stop “${e ? e.name : 'this Play now'}”?`, 'The screens go back to their schedule within 5 seconds.', 'Stop'))) return; await api('DELETE', '/api/ds/schedule/' + id); toast('Stopped: the screens go back to their schedule'); return dgLoad(); }
     if (a === 'dgwall') return dgSyncWall();
     if (a === 'usb') return dgUsb(id);
@@ -6717,8 +6731,12 @@ function dgCanvaForm(done) {
 }
 // "Now serving" counters on the Screens page.
 function dgCounters() {
-  const names = [...new Set([...Object.keys(DG.counters || {}), ...DG.playlists.flatMap(p => p.items.filter(i => i.kind === 'widget' && i.widget?.type === 'counter').map(i => i.widget.name))])];
+  // 21 Dec 2026 (note 2): in the new look only the counters a playlist actually shows (a Now serving or a Queue board
+  // widget); a counter no playlist uses any more no longer takes room on the page. Classic look: as before.
+  const used = DG.playlists.flatMap(p => p.items.filter(i => i.kind === 'widget' && i.widget).flatMap(i => i.widget.type === 'counter' ? [i.widget.name] : i.widget.type === 'queueboard' ? String(i.widget.text || '').split('\n').map(x => x.trim()).filter(Boolean) : []));
+  const names = [...new Set(CALM() ? used : [...Object.keys(DG.counters || {}), ...DG.playlists.flatMap(p => p.items.filter(i => i.kind === 'widget' && i.widget?.type === 'counter').map(i => i.widget.name))])];
   if (!names.length) return '';
+  if (CALM()) return `<div class="panel dgctrbar"><b>Now serving</b>${names.map(n => `<span class="dgctrc"><span class="muted small">${esc(n)}</span><b>${esc((DG.counters || {})[n] || '–')}</b><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="prev">−</button><button class="btn sm pri" data-dg="ctr" data-id="${esc(n)}" data-v="next">Next ›</button><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="set">Set…</button></span>`).join('')}</div>`;
   return `<div class="panel card"><b>Now serving</b><div class="dgctrs">${names.map(n => `<div class="dgctr"><span class="muted small">${esc(n)}</span><b>${esc((DG.counters || {})[n] || '–')}</b>
     <div class="row" style="gap:4px"><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="prev">−</button><button class="btn sm pri" data-dg="ctr" data-id="${esc(n)}" data-v="next">Next ›</button><button class="btn sm" data-dg="ctr" data-id="${esc(n)}" data-v="set">Set…</button></div></div>`).join('')}</div></div>`;
 }

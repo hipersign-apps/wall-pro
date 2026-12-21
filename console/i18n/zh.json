@@ -4690,7 +4690,13 @@
 "👆 Buttons": "👆 按钮",
 "👆 Touch the screen or press OK": "👆 触摸屏幕或按 OK",
 "🖼 No picture": "🖼 无图片",
-"Make the player the home app": "把播放器设为主屏幕应用"
+"Make the player the home app": "把播放器设为主屏幕应用",
+"Classic look": "经典外观",
+"New look": "新外观",
+"⋯ More": "⋯ 更多",
+"▶ Play now…": "▶ 立即播放…",
+"trial": "试用",
+"Play something now on": "立即播放内容到"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -5144,6 +5150,7 @@
 "Remove the folder “{x}”?": "删除文件夹“{1}”？",
 "Its {x} file{x} in the library, out of any folder. Nothing is deleted and nothing stops playing.": "其中 {1} 个文件会留在媒体库中，不属于任何文件夹。不会删除任何内容，也不会停止播放。",
 "There is already a folder {x}.": "已有名为 {1} 的文件夹。",
-"moves the {x} selected": "移动选中的 {1} 个"
+"moves the {x} selected": "移动选中的 {1} 个",
+"▶ {x} playing now": "▶ 正在播放 {x} 项"
 }
 }

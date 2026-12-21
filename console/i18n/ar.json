@@ -4620,7 +4620,13 @@
 "👆 Touch the screen or press OK": "👆 المس الشاشة أو اضغط OK",
 "🖼 No picture": "🖼 بلا صورة",
 "Make the player the home app": "اجعل المشغل تطبيق الشاشة الرئيسية",
-"Cards": "بطاقات"
+"Cards": "بطاقات",
+"Classic look": "المظهر الكلاسيكي",
+"New look": "المظهر الجديد",
+"⋯ More": "⋯ المزيد",
+"▶ Play now…": "▶ تشغيل الآن…",
+"trial": "تجريبي",
+"Play something now on": "شغّل شيئًا الآن على"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
@@ -5070,6 +5076,7 @@
 "Remove the folder “{x}”?": "إزالة المجلد «{1}»؟",
 "Its {x} file{x} in the library, out of any folder. Nothing is deleted and nothing stops playing.": "تبقى ملفاته ({1}) في المكتبة خارج أي مجلد. لا يُحذف شيء ولا يتوقف أي عرض.",
 "There is already a folder {x}.": "يوجد مجلد باسم {1} بالفعل.",
-"moves the {x} selected": "ينقل {1} المحددة"
+"moves the {x} selected": "ينقل {1} المحددة",
+"▶ {x} playing now": "▶ {x} قيد التشغيل الآن"
 }
 }
