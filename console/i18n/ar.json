@@ -4634,7 +4634,8 @@
 "Every screen was online at least 95% of the time.": "كانت كل شاشة متصلة 95% من الوقت على الأقل.",
 "Same as the period before": "مثل الفترة السابقة",
 "% vs the period before": "% مقارنة بالفترة السابقة",
-"pts vs the period before": "نقطة مقارنة بالفترة السابقة"
+"pts vs the period before": "نقطة مقارنة بالفترة السابقة",
+"the busiest screen was": "وكانت أكثر شاشة انشغالًا"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
@@ -5085,10 +5086,10 @@
 "Its {x} file{x} in the library, out of any folder. Nothing is deleted and nothing stops playing.": "تبقى ملفاته ({1}) في المكتبة خارج أي مجلد. لا يُحذف شيء ولا يتوقف أي عرض.",
 "There is already a folder {x}.": "يوجد مجلد باسم {1} بالفعل.",
 "moves the {x} selected": "ينقل {1} المحددة",
-"▶ {x} playing now": "▶ {x} قيد التشغيل الآن",
-"played most ({x}% of {x} plays)": "عُرض أكثر من غيره ({x}% من {x} عرض)",
-"was online only {x}% of the time.": "كانت متصلة {x}% فقط من الوقت.",
-"{x}% vs the period before": "{x}% مقارنة بالفترة السابقة",
-"{x} pts vs the period before": "{x} نقطة مقارنة بالفترة السابقة"
+"▶ {x} playing now": "▶ {1} قيد التشغيل الآن",
+"played most ({x}% of {x} plays)": "عُرض أكثر من غيره ({1}% من {2} عرض)",
+"was online only {x}% of the time.": "كانت متصلة {1}% فقط من الوقت.",
+"{x}% vs the period before": "{1}% مقارنة بالفترة السابقة",
+"{x} pts vs the period before": "{1} نقطة مقارنة بالفترة السابقة"
 }
 }

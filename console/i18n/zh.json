@@ -4704,7 +4704,8 @@
 "Every screen was online at least 95% of the time.": "每块屏幕的在线时间都不少于 95%。",
 "Same as the period before": "与上一期间相同",
 "% vs the period before": "%（较上一期间）",
-"pts vs the period before": "个百分点（较上一期间）"
+"pts vs the period before": "个百分点（较上一期间）",
+"the busiest screen was": "最繁忙的屏幕是"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -5159,10 +5160,10 @@
 "Its {x} file{x} in the library, out of any folder. Nothing is deleted and nothing stops playing.": "其中 {1} 个文件会留在媒体库中，不属于任何文件夹。不会删除任何内容，也不会停止播放。",
 "There is already a folder {x}.": "已有名为 {1} 的文件夹。",
 "moves the {x} selected": "移动选中的 {1} 个",
-"▶ {x} playing now": "▶ 正在播放 {x} 项",
-"played most ({x}% of {x} plays)": "播放最多（占 {x} 次播放的 {x}%）",
-"was online only {x}% of the time.": "仅有 {x}% 的时间在线。",
-"{x}% vs the period before": "较上一期间 {x}%",
-"{x} pts vs the period before": "较上一期间 {x} 个百分点"
+"▶ {x} playing now": "▶ 正在播放 {1} 项",
+"played most ({x}% of {x} plays)": "播放最多（占 {2} 次播放的 {1}%）",
+"was online only {x}% of the time.": "仅有 {1}% 的时间在线。",
+"{x}% vs the period before": "较上一期间 {1}%",
+"{x} pts vs the period before": "较上一期间 {1} 个百分点"
 }
 }
