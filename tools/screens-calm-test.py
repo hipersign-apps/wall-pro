@@ -91,6 +91,24 @@ with sync_playwright() as p:
     okb = pg.locator('#mok').bounding_box(); top = pg.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return e && (e.id === 'mok' || !!e.closest('#mok')); }", [okb['x'] + okb['width'] / 2, okb['y'] + okb['height'] / 2]) if okb else False
     ok(top, 'the playlist editor\'s Save button is not covered by its drag tray')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(400); pg.evaluate("() => location.hash='signage'"); pg.wait_for_timeout(2000)
+    # Reports (note 6): a summary line, one chart with a switch, every control still there
+    pg.evaluate("() => location.hash='signage/reports'"); pg.wait_for_timeout(2500)
+    ok(pg.locator('.dgsumline').count() == 1, 'Reports: a summary in plain words at the top', pg.locator('.dgsumline').count())
+    ok(all(pg.locator(x).count() for x in ['#dgCsv', '#dgPdf', '#dgMail', '#rpS', '#rpQ']), 'Reports: CSV, Print, Weekly email and the filters are all there')
+    if pg.locator('.dgchsw').count():
+        ok(pg.locator('.dgchday').is_visible() and not pg.locator('.dgchhour').is_visible(), 'Reports: one chart at a time (per day first)')
+        pg.locator('[data-ch=hour]').click(); pg.wait_for_timeout(200)
+        ok(pg.locator('.dgchhour').is_visible() and not pg.locator('.dgchday').is_visible(), 'Reports: the switch shows plays by hour')
+    # Playlist, layout and kiosk cards: Edit and Play now, the rest in More
+    pg.evaluate("() => location.hash='signage/playlists'"); pg.wait_for_timeout(2000)
+    c = pg.locator('.dgcard').first
+    ok(c.locator('[data-dg=editpl]').is_visible() and c.locator('details.dgmore .menu [data-dg=copypl]').count() == 1 and c.locator('.menu [data-dg=delpl]').count() == 1 and c.locator('.menu [data-dg=prev]').count() == 1, 'Playlists: Edit on the card; Preview, Copy, Delete in More')
+    n0 = pg.locator('.dgcard').count(); c.locator('details.dgmore > summary').click(); pg.wait_for_timeout(200); c.locator('.menu [data-dg=copypl]').click(); pg.wait_for_timeout(600)
+    if pg.locator('#mok').count(): pg.locator('#mok').click(); pg.wait_for_timeout(1500)
+    ok(pg.locator('.dgcard').count() == n0 + 1, 'Playlists: Copy from the More menu works', (n0, pg.locator('.dgcard').count()))
+    pg.evaluate("() => location.hash='signage/layouts'"); pg.wait_for_timeout(1500)
+    ok(pg.locator('.dgcard').first.locator('[data-dg=editly]').is_visible() and pg.locator('.dgcard').first.locator('.menu [data-dg=delly]').count() == 1, 'Layouts: Edit on the card; Delete in More')
+    pg.evaluate("() => location.hash='signage'"); pg.wait_for_timeout(2500)
     # Classic look: the old page
     pg.locator('summary.userchip').click(); pg.locator('#lookBtn').click(); pg.wait_for_timeout(1200)
     ok(not pg.evaluate("() => document.documentElement.classList.contains('look-calm')") and pg.locator('.dgpn').count() == 1 and pg.locator('.dgmore').count() == 0, 'Classic look gives the old Screens page back')

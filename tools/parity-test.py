@@ -21,6 +21,9 @@ def ok(c, what, extra=''):
 MOVED = {   # page -> control keys (start) that the new look moved into a menu
     'signage': ['view|button||Screenshot|', 'view|button||Identify|', 'view|button||Settings|', 'view|button||Restart player|', 'view|button||Log|',
                 'view|button||Clean up storage|', 'view|button||Remove|', 'view|button||Sync now|', 'view|button||Wake for an hour|'],   # each screen card's "More" menu
+    'signage/playlists': ['view|button||Preview|', 'view|button||Copy|', 'view|button||Delete|'],   # each playlist card's "More" menu
+    'signage/layouts': ['view|button||Preview|', 'view|button||Copy|', 'view|button||Delete|'],     # each layout card's "More" menu
+    'signage/kiosks': ['view|button||Play now|', 'view|button||Delete|'],                           # each kiosk card's "More" menu
 }
 # Content, not controls: the wall's windows change from run to run.
 IGNORE = ('view|button|selwin|', 'headertop|button|looktoggle|')   # the look switch itself says "New look" or "Classic look"

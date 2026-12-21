@@ -139,3 +139,36 @@ html.look-calm main .dktray.min{top:auto;bottom:16px;width:auto;padding:8px 12px
 html.look-calm main .dktray.min .dktrayh{flex-direction:row;align-items:center}
 html.look-calm main .dktray.min .dktip{display:none}
 }
+
+/* ---- Sign Pro Reports page (21 Dec 2026, note 6) ---- */
+html.look-calm .dgsumline{font-size:clamp(17px,1.6vw,21px);font-weight:600;line-height:1.4;letter-spacing:-.01em;margin:0 0 16px;max-width:70ch}
+html.look-calm .dgsumline b{color:var(--acc-ink)}
+html.look-calm .dgrepf{position:sticky;top:0;z-index:5}
+html.look-calm .dgkpis{gap:14px;margin-bottom:16px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+html.look-calm .dgkpis .card{padding:14px 16px;gap:2px}
+html.look-calm .dgkpis b{font-size:28px;font-weight:800;letter-spacing:-.02em;order:2}
+html.look-calm .dgkpis span{order:1;font-weight:600;font-size:12.5px}
+html.look-calm .dgkpis .dgd{order:3}
+html.look-calm .dgkpis .dgspark{order:4}
+html.look-calm .dgd{font-style:normal;font-size:12.5px;font-weight:700}
+html.look-calm .dgd.up{color:var(--good)}html.look-calm .dgd.dn{color:var(--bad)}
+html.look-calm .dgspark{width:100%;height:26px;margin-top:4px}
+html.look-calm .dgspark polyline{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke}
+html.look-calm .dgchsw{display:flex;gap:6px;margin:0 0 8px}
+html.look-calm .dg2col.dgch-day,html.look-calm .dg2col.dgch-hour{grid-template-columns:minmax(0,1fr)}
+html.look-calm .dg2col.dgch-day .dgchhour,html.look-calm .dg2col.dgch-hour .dgchday{display:none}
+html.look-calm .dgbars{height:200px;gap:5px}
+html.look-calm .dgbars i{border-radius:5px 5px 0 0;opacity:.85}
+html.look-calm .dgbars>div:hover i{opacity:1}
+html.look-calm td[data-l="Share"],html.look-calm td[data-l="Online"]{min-width:120px}
+html.look-calm .dgshare{display:block;height:6px;border-radius:3px;background:var(--acc);margin-top:5px;opacity:.75}
+html.look-calm .dgup{display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--bad) 22%,var(--panel2));margin-top:5px;overflow:hidden}
+html.look-calm .dgup>i{display:block;height:100%;background:var(--good);border-radius:4px}
+html.look-calm .dgup.low>i{background:var(--warn)}
+html.look-calm .dgpops{gap:12px}
+html.look-calm .dgbars{justify-content:center}
+html.look-calm .dgbars>div{max-width:56px}
+html.look-calm .dgd:not(.up):not(.dn){color:var(--muted)}
+@media (min-width:1200px){html.look-calm main .dkchip{max-width:none;flex:none;box-sizing:border-box}}
+/* playlist, layout and kiosk cards: one row of main buttons and a More menu, like the screen cards */
+html.look-calm .dggrid .dgcard .dgacts>.btn.pri{flex:0 1 auto;min-width:72px}
