@@ -44,7 +44,7 @@ $cpus = Get-Cim Win32_Processor
 $mc = $null
 try {
   $raw = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'Update Revision'
-  if ($raw -and $raw.Length -ge 8) { $mc = '0x{0:X}' -f [BitConverter]::ToUInt32($raw, 4) }
+  if ($raw -and $raw.Length -ge 8) { $v = [BitConverter]::ToUInt32($raw, 4); if ($v -ne 0) { $mc = '0x{0:X}' -f $v } }   # 0 = hidden (virtual machines)
 } catch {}
 $out.processor = @($cpus | ForEach-Object { [ordered]@{
   name = Clean $_.Name; maker = Clean $_.Manufacturer; cores = $_.NumberOfCores; threads = $_.NumberOfLogicalProcessors

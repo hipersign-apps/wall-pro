@@ -286,7 +286,7 @@ public static class VersionCheck
         var cpu = (m["processor"] as JsonArray)?.FirstOrDefault();
         if (cpu != null)
         {
-            var cname = S(cpu["name"]); var mc = S(cpu["microcode"]);
+            var cname = S(cpu["name"]); var mc = S(cpu["microcode"]); if (mc is "0x0" or "0x00") mc = "";
             foreach (var r in (cat["processors"] as JsonArray ?? new JsonArray()).Where(r => r != null && Regex.IsMatch(cname, S(r!["match"]), RegexOptions.IgnoreCase)))
             {
                 var min = S(r!["minMicrocode"]);

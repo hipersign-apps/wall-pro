@@ -13,9 +13,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOGUE = os.path.join(HERE, '..', 'server', 'support', 'versions.json')
 
 
+ALIAS = {}   # Windows PowerShell 5.1 (Compress-Archive) writes folder names with backslashes
+
+
+def read(z, name):
+    return z.read(ALIAS.get(name, name))
+
+
 def load(z, name):
     try:
-        return json.loads(z.read(name).decode('utf-8-sig'))
+        return json.loads(read(z, name).decode('utf-8-sig'))
     except Exception:
         return None
 
@@ -70,14 +77,16 @@ def main():
     if not args:
         print(__doc__); sys.exit(2)
     z = zipfile.ZipFile(args[0])
-    names = z.namelist()
+    for n in z.namelist():
+        ALIAS[n.replace('\\', '/')] = n
+    names = list(ALIAS)
     m = load(z, 'machine.json') or {}
     cat = json.load(open(CATALOGUE, encoding='utf-8')) if os.path.exists(CATALOGUE) else {}
     vc = load(z, 'version-check.json')
     findings = [(f['status'], f['area'], f['item'], f['current'], f.get('latest'), f['advice']) for f in vc] if vc else check(m, cat)
     logs = []
     for n in sorted(x for x in names if re.match(r'logs/support-.*\.log$', x)):
-        logs += z.read(n).decode('utf-8', 'replace').splitlines()
+        logs += read(z, n).decode('utf-8', 'replace').splitlines()
     events = load(z, 'windows-events.json') or m.get('events') or []
     crashes = [load(z, n) for n in names if n.startswith('crash/') and n.endswith('.json')]
     crashes = [c for c in crashes if c]
