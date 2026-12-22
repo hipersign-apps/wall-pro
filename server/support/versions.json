@@ -131,5 +131,142 @@
   "network": {
     "wirelessOnly": "warn",
     "maxDriverAgeMonths": 36
-  }
+  },
+  "components": [
+    {
+      "id": "vcredist",
+      "name": "Microsoft Visual C++ runtime (x64)",
+      "need": "required",
+      "why": "The video and capture plugins (GStreamer) need version 14.40 or newer; an older one crashes the wall engine.",
+      "detect": {
+        "kind": "file",
+        "paths": [
+          "%SystemRoot%\\System32\\msvcp140.dll"
+        ]
+      },
+      "min": "14.40",
+      "files": [
+        "vc_redist.x64.exe"
+      ],
+      "args": "/install /quiet /norestart",
+      "download": "https://aka.ms/vc14/vc_redist.x64.exe",
+      "downloadName": "vc_redist.x64.exe",
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "url": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+    },
+    {
+      "id": "gstreamer",
+      "name": "GStreamer video runtime",
+      "need": "required",
+      "why": "Plays video files, streams, cameras and capture cards on the wall.",
+      "detect": {
+        "kind": "reg",
+        "keys": [
+          "HKLM\\SOFTWARE\\GStreamer1.0\\x86_64"
+        ],
+        "value": "Version"
+      },
+      "min": "1.24",
+      "files": [
+        "gstreamer-runtime.msi",
+        "gstreamer-1.0-msvc-x86_64-*.msi"
+      ],
+      "args": "ADDLOCAL=ALL",
+      "download": "https://gstreamer.freedesktop.org/data/pkg/windows/1.26.10/msvc/gstreamer-1.0-msvc-x86_64-1.26.10.msi",
+      "sha256": [],
+      "url": "https://gstreamer.freedesktop.org/download/"
+    },
+    {
+      "id": "webview2",
+      "name": "Microsoft Edge WebView2 runtime",
+      "need": "recommended",
+      "for": "for web page sources, dashboards and Sign Pro web items",
+      "why": "Shows web pages on the wall and in kiosks. Included in Windows 11; often missing on Windows 10 LTSC.",
+      "detect": {
+        "kind": "reg",
+        "keys": [
+          "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+          "HKCU\\Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+        ],
+        "value": "pv"
+      },
+      "files": [
+        "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+        "MicrosoftEdgeWebview2Setup.exe"
+      ],
+      "args": "/silent /install",
+      "download": "https://go.microsoft.com/fwlink/?linkid=2124701",
+      "downloadName": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "url": "https://developer.microsoft.com/microsoft-edge/webview2/"
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "need": "optional",
+      "for": "to upload PowerPoint, Word and other office files as slides",
+      "why": "Turns PowerPoint (.pptx) and other office files into pictures for the screens.",
+      "detect": {
+        "kind": "file",
+        "paths": [
+          "%ProgramFiles%\\LibreOffice\\program\\soffice.exe"
+        ]
+      },
+      "files": [
+        "LibreOffice_*_Win_x86-64.msi"
+      ],
+      "args": "ALLUSERS=1 CREATEDESKTOPLINK=0 REGISTER_ALL_MSO_TYPES=0 ISCHECKFORPRODUCTUPDATES=0 QUICKSTART=0 RebootYesNo=No",
+      "download": "",
+      "signers": [
+        "The Document Foundation"
+      ],
+      "url": "https://www.libreoffice.org/download/download-libreoffice/"
+    },
+    {
+      "id": "hevc",
+      "name": "HEVC (H.265) video extensions",
+      "need": "optional",
+      "for": "for H.265 cameras and videos",
+      "why": "Lets Windows decode H.265 in hardware. Without it, set cameras to H.264.",
+      "detect": {
+        "kind": "appx",
+        "name": "Microsoft.HEVCVideoExtension*"
+      },
+      "files": [],
+      "url": "ms-windows-store://search/?query=HEVC%20Video%20Extensions"
+    },
+    {
+      "id": "time",
+      "kind": "setting",
+      "name": "Windows Time service",
+      "need": "recommended",
+      "why": "Keeps the clock right for schedules, logs and synchronised screens.",
+      "detect": {
+        "kind": "service",
+        "name": "w32time"
+      },
+      "good": "^running$",
+      "okText": "Running.",
+      "fixText": "Not running: schedules and logs can drift. Press Fix it.",
+      "fix": "time"
+    },
+    {
+      "id": "nosleep",
+      "kind": "setting",
+      "name": "Never sleep on mains power",
+      "need": "recommended",
+      "why": "A wall controller must not sleep, hibernate or turn its screens off.",
+      "detect": {
+        "kind": "sleep"
+      },
+      "good": "0",
+      "okText": "The PC never sleeps.",
+      "fixText": "The PC goes to sleep when idle: the wall would go dark. Press Fix it.",
+      "fix": "nosleep"
+    }
+  ]
 }

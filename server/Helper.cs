@@ -160,6 +160,9 @@ public static class Helper
                     return err == null ? new JsonObject { ["ok"] = true } : new JsonObject { ["error"] = err };
                 }
                 // 1.4 updates: the package is checked here again (signature and every file); the server is not trusted.
+                // 22 Dec 2026: the software this PC needs (Components.cs): only a file the helper trusts, or a fixed setting
+                case "component.install": return Components.Start((string?)q["id"] ?? "", Keeper.DataDir);
+                case "component.jobs": return new JsonObject { ["jobs"] = Components.JobsNode() };
                 case "update.apply": return Updates.BeginApply((string?)q["package"] ?? "");
                 case "update.ok": return Updates.Healthy((string?)q["version"]);
                 case "update.rollback": return Updates.BeginRollback();

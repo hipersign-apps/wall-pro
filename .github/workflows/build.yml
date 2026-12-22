@@ -199,6 +199,8 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/parity-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 22 Dec 2026: Software this PC needs: detection, Install, the signed support-files pack, refusals (own server on 8097)
+          python3 tools/components-test.py || rc=$?
           # 22 Dec 2026: Support page: machine information (a fake V-Server), version check, support log, Run diagnose, analyzer.
           mkdir -p /tmp/sup-data; cp tests/fixtures/machine-vserver.json /tmp/sup-fake.json
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json WALLPRO_SUPPORT_FAST=1 ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-supserver.log 2>&1 &)
@@ -505,6 +507,8 @@ jobs:
           New-Item -ItemType Directory -Force dist/engine/crt, deps | Out-Null
           Copy-Item "$($crt.FullName)\*.dll" dist/engine/crt/
           Copy-Item "$($redist.FullName)\vc_redist.x64.exe" deps/ -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force dist/engine/redist | Out-Null
+          Copy-Item "$($redist.FullName)\vc_redist.x64.exe" dist/engine/redist/ -ErrorAction SilentlyContinue   # System -> Support -> Install
           $v = (Get-Item dist/engine/crt/msvcp140.dll).VersionInfo.FileVersion
           Write-Host "C++ runtime $v from $($crt.FullName): $((Get-ChildItem dist/engine/crt).Name -join ', '); redistributable: $(Test-Path deps/vc_redist.x64.exe)"
           if (-not (Test-Path dist/engine/crt/msvcp140.dll)) { Write-Host "::error::C++ runtime not found in Visual Studio"; exit 1 }
@@ -542,6 +546,33 @@ jobs:
             } catch { Write-Host "GStreamer $v not found" }
           }
           if (-not $ok) { Write-Host "::warning::GStreamer runtime could not be downloaded; the installer will not include it." }
+
+      - name: Support files (22 Dec 2026) - pin the downloads in the version list, collect the installers for the .wsf pack
+        shell: pwsh
+        run: |
+          $vj = 'dist/server/support/versions.json'
+          if (-not (Test-Path $vj)) { $vj = (Get-ChildItem dist/server -Recurse -Filter versions.json | Select-Object -First 1).FullName }
+          $j = Get-Content $vj -Raw | ConvertFrom-Json
+          New-Item -ItemType Directory -Force sf | Out-Null
+          if (Test-Path deps/vc_redist.x64.exe) { Copy-Item deps/vc_redist.x64.exe sf/ }
+          if (Test-Path deps/gstreamer-runtime.msi) {
+            $gv = $env:GSTREAMER_VERSION; $gn = "gstreamer-1.0-msvc-x86_64-$gv.msi"
+            Copy-Item deps/gstreamer-runtime.msi "sf/$gn"
+            $g = $j.components | Where-Object id -eq 'gstreamer'
+            $g.download = "https://gstreamer.freedesktop.org/data/pkg/windows/$gv/msvc/$gn"
+            $g.sha256 = @((Get-FileHash deps/gstreamer-runtime.msi -Algorithm SHA256).Hash.ToLower())
+          }
+          try { Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2124701' -OutFile sf/MicrosoftEdgeWebView2RuntimeInstallerX64.exe } catch { Write-Host "::warning::WebView2 offline installer not downloaded" }
+          try {
+            $list = (Invoke-WebRequest 'https://download.documentfoundation.org/libreoffice/stable/').Content
+            $lv = ([regex]::Matches($list, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ } -Descending | Select-Object -First 1)
+            $ln = "LibreOffice_${lv}_Win_x86-64.msi"; $lu = "https://download.documentfoundation.org/libreoffice/stable/$lv/win/x86_64/$ln"
+            Invoke-WebRequest $lu -OutFile "sf/$ln"
+            $l = $j.components | Where-Object id -eq 'libreoffice'; $l.download = $lu; $l | Add-Member -Force downloadName $ln
+            Write-Host "LibreOffice $lv"
+          } catch { Write-Host "::warning::LibreOffice not downloaded: $_" }
+          $j | ConvertTo-Json -Depth 10 | Set-Content $vj -Encoding utf8
+          Get-ChildItem sf | ForEach-Object { Write-Host "support file: $($_.Name) $([math]::Round($_.Length/1MB)) MB" }
 
       - name: Build the Hipersign Display Node app and its setups (1.5 display nodes)
         id: node
@@ -631,6 +662,7 @@ jobs:
             $k = Join-Path $env:RUNNER_TEMP 'upd.pem'; Set-Content $k $env:UPDATE_SIGNING_KEY -NoNewline
             python tools/make-update.py --dist dist --version $ver --manifest-only --key $k
             python tools/make-update.py --dist dist --version $ver --out "updates/HipersignWallPro-$ver.wpu" --key $k
+            if (Test-Path sf) { New-Item -ItemType Directory -Force supportfiles | Out-Null; python tools/make-update.py --support-pack sf --version $ver --out "supportfiles/HipersignSupportFiles-$ver.wsf" --key $k }
             Remove-Item $k
           } else {
             Write-Host "::warning::UPDATE_SIGNING_KEY is not set: the installation is not signed and no update package was made."
@@ -682,6 +714,12 @@ jobs:
         with:
           name: HipersignWallPro-Update
           path: updates/*.wpu
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HipersignSupportFiles
+          path: supportfiles/*.wsf
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4

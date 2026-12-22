@@ -5495,6 +5495,53 @@ app.MapGet("/api/support", (HttpContext c) =>
         mail = !string.IsNullOrWhiteSpace(store.Settings.SmtpHost) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SMTP_HOST")),
     }, Json.Opts);
 });
+// 22 Dec 2026: the software this PC needs (Components.cs), with Install / Update / Repair, Download and the support-files pack.
+async Task<JsonObject> CompCall(object req) => Environment.GetEnvironmentVariable("WALLPRO_HELPER_MOCK") == "1" ? HelperMock.Call(req) : await HelperClient.Call(req, 15000);
+app.MapGet("/api/support/components", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var items = Components.List(store.DataDir);
+    var jobs = await CompCall(new { op = "component.jobs" });
+    var fd = Components.FilesDir(store.DataDir);
+    var packs = Directory.Exists(fd) ? Directory.GetDirectories(fd).Where(d => File.Exists(Path.Combine(d, "manifest.json"))).Select(d =>
+    {
+        try { var m = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(d, "manifest.json"))); return (object)new { version = m?["version"]?.ToString(), built = m?["built"]?.ToString(), files = (m?["files"] as System.Text.Json.Nodes.JsonArray)?.Count ?? 0 }; }
+        catch { return new { version = Path.GetFileName(d), built = (string?)null, files = 0 }; }
+    }).ToList() : new List<object>();
+    return Results.Json(new { items, jobs = jobs["jobs"], helper = jobs["error"]?.ToString(), packs, checkedOn = VersionCheck.Catalogue["checked"]?.ToString() }, Json.Opts);
+});
+app.MapPost("/api/support/components/{id}/install", async (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var comp = Components.Get(id); if (comp == null) return Results.NotFound();
+    var r = await CompCall(new { op = "component.install", id });
+    if (r["error"] is System.Text.Json.Nodes.JsonNode e) { store.Log(a, "System", $"{comp["name"]}: {e}", "Warning"); return Bad(e.ToString()); }
+    store.Log(a, "System", $"Started installing {comp["name"]}");
+    return Results.Ok(new { message = "Started. It takes a minute or two; the list shows when it is done." });
+});
+app.MapPost("/api/support/components/{id}/download", async (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    try { var msg = await Components.Download(id, store.DataDir, app.Services.GetService<IHttpClientFactory>(), c.RequestAborted); store.Log(a, "System", msg); SupportLog.Write("SUPPORT", "INFO", msg); return Results.Ok(new { message = msg }); }
+    catch (Exception e) { var m = e is HttpRequestException ? "The download did not work (no internet, or the maker's site did not answer): " + e.Message : e.Message; SupportLog.Write("SUPPORT", "WARN", $"Download {id}: {m}"); return Bad(m); }
+});
+app.MapPost("/api/support/files", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (!c.Request.HasFormContentType) return Bad("Send the .wsf file as a form upload.");
+    var form = await c.Request.ReadFormAsync(); var f = form.Files.FirstOrDefault();
+    if (f == null || !f.FileName.EndsWith(".wsf", StringComparison.OrdinalIgnoreCase)) return Bad("Choose a Hipersign support-files pack (.wsf).");
+    var dir = Components.FilesDir(store.DataDir); Directory.CreateDirectory(dir);
+    var tmp = Path.Combine(dir, "upload.wsf");
+    try
+    {
+        await using (var o = File.Create(tmp)) await f.CopyToAsync(o);
+        if (Components.LoadPack(tmp, store.DataDir, out var ver, out var n) is string err) { store.Log(a, "System", $"Refused support files {f.FileName}: {err}", "Warning"); return Bad(err); }
+        store.Log(a, "System", $"Loaded the support files {ver} ({n} files)"); SupportLog.Write("SUPPORT", "INFO", $"Support files {ver} loaded ({n} files) by {a.Name}");
+        return Results.Ok(new { message = $"Support files {ver} loaded: {n} installers. Press Install next to what this PC needs.", version = ver });
+    }
+    finally { try { File.Delete(tmp); } catch { } }
+});
 app.MapGet("/api/support/log", (HttpContext c, string? q, int? lines) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Json(new { log = SupportLog.Tail(Math.Clamp(lines ?? 500, 10, 5000), string.IsNullOrWhiteSpace(q) ? null : q) }));
 app.MapPost("/api/support/run", async (HttpContext c) =>
 {

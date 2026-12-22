@@ -19,6 +19,13 @@ page into the data folder. Same format, product "Hipersign Wall Pro AI", every f
 
   python make-update.py --ai-pack ai-runtime --version 1.6.0 --out HipersignWallPro-AI-1.6.0.wpa --key hipersign-update-private.pem
 
+22 Dec 2026 support-files pack (.wsf): the installers of the software a V-Server needs besides Wall Pro (Microsoft
+C++ runtime, GStreamer, WebView2, LibreOffice...), for sites without internet. Loaded on System -> Support; the helper
+service runs a file from it only when the signature and the file's SHA-256 match. Same format, product
+"Hipersign Support Files", every file of the folder:
+
+  python make-update.py --support-pack support-files --version 2026.12.22 --out HipersignSupportFiles-2026.12.22.wsf --key hipersign-update-private.pem
+
 Never put the private key in the repository or on a customer PC.
 """
 import argparse, base64, datetime, hashlib, io, json, os, sys, zipfile
@@ -78,7 +85,26 @@ def main():
     ap.add_argument("--manifest-only", action="store_true"); ap.add_argument("--sign", metavar="PACKAGE")
     ap.add_argument("--security", action="store_true", help="mark the package as a security update: it installs even when the customer's support plan has ended")
     ap.add_argument("--ai-pack", metavar="DIR", help="make an AI pack (.wpa) of every file in DIR")
+    ap.add_argument("--support-pack", metavar="DIR", help="make a support-files pack (.wsf) of every file in DIR")
     a = ap.parse_args()
+
+    if a.support_pack:
+        if not a.version: sys.exit("--support-pack needs --version")
+        files = []
+        for dp, dns, fns in os.walk(a.support_pack):
+            for fn in sorted(fns):
+                full = os.path.join(dp, fn)
+                files.append((full, os.path.relpath(full, a.support_pack).replace(os.sep, "/")))
+        files.sort(key=lambda x: x[1])
+        if not files: sys.exit("the support-files folder is empty")
+        mb = manifest_bytes(files, a.version, "Hipersign Support Files")
+        out = a.out or f"HipersignSupportFiles-{a.version}.wsf"
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:   # installers are compressed already
+            z.writestr("manifest.json", mb)
+            if a.key: z.writestr("manifest.sig", sign(mb, a.key))
+            for f, p in files: z.write(f, "files/" + p)
+        print(f"{out}: {len(files)} files, {os.path.getsize(out) // 1048576} MB, version {a.version}{', signed' if a.key else ', NOT signed'}")
+        return
 
     if a.ai_pack:
         if not a.version: sys.exit("--ai-pack needs --version")

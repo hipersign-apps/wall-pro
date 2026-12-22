@@ -172,3 +172,53 @@ html.look-calm .dgd:not(.up):not(.dn){color:var(--muted)}
 @media (min-width:1200px){html.look-calm main .dkchip{max-width:none;flex:none;box-sizing:border-box}}
 /* playlist, layout and kiosk cards: one row of main buttons and a More menu, like the screen cards */
 html.look-calm .dggrid .dgcard .dgacts>.btn.pri{flex:0 1 auto;min-width:72px}
+/* 22 Dec 2026: the library pages (playlists, layouts, kiosks): counts that filter, search, sort, an "In use" mark */
+html.look-calm .dglib{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:14px}
+html.look-calm .dglibc{gap:6px;flex-wrap:wrap}
+html.look-calm .dglib .chip b{margin-left:4px;font-weight:700;opacity:.8}
+html.look-calm .dglib input[type=search]{flex:1;min-width:180px;max-width:360px;margin-left:auto}
+html.look-calm .dglib select{width:auto}
+html.look-calm .dggrid .dgcard{position:relative}
+html.look-calm .dgusedm{position:absolute;top:10px;left:10px;z-index:2;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--muted);box-shadow:0 1px 3px rgba(0,0,0,.12);pointer-events:none}
+html.look-calm .dgusedm.on{color:var(--good)}
+html.look-calm .dgusedm.on::before{content:"● "}
+html[dir=rtl].look-calm .dgusedm{left:auto;right:10px}
+/* media library: the summary, a drop area and the kind on each picture */
+html.look-calm .mstats{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 16px;margin-bottom:12px;align-items:baseline}
+html.look-calm .mst{font-size:13.5px;color:var(--muted)}
+html.look-calm .mst b{font-size:18px;font-weight:800;color:var(--ink);margin-inline-end:4px}
+html.look-calm .mst.warn b{color:var(--warn)}html.look-calm .mst.soft b{color:var(--acc-ink)}
+html.look-calm .mdrop{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:12px;border:2px dashed color-mix(in srgb,var(--acc) 40%,var(--line));border-radius:14px;background:color-mix(in srgb,var(--acc) 4%,var(--panel));cursor:pointer;transition:background .15s,border-color .15s}
+html.look-calm .mdrop:hover{background:color-mix(in srgb,var(--acc) 9%,var(--panel));border-color:var(--acc)}
+html.look-calm .mdrop .mdi{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;font-size:18px;flex:none}
+html.look-calm .mdrop small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+html.look-calm .mcard{position:relative;border-radius:14px;overflow:hidden;transition:box-shadow .15s,transform .15s}
+html.look-calm .mcard:hover{box-shadow:0 6px 18px rgba(16,24,40,.10);transform:translateY(-1px)}
+html.look-calm .mkind{position:absolute;top:10px;right:10px;z-index:2;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;background:rgba(16,24,40,.72);color:#fff;pointer-events:none;letter-spacing:.02em}
+html.look-calm .mkind.document{background:#b42318}
+html[dir=rtl].look-calm .mkind{right:auto;left:10px}
+html.look-calm .mbar{position:sticky;top:0;z-index:4}
+/* alerts: a status line, and the rules as tiles */
+html.look-calm .dgnstat{display:flex;gap:14px;align-items:center;padding:14px 18px;margin-bottom:14px;border-inline-start:4px solid var(--muted)}
+html.look-calm .dgnstat.on{border-inline-start-color:var(--good)}
+html.look-calm .dgnstat b{font-size:16px}
+html.look-calm .dgns-i{font-size:26px;line-height:1}
+html.look-calm .dgnrules>.ck:first-child{padding:10px 12px;border-radius:10px;background:var(--panel2)}
+html.look-calm .dgnrules .g2{gap:12px}
+html.look-calm .dgnrules .g2>label{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+html.look-calm .dgnwho h3,html.look-calm .dgnwa h3,html.look-calm .dgnrec h3{display:block}
+html.look-calm .dgnwho h3::before{content:"👥  "}html.look-calm .dgnwa h3::before{content:"💬  "}html.look-calm .dgnrec h3::before{content:"🕘  "}
+html.look-calm .dgntab input{background:var(--panel2)}
+html.look-calm .dgnsave{justify-content:flex-end}
+/* ad sales: the numbers that matter, tabs as one control, the first steps */
+html.look-calm .adkpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+html.look-calm .adk{padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+html.look-calm .adk b{font-size:26px;font-weight:800;letter-spacing:-.02em}
+html.look-calm .adk.warn b{color:var(--warn)}
+html.look-calm .adtabs{padding:4px;border-radius:12px;background:var(--panel2);align-items:center}
+html.look-calm .adtabs>.chip{border:0;background:transparent}
+html.look-calm .adtabs>.chip.on{background:var(--panel);box-shadow:0 1px 3px rgba(16,24,40,.12);color:var(--ink)}
+html.look-calm .adsteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px}
+html.look-calm .adsteps>div{display:flex;gap:10px;align-items:center;padding:12px;border-radius:12px;background:var(--panel2)}
+html.look-calm .adsteps>div>b{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;flex:none}
+html.look-calm .adsteps>div.done>b{background:var(--good)}

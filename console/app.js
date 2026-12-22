@@ -648,6 +648,10 @@ function renderMedia(v) {
   const use = id => (M.usage && M.usage[id]) || [];
   v.innerHTML = `<div class="pghead"><div><h1>Media library</h1><p>${all.length} file${all.length === 1 ? '' : 's'}${all.length ? ' · ' + mb(all.reduce((s, x) => s + (x.bytes || 0), 0)) : ''} · pictures, videos and PDFs for the screens, the idle screen and the door panels' signage</p></div>
     ${ed ? `<div class="row"><span class="muted small">or drop files here</span><button type="button" class="btn" id="mAi" title="Make a picture with the AI on your own network (Private AI)">✨ AI picture</button><label class="btn pri" for="mUp">Upload pictures, videos, PDFs or PowerPoint</label><input type="file" id="mUp" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" multiple hidden></div>` : ''}</div>
+    ${CALM() && all.length ? (() => { const n = t => all.filter(x => x.type === t).length, exN = all.filter(x => x.expires && x.expires >= today && x.expires <= soon).length, hv = all.filter(heavy).length,
+        un = M.usage ? all.filter(x => !use(x.id).length).length : null;
+      return `<div class="panel mstats"><span class="mst"><b>${n('image')}</b> pictures</span><span class="mst"><b>${n('media')}</b> videos</span><span class="mst"><b>${n('document')}</b> PDFs</span><span class="mst"><b>${mb(all.reduce((t, x) => t + (x.bytes || 0), 0))}</b> in all</span>${folders.length ? `<span class="mst"><b>${folders.length}</b> folder${folders.length === 1 ? '' : 's'}</span>` : ''}${un != null ? `<span class="mst${un ? ' soft' : ''}"><b>${un}</b> not used anywhere</span>` : ''}${exN ? `<span class="mst warn"><b>${exN}</b> stop${exN === 1 ? 's' : ''} within 7 days</span>` : ''}${hv ? `<span class="mst warn"><b>${hv}</b> heavy for small players</span>` : ''}</div>`; })() : ''}
+    ${CALM() && ed ? `<label class="mdrop" for="mUp"><span class="mdi">⬆</span><span><b>Drop files here, or click to upload</b><small>Pictures, videos, PDFs and PowerPoint. Several at once.</small></span></label>` : ''}
     <div class="panel card mbar"><input type="search" id="mQ" placeholder="Search by name, folder or tag" value="${esc(M.q)}">
       ${[['all', 'All'], ['image', 'Pictures'], ['media', 'Videos'], ['document', 'PDFs']].map(([k, l]) => `<button class="chip${M.kind === k ? ' on' : ''}" data-mk="${k}">${l}</button>`).join('')}
       <select id="mF"><option value="">Every folder</option>${folders.map(f => `<option value="${esc(f)}"${M.folder === f ? ' selected' : ''}>📁 ${esc(f)}</option>`).join('')}<option value="-"${M.folder === '-' ? ' selected' : ''}>Not in a folder</option></select>
@@ -662,7 +666,7 @@ function renderMedia(v) {
     ${M.flat && !M.folder ? `<div class="mcrumb"><button type="button" class="btn sm" data-mflat>← Folders</button><span class="mcf"><b>Every file</b></span></div>` : ''}
     ${ed && all.length && !browse ? `<div class="dkshelf row"><span class="muted small">📁 Folders</span>${folders.map(f => `<button type="button" class="chip${M.folder === f ? ' on' : ''}" data-dt="mfolder" data-f="${esc(f)}" data-mfold="${esc(f)}">📁 ${esc(f)} <span class="muted">${all.filter(x => x.folder === f).length}</span></button>`).join('')}<button type="button" class="chip${M.folder === '-' ? ' on' : ''}" data-dt="mfolder" data-f="" data-mfold="-">Not in a folder</button><button type="button" class="chip dkdash" data-dt="mfolder" data-f="+" data-mnew>+ New folder</button><span class="dktip">${folders.length ? 'Drag files onto a folder to move them' : 'Drag files onto “+ New folder” to sort them'}</span></div>` : ''}
     <div class="mgrid">${items.map(x => { const u = use(x.id), ex = x.expires && x.expires < today, exs = x.expires && !ex && x.expires <= soon;
-      return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}"${ed ? ` data-dk="mfile" data-dk-id="${esc(x.id)}" data-dk-label="${esc(M.sel.has(x.id) && M.sel.size > 1 ? M.sel.size + ' files' : x.name)}" data-dk-thumb=".mth>*" data-dk-hint="Drop on a folder to move ${M.sel.has(x.id) && M.sel.size > 1 ? 'them' : 'it'}"${M.sel.has(x.id) && M.sel.size > 1 ? ` data-dk-ids="${esc([...M.sel].join(','))}"` : ''}` : ''}>${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
+      return `<article class="mcard panel${M.sel.has(x.id) ? ' msel' : ''}" data-mid="${esc(x.id)}"${ed ? ` data-dk="mfile" data-dk-id="${esc(x.id)}" data-dk-label="${esc(M.sel.has(x.id) && M.sel.size > 1 ? M.sel.size + ' files' : x.name)}" data-dk-thumb=".mth>*" data-dk-hint="Drop on a folder to move ${M.sel.has(x.id) && M.sel.size > 1 ? 'them' : 'it'}"${M.sel.has(x.id) && M.sel.size > 1 ? ` data-dk-ids="${esc([...M.sel].join(','))}"` : ''}` : ''}>${ed ? `<input type="checkbox" class="mck" data-mid="${esc(x.id)}"${M.sel.has(x.id) ? ' checked' : ''} aria-label="Select">` : ''}${CALM() ? `<span class="mkind ${x.type}">${x.type === 'image' ? 'Picture' : x.type === 'media' ? 'Video' + (x.dur ? ' ' + dur(x.dur) : '') : 'PDF'}</span>` : ''}<div class="mth">${x.type === 'image' ? `<img src="/api/media/${esc(x.id)}/file" alt="" loading="lazy">` : x.type === 'media' ? `<video src="/api/media/${esc(x.id)}/file#t=1" muted preload="metadata"></video><span class="mplay">▶</span>` : '<span class="mpdf">PDF</span>'}</div>
       <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${esc(info(x))}</span>
         <div class="mtags">${x.folder ? `<span class="pill off">📁 ${esc(x.folder)}</span>` : ''}${(x.tags || []).map(t => `<span class="pill off"># ${esc(t)}</span>`).join('')}
         ${ex ? `<span class="pill bad" title="Stopped playing in Sign Pro after ${esc(x.expires)}">Expired ${esc(x.expires)}</span>` : x.expires ? `<span class="pill${exs ? ' warn' : ' off'}">Until ${esc(x.expires)}</span>` : ''}
@@ -3337,7 +3341,41 @@ function engineCard() {
 // in one file to download or email. The support code (QR) carries the essentials to a phone when the site is offline.
 let SUP = null, supRun = null, supBusy = false;
 const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return u; } };
-async function supLoad() { try { SUP = await api('GET', '/api/support'); } catch (e) { SUP = { error: e.message }; } supDraw(); }
+async function supLoad() { try { SUP = await api('GET', '/api/support'); } catch (e) { SUP = { error: e.message }; } compLoad(); supDraw(); }
+// 22 Dec 2026: the software this PC needs besides Wall Pro (Microsoft C++ runtime, GStreamer, WebView2, LibreOffice,
+// HEVC) and two Windows settings, with Install / Update / Repair (run by the helper service), Download (when the PC has
+// internet), and the Hipersign support-files pack (.wsf) for sites without internet.
+let COMP = null, compT = null;
+async function compLoad() { try { COMP = await api('GET', '/api/support/components'); } catch (e) { COMP = { error: e.message }; } compDraw();
+  clearTimeout(compT); if ((COMP.jobs || []).some(j => j.state === 'running') && $('#supComp')) compT = setTimeout(compLoad, 4000); }
+function compDraw() {
+  const box = $('#supComp'); if (!box || !COMP) return;
+  if (COMP.error) { box.innerHTML = `<p class="tbad small">${esc(COMP.error)}</p>`; return; }
+  const st = { fail: 'bad', warn: 'warn', info: 'info', ok: 'ok' }, icon = { bad: '⛔', warn: '⚠', info: 'ℹ', ok: '✓' };
+  const job = id => (COMP.jobs || []).find(j => j.id === id);
+  const need = { required: 'Needed', recommended: 'Recommended', optional: 'Optional' };
+  const todo = COMP.items.filter(x => x.status === 'fail' || x.status === 'warn').length;
+  box.innerHTML = `<h4 style="margin:0 0 6px">${todo ? `⚠ Software this PC needs: ${todo} to do` : '✓ Software this PC needs'}</h4>
+    <div class="diagl">${COMP.items.map(x => { const j = job(x.id), k = st[x.status] || 'info';
+      const act = !can(3) ? '' : j && j.state === 'running' ? `<span class="muted small">⏳ ${esc(j.message)}</span>`
+        : x.kind === 'setting' ? (x.fix && x.status !== 'ok' && x.status !== 'info' ? `<button type="button" class="btn sm pri" data-cfix="${esc(x.id)}">Fix it</button>` : '')
+        : x.file ? `<button type="button" class="btn sm${x.status === 'ok' ? '' : ' pri'}" data-cins="${esc(x.id)}" title="${esc(x.file)} (${esc(x.fileFrom || '')})">${x.status === 'ok' ? 'Repair' : x.installed ? 'Update' : 'Install'}</button>`
+        : x.canDownload && x.status !== 'ok' ? `<button type="button" class="btn sm" data-cdl="${esc(x.id)}" title="Needs internet on this PC">⬇ Download</button>` : '';
+      return `<div class="diagi ${k}"><span class="di">${icon[k]}</span><div class="dt"><b>${esc(x.name)}</b> <span class="pill off small">${need[x.need] || esc(x.need)}</span> <span class="muted small">${x.installed ? esc(x.installed) : x.kind === 'setting' ? '' : 'not installed'}${x.min ? ' · needs ' + esc(x.min) + ' or newer' : ''}</span>
+        <div class="small">${esc(x.advice)} <span class="muted">${esc(x.why)}</span>${j && j.state !== 'running' ? `<div class="${j.state === 'failed' ? 'tbad' : 'tok'}">${esc(j.message)}</div>` : ''}${x.file ? `<div class="muted">Installer: ${esc(x.file)} (${esc(x.fileFrom || '')})</div>` : ''}</div></div>
+        <div class="row" style="gap:6px;align-items:center">${act}${x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener">Maker’s page</a>` : ''}</div></div>`; }).join('')}</div>
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">${can(3) ? `<label class="btn sm" for="compUp">⬆ Load support files (.wsf)</label><input type="file" id="compUp" accept=".wsf" hidden>` : ''}
+      <span class="muted small">${COMP.packs?.length ? 'Loaded: ' + COMP.packs.map(p => esc(`${p.version} (${p.files} installers)`)).join(', ') + '. ' : ''}Sites without internet: Hipersign's support-files pack (.wsf) carries every installer above, signed like an update. Bring it on a USB stick.${COMP.helper ? ` <span class="tbad">${esc(COMP.helper)}</span>` : ''}</span></div>`;
+  const go = async (path, label) => { try { const r = await api('POST', path); toast(r.message || label); } catch (e) { toast(e.message, 'bad'); } compLoad(); };
+  box.querySelectorAll('[data-cins]').forEach(b => b.onclick = async () => { const x = COMP.items.find(y => y.id === b.dataset.cins);
+    if (!(await askBox(`Install ${x.name}?`, `${x.file} runs silently with administrator rights (the Wall Pro helper). It takes a minute or two.${x.id === 'gstreamer' || x.id === 'vcredist' ? ' The wall may pause for a moment.' : ''}`, 'Install', 'Cancel'))) return;
+    b.disabled = true; go(`/api/support/components/${encodeURIComponent(x.id)}/install`, 'Started'); });
+  box.querySelectorAll('[data-cfix]').forEach(b => b.onclick = async () => { const x = COMP.items.find(y => y.id === b.dataset.cfix);
+    if (!(await askBox(`${x.name}: fix it?`, x.why, 'Fix it', 'Cancel'))) return; b.disabled = true; go(`/api/support/components/${encodeURIComponent(x.id)}/install`, 'Started'); });
+  box.querySelectorAll('[data-cdl]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Downloading…'; await go(`/api/support/components/${encodeURIComponent(b.dataset.cdl)}/download`, 'Downloaded'); });
+  const up = $('#compUp'); if (up) up.onchange = async () => { const f = up.files[0]; if (!f) return; const fd = new FormData(); fd.append('file', f);
+    toast('Loading ' + f.name + '…'); try { const r = await fetch('/api/support/files', { method: 'POST', body: fd, credentials: 'same-origin' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || j.title || 'Not loaded'); toast(j.message); } catch (e) { toast(e.message, 'bad'); } compLoad(); };
+}
 function supDraw() {
   const box = $('#supportCard'); if (!box || !SUP) return;
   if (SUP.error) { box.innerHTML = `<h3>🧰 Support</h3><p class="tbad">${esc(SUP.error)}</p>`; return; }
@@ -3377,6 +3415,7 @@ function supDraw() {
       <p class="muted small" style="margin:6px 0 0">${SUP.mail ? 'Sent through the mail server set in System → Alerts. Memory dumps are left out if the file is too big for email.' : 'No mail server is set (System → Alerts). Without internet, download the file and send it by USB stick, or photograph the support code below.'}</p></form>
     <h4 style="margin:12px 0 6px">${todo.length ? `⚠ ${todo.length} thing${todo.length === 1 ? '' : 's'} to update or fix` : '✓ Drivers, BIOS and processor'}</h4>
     <div class="diagl">${f.map(x => `<div class="diagi ${st[x.status] || 'info'}"><span class="di">${icon[st[x.status] || 'info']}</span><div class="dt"><b><span>${esc(x.area)}</span>: <bdi>${esc(x.item)}</bdi></b> <span class="muted small"><bdi>${esc(x.current)}</bdi>${x.latest ? ` <span>→ newest</span> <bdi>${esc(x.latest)}</bdi>` : ''}</span><div class="small">${esc(x.advice)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(hostOf(x.url))}</a>` : ''}</div></div></div>`).join('') || '<span class="muted">Nothing to compare yet.</span>'}</div>
+    <div id="supComp" style="margin-top:12px"></div>
     <details style="margin-top:10px"${m ? '' : ' open'}><summary><b>This PC</b></summary>${mach}</details>
     <details style="margin-top:6px"><summary><b>Support code</b> <span class="muted small">for a phone, when the site has no internet</span></summary><div class="row" style="gap:12px;align-items:flex-start;flex-wrap:wrap;margin-top:6px"><div style="width:180px;background:#fff;padding:4px;border-radius:6px">${qr}</div><div style="flex:1;min-width:220px"><p class="small" style="margin:0 0 6px">Photograph the code (or the text) with a phone and send it to Hipersign support by WhatsApp or email: it holds the version, the motherboard, BIOS, processor microcode, the last crash and what needs updating.</p><code dir="ltr" class="small" style="word-break:break-all;display:block;text-align:left">${esc(SUP.code)}</code></div></div></details>
     <details style="margin-top:6px"><summary><b>Support log</b> <span class="muted small">${esc(SUP.logFolder || '')}</span></summary>
@@ -3394,6 +3433,7 @@ function supDraw() {
     ev.preventDefault();
     try { const r = await api('POST', '/api/support/send', { to: $('#supTo').value.trim(), note: $('#supNote').value.trim(), remember: $('#supRem').checked, name: supRun?.name || SUP.packs?.[0]?.name }); toast(r.message); fm.style.display = 'none'; } catch (e) { toast(e.message, 'bad'); }
   };
+  compDraw();
   const qb = $('#supQB'), qi = $('#supQ'); const filt = async () => { try { const r = await api('GET', '/api/support/log?lines=800&q=' + encodeURIComponent(qi.value.trim())); $('#supLog').innerHTML = r.log.map(l => `<span class="${lv(l)}">${esc(l)}</span>`).join('\n') || '<span class="muted">No lines.</span>'; } catch (e) { toast(e.message, 'bad'); } };
   if (qb) qb.onclick = filt; if (qi) qi.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); filt(); } };
 }
@@ -5097,10 +5137,32 @@ function dgUsedBy(c, plId) {
     const pl = DG.playlists.filter(x => x.items.some(i => i.kind === 'playlist' && i.src === plId)).map(x => x.name); if (pl.length) u.push('inside ' + pl.join(', ')); }
   return u.length ? 'Used by ' + u.join(' · ') : 'Not used on any screen yet';
 }
+// 22 Dec 2026 (new look, Adipoly: the other Sign Pro pages too): the library pages (playlists, layouts, kiosks) get the
+// Screens page's tools: counts that filter (all, in use, not used), a search and a sort, and an "In use" mark on each
+// card. New look only; the Classic look keeps its page as it was.
+const DGL = {};
+function dgLib(sec, list, text, upd, size, noun) {
+  if (!CALM() || !list.length) return { bar: '', list };
+  const s = DGL[sec] = DGL[sec] || { q: '', f: 'all', sort: 'recent' };
+  const used = x => !/^Not used/.test(dgUsedBy((sec === 'playlists' ? 'playlist:' : sec === 'layouts' ? 'layout:' : 'kiosk:') + x.id, sec === 'playlists' ? x.id : undefined));
+  const nUsed = list.filter(used).length, q = s.q.toLowerCase();
+  const out = list.filter(x => (s.f === 'all' || (s.f === 'used') === used(x)) && (!q || text(x).toLowerCase().includes(q)))
+    .sort(s.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : s.sort === 'size' ? (a, b) => size(b) - size(a) : (a, b) => String(upd(b) || '').localeCompare(String(upd(a) || '')));
+  const chip = (k, l, n) => `<button type="button" class="chip${s.f === k ? ' on' : ''}" data-dglf="${sec}|${k}">${l} <b>${n}</b></button>`;
+  const bar = `<div class="panel dglib"><div class="row dglibc">${chip('all', 'All', list.length)}${chip('used', 'In use', nUsed)}${chip('unused', 'Not used', list.length - nUsed)}</div>
+    <input type="search" data-dglq="${sec}" value="${esc(s.q)}" placeholder="Search ${noun}" aria-label="Search ${noun}">
+    <select data-dgls="${sec}" aria-label="Sort"><option value="recent"${s.sort === 'recent' ? ' selected' : ''}>Recently changed</option><option value="name"${s.sort === 'name' ? ' selected' : ''}>Name A–Z</option><option value="size"${s.sort === 'size' ? ' selected' : ''}>${sec === 'layouts' ? 'Most parts' : sec === 'kiosks' ? 'Most buttons' : 'Most items'}</option></select></div>`;
+  return { bar, list: out, used, none: out.length ? '' : `<div class="panel card muted">Nothing matches. <button type="button" class="btn sm" data-dglf="${sec}|all" data-dglclear="1">Show all</button></div>` };
+}
+const dgUsedMark = (L, x) => L.used ? `<span class="dgusedm${L.used(x) ? ' on' : ''}">${L.used(x) ? 'In use' : 'Not used'}</span>` : '';
+document.addEventListener('input', ev => { const t = ev.target; if (!t.matches || !t.matches('[data-dglq]')) return; const sec = t.dataset.dglq; (DGL[sec] = DGL[sec] || { q: '', f: 'all', sort: 'recent' }).q = t.value; const pos = t.selectionStart; dgDraw(); const q = $(`[data-dglq="${sec}"]`); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
+document.addEventListener('change', ev => { const t = ev.target; if (!t.matches || !t.matches('[data-dgls]')) return; (DGL[t.dataset.dgls] = DGL[t.dataset.dgls] || { q: '', f: 'all' }).sort = t.value; dgDraw(); });
+document.addEventListener('click', ev => { const t = ev.target.closest && ev.target.closest('[data-dglf]'); if (!t) return; const [sec, f] = t.dataset.dglf.split('|'); const st = DGL[sec] = DGL[sec] || { q: '', f: 'all', sort: 'recent' }; st.f = f; if (t.dataset.dglclear) st.q = ''; dgDraw(); });
 function dgPlaylists() {
   if (!DG.playlists.length) return `<div class="panel card"><p style="margin:0">No playlists yet. A playlist is pictures, videos, web pages and text slides that play in turn. ${can(2) ? '<button class="btn pri sm" data-dg="newpl">New playlist</button>' : ''}</p></div>`;
-  return `<div class="dggrid">${DG.playlists.map(p => { const first = p.items.find(i => i.kind === 'media' || i.kind === 'design');
-    return `<article class="panel dgcard"><div class="dgth">${first?.kind === 'design' ? dgDesThumb(first.design) : first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
+  const L = dgLib('playlists', DG.playlists, p => p.name + ' ' + p.items.map(dgItemName).join(' '), p => p.updated, p => p.items.length, 'playlists');
+  return L.bar + L.none + `<div class="dggrid">${L.list.map(p => { const first = p.items.find(i => i.kind === 'media' || i.kind === 'design');
+    return `<article class="panel dgcard">${dgUsedMark(L, p)}<div class="dgth">${first?.kind === 'design' ? dgDesThumb(first.design) : first ? dgThumb(first.src) : `<span class="muted small">${p.items.length ? esc(dgItemName(p.items[0])) : 'Empty'}</span>`}</div>
     <b>${esc(p.name)}</b><div class="muted small">${p.items.length} item${p.items.length === 1 ? '' : 's'} · ${dgDur(dgPlSecs(p))}${p.shuffle ? ' · shuffled' : ''} · ${esc(p.by)} ${esc(dgAgo(p.updated))}</div>
     <div class="muted small">${esc(dgUsedBy('playlist:' + p.id, p.id))}</div>
     ${CALM() ? (can(2) ? dgCardActs('pl:' + p.id, `<button class="btn sm pri" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="playnow" data-id="playlist:${esc(p.id)}">Play now</button>`, `<button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>`) : dgCardActs('pl:' + p.id, `<button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>`, '')) : `<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="playlist:${esc(p.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="playlist:${esc(p.id)}">Play now</button><button class="btn sm" data-dg="editpl" data-id="${esc(p.id)}">Edit</button><button class="btn sm" data-dg="copypl" data-id="${esc(p.id)}">Copy</button><button class="btn sm dan" data-dg="delpl" data-id="${esc(p.id)}">Delete</button>` : ''}</div>`}</article>`; }).join('')}</div>`;
@@ -5259,7 +5321,8 @@ function dgKiThumb(k) {
 }
 function dgKiosks() {
   const K = DG.kiosks || [];
-  return K.length ? `<div class="dggrid">${K.map(k => `<article class="panel dgcard">${dgKiThumb(k)}<b>${esc(k.name)}</b>
+  const L = dgLib('kiosks', K, k => k.name + ' ' + k.buttons.map(b => b.label).join(' '), k => k.updated, k => k.buttons.length, 'kiosks');
+  return K.length ? L.bar + L.none + `<div class="dggrid">${L.list.map(k => `<article class="panel dgcard">${dgUsedMark(L, k)}${dgKiThumb(k)}<b>${esc(k.name)}</b>
       <div class="muted small">${k.buttons.length} button${k.buttons.length === 1 ? '' : 's'} · ${k.attract ? 'loop: ' + esc((DG.playlists.find(p => p.id === k.attract) || {}).name || '(deleted)') : 'home page when idle'} · back after ${k.idleSecs} s</div>
       <div class="muted small">${esc(dgUsedBy('kiosk:' + k.id))}</div>
       ${CALM() ? (can(2) ? dgCardActs('ki:' + k.id, `<button class="btn sm pri" data-dg="editki" data-id="${esc(k.id)}">Edit</button><button class="btn sm" data-dg="prev" data-id="kiosk:${esc(k.id)}">Try it</button>`, `<button class="btn sm" data-dg="playnow" data-id="kiosk:${esc(k.id)}">Play now</button><button class="btn sm dan" data-dg="delki" data-id="${esc(k.id)}">Delete</button>`) : dgCardActs('ki:' + k.id, `<button class="btn sm" data-dg="prev" data-id="kiosk:${esc(k.id)}">Try it</button>`, '')) : `<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="kiosk:${esc(k.id)}">Try it</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="kiosk:${esc(k.id)}">Play now</button><button class="btn sm" data-dg="editki" data-id="${esc(k.id)}">Edit</button><button class="btn sm dan" data-dg="delki" data-id="${esc(k.id)}">Delete</button>` : ''}</div>`}</article>`).join('')}</div>`
@@ -5371,7 +5434,8 @@ function dgKiEditor(k0) {
   draw();
 }
 function dgLayouts() {
-  return DG.layouts.length ? `<div class="dggrid">${DG.layouts.map(l => `<article class="panel dgcard">${dgZoneBoxes(l.zones, l.shape)}<b>${esc(l.name)}</b>
+  const L = dgLib('layouts', DG.layouts, l => l.name + ' ' + l.zones.map(z => z.name).join(' '), l => l.updated, l => l.zones.length, 'layouts');
+  return DG.layouts.length ? L.bar + L.none + `<div class="dggrid">${L.list.map(l => `<article class="panel dgcard">${dgUsedMark(L, l)}${dgZoneBoxes(l.zones, l.shape)}<b>${esc(l.name)}</b>
       <div class="muted small">${l.zones.map(z => esc(z.name) + ': ' + (z.kind === 'playlist' ? esc((DG.playlists.find(p => p.id === z.playlist) || {}).name || 'nothing') : z.kind === 'ticker' ? 'ticker' : z.kind === 'clock' ? 'clock' : 'text')).join(' · ')}</div>
       <div class="muted small">${esc(dgUsedBy('layout:' + l.id))}</div>
       ${CALM() ? (can(2) ? dgCardActs('ly:' + l.id, `<button class="btn sm pri" data-dg="editly" data-id="${esc(l.id)}">Edit</button><button class="btn sm" data-dg="playnow" data-id="layout:${esc(l.id)}">Play now</button>`, `<button class="btn sm" data-dg="prev" data-id="layout:${esc(l.id)}">Preview</button><button class="btn sm" data-dg="copyly" data-id="${esc(l.id)}">Copy</button><button class="btn sm dan" data-dg="delly" data-id="${esc(l.id)}">Delete</button>`) : dgCardActs('ly:' + l.id, `<button class="btn sm" data-dg="prev" data-id="layout:${esc(l.id)}">Preview</button>`, '')) : `<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-dg="prev" data-id="layout:${esc(l.id)}">Preview</button>${can(2) ? `<button class="btn sm" data-dg="playnow" data-id="layout:${esc(l.id)}">Play now</button><button class="btn sm" data-dg="copyly" data-id="${esc(l.id)}">Copy</button><button class="btn sm" data-dg="editly" data-id="${esc(l.id)}">Edit</button><button class="btn sm dan" data-dg="delly" data-id="${esc(l.id)}">Delete</button>` : ''}</div>`}</article>`).join('')}</div>`
@@ -6840,24 +6904,25 @@ async function dgNotify() {
   const row = (c, i) => `<tr data-ci="${i}"><td><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Name" maxlength="60"${ed ? '' : ' disabled'}></td><td><input type="email" data-c="email" value="${esc(c.email)}" placeholder="name@company.com"${ed ? '' : ' disabled'}></td>
     <td><input type="tel" data-c="whatsApp" value="${esc(c.whatsApp)}" placeholder="98470 12345"${ed ? '' : ' disabled'}></td><td><input type="text" data-c="groups" value="${esc((c.groups || []).join(', '))}" placeholder="every screen" list="dgGroupsN"${ed ? '' : ' disabled'}></td>
     <td class="acts">${ed ? `<button type="button" class="btn sm" data-ntest="${i}">Test</button><button type="button" class="btn sm dan" data-nrm="${i}">✕</button>` : ''}</td></tr>`;
-  b.innerHTML = `<div class="panel card"><label class="ck"><input type="checkbox" id="nOn"${n.on ? ' checked' : ''}${ed ? '' : ' disabled'}> <b>Tell the people below when a screen needs attention</b></label>
+  const stat = CALM() ? `<div class="panel dgnstat${n.on ? ' on' : ''}"><span class="dgns-i">${n.on ? '🔔' : '🔕'}</span><div><b>${n.on ? 'Alerts are on' : 'Alerts are off'}</b><div class="muted small">${C.length} person${C.length === 1 ? '' : 's'} to tell · email ${n.mail ? 'ready' : 'needs a mail server (System → Alerts)'} · WhatsApp ${n.waSet ? 'ready' : 'not set'}${n.recent.length ? ' · last alert ' + esc(fmtTime(n.recent[0].at)) : ''}</div></div></div>` : '';
+  b.innerHTML = stat + `<div class="panel card dgnrules"><label class="ck"><input type="checkbox" id="nOn"${n.on ? ' checked' : ''}${ed ? '' : ' disabled'}> <b>Tell the people below when a screen needs attention</b></label>
     <div class="g2" style="margin-top:10px"><label class="f"><span>A screen is offline for more than (minutes)</span><input type="number" id="nOff" min="2" max="1440" value="${n.offlineMin}"${ed ? '' : ' disabled'}></label>
       <label class="ck" style="align-self:end"><input type="checkbox" id="nBack"${n.back ? ' checked' : ''}${ed ? '' : ' disabled'}> Also when it is back online</label>
       <label class="f"><span>Storage left is below (MB)</span><input type="number" id="nSt" min="0" value="${n.storageMb}"${ed ? '' : ' disabled'}></label>
       <label class="f"><span>The box is hotter than (°C, 0 = never)</span><input type="number" id="nT" min="0" max="150" value="${n.tempC}"${ed ? '' : ' disabled'}></label></div>
     <p class="muted small" style="margin:4px 0 0">A screen outside its screen hours is not reported as offline. Storage and heat are reported at most twice a day per screen.</p></div>
-  <div class="panel card"><h3 style="margin-top:0">Who hears about it</h3><datalist id="dgGroupsN">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+  <div class="panel card dgnwho"><h3 style="margin-top:0">Who hears about it</h3><datalist id="dgGroupsN">${DG.groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
     <table class="dgntab"><thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Screen groups (empty = all)</th><th></th></tr></thead><tbody id="nC">${C.map(row).join('')}</tbody></table>
     ${ed ? '<button type="button" class="btn sm" id="nAdd">+ Add a person</button>' : ''}
     <p class="muted small" style="margin:8px 0 0">${n.mail ? 'Email goes through the mail server set under System → Alerts.' : '⚠ Email needs a mail server: set it under System → Alerts.'} A branch manager can be given only the screens of their group.</p></div>
-  <div class="panel card"><h3 style="margin-top:0">WhatsApp gateway</h3><p class="muted small" style="margin:0 0 8px">Sign Pro sends WhatsApp messages through your WhatsApp provider (for example Interakt, AiSensy, Wati, Gupshup or the Meta Cloud API). Paste the send address your provider gives you, with <code>{to}</code> where the number goes and <code>{text}</code> where the message goes.</p>
+  <div class="panel card dgnwa"><h3 style="margin-top:0">WhatsApp gateway</h3><p class="muted small" style="margin:0 0 8px">Sign Pro sends WhatsApp messages through your WhatsApp provider (for example Interakt, AiSensy, Wati, Gupshup or the Meta Cloud API). Paste the send address your provider gives you, with <code>{to}</code> where the number goes and <code>{text}</code> where the message goes.</p>
     <label class="f"><span>Send address${n.waSet ? ` (set: ${esc(n.waShown)}; leave empty to keep it)` : ''}</span><input type="text" id="nWa" placeholder="https://api.provider.com/send?apikey=YOUR_KEY&to={to}&text={text}"${ed ? '' : ' disabled'}></label>
     <div class="g2"><label class="f"><span>Method</span><select id="nWm"${ed ? '' : ' disabled'}><option${n.waMethod === 'GET' ? ' selected' : ''}>GET</option><option${n.waMethod === 'POST' ? ' selected' : ''}>POST</option></select></label>
       <label class="f"><span>Country code for local numbers</span><input type="text" id="nCc" maxlength="4" value="${esc(n.country)}"${ed ? '' : ' disabled'}></label></div>
     <label class="f" id="nWbL"${n.waMethod === 'POST' ? '' : ' style="display:none"'}><span>Body for POST (JSON, with {to} and {text})</span><textarea id="nWb" rows="3"${ed ? '' : ' disabled'} placeholder='{"phone":"{to}","message":"{text}"}'>${esc(n.waBody)}</textarea></label>
     ${n.waSet && ed ? '<label class="ck small"><input type="checkbox" id="nWaX"> Remove the WhatsApp gateway</label>' : ''}</div>
-  ${ed ? '<div class="row" style="gap:8px;margin-bottom:12px"><button class="btn pri" id="nSave">Save alerts</button></div>' : ''}
-  <div class="panel card"><h3 style="margin-top:0">Recent alerts</h3>${n.recent.length ? `<table class="stack"><tbody>${n.recent.map(r => `<tr><td class="muted small" style="white-space:nowrap">${esc(fmtTime(r.at))}</td><td>${esc(r.text)}<div class="muted small">${esc(r.result || 'no one to tell')}</div></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">None yet.</p>'}</div>`;
+  ${ed ? '<div class="row dgnsave" style="gap:8px;margin-bottom:12px"><button class="btn pri" id="nSave">Save alerts</button></div>' : ''}
+  <div class="panel card dgnrec"><h3 style="margin-top:0">Recent alerts</h3>${n.recent.length ? `<table class="stack"><tbody>${n.recent.map(r => `<tr><td class="muted small" style="white-space:nowrap">${esc(fmtTime(r.at))}</td><td>${esc(r.text)}<div class="muted small">${esc(r.result || 'no one to tell')}</div></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">None yet.</p>'}</div>`;
   if (!ed) return;
   const sync = () => $$('#nC tr').forEach(tr => { const c = C[+tr.dataset.ci]; tr.querySelectorAll('[data-c]').forEach(f => c[f.dataset.c] = f.dataset.c === 'groups' ? f.value.split(',').map(x => x.trim()).filter(Boolean) : f.value.trim()); });
   const redraw = () => { $('#nC').innerHTML = C.map(row).join(''); wire(); };
@@ -6884,7 +6949,11 @@ async function dgAds() {
   DG.ads = A; const tab = U.adTab || 'campaigns', cur = A.settings.currency, money = n => `${esc(cur)} ${(+n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const advName = id => (A.advertisers.find(x => x.id === id) || {}).name || '';
   const tabs = [['campaigns', 'Campaigns'], ['calendar', 'Booking calendar'], ['advertisers', 'Advertisers'], ...(A.invoices ? [['invoices', 'Invoices']] : []), ...(can(3) ? [['card', 'Ad break and prices']] : [])];
-  const head = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k, l]) => `<button class="chip${k === tab ? ' on' : ''}" data-adt="${k}">${l}</button>`).join('')}<span class="sp"></span>
+  const onAir = A.campaigns.filter(c => c.running).length, waitN = A.campaigns.filter(c => c.status === 'pending').length,
+    booked = A.campaigns.filter(c => c.status === 'approved' && !c.ended).reduce((t, c) => t + (+c.price || 0), 0);
+  const kpi = CALM() ? `<div class="adkpi"><div class="panel adk"><span class="muted small">On air now</span><b>${onAir}</b></div><div class="panel adk${waitN ? ' warn' : ''}"><span class="muted small">Waiting for approval</span><b>${waitN}</b></div>
+    <div class="panel adk"><span class="muted small">Booked, not yet ended</span><b>${money(booked)}</b></div><div class="panel adk"><span class="muted small">Advertisers</span><b>${A.advertisers.length}</b></div></div>` : '';
+  const head = kpi + `<div class="row adtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k, l]) => `<button class="chip${k === tab ? ' on' : ''}" data-adt="${k}">${l}</button>`).join('')}<span class="sp"></span>
     ${A.canEdit ? `<button class="btn" data-ad="adv">Add advertiser</button><button class="btn pri" data-ad="new">Book a campaign</button>` : ''}</div>
     <div class="panel card" style="margin-bottom:10px"><p class="muted small" style="margin:0">Put an <b>📢 Ad break</b> in the playlists that carry adverts. Each break has <b>${A.settings.slots} slots</b>; a campaign books some of them on some screens for some days. When all slots are booked, those screens are sold out for those days.</p></div>`;
   let body = '';
@@ -6901,7 +6970,7 @@ async function dgAds() {
           ${A.canEdit ? `<button class="btn sm" data-ad="edit" data-id="${esc(c.id)}">Edit</button>` : ''}<button class="btn sm" data-ad="report" data-id="${esc(c.id)}">Proof of play</button>
           ${A.canEdit && c.status === 'approved' ? `<button class="btn sm" data-ad="send" data-id="${esc(c.id)}" title="E-mail the report to the advertiser">Send report</button>${!c.invoice && A.invoices ? `<button class="btn sm" data-ad="invoice" data-id="${esc(c.id)}">Invoice</button>` : ''}<button class="btn sm" data-ad="stop" data-id="${esc(c.id)}">Stop</button>` : ''}
           ${A.canEdit && !c.invoice ? `<button class="btn sm" data-ad="del" data-id="${esc(c.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-        : `<div class="panel card"><p style="margin:0">No campaigns yet. Add an advertiser, then <b>Book a campaign</b>.</p></div>`);
+        : `<div class="panel card"><p style="margin:0">No campaigns yet. Add an advertiser, then <b>Book a campaign</b>.</p>${CALM() ? `<div class="adsteps"><div><b>1</b><span>Put a <b>📢 Ad break</b> in the playlists that carry adverts</span></div><div${A.advertisers.length ? ' class="done"' : ''}><b>${A.advertisers.length ? '✓' : '2'}</b><span>Add an advertiser</span></div><div><b>3</b><span>Book a campaign: screens, days and slots</span></div></div>` : ''}</div>`);
   }
   if (tab === 'advertisers') body = A.advertisers.length ? `<div class="panel scroll"><table class="stack"><thead><tr><th>Advertiser</th><th>Contact</th><th>E-mail</th><th>Tax ID</th><th>Campaigns</th><th></th></tr></thead><tbody>${A.advertisers.map(a => `<tr><td><b>${esc(a.name)}</b>${a.erpCustomer ? `<div class="muted small">ERP: ${esc(a.erpCustomer)}</div>` : ''}</td><td>${esc(a.contact)}<div class="muted small">${esc(a.phone)}</div></td><td class="small">${esc(a.email)}</td><td class="small">${esc(a.taxId)}</td><td>${A.campaigns.filter(c => c.advertiser === a.id).length}</td>
       <td class="acts">${A.canEdit ? `<button class="btn sm" data-ad="advedit" data-id="${esc(a.id)}">Edit</button><button class="btn sm" data-ad="advdel" data-id="${esc(a.id)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel card muted">No advertisers yet.</div>';

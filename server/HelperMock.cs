@@ -20,6 +20,8 @@ public static class HelperMock
         switch (op)
         {
             case "status": return new() { ["ok"] = true, ["nvidia"] = true, ["magewell"] = true };
+            case "component.install": return Components.Start((string?)q["id"] ?? "", Environment.GetEnvironmentVariable("WALLPRO_DATA") ?? Keeper.DataDir).AsObject();
+            case "component.jobs": return new() { ["jobs"] = Components.JobsNode() };
             case "outputs":
                 var a = new JsonArray();
                 foreach (var (id, o) in Outs) a.Add(new JsonObject { ["id"] = (long)id, ["gpu"] = "NVIDIA T1000", ["connector"] = "DisplayPort", ["connected"] = o.connected || o.forced, ["active"] = o.connected, ["forced"] = o.forced, ["edid"] = o.edid == null ? null : Convert.ToBase64String(o.edid) });
