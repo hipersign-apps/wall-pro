@@ -110,6 +110,8 @@ Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: delet
 [Icons]
 Name: "{group}\{#AppName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
 Name: "{group}\Start {#ShortName}"; Filename: "{app}\server\WallPro.Server.exe"; WorkingDir: "{app}\server"
+; 22 Dec 2026: the diagnose file without the control server (for a V-Server whose server does not start)
+Name: "{group}\Hipersign Support Pack"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\server\support\support-pack.ps1"""; WorkingDir: "{app}\server\support"; IconFilename: "{sys}\shell32.dll"; IconIndex: 23
 Name: "{group}\Uninstall {#ShortName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#ShortName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"; Tasks: desktopicon
 

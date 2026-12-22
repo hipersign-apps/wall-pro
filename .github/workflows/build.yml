@@ -199,6 +199,12 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/parity-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 22 Dec 2026: Support page: machine information (a fake V-Server), version check, support log, Run diagnose, analyzer.
+          mkdir -p /tmp/sup-data; cp tests/fixtures/machine-vserver.json /tmp/sup-fake.json
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json WALLPRO_SUPPORT_FAST=1 ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-supserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json python3 tools/support-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 22 Dec 2026 (V-Server crash): one engine connection at a time, one source per capture channel, duplicates merged at start.
           mkdir -p /tmp/cap-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/cap-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-capserver.log 2>&1 &)
@@ -566,6 +572,35 @@ jobs:
         run: |
           Write-Host "=== engine.log"; Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -Tail 120 -ErrorAction SilentlyContinue | Out-String | Write-Host
 
+      - name: Support scripts on Windows PowerShell 5.1 (machine information, Windows events, support pack)
+        id: supportps
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $t = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File server/support/machine-info.ps1 -Events -Days 2
+          $j = ($t -join "`n") | ConvertFrom-Json
+          $j | ConvertTo-Json -Depth 6 | Set-Content machine-info-ci.json
+          Write-Host "PC: $($j.computer.maker) $($j.computer.model) / board $($j.motherboard.maker) $($j.motherboard.model) / BIOS $($j.bios.version) $($j.bios.date)"
+          Write-Host "CPU: $($j.processor[0].name) microcode $($j.processor[0].microcode) / graphics: $(($j.graphics | ForEach-Object { $_.name + ' ' + $_.driver }) -join ', ')"
+          Write-Host "Windows events read: $(@($j.events).Count)"
+          $bad = @()
+          if (-not $j.computer.name) { $bad += 'computer name' }
+          if (-not $j.computer.build) { $bad += 'Windows build' }
+          if (-not $j.bios.version) { $bad += 'BIOS version' }
+          if (-not $j.processor -or -not $j.processor[0].name) { $bad += 'processor' }
+          if (-not $j.graphics) { $bad += 'graphics' }
+          if (-not $j.disks) { $bad += 'disks' }
+          $zip = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File server/support/support-pack.ps1 -Quiet -OutDir $env:RUNNER_TEMP
+          $zip = ($zip | Select-Object -Last 1)
+          if (-not $zip -or -not (Test-Path $zip)) { $bad += 'support pack zip' } else {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $names = [System.IO.Compression.ZipFile]::OpenRead($zip).Entries.FullName
+            Write-Host "Support pack: $zip ($((Get-Item $zip).Length) bytes): $($names -join ', ')"
+            foreach ($n in 'machine.json', 'README.txt') { if ($names -notcontains $n) { $bad += "pack without $n" } }
+          }
+          if ($bad.Count) { Write-Host "::error::support scripts: $($bad -join ', ')"; exit 1 }
+          Write-Host 'Support scripts OK'
+
       - name: 1.4 update test (install, check, automatic and manual rollback; test key made for this run)
         id: updtest
         continue-on-error: true
@@ -649,6 +684,7 @@ jobs:
             recording-*.mp4
             recording-*.png
             recording-*.jpg
+            machine-info-ci.json
           if-no-files-found: ignore
 
       - name: Attach to release
@@ -660,8 +696,8 @@ jobs:
             updates/*.wpu
 
       - name: Mark the build failed when a test failed (the installer above is still kept for checking)
-        if: always() && (steps.smoke.outcome == 'failure' || steps.updtest.outcome == 'failure' || steps.node.outcome == 'failure')
+        if: always() && (steps.smoke.outcome == 'failure' || steps.updtest.outcome == 'failure' || steps.node.outcome == 'failure' || steps.supportps.outcome == 'failure')
         shell: pwsh
         run: |
-          Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}, display node build: ${{ steps.node.outcome }}"
+          Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}, display node build: ${{ steps.node.outcome }}, support scripts: ${{ steps.supportps.outcome }}"
           exit 1

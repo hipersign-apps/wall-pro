@@ -215,9 +215,10 @@ public class Diagnostics
         catch (Exception e) { return "(could not read: " + e.Message + ")"; }
     }
 
-    public async Task<byte[]> Bundle(Actor who)
+    public async Task<byte[]> Bundle(Actor who, JsonArray? events = null)
     {
         var checks = await Run(who);
+        var mi = S<MachineInfo>(); var machine = mi.Now; var findings = machine != null ? VersionCheck.Run(machine) : new List<VersionCheck.Finding>();
         var health = S<Health>(); var link = S<EngineLink>(); var lic = S<Licence>().Current(); var ds = S<DigitalSignage>(); var leds = S<LedProcessors>();
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
@@ -234,6 +235,9 @@ public class Diagnostics
             summary.AppendLine(); summary.AppendLine("Checks:");
             foreach (var c in checks.Where(c => c.Status != "ok")) summary.AppendLine($"  [{c.Status.ToUpperInvariant()}] {c.Area}: {c.Title}. {c.Detail}");
             if (!checks.Any(c => c.Status != "ok")) summary.AppendLine("  Everything checked is fine.");
+            summary.Append(SupportPack.Report(machine, findings));
+            if (Supervisor.LastCrash is JsonNode lc) { summary.AppendLine(); summary.AppendLine($"Last wall engine crash: {lc["time"]} {lc["code"]} in {lc["module"]} {lc["what"]}"); }
+            summary.AppendLine(); summary.AppendLine("Support code (what the QR code on the Support page holds):"); summary.AppendLine("  " + SupportPack.Code(machine, findings, link));
             Text("README.txt", summary.ToString());
             Json("checks.json", checks);
             Json("health.json", health.Now);
@@ -252,6 +256,7 @@ public class Diagnostics
             try { foreach (var f in Directory.EnumerateFiles(_store.DataDir, "*.log").Where(f => !new[] { "engine.log", "helper.log", "update.log", "updates.log" }.Contains(Path.GetFileName(f))).Take(10)) Text("logs/" + Path.GetFileName(f), Tail(f, 1_000_000)); } catch { }
             // Sign Pro: each screen with what it reported and its own log (the player keeps the last 300 lines).
             Json("signage/screens.json", _store.DsPlayers.Select(p => { var l = ds.LiveOf(p.Id); return new { p.Id, p.Name, p.Groups, p.Orientation, p.Platform, p.Default, p.Sync, p.Span, p.Audience, seen = l?.Seen, l?.Error, l?.Showing, dev = l?.Dev, asleep = l?.Asleep, log = l?.Log, logAt = l?.LogAt }; }));
+            SupportPack.AddTo(zip, _store, machine, findings, events);
             Json("led.json", _store.LedProcs.Select(p => { var st = leds.Of(p.Id); return new { p.Name, p.Model, p.Host, p.Port, st.Online, st.ModelSeen, st.Brightness, st.Display, st.Error, st.Seen }; }));
         }
         _store.Log(who, "System", "Downloaded the diagnose file");

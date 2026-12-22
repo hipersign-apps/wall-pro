@@ -3332,6 +3332,71 @@ function engineCard() {
   <dl class="kv"><dt>Version</dt><dd>${esc(e.version || '–')}</dd><dt>Graphics</dt><dd>${(st.surfaces || []).length > 1 ? `${st.surfaces.length} graphics cards, each drawing its own screens:<br>${st.surfaces.map(x => `${esc(x.adapter)} <span class="muted small">(${x.w}×${x.h})</span>`).join('<br>')}` : esc(st.gpu || '–')}</dd><dt>Frame rate</dt><dd>${esc(st.fps ?? '–')} fps</dd><dt>Video playback</dt><dd>${st.video === false ? 'GStreamer runtime not found. Install it to play cameras and video files.' : st.video ? 'GStreamer ready' : '–'}</dd><dt>Web pages</dt><dd>${esc(st.web || '–')}</dd><dt>RDP</dt><dd>${e.connected ? (e.rdpHelper ? 'RDP helper installed' : 'RDP helper not installed') : '–'}</dd><dt>Supervised</dt><dd>${e.supervised ? 'Yes, restarts automatically' : 'No (started by hand)'}</dd><dt>Restarts</dt><dd>${e.restarts}</dd></dl>
   <div class="row"><button class="btn" data-act="hwcheck">Hardware check</button>${can(2) ? `<button class="btn" data-act="restart"${e.supervised ? '' : ' disabled'}>Restart wall engine</button>` : ''}</div>`;
 }
+// 22 Dec 2026: Support. What this PC is made of (motherboard, BIOS, processor microcode, graphics and capture cards
+// with their drivers), what is older than the Hipersign version list, the support log, and "Run diagnose": every check
+// in one file to download or email. The support code (QR) carries the essentials to a phone when the site is offline.
+let SUP = null, supRun = null, supBusy = false;
+const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return u; } };
+async function supLoad() { try { SUP = await api('GET', '/api/support'); } catch (e) { SUP = { error: e.message }; } supDraw(); }
+function supDraw() {
+  const box = $('#supportCard'); if (!box || !SUP) return;
+  if (SUP.error) { box.innerHTML = `<h3>🧰 Support</h3><p class="tbad">${esc(SUP.error)}</p>`; return; }
+  const m = SUP.machine, st = { fail: 'bad', update: 'warn', warn: 'warn', info: 'info', ok: 'ok' }, icon = { bad: '⛔', warn: '⚠', info: 'ℹ', ok: '✓' };
+  const rank = { fail: 0, update: 1, warn: 2, info: 3, ok: 4 };
+  const f = (supRun?.findings || SUP.findings || []).slice().sort((a, b) => rank[a.status] - rank[b.status]);
+  const todo = f.filter(x => x.status === 'fail' || x.status === 'update' || x.status === 'warn');
+  const row = (k, v) => v ? `<dt>${esc(k)}</dt><dd>${v}</dd>` : '';
+  const j = a => (a || []).filter(Boolean);
+  const uniq = (a, key) => { const seen = new Set(); return j(a).filter(x => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+  const cpu = j(m?.processor)[0];
+  const mach = !m ? `<p class="muted">${esc(SUP.at ? '' : 'The machine information is read about a minute after the server starts, and once a day. Press Run diagnose to read it now.')}</p>` : `<dl class="kv">
+    ${row('PC', esc(`${m.computer?.maker || ''} ${m.computer?.model || ''}`.trim()) + (m.computer?.serial ? ` <span class="muted small">serial ${esc(m.computer.serial)}</span>` : ''))}
+    ${row('Windows', esc(`${m.computer?.windows || ''} ${m.computer?.displayVersion || ''} (build ${m.computer?.build || '?'})`) + (m.computer?.lastWindowsUpdate ? ` <span class="muted small">last update ${esc(m.computer.lastWindowsUpdate)}</span>` : ''))}
+    ${row('Motherboard', esc(`${m.motherboard?.maker || ''} ${m.motherboard?.model || ''} ${m.motherboard?.revision || ''}`.trim()))}
+    ${row('BIOS', esc(`${m.bios?.version || ''} (${m.bios?.date || '?'}) ${m.bios?.maker || ''}`))}
+    ${row('Processor', cpu ? esc(`${cpu.name}, ${cpu.cores} cores / ${cpu.threads} threads`) + (cpu.microcode ? `, microcode <b>${esc(cpu.microcode)}</b>` : '') : '')}
+    ${row('Memory', esc(`${m.computer?.memoryGb ?? '?'} GB`) + (j(m.memory).length ? ` <span class="muted small">${j(m.memory).map(x => esc(`${x.slot}: ${x.gb} GB ${x.mhz || ''} MHz ${x.part || ''}`)).join(' · ')}</span>` : ''))}
+    ${j(m.graphics).map(g => row('Graphics card', esc(`${g.name}, driver ${g.driver} (${g.driverDate || '?'})`) + (g.mode ? ` <span class="muted small">${esc(g.mode)}</span>` : ''))).join('')}
+    ${j(m.nvidia).map(g => row('NVIDIA', esc(`driver ${g.driver}, VBIOS ${g.vbios}, PCIe gen ${g.pcieGen} x${g.pcieWidth}, ${g.tempC} °C`))).join('')}
+    ${uniq(m.capture, x => x.name).map(g => row('Capture', esc(`${g.name}, driver ${g.driver} (${g.driverDate || '?'})`))).join('') || row('Capture', '<span class="muted">No capture card found</span>')}
+    ${j(m.network).filter(n => n.connected).map(n => row('Network', esc(`${n.name}, ${n.speedMbps ?? '?'} Mbit/s, driver ${n.driver || '?'}`))).join('')}
+    ${j(m.disks).map(d => row('Disk', esc(`${d.model}, ${d.gb} GB${d.media ? ' ' + d.media : ''}, ${d.health || d.status || ''}`))).join('')}
+    ${j(m.displays).length ? row('Displays', esc(j(m.displays).map(d => `${d.maker} ${d.model}`.trim()).join(', '))) : ''}
+    ${j(m.problemDevices).length ? row('Device problems', j(m.problemDevices).map(d => esc(`${d.name} (code ${d.code})`)).join('<br>')) : ''}
+  </dl><p class="muted small"><span>Read</span> <bdi>${esc(new Date(SUP.at).toLocaleString())}</bdi> · <span>Version list of</span> <bdi>${esc(SUP.catalogue || '?')}</bdi></p>`;
+  let qr = ''; try { const q = qrcode(0, 'L'); q.addData(SUP.code); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 2, scalable: true }); } catch (e) { }
+  const lv = l => /\sERROR\s/.test(l) ? 'tbad' : /\sWARN\s/.test(l) ? 'twarn' : '';
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">🧰 Support: this PC, its drivers and the support log</h3>
+      <div class="row" style="gap:6px">${can(3) ? `<button type="button" class="btn sm pri" id="supRun"${supBusy ? ' disabled' : ''}>${supBusy ? 'Running… (about a minute)' : '▶ Run diagnose'}</button>` : ''}
+      ${can(3) && SUP.packs?.length ? `<a class="btn sm" href="/api/support/packs/${encodeURIComponent(SUP.packs[0].name)}" download>⬇ Download the newest diagnose file</a><button type="button" class="btn sm" id="supSendBtn">✉ Send to support</button>` : ''}</div></div>
+    ${supRun ? `<p style="margin:8px 0"><b>Diagnose done.</b> ${supRun.checks?.length ? `${supRun.checks.length} check(s) to look at (see Diagnose above). ` : ''}${supRun.events ? `${supRun.events} Windows event(s) from the last 14 days included. ` : ''}File ${esc(supRun.name)} (${Math.round(supRun.size / 1024)} KB): download it or send it to support.</p>` : ''}
+    <form id="supSend" class="panel" style="display:none;padding:10px;margin:8px 0"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="f" style="flex:1;min-width:220px"><span>Support email</span><input type="email" id="supTo" value="${esc(SUP.email || '')}" placeholder="support@…" required></label>
+      <label class="f" style="flex:2;min-width:220px"><span>Note (what happened, when)</span><input type="text" id="supNote" maxlength="2000"></label>
+      <label class="chk"><input type="checkbox" id="supRem" checked> Remember the address</label><button class="btn pri">Send</button></div>
+      <p class="muted small" style="margin:6px 0 0">${SUP.mail ? 'Sent through the mail server set in System → Alerts. Memory dumps are left out if the file is too big for email.' : 'No mail server is set (System → Alerts). Without internet, download the file and send it by USB stick, or photograph the support code below.'}</p></form>
+    <h4 style="margin:12px 0 6px">${todo.length ? `⚠ ${todo.length} thing${todo.length === 1 ? '' : 's'} to update or fix` : '✓ Drivers, BIOS and processor'}</h4>
+    <div class="diagl">${f.map(x => `<div class="diagi ${st[x.status] || 'info'}"><span class="di">${icon[st[x.status] || 'info']}</span><div class="dt"><b><span>${esc(x.area)}</span>: <bdi>${esc(x.item)}</bdi></b> <span class="muted small"><bdi>${esc(x.current)}</bdi>${x.latest ? ` <span>→ newest</span> <bdi>${esc(x.latest)}</bdi>` : ''}</span><div class="small">${esc(x.advice)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(hostOf(x.url))}</a>` : ''}</div></div></div>`).join('') || '<span class="muted">Nothing to compare yet.</span>'}</div>
+    <details style="margin-top:10px"${m ? '' : ' open'}><summary><b>This PC</b></summary>${mach}</details>
+    <details style="margin-top:6px"><summary><b>Support code</b> <span class="muted small">for a phone, when the site has no internet</span></summary><div class="row" style="gap:12px;align-items:flex-start;flex-wrap:wrap;margin-top:6px"><div style="width:180px;background:#fff;padding:4px;border-radius:6px">${qr}</div><div style="flex:1;min-width:220px"><p class="small" style="margin:0 0 6px">Photograph the code (or the text) with a phone and send it to Hipersign support by WhatsApp or email: it holds the version, the motherboard, BIOS, processor microcode, the last crash and what needs updating.</p><code dir="ltr" class="small" style="word-break:break-all;display:block;text-align:left">${esc(SUP.code)}</code></div></div></details>
+    <details style="margin-top:6px"><summary><b>Support log</b> <span class="muted small">${esc(SUP.logFolder || '')}</span></summary>
+      <div class="row" style="gap:6px;margin:6px 0"><input type="search" id="supQ" placeholder="Filter (ENGINE, INPUT, WARN, ERROR, WINDOWS…)" style="flex:1"><button type="button" class="btn sm" id="supQB">Show</button></div>
+      <pre id="supLog" dir="ltr" class="small" style="text-align:left;max-height:340px;overflow:auto;white-space:pre-wrap;margin:0">${(SUP.log || []).map(l => `<span class="${lv(l)}">${esc(l)}</span>`).join('\n') || '<span class="muted">Empty.</span>'}</pre>
+      <p class="muted small"><span>One file a day, kept 90 days. Without the console, Start menu → Hipersign → Hipersign Support Pack makes the same file on the Desktop.</span></p></details>
+    ${SUP.packs?.length > 1 ? `<details style="margin-top:6px"><summary><b>Earlier diagnose files</b></summary><ul class="small">${SUP.packs.map(p => `<li><a href="/api/support/packs/${encodeURIComponent(p.name)}" download>${esc(p.name)}</a> <span class="muted">${Math.round(p.size / 1024)} KB</span></li>`).join('')}</ul></details>` : ''}`;
+  const run = $('#supRun'); if (run) run.onclick = async () => {
+    supBusy = true; supDraw();
+    try { supRun = await api('POST', '/api/support/run'); toast('Diagnose done: ' + supRun.name); } catch (e) { toast(e.message, 'bad'); }
+    supBusy = false; await supLoad();
+  };
+  const sb = $('#supSendBtn'); if (sb) sb.onclick = () => { const fm = $('#supSend'); fm.style.display = fm.style.display === 'none' ? '' : 'none'; };
+  const fm = $('#supSend'); if (fm) fm.onsubmit = async ev => {
+    ev.preventDefault();
+    try { const r = await api('POST', '/api/support/send', { to: $('#supTo').value.trim(), note: $('#supNote').value.trim(), remember: $('#supRem').checked, name: supRun?.name || SUP.packs?.[0]?.name }); toast(r.message); fm.style.display = 'none'; } catch (e) { toast(e.message, 'bad'); }
+  };
+  const qb = $('#supQB'), qi = $('#supQ'); const filt = async () => { try { const r = await api('GET', '/api/support/log?lines=800&q=' + encodeURIComponent(qi.value.trim())); $('#supLog').innerHTML = r.log.map(l => `<span class="${lv(l)}">${esc(l)}</span>`).join('\n') || '<span class="muted">No lines.</span>'; } catch (e) { toast(e.message, 'bad'); } };
+  if (qb) qb.onclick = filt; if (qi) qi.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); filt(); } };
+}
 // 14 Dec 2026: Diagnose. The checks for the product in use (and the shared ones), "Fix it" for small problems, and
 // one file to send to Hipersign support.
 let DIAG = null, diagBusy = false;
@@ -3420,6 +3485,7 @@ function renderSystem(v) {
   <div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="traptest">Send a test trap</button></div></form>`; })() : ''}
   <h2 class="syssec" id="diagSec">Diagnose and maintenance</h2>
   ${can(2) ? '<div class="panel card" id="diagCard" style="margin-bottom:14px"><h3>🩺 Diagnose</h3><span class="muted">Checking…</span></div>' : ''}
+  ${can(2) && !cloudMode() ? '<div class="panel card" id="supportCard" style="margin-bottom:14px"><h3>🧰 Support: this PC, its drivers and the support log</h3><span class="muted">Reading…</span></div>' : ''}
   ${soleRole() ? '' : `<div class="cards"><div class="panel card" id="mtCard">${mtCard()}</div></div>`}`;
   // 15 Dec 2026: a Sign Pro server has no wall to control; in Hipersign's cloud the server's own branding and SNMP are Hipersign's.
   if (soleRole() === 'signage') ['#ctlf', '#crf'].forEach(x => { const el = $(x); if (el) el.remove(); });
@@ -3450,6 +3516,7 @@ function renderSystem(v) {
     imp.value = '';
   };
   if ($('#diagCard')) { if (DIAG && !DIAG.error && Date.now() - new Date(DIAG.at) < 60000) diagDraw(); else diagLoad(); }
+  if ($('#supportCard')) supLoad();
   mtWire();
 }
 
@@ -7106,6 +7173,7 @@ const GS_FEAT = [
   ['videowall rooms', 'Restart the wall engine', 'engine reload frozen stuck', 'system', '#engineCard'],
   ['videowall rooms', 'Hardware check', 'gpu graphics card temperature test', 'system', '#engineCard', 'hwcheck'],
   ['*', 'Diagnose', 'problem issue support troubleshoot fix file zip send hipersign log', 'system', '#diagCard'],
+  ['*', 'Support: drivers, BIOS and support log', 'driver bios motherboard magewell nvidia graphics capture microcode version update log run diagnose send support pack', 'system', '#supportCard'],
   ['*', 'Updates', 'update upgrade wpu package install version rollback', 'system', '#updCard'],
   ['*', 'Branding', 'logo white label partner hwb colours', 'system', '#brandCard'],
   ['*', 'Language', 'arabic english translation', 'system', '#langCard'],

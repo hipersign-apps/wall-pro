@@ -458,7 +458,11 @@ public static class Keeper
 $ErrorActionPreference = 'SilentlyContinue'
 $crashes = 0
 $log = Join-Path (Split-Path $Stop) 'keeper.log'
-function Say($t) { Add-Content -Path $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $t) }
+function Say($t) {
+  Add-Content -Path $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $t)
+  # 22 Dec 2026: the same line in the support log, which goes on while the server is down
+  try { $sl = Join-Path (Split-Path $Stop) ('logs\support-' + (Get-Date -Format 'yyyy-MM-dd') + '.log'); Add-Content -Path $sl -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz') + ' WARN  KEEPER   ' + $t) } catch {}
+}
 # 22 Dec 2026: one keeper per PC. A second keeper would start a second server beside the first.
 $one = New-Object System.Threading.Mutex($false, 'Global\HipersignWallProKeeper')
 $mine = $false; try { $mine = $one.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
@@ -485,6 +489,15 @@ while ($true) {
   if ($update) { $crashes = 0 } elseif ($life -lt 120) { $crashes++ } else { $crashes = 1 }
   $a = @()
   if ($crashes -ge 3) { $a = @('--recovery') }
+  # 22 Dec 2026: on the third quick crash, a diagnose file is made by itself (System → Support shows it; 3 are kept)
+  if ($crashes -eq 3) {
+    $pack = Join-Path (Split-Path $Exe) 'support\support-pack.ps1'; $out = Join-Path (Split-Path $Stop) 'support\packs'
+    if (Test-Path $pack) {
+      Say 'Making a diagnose file after 3 quick crashes'
+      Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pack, '-OutDir', $out, '-Quiet')
+      Get-ChildItem $out -Filter 'hipersign-supportpack-*.zip' | Sort-Object Name -Descending | Select-Object -Skip 3 | Remove-Item -Force
+    }
+  }
   if ($crashes -ge 6) { Start-Sleep -Seconds 60 } else { Start-Sleep -Seconds 2 }
   $env:WALLPRO_KEEPER = '1'
   if ($a.Count) { $np = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe) -ArgumentList $a -PassThru } else { $np = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe) -PassThru }

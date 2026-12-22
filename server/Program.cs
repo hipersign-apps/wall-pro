@@ -38,7 +38,7 @@ if (OperatingSystem.IsWindows())
     try { mine = oneServer.WaitOne(0); } catch (System.Threading.AbandonedMutexException) { mine = true; }   // the last one crashed: ours now
     if (!mine)
     {
-        try { File.AppendAllText(Path.Combine(dataDir, "keeper.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Another control server is already running; this copy ({Environment.ProcessId}) leaves\n"); File.WriteAllText(Keeper.AnotherFile, Environment.ProcessId.ToString()); } catch { }
+        try { File.AppendAllText(Path.Combine(dataDir, "keeper.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Another control server is already running; this copy ({Environment.ProcessId}) leaves\n"); File.WriteAllText(Keeper.AnotherFile, Environment.ProcessId.ToString()); SupportLog.Init(dataDir); SupportLog.Write("START", "WARN", $"A second control server ({Environment.ProcessId}) was started and left: one already runs"); } catch { }
         Environment.Exit(3);
     }
 }
@@ -72,6 +72,7 @@ builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat =
 builder.Logging.AddProvider(new ServerLog());   // 14 Dec 2026: kept for the diagnose file
 
 var store = new Store(dataDir);
+SupportLog.Init(dataDir);   // 22 Dec 2026: the support log (logs\support-YYYY-MM-DD.log)
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DirectoryLogin>();
 builder.Services.AddSingleton<Auth>();
@@ -142,6 +143,10 @@ builder.Services.AddSingleton<Alerts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Alerts>());
 builder.Services.AddSingleton<Health>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Health>());
+// 22 Dec 2026: machine information, version check and the support log's regular lines
+builder.Services.AddSingleton<MachineInfo>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MachineInfo>());
+builder.Services.AddHostedService<SupportWatch>();
 builder.Services.AddSingleton<Onvif>();
 builder.Services.AddSingleton<Alarms>();
 builder.Services.AddSingleton<Recorder>();
@@ -5474,6 +5479,77 @@ app.MapGet("/api/diag/file", async (HttpContext c) =>
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var zip = await app.Services.GetRequiredService<Diagnostics>().Bundle(a);
     return Results.File(zip, "application/zip", $"hipersign-diagnose-{Environment.MachineName}-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+});
+// 22 Dec 2026: Support page: the machine information, the version check, the support log and "Run diagnose".
+app.MapGet("/api/support", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var mi = app.Services.GetRequiredService<MachineInfo>(); var link = app.Services.GetRequiredService<EngineLink>();
+    var findings = mi.Now != null ? VersionCheck.Run(mi.Now) : new List<VersionCheck.Finding>();
+    var dir = SupportPack.Folder(store);
+    var packs = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.zip").Select(f => new FileInfo(f)).OrderByDescending(f => f.Name).Take(10).Select(f => new { name = f.Name, size = f.Length, at = f.LastWriteTimeUtc }).ToList<object>() : new List<object>();
+    return Results.Json(new
+    {
+        machine = mi.Now, at = mi.At, findings, code = SupportPack.Code(mi.Now, findings, link), lastCrash = Supervisor.LastCrash,
+        log = SupportLog.Tail(300), logFolder = SupportLog.Dir, packs, email = store.Settings.SupportEmail, catalogue = VersionCheck.Catalogue["checked"]?.ToString(),
+        mail = !string.IsNullOrWhiteSpace(store.Settings.SmtpHost) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SMTP_HOST")),
+    }, Json.Opts);
+});
+app.MapGet("/api/support/log", (HttpContext c, string? q, int? lines) => Who(c) is not { Level: >= 2 } ? Deny(Who(c)) : Results.Json(new { log = SupportLog.Tail(Math.Clamp(lines ?? 500, 10, 5000), string.IsNullOrWhiteSpace(q) ? null : q) }));
+app.MapPost("/api/support/run", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var mi = app.Services.GetRequiredService<MachineInfo>();
+    SupportLog.Write("SUPPORT", "INFO", $"Diagnose run by {a.Name}");
+    var full = await mi.Collect(true, false, c.RequestAborted);
+    var zip = await app.Services.GetRequiredService<Diagnostics>().Bundle(a, full?["events"] as System.Text.Json.Nodes.JsonArray);
+    var dir = SupportPack.Folder(store); Directory.CreateDirectory(dir);
+    var name = $"hipersign-diagnose-{Environment.MachineName}-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
+    await File.WriteAllBytesAsync(Path.Combine(dir, name), zip);
+    foreach (var old in Directory.GetFiles(dir, "*.zip").OrderByDescending(f => f).Skip(10)) try { File.Delete(old); } catch { }
+    var findings = mi.Now != null ? VersionCheck.Run(mi.Now) : new List<VersionCheck.Finding>();
+    var checks = await app.Services.GetRequiredService<Diagnostics>().Run(a);
+    SupportLog.Write("SUPPORT", "INFO", $"Diagnose file {name} ({zip.Length / 1024} KB): {findings.Count(f => f.Status is "fail")} to fix, {findings.Count(f => f.Status is "update")} updates, {checks.Count(x => x.Status != "ok")} checks not ok");
+    return Results.Json(new { name, size = zip.Length, findings, checks = checks.Where(x => x.Status != "ok"), events = (full?["events"] as System.Text.Json.Nodes.JsonArray)?.Count ?? 0, machine = mi.Now != null }, Json.Opts);
+});
+app.MapGet("/api/support/packs/{name}", (HttpContext c, string name) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var p = Path.Combine(SupportPack.Folder(store), Path.GetFileName(name));
+    if (!name.EndsWith(".zip") || !File.Exists(p)) return Results.NotFound();
+    store.Log(a, "System", $"Downloaded the diagnose file {Path.GetFileName(name)}");
+    return Results.File(p, "application/zip", Path.GetFileName(name));
+});
+app.MapPost("/api/support/send", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var to = b.TryGetProperty("to", out var t) ? Clean(t.GetString(), 200) : store.Settings.SupportEmail;
+    if (!System.Text.RegularExpressions.Regex.IsMatch(to ?? "", @"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")) return Bad("Enter the support email address.");
+    var note = b.TryGetProperty("note", out var n) ? Clean(n.GetString(), 2000) : "";
+    var dir = SupportPack.Folder(store);
+    var name = b.TryGetProperty("name", out var nm) ? Path.GetFileName(nm.GetString() ?? "") : null;
+    var file = name is { Length: > 0 } && File.Exists(Path.Combine(dir, name)) ? Path.Combine(dir, name) : Directory.Exists(dir) ? Directory.GetFiles(dir, "*.zip").OrderByDescending(f => f).FirstOrDefault() : null;
+    if (file == null) return Bad("Run the diagnose first.");
+    var bytes = await File.ReadAllBytesAsync(file);
+    // Mail servers take about 20 MB: a larger file goes without the memory dumps (they stay in the downloaded file).
+    if (bytes.Length > 18_000_000)
+    {
+        using var src = new System.IO.Compression.ZipArchive(new MemoryStream(bytes), System.IO.Compression.ZipArchiveMode.Read);
+        using var ms = new MemoryStream();
+        using (var dst = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            foreach (var e in src.Entries.Where(e => !e.FullName.EndsWith(".dmp")))
+            { var ne = dst.CreateEntry(e.FullName, System.IO.Compression.CompressionLevel.Optimal); using var i = e.Open(); using var o = ne.Open(); i.CopyTo(o); }
+        bytes = ms.ToArray();
+    }
+    if (bytes.Length > 24_000_000) return Bad("The diagnose file is too big to email. Download it and send it another way (USB stick, file sharing).");
+    var mi = app.Services.GetRequiredService<MachineInfo>();
+    var body = $"Diagnose file from {Environment.MachineName} ({store.Settings.RoomName}), sent by {a.Name}.\n\n{(note is { Length: > 0 } ? "Note: " + note + "\n\n" : "")}" +
+               SupportPack.Code(mi.Now, mi.Now != null ? VersionCheck.Run(mi.Now) : new(), app.Services.GetRequiredService<EngineLink>()).Replace("|", "\n");
+    var res = await alerts.Mail(new[] { to! }, $"Hipersign diagnose: {Environment.MachineName} {DateTime.Now:yyyy-MM-dd HH:mm}", body, new[] { (Path.GetFileName(file), bytes, "application/zip") });
+    if (b.TryGetProperty("remember", out var rem) && rem.ValueKind == JsonValueKind.True) { store.Settings.SupportEmail = to!; store.SaveSettings(store.Settings); }
+    SupportLog.Write("SUPPORT", res.StartsWith("email sent") ? "INFO" : "WARN", $"Diagnose file {Path.GetFileName(file)}: {res}");
+    store.Log(a, "System", $"Diagnose file {Path.GetFileName(file)}: {res}", res.StartsWith("email sent") ? "OK" : "Warning");
+    return res.StartsWith("email sent") ? Results.Ok(new { message = res }) : Bad(res.Length > 0 ? res : "Email not sent.");
 });
 app.MapGet("/api/backup", (HttpContext c) =>
 {

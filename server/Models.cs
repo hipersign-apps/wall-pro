@@ -770,6 +770,8 @@ public class Settings
     public string SmtpUser { get; set; } = "";
     public string? SmtpSecret { get; set; }
     public string AlertFrom { get; set; } = "";
+    /// <summary>22 Dec 2026: where "Send to support" mails the diagnose file (Hipersign support or the partner).</summary>
+    public string SupportEmail { get; set; } = "";
     public string AlertWebhook { get; set; } = "";
     /// <summary>A problem has to last this long before anyone is alerted (cameras often drop for a few seconds).</summary>
     public int AlertDelaySec { get; set; } = 60;

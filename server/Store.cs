@@ -370,8 +370,11 @@ public class Store
     public Layout? OnWallLayout => Layouts.FirstOrDefault(l => l.Id == Settings.OnWall) ?? Layouts.FirstOrDefault(l => SameWall(l.WallId, "main"));
 
     // ---------- event log ----------
+    /// <summary>22 Dec 2026: every event-log entry, for the support log.</summary>
+    public event Action<(string user, string cat, string ev, string res)>? Logged;
     public void Log(Actor who, string cat, string ev, string res = "OK")
     {
+        try { Logged?.Invoke((who.Name, cat, ev, res)); } catch { }
         using (var c = Open())
         using (var cmd = c.CreateCommand())
         {
