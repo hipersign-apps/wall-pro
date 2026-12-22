@@ -203,7 +203,7 @@ jobs:
           mkdir -p /tmp/sup-data; cp tests/fixtures/machine-vserver.json /tmp/sup-fake.json
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json WALLPRO_SUPPORT_FAST=1 ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-supserver.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
-          WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json python3 tools/support-test.py || rc=$?
+          WALLPRO_DATA=/tmp/sup-data WALLPRO_MACHINE_FAKE=/tmp/sup-fake.json python3 tools/vserver-support-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 22 Dec 2026 (V-Server crash): one engine connection at a time, one source per capture channel, duplicates merged at start.
           mkdir -p /tmp/cap-data
