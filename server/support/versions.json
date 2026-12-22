@@ -5,8 +5,13 @@
     {
       "id": "magewell-pro-capture",
       "area": "Capture card",
-      "match": { "kind": "capture", "name": "Pro Capture|Magewell|Eco Capture", "inf": "mwprocapture|mwcap" },
-      "latest": "1.3.0.4437", "date": "2026-11-12",
+      "match": {
+        "kind": "capture",
+        "name": "Pro Capture|Magewell|Eco Capture",
+        "inf": "mwprocapture|mwcap"
+      },
+      "latest": "1.3.0.4437",
+      "date": "2026-11-12",
       "url": "https://www.magewell.com/downloads/pro-capture",
       "why": "Magewell: 'Enhance driver stability'; earlier drivers fix an audio-driver out-of-bounds access that could crash the system and device loss after a driver crash.",
       "also": "Update the card firmware with the Magewell firmware tool (High Performance firmware V1.34, which also fixes a compatibility problem with some GIGABYTE motherboards)."
@@ -14,7 +19,10 @@
     {
       "id": "magewell-usb-capture",
       "area": "Capture card",
-      "match": { "kind": "capture", "name": "USB Capture" },
+      "match": {
+        "kind": "capture",
+        "name": "USB Capture"
+      },
       "latest": null,
       "url": "https://www.magewell.com/downloads/usb-capture",
       "why": "USB Capture devices use the Windows camera driver (no Magewell driver). Only one program can use each one at a time.",
@@ -23,39 +31,60 @@
     {
       "id": "nvidia-pro",
       "area": "Graphics card",
-      "match": { "kind": "graphics", "name": "NVIDIA (RTX|Quadro|T\\d{3,4}|A\\d{3,4})" },
-      "format": "nvidia", "latest": "621.47", "date": "2026-12-01",
+      "match": {
+        "kind": "graphics",
+        "name": "NVIDIA (RTX|Quadro|T\\d{3,4}|A\\d{3,4})"
+      },
+      "format": "nvidia",
+      "latest": "621.47",
+      "date": "2026-12-01",
       "url": "https://www.nvidia.com/Download/index.aspx",
       "why": "NVIDIA RTX Enterprise Production Branch R620 U4: the long-term stable branch for professional cards (T400, T600, T1000, RTX A-series)."
     },
     {
       "id": "nvidia-geforce",
       "area": "Graphics card",
-      "match": { "kind": "graphics", "name": "NVIDIA GeForce" },
-      "format": "nvidia", "latest": null, "maxAgeMonths": 9,
+      "match": {
+        "kind": "graphics",
+        "name": "NVIDIA GeForce"
+      },
+      "format": "nvidia",
+      "latest": null,
+      "maxAgeMonths": 9,
       "url": "https://www.nvidia.com/Download/index.aspx",
       "why": "GeForce cards: use NVIDIA's newest Studio driver, which is tested for stability."
     },
     {
       "id": "intel-graphics",
       "area": "Graphics card",
-      "match": { "kind": "graphics", "name": "Intel" },
-      "latest": null, "maxAgeMonths": 12,
+      "match": {
+        "kind": "graphics",
+        "name": "Intel"
+      },
+      "latest": null,
+      "maxAgeMonths": 12,
       "url": "https://www.intel.com/content/www/us/en/download-center/home.html",
       "why": "Intel's own graphics driver (not Windows' generic one) decodes video in hardware."
     },
     {
       "id": "amd-graphics",
       "area": "Graphics card",
-      "match": { "kind": "graphics", "name": "AMD|Radeon" },
-      "latest": null, "maxAgeMonths": 12,
+      "match": {
+        "kind": "graphics",
+        "name": "AMD|Radeon"
+      },
+      "latest": null,
+      "maxAgeMonths": 12,
       "url": "https://www.amd.com/en/support/download/drivers.html",
       "why": "AMD's PRO Edition driver is the stable choice for walls."
     },
     {
       "id": "basic-display",
       "area": "Graphics card",
-      "match": { "kind": "graphics", "name": "Microsoft Basic Display|Basic Render" },
+      "match": {
+        "kind": "graphics",
+        "name": "Microsoft Basic Display|Basic Render"
+      },
       "status": "fail",
       "why": "Windows is using its basic display driver: no hardware video decoding, and the wall cannot run smoothly.",
       "also": "Install the graphics card maker's driver."
@@ -71,9 +100,36 @@
       "also": "Update the BIOS to a version with microcode 0x12F or newer and choose 'Intel Default Settings' in the BIOS (no overclocking, no XMP above the processor's rated memory speed). If crashes continue with 0x12F, the processor may already be damaged: Intel's extended warranty covers it."
     }
   ],
-  "bios": { "maxAgeMonths": 24 },
+  "bios": {
+    "maxAgeMonths": 24
+  },
   "boards": [
+    {
+      "maker": "ASUSTeK",
+      "model": "PRIME B760-PLUS",
+      "latest": "1846",
+      "date": "2026-11-18",
+      "url": "https://www.asus.com/supportonly/prime%20b760-plus/helpdesk_bios/",
+      "microcodeFrom": {
+        "bios": "1820",
+        "microcode": "0x12F"
+      },
+      "note": "Hipersign HS-VSF V-Server board. BIOS 1820 and newer carry Intel microcode 0x12F. Update with EZ Flash; set Intel Default Settings."
+    }
   ],
-  "boardsExample": { "maker": "ASUSTeK COMPUTER INC.", "model": "PRIME Z790-P", "latest": "1820", "date": "2026-09-01", "url": "https://www.asus.com/support/", "note": "Copy this into 'boards' for each V-Server motherboard (maker and model exactly as the machine information shows them)." },
-  "windows": { "minBuild": 19045 }
+  "boardsExample": {
+    "maker": "ASUSTeK COMPUTER INC.",
+    "model": "PRIME Z790-P",
+    "latest": "1820",
+    "date": "2026-09-01",
+    "url": "https://www.asus.com/support/",
+    "note": "Copy this into 'boards' for each V-Server motherboard (maker and model exactly as the machine information shows them)."
+  },
+  "windows": {
+    "minBuild": 19045
+  },
+  "network": {
+    "wirelessOnly": "warn",
+    "maxDriverAgeMonths": 36
+  }
 }

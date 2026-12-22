@@ -252,6 +252,13 @@ public static class VersionCheck
     static int? AgeMonths(string? date, DateTime now) =>
         DateTime.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? (now.Year - d.Year) * 12 + now.Month - d.Month : null;
 
+    static JsonNode? BoardOf(JsonObject m, JsonObject cat)
+    {
+        var maker = S(m["motherboard"]?["maker"]); var model = S(m["motherboard"]?["model"]);
+        return (cat["boards"] as JsonArray)?.FirstOrDefault(b => b != null && string.Equals(S(b["model"]), model, StringComparison.OrdinalIgnoreCase)
+            && (S(b["maker"]).Length == 0 || maker.Contains(S(b["maker"]), StringComparison.OrdinalIgnoreCase)));
+    }
+
     public static List<Finding> Run(JsonObject m, DateTime? today = null)
     {
         var now = today ?? DateTime.Now; var cat = Catalogue; var res = new List<Finding>();
@@ -290,7 +297,10 @@ public static class VersionCheck
             foreach (var r in (cat["processors"] as JsonArray ?? new JsonArray()).Where(r => r != null && Regex.IsMatch(cname, S(r!["match"]), RegexOptions.IgnoreCase)))
             {
                 var min = S(r!["minMicrocode"]);
-                if (mc.Length == 0) res.Add(new("Processor", cname, "microcode unknown", min, "warn", $"{S(r["why"])} Could not read the microcode: check the BIOS has {min} or newer. {S(r["also"])}", S(r["url"])));
+                var bm = BoardOf(m, cat); var from = bm?["microcodeFrom"];
+                var biosHas = from != null && S(m["bios"]?["version"]).Length > 0 && Compare(S(m["bios"]?["version"]), S(from["bios"])) >= 0 && Compare(S(from["microcode"]), min) >= 0;
+                if (mc.Length == 0 && biosHas) res.Add(new("Processor", cname, $"BIOS {S(m["bios"]?["version"])}", min, "ok", $"BIOS {S(from!["bios"])} and newer for this board carry microcode {S(from["microcode"])}: Intel's fix for 13th/14th gen instability. Keep 'Intel Default Settings' in the BIOS.", S(r["url"])));
+                else if (mc.Length == 0) res.Add(new("Processor", cname, "microcode unknown", min, "warn", $"{S(r["why"])} Could not read the microcode: check the BIOS has {min} or newer. {S(r["also"])}", S(r["url"])));
                 else if (Compare(mc, min) < 0) res.Add(new("Processor", cname, "microcode " + mc, min, "fail", $"{S(r["why"])} This PC has {mc}. {S(r["also"])}", S(r["url"])));
                 else res.Add(new("Processor", cname, "microcode " + mc, min, "ok", "Has Intel's fix for 13th/14th gen instability. Keep 'Intel Default Settings' in the BIOS.", S(r["url"])));
             }
@@ -299,8 +309,7 @@ public static class VersionCheck
         var bmaker = S(m["motherboard"]?["maker"]); var bmodel = S(m["motherboard"]?["model"]); var bver = S(m["bios"]?["version"]); var bdate = S(m["bios"]?["date"]);
         if (bver.Length > 0)
         {
-            var board = (cat["boards"] as JsonArray)?.FirstOrDefault(b => b != null && string.Equals(S(b["model"]), bmodel, StringComparison.OrdinalIgnoreCase)
-                        && (S(b["maker"]).Length == 0 || bmaker.Contains(S(b["maker"]), StringComparison.OrdinalIgnoreCase)));
+            var board = BoardOf(m, cat);
             var item = $"{bmaker} {bmodel}".Trim();
             if (board != null)
                 res.Add(Compare(bver, S(board["latest"])) < 0
@@ -326,6 +335,15 @@ public static class VersionCheck
         }
         foreach (var d in (m["problemDevices"] as JsonArray ?? new JsonArray()).Where(d => d != null).Take(10))
             res.Add(new("Device", S(d!["name"]), "Device Manager code " + S(d["code"]), null, "warn", "Windows lists this device with a problem: reinstall its driver (Device Manager, the device, Update driver).", null));
+        // Network: a V-Server on Wi-Fi alone, and old network drivers (USB Wi-Fi drivers are a common cause of Windows crashes)
+        var nets = (m["network"] as JsonArray ?? new JsonArray()).Where(n => n != null && (bool?)n["connected"] == true).ToList();
+        bool Wifi(JsonNode n) => (bool?)n["wireless"] == true || Regex.IsMatch(S(n["name"]), "Wireless|Wi-?Fi|WLAN|802\\.11", RegexOptions.IgnoreCase);
+        if (nets.Count > 0 && nets.All(n => Wifi(n!)))
+            res.Add(new("Network", string.Join(", ", nets.Select(n => S(n!["name"]))), $"{S(nets[0]!["speedMbps"])} Mbit/s Wi-Fi", null, "warn",
+                "The V-Server is connected only by Wi-Fi: IP cameras, streams and the console are slow and drop, and USB Wi-Fi drivers often crash Windows. Use the motherboard's wired Ethernet port and unplug the Wi-Fi adapter if it is not needed.", null));
+        var maxNet = (int?)cat["network"]?["maxDriverAgeMonths"] ?? 36;
+        foreach (var n in nets) if (AgeMonths(S(n!["driverDate"]), now) is int na && na > maxNet)
+            res.Add(new("Network", S(n["name"]), $"driver {S(n["driver"])} ({S(n["driverDate"])})", null, "update", $"The network driver is {na} months old. Install the newest from the maker's site{(Wifi(n) ? ", or better, use wired Ethernet" : "")}.", null));
         if (S(m["computer"]?["timeServiceStart"]) == "Disabled")
             res.Add(new("Windows", "Windows Time", "disabled", null, "warn", "The clock cannot keep in time: System → Clock → Sync now turns it on.", null));
         return res;

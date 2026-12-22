@@ -68,7 +68,11 @@ def check(m, cat):
     for r in cat.get('processors', []):
         if re.search(r['match'], cpu.get('name') or '', re.I):
             mc = cpu.get('microcode') or ''
-            out.append(('warn' if not mc else 'fail' if ver_cmp(mc, r['minMicrocode']) < 0 else 'ok', 'processor', cpu.get('name'), mc or '?', r['minMicrocode'], r['why']))
+            mb = m.get('motherboard') or {}; bv = (m.get('bios') or {}).get('version') or ''
+            bd = next((b for b in cat.get('boards', []) if (b.get('model') or '').lower() == (mb.get('model') or '').lower()), None)
+            if not mc and bd and bd.get('microcodeFrom') and bv and ver_cmp(bv, bd['microcodeFrom']['bios']) >= 0:
+                mc = bd['microcodeFrom']['microcode'] + ' (from BIOS ' + bv + ')'
+            out.append(('warn' if not mc else 'fail' if ver_cmp(mc.split()[0], r['minMicrocode']) < 0 else 'ok', 'processor', cpu.get('name'), mc or '?', r['minMicrocode'], r['why']))
     return out
 
 

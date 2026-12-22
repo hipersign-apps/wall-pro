@@ -71,4 +71,18 @@ ok(st == 400 and 'email' in json.dumps(body).lower(), 'a wrong address is refuse
 p = os.path.join(DATA, 'support', 'packs', run['name'])
 a = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'support-analyze.py'), p], capture_output=True, text=True)
 ok(a.returncode == 0 and 'Likely causes' in a.stdout and 'PRO Z790-P' in a.stdout, 'tools/support-analyze.py reads the diagnose file', a.stdout[-800:] + a.stderr[-800:])
+
+# the real V-Server (ASUS PRIME B760-PLUS, BIOS 1846, 22 Dec 2026): BIOS current, microcode known from the BIOS, Wi-Fi only
+asus = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tests', 'fixtures', 'machine-vserver-asus.json')))
+json.dump(asus, open(FAKE, 'w'))
+st, run = r('POST', '/api/support/run')
+G = {(f['area'], f['item']): f for f in run['findings']}
+b = next((f for f in run['findings'] if f['area'] == 'BIOS'), None)
+ok(b and b['status'] == 'ok' and b['latest'] == '1846', 'ASUS PRIME B760-PLUS on BIOS 1846: the newest BIOS', b)
+c = G.get(('Processor', 'Intel(R) Core(TM) i7-14700K'))
+ok(c and c['status'] == 'ok' and '0x12F' in c['advice'], 'microcode not readable, but BIOS 1846 carries 0x12F: ok', c)
+w = [f for f in run['findings'] if f['area'] == 'Network']
+ok(any(f['status'] == 'warn' and 'Wi-Fi' in f['advice'] for f in w), 'a V-Server on Wi-Fi alone is flagged', w)
+ok(any(f['status'] == 'update' and 'months old' in f['advice'] for f in w), 'the 2019 Wi-Fi driver is flagged', w)
+ok(all(G[('Capture card', f'00-{i} Pro Capture Quad HDMI')]['status'] == 'ok' for i in range(4)), 'Magewell 1.3.0.4437 on all four channels: ok')
 print('ALL OK' if not fails else f'{fails} FAILED'); sys.exit(1 if fails else 0)

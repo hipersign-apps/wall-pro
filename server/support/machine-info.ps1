@@ -41,14 +41,29 @@ $out.bios = [ordered]@{
 
 # --- processor, with the microcode revision (Intel 13th/14th gen need 0x12F or newer) ---
 $cpus = Get-Cim Win32_Processor
-$mc = $null
-try {
-  $raw = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'Update Revision'
-  if ($raw -and $raw.Length -ge 8) { $v = [BitConverter]::ToUInt32($raw, 4); if ($v -ne 0) { $mc = '0x{0:X}' -f $v } }   # 0 = hidden (virtual machines)
-} catch {}
+$mc = $null; $mcRaw = $null
+foreach ($vn in 'Update Revision', 'Previous Update Revision') {
+  if ($mc) { break }
+  try {
+    $raw = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name $vn -ErrorAction Stop).$vn
+    if ($null -eq $raw) { continue }
+    if ($raw -is [byte[]]) {
+      if (-not $mcRaw) { $mcRaw = "$vn " + (($raw | ForEach-Object { $_.ToString('X2') }) -join ' ') }
+      $v = 0
+      if ($raw.Length -ge 8) { $v = [BitConverter]::ToUInt32($raw, 4); if ($v -eq 0) { $v = [BitConverter]::ToUInt32($raw, 0) } }
+      elseif ($raw.Length -ge 4) { $v = [BitConverter]::ToUInt32($raw, 0) }
+    } else { $mcRaw = "$vn $raw ($($raw.GetType().Name))"; $v = [uint64]$raw; if ($v -gt [uint32]::MaxValue) { $v = $v -shr 32 } }
+    if ($v -ne 0) { $mc = '0x{0:X}' -f $v }   # 0 = hidden (virtual machines)
+  } catch {}
+}
+if (-not $mc) {   # reg.exe reads it when PowerShell cannot
+  try { $line = (& reg.exe query 'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v 'Update Revision' 2>$null) | Where-Object { $_ -match 'REG_' } | Select-Object -First 1
+    if ($line -match 'REG_BINARY\s+([0-9A-Fa-f]{16})') { $h = $Matches[1]; $b = for ($i = 0; $i -lt 16; $i += 2) { [Convert]::ToByte($h.Substring($i, 2), 16) }; $v = [BitConverter]::ToUInt32([byte[]]$b, 4); if ($v -ne 0) { $mc = '0x{0:X}' -f $v } }
+    if (-not $mcRaw) { $mcRaw = "reg: $line" } } catch {}
+}
 $out.processor = @($cpus | ForEach-Object { [ordered]@{
   name = Clean $_.Name; maker = Clean $_.Manufacturer; cores = $_.NumberOfCores; threads = $_.NumberOfLogicalProcessors
-  maxMhz = $_.MaxClockSpeed; socket = Clean $_.SocketDesignation; microcode = $mc } })
+  maxMhz = $_.MaxClockSpeed; socket = Clean $_.SocketDesignation; microcode = $mc; microcodeRaw = $mcRaw } })
 
 # --- memory modules ---
 $out.memory = @(Get-Cim Win32_PhysicalMemory | ForEach-Object { [ordered]@{
@@ -80,7 +95,7 @@ $out.problemDevices = @(Get-Cim Win32_PnPEntity | Where-Object { $_.ConfigManage
 # --- network ---
 $out.network = @(Get-Cim Win32_NetworkAdapter | Where-Object { $_.PhysicalAdapter } | ForEach-Object {
   $n = $_; $d = $drv | Where-Object { $_.DeviceID -eq $n.PNPDeviceID } | Select-Object -First 1
-  [ordered]@{ name = Clean $n.Name; connected = ($n.NetConnectionStatus -eq 2); speedMbps = if ($n.Speed) { [math]::Round($n.Speed / 1e6) } else { $null }
+  [ordered]@{ name = Clean $n.Name; connected = ($n.NetConnectionStatus -eq 2); wireless = ($n.Name -match 'Wireless|Wi-?Fi|WLAN|802\.11' -or $n.AdapterType -match 'Wireless'); usb = ($n.PNPDeviceID -match '^USB'); speedMbps = if ($n.Speed) { [math]::Round($n.Speed / 1e6) } else { $null }
     mac = $n.MACAddress; driver = Clean $d.DriverVersion; driverDate = Date-Str $d.DriverDate } })
 
 # --- disks ---

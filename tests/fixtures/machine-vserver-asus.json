@@ -1,0 +1,13 @@
+{"schema":1,"collectedAt":"2026-12-22T11:30:00+04:00","timeZone":"Arabian Standard Time",
+"computer":{"name":"DESKTOP-0SRKV42","maker":"ASUS","model":"System Product Name","serial":"System Serial Number","windows":"Microsoft Windows 11 Pro","displayVersion":"26H2","build":"26300.10253","memoryGb":15.7,"lastWindowsUpdate":"2026-12-21","timeService":"Running","timeServiceStart":"Automatic"},
+"motherboard":{"maker":"ASUSTeK COMPUTER INC.","model":"PRIME B760-PLUS","revision":"Rev 1.xx"},
+"bios":{"maker":"American Megatrends Inc.","version":"1846","date":"2026-10-16"},
+"processor":[{"name":"Intel(R) Core(TM) i7-14700K","cores":20,"threads":28,"maxMhz":3400,"microcode":null}],
+"memory":[{"slot":"Controller0-DIMM1","gb":8,"mhz":5200,"part":"KF552C40-8"},{"slot":"Controller1-DIMM1","gb":8,"mhz":5200,"part":"KF552C40-8"}],
+"graphics":[{"name":"NVIDIA T1000 8GB","maker":"NVIDIA","driver":"32.0.16.2147","driverDate":"2026-11-28","mode":"3840x2160@60"}],
+"nvidia":[{"name":"NVIDIA T1000 8GB","driver":"621.47","vbios":"90.17.91.00.01","pcieGen":"3","pcieWidth":"16","tempC":"57.80"}],
+"capture":[{"name":"00-0 Pro Capture Quad HDMI","maker":"Magewell","driver":"1.3.0.4437","driverDate":"2026-12-10"},{"name":"00-1 Pro Capture Quad HDMI","maker":"Magewell","driver":"1.3.0.4437","driverDate":"2026-12-10"},{"name":"00-2 Pro Capture Quad HDMI","maker":"Magewell","driver":"1.3.0.4437","driverDate":"2026-12-10"},{"name":"00-3 Pro Capture Quad HDMI","maker":"Magewell","driver":"1.3.0.4437","driverDate":"2026-12-10"}],
+"problemDevices":[],
+"network":[{"name":"TP-Link Wireless USB Adapter","connected":true,"speedMbps":130,"driver":"1030.38.712.2019","driverDate":"2019-07-12"}],
+"disks":[{"model":"NVMe KINGSTON SNV3S1000G","gb":932,"status":"OK","health":"Healthy","media":"SSD"}],
+"displays":[{"maker":"RTK","model":"Display"},{"maker":"RTK","model":"Display"},{"maker":"RTK","model":"Display"},{"maker":"RTK","model":"Display"}]}
