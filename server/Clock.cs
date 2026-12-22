@@ -37,6 +37,10 @@ public class Clock : BackgroundService
             var srv = Server;
             if (set && _st.CanSet)
             {
+                // 22 Dec 2026 (V-Server): w32tm failed with 0x80070426, "the service has not been started": the Windows Time
+                // service was off. Set it to start by itself and start it before configuring it.
+                await Run("sc", "config w32time start= auto", ct);
+                await Run("net", "start w32time", ct);   // "already started" is fine
                 var r1 = await Run("w32tm", $"/config /manualpeerlist:\"{srv.Replace("\"", "")},0x8\" /syncfromflags:manual /update", ct);
                 var r2 = await Run("w32tm", "/resync /force", ct);
                 var ok = r2.code == 0;

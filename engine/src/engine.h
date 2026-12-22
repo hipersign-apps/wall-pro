@@ -177,6 +177,8 @@ public:
     // Soft KVM: one keyboard or mouse event from the console (see kvm.cpp). Sources that cannot be controlled ignore it.
     virtual void input(const json& ev) { (void)ev; }
     virtual bool controllable() const { return false; }
+    // 22 Dec 2026: GStreamer sources may be closed on a background thread (see retireSource); others close where they are.
+    virtual bool closeOffThread() const { return false; }
 };
 
 bool kvmScancode(const std::string& code, int& sc, bool& ext);
@@ -237,6 +239,8 @@ bool gstAvailable();
 json gstElements();
 std::string gstStatus();
 std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d);
+// 22 Dec 2026: destroys a source on a background thread (closing a capture pipeline can take seconds).
+void retireSource(std::unique_ptr<LiveSource> s);
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why);
 bool decodeJpeg(const uint8_t* data, size_t n, std::vector<uint8_t>& bgra, int& w, int& h);  // WIC, any thread with COM
 std::vector<std::string> listCaptureDevices();

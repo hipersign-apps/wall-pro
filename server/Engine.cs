@@ -19,6 +19,8 @@ public class EngineLink : BackgroundService
     readonly ILogger<EngineLink> _log;
     readonly object _wlock = new();
     StreamWriter? _writer;
+    TcpClient? _client;
+    static readonly object _detectLock = new();   // 22 Dec 2026: capture detection is one step
     // Wall snapshots, per wall: the request waiting, and the last picture with its time.
     readonly Dictionary<string, (TaskCompletionSource<byte[]?>? wait, DateTime at, byte[]? pic)> _snaps = new();
     string _outputsSig = "";
@@ -59,7 +61,11 @@ public class EngineLink : BackgroundService
     {
         await Task.Yield();   // never hold up the web server's start
         var listener = new TcpListener(IPAddress.Loopback, Port);
-        listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        // 22 Dec 2026 (V-Server crash): on Windows "reuse address" lets a second control server listen on the same port,
+        // so two servers (and two engines) could run side by side. Windows gets the port to itself; Linux keeps
+        // reuse address (there it only skips the wait after a restart).
+        if (OperatingSystem.IsWindows()) listener.ExclusiveAddressUse = true;
+        else listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         // A previous copy still closing (or another program) may hold the port: keep the console up and keep trying.
         for (var tries = 0; ; tries++)
         {
@@ -87,7 +93,11 @@ public class EngineLink : BackgroundService
         var stream = client.GetStream();
         var reader = new StreamReader(stream, new UTF8Encoding(false));
         var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        lock (_wlock) { _writer = writer; }
+        // 22 Dec 2026: one engine at a time. A second connection (an engine left over from a server that crashed, or a
+        // copy started by hand) replaces the first; the first is closed so the two never both get scenes.
+        TcpClient? old;
+        lock (_wlock) { _writer = writer; old = _client; _client = client; }
+        if (old != null) { _store.Log(Actor.System, "Engine", "A second wall engine connected; the earlier connection was closed", "Warning"); try { old.Close(); } catch { } }
         ConnectedAt = DateTime.UtcNow;
         SendScene();
         try
@@ -100,7 +110,9 @@ public class EngineLink : BackgroundService
             }
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { }
-        lock (_wlock) { if (_writer == writer) _writer = null; }
+        bool current;
+        lock (_wlock) { current = _writer == writer; if (current) { _writer = null; _client = null; } }
+        if (!current) return;   // replaced by a newer engine connection: leave its state alone
         Status = null; ConnectedAt = null;
         StatusChanged?.Invoke();
     }
@@ -174,11 +186,14 @@ public class EngineLink : BackgroundService
                 AudioIn = msg["audioIn"]?.DeepClone(); AudioOut = msg["audioOut"]?.DeepClone(); Windows = msg["windows"]?.DeepClone();
                 StatusChanged?.Invoke();
                 // Capture devices the engine can see. New ones become HDMI sources automatically.
+                // 22 Dec 2026 (V-Server): the check and the save were two steps on threads that run at once, and four
+                // engine connections reporting together gave four "Input N" sources for one Magewell channel. Locked.
                 if (msg["list"] is JsonArray devs)
+                    lock (_detectLock)
                     foreach (var d in devs)
                     {
                         var name = (string?)d?["name"]; if (string.IsNullOrWhiteSpace(name)) continue;
-                        if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && s.Addr == name)) continue;
+                        if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && string.Equals(s.Addr, name, StringComparison.OrdinalIgnoreCase))) continue;
                         var n = _store.Sources.Count(s => s.Type == SourceTypes.Hdmi) + 1;
                         // Blackmagic DeckLink inputs come as "decklink:N"; their sound is in the signal.
                         var deck = name.StartsWith("decklink:");
@@ -266,6 +281,7 @@ public class EngineLink : BackgroundService
             {
                 var s = _store.Sources.FirstOrDefault(x => x.Id == w.Src);
                 if (s == null) continue;
+                if (Supervisor.SafeUntil > DateTime.UtcNow && Supervisor.LiveVideo(s.Type)) continue;   // 22 Dec 2026: crash-loop guard
                 wins.Add(new
                 {
                     w.Id, w.X, w.Y, w.W, w.H, w.Z, caption = w.Cap ? (string.IsNullOrWhiteSpace(w.Label) ? s.Name : w.Label) : null,
@@ -488,6 +504,7 @@ public class Supervisor : BackgroundService
     {
         if (!Enabled) { _log.LogWarning("Engine not started: {Path} not found (or not Windows). Start it by hand to test.", EnginePath); return; }
         var backoff = 1000;
+        CloseLeftoverEngines();
         while (!ct.IsCancellationRequested)
         {
             // 14 Dec 2026: stopped for maintenance: wait until the time is up or someone starts it.
@@ -503,9 +520,14 @@ public class Supervisor : BackgroundService
                 if (ct.IsCancellationRequested) break;
                 var code = _proc.ExitCode;
                 if (Paused) { backoff = 1000; continue; }
+                // 22 Dec 2026: exit code 2 = another engine already runs (one per PC): an engine left over from a server
+                // that crashed. Close it, then start ours.
+                if (code == 2) { CloseLeftoverEngines(); }
+                var why = CrashReason(code, started);
+                NoteCrash(code);
                 if (_restartClock == null)
                 {
-                    _store.Log(Actor.System, "Engine", $"Wall engine stopped (exit code {code}); restarting", "Warning");
+                    _store.Log(Actor.System, "Engine", $"Wall engine stopped (exit code {code}{why}); restarting", "Warning");
                     _restartClock = Stopwatch.StartNew();
                 }
             }
@@ -521,6 +543,67 @@ public class Supervisor : BackgroundService
         }
         try { _link.Send(new { type = "quit" }); _proc?.WaitForExit(1500); if (_proc is { HasExited: false }) _proc.Kill(); } catch { }
     }
+
+    // ---------- 22 Dec 2026 (V-Server crash): leftover engines, crash reasons, a crash-loop guard ----------
+    /// <summary>Engines still running that this server did not start (left over from a server that crashed).</summary>
+    void CloseLeftoverEngines()
+    {
+        try
+        {
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(EnginePath)))
+            {
+                if (_proc != null && !_proc.HasExited && p.Id == _proc.Id) continue;
+                string? path = null; try { path = p.MainModule?.FileName; } catch { }
+                if (path != null && !string.Equals(Path.GetFullPath(path), Path.GetFullPath(EnginePath), StringComparison.OrdinalIgnoreCase)) continue;   // another install's display-node player
+                _store.Log(Actor.System, "Engine", $"Closed a wall engine left over from an earlier start (process {p.Id})", "Warning");
+                try { p.Kill(); p.WaitForExit(3000); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>The last crash the engine recorded (crash\engine-crash.json): for the diagnose file and the console.</summary>
+    public static JsonNode? LastCrash { get; private set; }
+    static string CrashName(long code) => (uint)code switch
+    {
+        0xC0000005 => "access violation", 0xC0000409 => "stopped by a fatal error", 0xC00000FD => "stack overflow",
+        0xC0000374 => "memory damaged (heap)", 0xC0000017 or 0xC000012D => "out of memory", 0x80000003 => "breakpoint", _ => ""
+    };
+    string CrashReason(int code, DateTime started)
+    {
+        var name = CrashName(code);
+        string where = "";
+        try
+        {
+            var f = Path.Combine(Keeper.DataDir, "crash", "engine-crash.json");
+            if (File.Exists(f) && File.GetLastWriteTimeUtc(f) >= started.AddSeconds(-1))
+            {
+                var j = JsonNode.Parse(File.ReadAllText(f)); LastCrash = j;
+                var mod = (string?)j?["module"]; var off = (string?)j?["offset"]; var what = (string?)j?["what"];
+                where = !string.IsNullOrEmpty(what) ? $"; {what}" : !string.IsNullOrEmpty(mod) && mod != "unknown" ? $" in {mod} at {off}" : "";
+            }
+        }
+        catch { }
+        return (name.Length > 0 ? $", {name}" : "") + where;
+    }
+
+    readonly List<DateTime> _crashes = new();
+    /// <summary>While set, the wall shows no live video (capture inputs, video files, streams): the crash-loop guard.</summary>
+    public static DateTime? SafeUntil { get; private set; }
+    void NoteCrash(int code)
+    {
+        if (code == 0 || code == 2) return;   // a normal exit, or the one-engine-per-PC rule
+        var now = DateTime.UtcNow;
+        _crashes.Add(now); _crashes.RemoveAll(t => now - t > TimeSpan.FromMinutes(3));
+        if (_crashes.Count >= 4 && (SafeUntil == null || SafeUntil < now))
+        {
+            SafeUntil = now.AddMinutes(10); _crashes.Clear();
+            _store.Log(Actor.System, "Engine", "The wall engine stopped 4 times in 3 minutes. For 10 minutes the wall shows no live video (capture inputs, video files, streams and cameras); pictures, web pages and messages stay. Then everything is tried again. The reason of the last stop is in the event log line before this one and in the diagnose file.", "Error");
+            _store.Touch("engine");
+            _ = Task.Delay(TimeSpan.FromMinutes(10).Add(TimeSpan.FromSeconds(1))).ContinueWith(_ => { if (SafeUntil <= DateTime.UtcNow) { SafeUntil = null; _store.Log(Actor.System, "Engine", "Live video is back on the wall after the crash-loop pause"); _link.SendScene(); } });
+        }
+    }
+    public static bool LiveVideo(string type) => type is SourceTypes.Hdmi or SourceTypes.Media or SourceTypes.Stream;   // cameras are streams
 
     // ---------- 14 Dec 2026: stop the engine for maintenance ----------
     public DateTime? PausedUntil { get; private set; }

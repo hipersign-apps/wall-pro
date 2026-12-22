@@ -8,7 +8,7 @@ add_executable(WallEngine WIN32
 target_compile_definitions(WallEngine PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 set(WALL_ENGINE_VERSION "dev" CACHE STRING "Version the engine reports (the build passes the release version)")
 target_compile_definitions(WallEngine PRIVATE WALL_ENGINE_VERSION="${WALL_ENGINE_VERSION}")
-target_link_libraries(WallEngine PRIVATE d3d11 dxgi d2d1 dwrite windowscodecs ws2_32 ole32 shell32 user32 gdi32 winmm mfplat mf mfuuid uuid bcrypt ole32 oleaut32 propsys strmiids)
+target_link_libraries(WallEngine PRIVATE d3d11 dxgi d2d1 dwrite windowscodecs ws2_32 ole32 shell32 user32 gdi32 winmm mfplat mf mfuuid uuid bcrypt ole32 oleaut32 propsys strmiids dbghelp)
 if(MSVC)
   target_compile_options(WallEngine PRIVATE /W3 /utf-8 /EHsc /O2 /bigobj)
   set_property(TARGET WallEngine PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")  # no VC++ redistributable needed

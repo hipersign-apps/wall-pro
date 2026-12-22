@@ -25,6 +25,23 @@ string consoleDir = cfg["ConsolePath"] ?? new[]
 // HTTP for the console (8080) and HTTPS (8443, self-signed) because browsers only share screens from secure pages.
 var httpsPort = int.TryParse(cfg["HttpsPort"], out var hp) ? hp : 8443;
 Directory.CreateDirectory(dataDir);
+// 22 Dec 2026 (V-Server crash): one control server per data folder. A second copy (started by a second keeper, by hand,
+// or at logon while one already runs) used to run beside the first: two servers, two engines on the same displays and
+// capture channels, and hundreds of quick crashes. A second copy now says so and leaves at once (exit code 3); its
+// keeper sees the note and stops too, instead of starting it again and again.
+System.Threading.Mutex? oneServer = null;
+if (OperatingSystem.IsWindows())
+{
+    var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDir).ToLowerInvariant())))[..12];
+    oneServer = new System.Threading.Mutex(false, @"Global\HipersignWallProServer-" + key);
+    bool mine;
+    try { mine = oneServer.WaitOne(0); } catch (System.Threading.AbandonedMutexException) { mine = true; }   // the last one crashed: ours now
+    if (!mine)
+    {
+        try { File.AppendAllText(Path.Combine(dataDir, "keeper.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Another control server is already running; this copy ({Environment.ProcessId}) leaves\n"); File.WriteAllText(Keeper.AnotherFile, Environment.ProcessId.ToString()); } catch { }
+        Environment.Exit(3);
+    }
+}
 if (cfg["Urls"] is string urls)
 {
     builder.WebHost.UseUrls(urls);
@@ -196,6 +213,9 @@ var miracast = app.Services.GetRequiredService<Miracast>();
 var alerts = app.Services.GetRequiredService<Alerts>();
 hub.Wire(store, link);
 store.Log(Actor.System, "System", $"Control server {typeof(Store).Assembly.GetName().Version?.ToString(3)} started{(recovery ? " in RECOVERY MODE (no wall engine, schedules or alarms)" : "")}; data in {dataDir}");
+// 22 Dec 2026: capture inputs made twice for one channel (the V-Server's four sources for Magewell channel 00-1) are merged.
+foreach (var (kept, removed) in store.MergeDuplicateCaptureInputs())
+    store.Log(Actor.System, "Source", $"Merged duplicate capture inputs into \"{kept}\" (same channel): removed {string.Join(", ", removed.Select(n => "\"" + n + "\""))}", "Warning");
 // 1.4: the keeper starts the server again after an update or a crash (Windows; not when it started this server).
 Keeper.StartIfNeeded();
 if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("WALLPRO_APP_DIR") is { Length: > 0 })
@@ -4879,7 +4899,14 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null) return Results.NotFound();
     if (!a.CanSource(id)) return NoRight("source");
-    if (s.Type == SourceTypes.Hdmi) return Bad("Capture inputs come from the hardware and cannot be deleted.");
+    // 22 Dec 2026: a capture input can be deleted when another input uses the same channel (a duplicate); the last
+    // one of a channel stays, because it comes from the hardware. Its windows move to the input that stays.
+    if (s.Type == SourceTypes.Hdmi)
+    {
+        var twin = store.Sources.FirstOrDefault(x => x.Id != s.Id && x.Type == SourceTypes.Hdmi && string.Equals(x.Addr, s.Addr, StringComparison.OrdinalIgnoreCase));
+        if (twin == null) return Bad("Capture inputs come from the hardware and cannot be deleted. This is the only entry for this channel.");
+        foreach (var l in store.Layouts.Where(l => l.Wins.Any(w => w.Src == s.Id)).ToList()) { foreach (var w in l.Wins.Where(w => w.Src == s.Id)) w.Src = twin.Id; store.SaveLayout(l); }
+    }
     if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }
     store.DeleteSource(id); store.Log(a, "Source", $"Deleted {s.Name}");

@@ -5,6 +5,7 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <mmdeviceapi.h>
 #include <dshow.h>
@@ -120,6 +121,7 @@ class GstSource : public LiveSource {
 public:
     explicit GstSource(SourceDef d) : def_(std::move(d)) { th_ = std::thread([this] { run(); }); }
     ~GstSource() override { stop_ = true; if (th_.joinable()) th_.join(); }
+    bool closeOffThread() const override { return true; }
 
     bool latest(Frame& out, uint64_t haveSeq) override {
         std::lock_guard<std::mutex> g(mu_);
@@ -166,6 +168,11 @@ private:
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
         const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
+        // 22 Dec 2026 (V-Server crash): files and streams are scaled to at most 3840x2160 before they reach the wall.
+        // An 8K video (7680x4320) is 132 MB a frame in BGRA, sixty times a second: it stalled the engine loop and ran it
+        // out of memory. No display of a wall window needs more than 4K; the aspect ratio is kept.
+        const std::string vtailBig = " ! videoconvert ! videoscale ! video/x-raw,width=[16,3840],height=[16,2160]"
+                                     " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         // Live pictures someone controls (operator PCs, SRT streams): a slow conversion drops old frames instead of
         // letting the delay grow (with the queue above full, the stream backed up and control lagged by seconds).
         const std::string vtailLive = " ! queue max-size-buffers=2 leaky=downstream ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true";
@@ -177,6 +184,15 @@ private:
             if (deck) p = "decklinkvideosrc device-number=" + std::to_string(std::max(0, atoi(uri.c_str() + 9))) + " mode=auto connection=auto";
             else if (startsWith(uri, "dshow:")) p = "dshowvideosrc device-name=" + quote(uri.substr(6));
             else p = "mfvideosrc device-name=" + quote(uri);
+            // 22 Dec 2026: without a size, Media Foundation takes the first format the driver lists; the Magewell Pro
+            // Capture Quad gave 2048x2048 (the driver scales to any size). Ask for the card's normal size first
+            // (3840x2160 on 4K cards, else 1920x1080); every third attempt takes whatever the driver offers, so a
+            // card that does not have that size still works.
+            if (!deck && capTry_ % 3 != 2) {
+                std::string low = uri; for (auto& c : low) c = char(tolower((unsigned char)c));
+                const bool k4 = low.find("4k") != std::string::npos || low.find("uhd") != std::string::npos;
+                p += k4 ? " ! video/x-raw,width=3840,height=2160" : " ! video/x-raw,width=1920,height=1080";
+            }
             p += " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
             if (withAudio() && !noAudio_) {
                 if (deck && def_.audioDevice == "embedded")   // sound carried in the SDI/HDMI signal
@@ -207,7 +223,7 @@ private:
             return p + " ! tsdemux ! h264parse ! decodebin" + vtailLive + " sync=false";
         }
         if (def_.type == "media")
-            return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtail + " sync=true d." + audioTail();
+            return "filesrc location=" + quote(uri) + " ! decodebin name=d d." + vtailBig + " sync=true d." + audioTail();
         if (startsWith(uri, "srt://")) {
             // 1.5 display node player (and SRT streams in general): H.264 in MPEG-TS over SRT, played as it arrives.
             // SRT hands each packet over at its send time + the latency, so every node of a wall shows a frame together.
@@ -219,13 +235,23 @@ private:
             std::string proto = def_.transport == "UDP" ? "udp" : "tcp";
             const std::string cred = def_.user.empty() ? "" : " user-id=" + quote(def_.user) + " user-pw=" + quote(def_.secret);
             return "rtspsrc location=" + quote(uri) + cred + " latency=" + (def_.lowLatency ? "80" : "500") + " protocols=" + proto +
-                   " drop-on-latency=true ! decodebin" + vtail + " sync=false";
+                   " drop-on-latency=true ! decodebin" + vtailBig + " sync=false";
         }
         bool http = startsWith(uri, "http");
-        return "uridecodebin uri=" + quote(uri) + " name=d d." + vtail + (http ? " sync=true" : " sync=false") + " d." + audioTail();
+        return "uridecodebin uri=" + quote(uri) + " name=d d." + vtailBig + (http ? " sync=true" : " sync=false") + " d." + audioTail();
     }
 
     void run() {
+        // 22 Dec 2026: an exception in this thread (out of memory for a frame, a bad caps value) used to reach
+        // std::terminate, which ends the whole engine with 0xC0000409. Now the source reports it and tries again.
+        for (int round = 0; !stop_; ++round) {
+            try { runOnce(); return; }
+            catch (const std::exception& e) { set("error", std::string("Stopped: ") + e.what()); logLine(def_.name + ": stopped by an error (" + e.what() + "); trying again"); }
+            catch (...) { set("error", "Stopped by an error"); logLine(def_.name + ": stopped by an unknown error; trying again"); }
+            for (int i = 0; i < std::min(300, 20 * (round + 1)) && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+    void runOnce() {
         Api& a = api();
         if (!a.ok) { set("unsupported", "Install the GStreamer runtime to play video (" + a.why + ")"); return; }
         int attempt = 0;
@@ -268,8 +294,13 @@ private:
             ++attempt;
             if (!def_.backup.empty()) useBackup = !useBackup;
             set(def_.type == "hdmi" || def_.type == "desktop" ? "nosignal" : "reconnecting", why);
-            logLine(def_.name + ": " + why);
-            for (int i = 0; i < def_.reconnectSec * 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (def_.type == "hdmi") ++capTry_;
+            // 22 Dec 2026: a capture input without a signal is opened again after 5 s, 10 s, 20 s, then once a minute,
+            // not every few seconds for ever: closing and reopening a capture source is where the engine crashed.
+            int waitSec = def_.reconnectSec;
+            if (def_.type == "hdmi") waitSec = std::min(60, std::max(def_.reconnectSec, 5) << std::min(attempt - 1, 4));
+            if (def_.type != "hdmi" || attempt <= 3 || attempt % 10 == 0) logLine(def_.name + ": " + why + (def_.type == "hdmi" ? " (next try in " + std::to_string(waitSec) + " s)" : ""));
+            for (int i = 0; i < waitSec * 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     }
 
@@ -398,7 +429,9 @@ private:
                 }
             }
             // A live source that stops sending frames for 10 s is treated as lost.
-            if (live && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }
+            // 22 Dec 2026: capture cards get 30 s (a card switching signal formats can pause for several seconds).
+            if (live && def_.type == "hdmi" && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(30)) { why = "no frames for 30 s"; break; }
+            if (live && def_.type != "hdmi" && std::chrono::steady_clock::now() - lastFrame > std::chrono::seconds(10)) { why = "no frames for 10 s"; break; }
         }
         a.set_state(pipe, GST_STATE_NULL);
         if (bus) a.object_unref(bus);
@@ -423,6 +456,7 @@ private:
         return hi - lo <= 12;
     }
     int deskTry_ = 0;
+    int capTry_ = 0;   // 22 Dec 2026: capture attempts (every third one takes the driver's own size)
     std::thread th_;
     std::atomic<bool> stop_{false};
     // 1.0 video controls
@@ -477,7 +511,74 @@ json gstElements() {
 }
 std::string gstStatus() { return api().why; }
 
-std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) { return std::make_unique<GstSource>(d); }
+// ---- 22 Dec 2026 (V-Server crash): capture channels are opened once and closed off the drawing thread ----
+// On the V-Server, seven input entries pointed at four Magewell channels (one channel four times), and the console's
+// live pictures opened and closed every one of them every few seconds. Each close ran on the drawing thread (the
+// "Slow engine loop" of 3 to 7 s) and the close-and-reopen of a Media Foundation capture source is where the engine
+// crashed. Now: one pipeline per physical channel, shared by every source and window that shows it; it stays open
+// for 2 minutes after the last one lets go; and sources are always destroyed on a background thread.
+namespace {
+struct Reaper {
+    std::mutex mu; std::condition_variable cv; std::vector<std::shared_ptr<LiveSource>> q;
+    struct Shared { std::shared_ptr<LiveSource> src; int users = 0; double idleSince = 0; };
+    std::map<std::string, Shared> caps;
+    Reaper() { std::thread([this] { loop(); }).detach(); }
+    void loop() {
+        for (;;) {
+            std::vector<std::shared_ptr<LiveSource>> doomed;
+            {
+                std::unique_lock<std::mutex> g(mu);
+                cv.wait_for(g, std::chrono::seconds(1), [&] { return !q.empty(); });
+                doomed.swap(q);
+                const double now = nowSeconds();
+                for (auto it = caps.begin(); it != caps.end();)
+                    if (it->second.users == 0 && now - it->second.idleSince > 120) { doomed.push_back(std::move(it->second.src)); it = caps.erase(it); }
+                    else ++it;
+            }
+            doomed.clear();   // the destructors (pipeline to NULL, thread join) run here, not on the drawing thread
+        }
+    }
+};
+Reaper& reaper() { static Reaper* r = new Reaper(); return *r; }   // never destroyed: lives as long as the engine
+
+class SharedCapture : public LiveSource {
+public:
+    SharedCapture(std::string key, std::shared_ptr<LiveSource> s) : key_(std::move(key)), s_(std::move(s)) {}
+    ~SharedCapture() override {
+        Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
+        auto it = r.caps.find(key_);
+        if (it != r.caps.end() && it->second.src == s_ && --it->second.users == 0) it->second.idleSince = nowSeconds();
+        r.q.push_back(std::move(s_)); r.cv.notify_one();
+    }
+    bool latest(Frame& out, uint64_t haveSeq) override { return s_->latest(out, haveSeq); }
+    std::string state() const override { return s_->state(); }
+    std::string detail() const override { return s_->detail(); }
+    void setAudio(bool on, double level) override { s_->setAudio(on, level); }
+    bool hasAudio() const override { return s_->hasAudio(); }
+    int audioPeak() const override { return s_->audioPeak(); }
+    bool closeOffThread() const override { return true; }
+private:
+    std::string key_; std::shared_ptr<LiveSource> s_;
+};
+}  // namespace
+
+void retireSource(std::unique_ptr<LiveSource> s) {
+    if (!s) return;
+    if (!s->closeOffThread()) { s.reset(); return; }   // web pages, pictures and the rest close here, as before
+    Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
+    r.q.push_back(std::shared_ptr<LiveSource>(std::move(s))); r.cv.notify_one();
+}
+
+std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) {
+    if (d.type != "hdmi") return std::make_unique<GstSource>(d);
+    // The same channel with the same sound settings is the same pipeline, whatever the source entry is called.
+    std::string key = d.uri + "\x1f" + d.audioDevice + "\x1f" + d.audioOut + "\x1f" + std::to_string(d.audioDelay);
+    Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
+    auto& sh = r.caps[key];
+    if (!sh.src) sh.src = std::make_shared<GstSource>(d);
+    ++sh.users;
+    return std::make_unique<SharedCapture>(key, sh.src);
+}
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std::make_unique<UnsupportedSource>(why); }
 
 std::unique_ptr<LiveSource> makeSource(const SourceDef& d) {

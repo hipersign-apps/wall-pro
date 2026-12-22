@@ -76,6 +76,25 @@ public static class HwCheck
         }
         else if (link.Connected) Add("Capture inputs", "warn", "None found", "Fine without HDMI/SDI inputs. Otherwise install the capture card's driver (Magewell, Blackmagic Desktop Video, Datapath, Yuan, Epiphan, AVerMedia) and restart.");
 
+        // 22 Dec 2026 (V-Server crash): one entry per capture channel, the Magewell driver, and the last engine crash.
+        var dupes = store.Sources.Where(x => x.Type == SourceTypes.Hdmi && !string.IsNullOrWhiteSpace(x.Addr))
+            .GroupBy(x => x.Addr!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
+        if (dupes.Count > 0)
+            Add("Capture input entries", "warn", $"{dupes.Sum(g => g.Count() - 1)} duplicate(s): " + string.Join("; ", dupes.Select(g => string.Join(", ", g.Select(x => x.Name)) + " on " + g.Key)),
+                "Restart the control server to merge them, or delete the extra entries on the Sources page.");
+        if (devs.Any(n => n!.Contains("Pro Capture", StringComparison.OrdinalIgnoreCase) || n!.Contains("Magewell", StringComparison.OrdinalIgnoreCase)))
+        {
+            var drv = MagewellDriver.Version;
+            Add("Magewell driver", drv == null ? "warn" : "ok", drv == null ? "Version not read yet" : "Pro Capture driver " + drv,
+                "Use Magewell's newest Pro Capture driver and firmware (magewell.com → Download Center → Pro Capture). Recent drivers fix crashes, device loss and high processor use when cables are plugged in or out during capture.");
+        }
+        if (Supervisor.LastCrash is JsonNode lc)
+        {
+            var what = (string?)lc["what"]; var mod = (string?)lc["module"];
+            Add("Last wall engine stop", "warn", $"{lc["time"]}: {lc["code"]}" + (!string.IsNullOrEmpty(what) ? $", {what}" : !string.IsNullOrEmpty(mod) ? $" in {mod} at {lc["offset"]}" : ""),
+                "The details and a memory dump are in the controller's data folder, crash\\engine-crash.json and engine-*.dmp: send them to Hipersign support.");
+        }
+
         // Temperatures
         if (h.CpuTemp is double ct) Add("Processor temperature", ct < 85 ? "ok" : "warn", $"{ct:0} °C", ct < 85 ? null : "Check the fans and airflow.");
         foreach (var g in h.Gpus ?? new()) if (g.Temp is double gt) Add("Graphics temperature", gt < 85 ? "ok" : "warn", $"{g.Name} {gt:0} °C", gt < 85 ? null : "Check the fans and airflow.");
@@ -92,5 +111,37 @@ public static class HwCheck
             },
             machine = h.Machine, os = h.Os, at = DateTime.UtcNow.ToString("o"), items
         };
+    }
+}
+
+/// <summary>22 Dec 2026: the installed Magewell Pro Capture driver version (Windows), read in the background and cached.</summary>
+public static class MagewellDriver
+{
+    static string? _v; static DateTime _at;
+    public static string? Version
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows() && DateTime.UtcNow - _at > TimeSpan.FromMinutes(10))
+            {
+                _at = DateTime.UtcNow;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                            "-NoProfile -NonInteractive -Command \"Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -like '*Pro Capture*' } | Select-Object -First 1 | ForEach-Object { $_.DriverVersion + ' (' + ([datetime]$_.DriverDate).ToString('yyyy-MM-dd') + ')' }\"")
+                        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                        using var p = System.Diagnostics.Process.Start(psi);
+                        if (p == null) return;
+                        var o = p.StandardOutput.ReadToEnd().Trim();
+                        if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return; }
+                        if (o.Length > 0) _v = o.Split('\n')[0].Trim();
+                    }
+                    catch { }
+                });
+            }
+            return _v;
+        }
     }
 }

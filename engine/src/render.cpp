@@ -134,7 +134,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
             for (auto& w : sc.windows) { if (w.src.id == it->first) onWall = true; for (auto& c : w.src.items) if (c.id == it->first) onWall = true; }
             for (auto& x : sc.walls) for (auto& w : x.windows) if (w.src.id == it->first) onWall = true;
             for (auto& w : sc.watch) if (w.id == it->first) onWall = true;
-            if (!onWall) slots_.erase(it->first);
+            if (!onWall) { auto sl = slots_.find(it->first); if (sl != slots_.end()) { retireSource(std::move(sl->second.live)); slots_.erase(sl); } }   // off the drawing thread
             it = sideUse_.erase(it);
         }
     }
@@ -717,7 +717,7 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     auto it = slots_.find(d.id);
     if (it != slots_.end() && it->second.def == d) return it->second;
     Slot& sl = slots_[d.id];
-    sl.live.reset();  // stops the old decoder first
+    retireSource(std::move(sl.live));  // 22 Dec 2026: the old decoder stops on a background thread, not here
     sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear();
     sl.def = d;
     sl.live = makeSource(d);
@@ -742,7 +742,7 @@ void Renderer::dropSourcesNotIn(const Scene& scIn) {
         for (auto& w : sc.watch) if (w.id == it->first && w == it->second.def) used = true;
         auto su = sideUse_.find(it->first);
         if (su != sideUse_.end() && nowSeconds() - su->second < 20) used = true;
-        if (!used) it = slots_.erase(it); else ++it;
+        if (!used) { retireSource(std::move(it->second.live)); it = slots_.erase(it); } else ++it;   // closed off the drawing thread
     }
 }
 

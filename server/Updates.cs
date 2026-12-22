@@ -450,6 +450,8 @@ public static class Keeper
     public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Hipersign", "WallPro");
     public static string StopFile => Path.Combine(DataDir, "keeper.stop");
     public static string NormalFile => Path.Combine(DataDir, "keeper.normal");
+    /// <summary>22 Dec 2026: written by a server that left because another one already runs: its keeper stops too.</summary>
+    public static string AnotherFile => Path.Combine(DataDir, "keeper.another");
 
     const string Script = @"param([string]$Exe, [int]$ServerPid, [string]$Status, [string]$Stop, [string]$Normal)
 # Hipersign Wall Pro keeper: starts the control server again after an update or a crash.
@@ -457,12 +459,19 @@ $ErrorActionPreference = 'SilentlyContinue'
 $crashes = 0
 $log = Join-Path (Split-Path $Stop) 'keeper.log'
 function Say($t) { Add-Content -Path $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $t) }
+# 22 Dec 2026: one keeper per PC. A second keeper would start a second server beside the first.
+$one = New-Object System.Threading.Mutex($false, 'Global\HipersignWallProKeeper')
+$mine = $false; try { $mine = $one.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) { Say ""Another keeper is already watching; this one ($PID) stops""; exit }
+$another = Join-Path (Split-Path $Stop) 'keeper.another'
 Say ""Keeper watching the control server ($ServerPid)""
 while ($true) {
   $p = Get-Process -Id $ServerPid
   $since = if ($p) { $p.StartTime } else { Get-Date }
   if ($p) { $p.WaitForExit() }
   if (Test-Path $Stop) { Remove-Item $Stop; Say 'Asked to stop'; exit }
+  # Only the server this keeper started counts (a copy started by hand that left must not stop the keeper).
+  if (Test-Path $another) { $who = (Get-Content $another -Raw).Trim(); Remove-Item $another; if ($who -eq ""$ServerPid"") { Say 'Another control server is already running: not starting a second one'; exit } }
   if (-not (Test-Path $Exe)) { Say 'Wall Pro was removed'; exit }
   $update = $false
   for ($i = 0; $i -lt 900; $i++) {

@@ -7,6 +7,9 @@
 #include <timeapi.h>
 #include <cstdio>
 #include <fstream>
+#include <dbghelp.h>
+#include <intrin.h>
+#include <exception>
 
 namespace {
 Renderer g_r;
@@ -296,12 +299,94 @@ std::string narrow(const std::wstring& w) {
     std::string s(size_t(n), '\0'); WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), &s[0], n, nullptr, nullptr);
     return s;
 }
+// 22 Dec 2026: the last log lines, kept in fixed buffers so the crash recorder can write them without allocating.
+static char g_ring[32][240]; static volatile long g_ringN = 0;
 void logLine(const std::string& s) {
     std::lock_guard<std::mutex> g(g_logMu);
     SYSTEMTIME t; GetLocalTime(&t);
     char ts[32]; snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     if (g_log.is_open()) { g_log << ts << s << "\n"; g_log.flush(); }
+    snprintf(g_ring[g_ringN % 32], sizeof g_ring[0], "%s%s", ts, s.c_str()); InterlockedIncrement(&g_ringN);
     OutputDebugStringA((s + "\n").c_str());
+}
+
+// ---- 22 Dec 2026 (V-Server crash): the crash recorder ----
+// On the V-Server the engine crashed hundreds of times and the reason could only be read in Event Viewer, with
+// administrator rights. Now a crash writes crash\engine-crash.json (the error code, the DLL it happened in and the
+// last log lines) and a small memory dump next to it, in the controller's data folder. The control server reads the
+// file when the engine stops and puts the reason in the event log and the diagnose file. Five dumps are kept.
+static wchar_t g_crashDir[MAX_PATH] = L"";
+static void jsonEsc(char* out, size_t cap, const char* in) {
+    size_t o = 0;
+    for (; *in && o + 7 < cap; ++in) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = char(c); }
+        else if (c < 0x20) { o += size_t(snprintf(out + o, cap - o, "\\u%04x", c)); }
+        else out[o++] = char(c);
+    }
+    out[o] = 0;
+}
+static void writeCrash(DWORD code, void* addr, EXCEPTION_POINTERS* ep, const char* what) {
+    if (!g_crashDir[0]) return;
+    // The module (DLL) the faulting address belongs to, and the offset inside it.
+    char mod[MAX_PATH] = "unknown"; uintptr_t off = 0;
+    HMODULE hm = nullptr;
+    if (addr && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)addr, &hm) && hm) {
+        wchar_t wm[MAX_PATH]; DWORD n = GetModuleFileNameW(hm, wm, MAX_PATH);
+        if (n) { const wchar_t* b = wcsrchr(wm, L'\\'); WideCharToMultiByte(CP_UTF8, 0, b ? b + 1 : wm, -1, mod, MAX_PATH, nullptr, nullptr); }
+        off = uintptr_t(addr) - uintptr_t(hm);
+    }
+    SYSTEMTIME t; GetLocalTime(&t);
+    wchar_t stamp[32]; swprintf(stamp, 32, L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    // The memory dump (threads and stacks, no whole memory: small enough to send to support).
+    if (ep) {
+        wchar_t dp[MAX_PATH]; swprintf(dp, MAX_PATH, L"%ls\\engine-%ls.dmp", g_crashDir, stamp);
+        HANDLE f = CreateFileW(dp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) {
+            MINIDUMP_EXCEPTION_INFORMATION mi{}; mi.ThreadId = GetCurrentThreadId(); mi.ExceptionPointers = ep; mi.ClientPointers = FALSE;
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f, MINIDUMP_TYPE(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory), &mi, nullptr, nullptr);
+            CloseHandle(f);
+        }
+    }
+    static char buf[16384]; size_t o = 0;
+    char esc[512];
+    o += size_t(snprintf(buf + o, sizeof buf - o, "{\"time\":\"%04d-%02d-%02d %02d:%02d:%02d\",\"version\":\"%s\",\"code\":\"0x%08lX\",\"module\":\"",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, WALL_ENGINE_VERSION, (unsigned long)code));
+    jsonEsc(esc, sizeof esc, mod); o += size_t(snprintf(buf + o, sizeof buf - o, "%s\",\"offset\":\"0x%llX\",\"what\":\"", esc, (unsigned long long)off));
+    jsonEsc(esc, sizeof esc, what ? what : ""); o += size_t(snprintf(buf + o, sizeof buf - o, "%s\",\"last\":[", esc));
+    long n = g_ringN; long from = n > 20 ? n - 20 : 0;
+    for (long i = from; i < n && o + 600 < sizeof buf; ++i) { jsonEsc(esc, sizeof esc, g_ring[i % 32]); o += size_t(snprintf(buf + o, sizeof buf - o, "%s\"%s\"", i > from ? "," : "", esc)); }
+    o += size_t(snprintf(buf + o, sizeof buf - o, "]}\n"));
+    wchar_t jp[MAX_PATH]; swprintf(jp, MAX_PATH, L"%ls\\engine-crash.json", g_crashDir);
+    HANDLE f = CreateFileW(jp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f != INVALID_HANDLE_VALUE) { DWORD w = 0; WriteFile(f, buf, DWORD(o), &w, nullptr); CloseHandle(f); }
+}
+static LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
+    static volatile long once = 0;
+    if (InterlockedExchange(&once, 1) == 0)
+        writeCrash(ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0, ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionAddress : nullptr, ep, "");
+    return EXCEPTION_CONTINUE_SEARCH;   // Windows still ends the process (and the server starts it again)
+}
+static void onTerminate() {
+    // An exception nobody caught (std::terminate): MSVC then aborts with 0xC0000409. Record what it was first.
+    char what[300] = "std::terminate";
+    try { if (auto e = std::current_exception()) std::rethrow_exception(e); }
+    catch (const std::exception& e) { snprintf(what, sizeof what, "uncaught exception: %s", e.what()); }
+    catch (...) { snprintf(what, sizeof what, "uncaught exception"); }
+    writeCrash(0xC0000409, _ReturnAddress(), nullptr, what);
+    abort();
+}
+static void installCrashRecorder() {
+    std::wstring d; { std::string a = dataDir() + "\\crash"; int n = MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, nullptr, 0); d.resize(size_t(n)); MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, &d[0], n); d.resize(wcslen(d.c_str())); }
+    SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
+    wcsncpy_s(g_crashDir, d.c_str(), _TRUNCATE);
+    // Keep the five newest dumps.
+    std::vector<std::wstring> dumps; WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((d + L"\\engine-*.dmp").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) { do dumps.push_back(fd.cFileName); while (FindNextFileW(h, &fd)); FindClose(h); }
+    std::sort(dumps.begin(), dumps.end());
+    for (size_t i = 0; i + 5 < dumps.size(); ++i) DeleteFileW((d + L"\\" + dumps[i]).c_str());
+    SetUnhandledExceptionFilter(onCrash);
+    std::set_terminate(onTerminate);
 }
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
@@ -325,6 +410,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     WSADATA wsa; WSAStartup(MAKEWORD(2, 2), &wsa);
     g_log.open(dataDir() + "\\engine.log", std::ios::app);
     logLine("Wall Engine " WALL_ENGINE_VERSION " starting");
+    installCrashRecorder();
     timeBeginPeriod(1);
 
     g_inst = inst;

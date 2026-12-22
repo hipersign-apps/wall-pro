@@ -228,6 +228,40 @@ public class Store
         }
         Done("sources");
     }
+    /// <summary>
+    /// 22 Dec 2026 (V-Server): one capture channel, one source. A race in the capture detection gave four sources for
+    /// one Magewell channel; each of them opened the channel. Duplicates (HDMI inputs with the same device) are merged:
+    /// the one on a wall is kept (the oldest if several or none are), layout windows and room settings that point at
+    /// the others are moved to it, and the others are removed. Returns what was merged, for the event log.
+    /// </summary>
+    public List<(string kept, List<string> removed)> MergeDuplicateCaptureInputs()
+    {
+        var done = new List<(string, List<string>)>();
+        lock (_lock)
+        {
+            foreach (var g in Sources.Where(x => x.Type == SourceTypes.Hdmi && !string.IsNullOrWhiteSpace(x.Addr))
+                                     .GroupBy(x => x.Addr!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+            {
+                var onWall = g.Where(x => Layouts.Any(l => l.Wins.Any(w => w.Src == x.Id))).ToList();
+                var keep = (onWall.Count > 0 ? onWall : g.ToList()).OrderBy(x => x.Id, StringComparer.Ordinal).First();
+                var gone = g.Where(x => x.Id != keep.Id).ToList();
+                foreach (var d in gone)
+                {
+                    foreach (var l in Layouts.Where(l => l.Wins.Any(w => w.Src == d.Id)).ToList())
+                    { foreach (var w in l.Wins.Where(w => w.Src == d.Id)) w.Src = keep.Id; Put("layout", l.Id, l); }
+                    foreach (var cy in Sources.Where(x => x.Type == SourceTypes.Cycle && x.Items.Contains(d.Id)).ToList())
+                    { cy.Items = cy.Items.Select(i => i == d.Id ? keep.Id : i).Distinct().ToList(); Put("source", cy.Id, cy); }
+                    if (Settings.RoomHdmi == d.Id) Settings.RoomHdmi = keep.Id;
+                    if (Settings.RoomCamera == d.Id) Settings.RoomCamera = keep.Id;
+                    Sources.RemoveAll(x => x.Id == d.Id); Del("source", d.Id);
+                }
+                Put("settings", "main", Settings);
+                done.Add((keep.Name, gone.Select(x => x.Name).ToList()));
+            }
+        }
+        if (done.Count > 0) { Done("sources"); Done("layouts"); }
+        return done;
+    }
     /// <summary>1.2 signal health from the engine: seconds the picture has not changed, and seconds it has been black.</summary>
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int still, int black)> Picture = new();
     /// <summary>1.2 sound meters: the newest peak (dB) of each source with sound.</summary>

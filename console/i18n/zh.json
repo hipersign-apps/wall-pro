@@ -4705,7 +4705,8 @@
 "Same as the period before": "与上一期间相同",
 "% vs the period before": "%（较上一期间）",
 "pts vs the period before": "个百分点（较上一期间）",
-"the busiest screen was": "最繁忙的屏幕是"
+"the busiest screen was": "最繁忙的屏幕是",
+"Capture inputs come from the hardware and cannot be deleted. This is the only entry for this channel.": "采集输入来自硬件，无法删除。这是该通道唯一的条目。"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -5164,6 +5165,7 @@
 "played most ({x}% of {x} plays)": "播放最多（占 {2} 次播放的 {1}%）",
 "was online only {x}% of the time.": "仅有 {1}% 的时间在线。",
 "{x}% vs the period before": "较上一期间 {1}%",
-"{x} pts vs the period before": "较上一期间 {1} 个百分点"
+"{x} pts vs the period before": "较上一期间 {1} 个百分点",
+"Another entry uses the same capture channel ({x}): this one can go": "另一个条目使用同一采集通道（{1}）：可以删除这个"
 }
 }
