@@ -172,7 +172,7 @@ const HSDrag = (() => {
     else { g.className = 'dkghost'; const th = s.el.dataset.dkThumb ? s.el.querySelector(s.el.dataset.dkThumb) : s.el.querySelector('img,video,.dgtxt');
       g.innerHTML = `<div class="dkgt"></div><div class="dkgm"><b></b><span class="dkhint"></span></div>${s.ids.length > 1 ? `<i class="dkcount">${s.ids.length}</i>` : ''}`;
       if (th) { const c = th.cloneNode(true); c.removeAttribute('id'); g.firstChild.appendChild(c); } else g.firstChild.textContent = s.el.dataset.dkIcon || '▦';
-      g.querySelector('b').textContent = s.label; s.offX = 26; s.offY = 30; }
+      g.querySelector('.dkgm b').textContent = s.label; s.offX = 26; s.offY = 30; }
     document.body.appendChild(g); return g;
   }
   function start() {
@@ -739,8 +739,10 @@ function roomScreens() {
   const w = (D.walls || []).find(x => x.id === 'main') || D.wall, l = (D.allLayouts || D.layouts).find(x => x.id === (w.onWall || D.onWall)); if (!w) return '';
   const W = w.cols * w.dw, H = w.rows * w.dh;
   const live = D.engine?.connected ? `<img class="rsnap" id="rsnap" src="/api/engine/snapshot?w=960&wall=main&t=${Date.now()}" alt="What the room screens show now">` : '';
-  const boxes = (l?.wins || []).map((x, i) => `<span class="rtwbox" style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || i};--tc:${TCOL[src(x.src)?.type] || '#475569'}"><span class="sn">${esc(src(x.src)?.name || 'Empty')}</span></span>`).join('');
-  return `<h3>Room screens <span class="muted small">${esc(l?.name || '')} · ${w.cols}×${w.rows} displays</span></h3><div class="rtmap rscreens" style="aspect-ratio:${W}/${H}">${live || boxes}</div>
+  // 22 Dec 2026: each window is a drop place: a source from the shelf, or a picture or video from the computer.
+  const boxes = (l?.wins || []).map((x, i) => `<span class="rtwbox${live ? ' over' : ''}" data-dt="rwin" data-rtdest="${esc(w.id || 'main')}|${esc(x.id)}" data-fdrop="${esc(w.id || 'main')}|${esc(x.id)}" style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || i};--tc:${TCOL[src(x.src)?.type] || '#475569'}"><span class="sn">${esc(src(x.src)?.name || 'Empty')}</span></span>`).join('');
+  return `<h3>Room screens <span class="muted small">${esc(l?.name || '')} · ${w.cols}×${w.rows} displays</span></h3><div class="rtmap rscreens" style="aspect-ratio:${W}/${H}">${live}${boxes}</div>
+    ${can(1) ? `<div class="rshelf"><span class="muted small">Drag a source onto a window above, or drop a picture or video from your computer:</span><div class="rshelfl">${favFirst(D.sources.filter(x => !['share', 'airplay', 'miracast'].includes(x.type))).slice(0, 14).map(x => `<button type="button" class="chip rchip" data-dk="rsrc" data-dk-id="${esc(x.id)}" data-dk-label="${esc(x.name)}" data-dk-thumb=".tile" data-dk-hint="Drop on a window of the room screens" title="Drag onto a window of the room screens"><span class="tile" style="background:${TCOL[x.type] || '#475569'}"><b>${TSHORT[x.type] || ''}</b></span>${esc(x.name)}</button>`).join('')}</div></div>` : ''}
     <div class="row"><a class="btn sm pri" href="#rooms:wall">Screen control</a><a class="btn sm" href="#rooms:layouts">Layouts</a><a class="btn sm" href="#rooms:displays">Displays</a></div>`;
 }
 // 11 Dec 2026: the lock screen of an ended product, with the ways back: activate, add a key, ask for a renewal (to
@@ -2547,6 +2549,18 @@ async function refreshRoomLive() {
   setCard($('#calSt'), calStatus(R.booking));
   setCard($('#roomToday'), calStatus(R.booking));
 }
+// 22 Dec 2026: a picture or video dropped from the computer onto a window of the room screens: uploaded, then shown
+// there (the same question and Undo as a source dropped there).
+(() => { let over = null; const has = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const at = e => e.target.closest && e.target.closest('[data-fdrop]');
+  const mark = t => { if (over === t) return; over?.classList.remove('dkover'); over = t; t?.classList.add('dkover'); };
+  document.addEventListener('dragover', e => { if (!has(e)) return; const t = at(e); mark(t); if (t && can(1)) e.preventDefault(); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) mark(null); });
+  document.addEventListener('drop', async e => { const t = at(e); mark(null); if (!t || !has(e) || !can(1)) return; e.preventDefault();
+    const f = [...e.dataTransfer.files].find(x => /^(image|video)\//.test(x.type)); if (!f) return toast('Only a picture or a video can go on a window', 'warn');
+    const s0 = await upMedia(f); if (!s0) return; for (const l of [D.sources, D.allSources]) if (l && !l.some(x => x.id === s0.id)) l.push(s0);
+    const [wall, win] = t.dataset.fdrop.split('|'); rtRoute(wall, win, s0.id, { x: e.clientX, y: e.clientY }); });
+})();
 async function renderRoom(v) {
   let R; try { R = await api('GET', '/api/room'); } catch (e) { v.innerHTML = `<div class="off-note">${esc(e.message)}</div>`; return; }
   if (U.page !== 'room') return;
@@ -2554,6 +2568,10 @@ async function renderRoom(v) {
   const LBL = { auto: 'Automatic', full: 'Full screen', side: 'Side by side', quad: 'Four screens', camera: 'Presenter with camera' };
   const sec = U.roomSec || 'overview', SEC = { overview: ['Meeting room', 'What is happening in the room now: sharing, the meeting, the camera and today\'s bookings'], settings: ['Room & sharing', 'The room\'s name, welcome screen and how laptops, phones and tablets share (browser, AirPlay, Miracast, cable)'], devices: ['Touch panels & controls', 'Tablets in the room, and buttons for lights, blinds, screens and air conditioning'], calendar: ['Calendar', 'The room\'s calendar: Microsoft 365, Google, a published calendar or Wall Pro\'s own'], ai: ['Meeting AI', 'Private AI on this PC: captions, notes, voice commands, framing and people count'], byom: ['Bring your own meeting', 'A laptop in a Teams, Zoom or Meet call uses the room camera, microphone and screens'], idle: ['Idle screen', 'What the room screen shows while nobody uses the room'] }[sec] || [];
   v.innerHTML = `<div class="pghead"><div><h1>${esc(SEC[0])}</h1><p>${esc(SEC[1])}</p></div><div class="row"${sec === 'overview' ? '' : ' hidden'}><a class="btn" href="/draw?host=1" target="_blank" rel="noopener">Draw / whiteboard</a><a class="btn" href="/room" target="_blank" rel="noopener">Open room control</a>${R.layout && D.onWall !== 'L-room' ? '<button class="btn pri" data-act="roomon">Show the meeting room on the wall</button>' : ''}</div></div>
+  <div data-sec="overview">${wpKpis([['Sharing now', (R.presenters || []).length, (R.presenters || []).length ? 'good' : '', (R.presenters || []).map(x => esc(x.name)).join(', ') || 'Nobody'],
+    ['Meeting', R.meetingSince ? 'In progress' : 'None', R.meetingSince ? 'good' : '', R.meetingSince ? 'since ' + esc(new Date(R.meetingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : 'The room is ready'],
+    ['Waiting to share', (R.waiting || []).length, (R.waiting || []).length ? 'warn' : ''],
+    ['Next booking', R.booking?.now ? 'In use' : R.booking?.next ? hmL(R.booking.next.start) : '–', R.booking?.now ? 'warn' : '', R.booking ? esc((R.booking.now || R.booking.next || {}).title || 'Free for the rest of the day') : 'Booking is off']])}</div>
   <div class="two" data-sec="overview">
   <div class="panel card" id="roomLive">${roomLive(R)}</div>
   <div style="display:grid;gap:14px;align-content:start"><div class="panel card" id="roomScr">${roomScreens()}</div>
@@ -2578,7 +2596,7 @@ async function renderRoom(v) {
     ${(D.screens || []).length ? '' : '<span class="muted" style="font-size:12.5px">Screen power needs the screens set up under Displays → Screen power.</span>'}
     ${ed ? '<div class="row"><button class="btn pri">Save</button></div>' : ''}
   </form></div>
-  ${ed ? `<div class="two" data-sec="devices">
+  ${ed ? `<div id="devKpi" data-sec="devices"></div><div class="two" data-sec="devices">
   <div class="panel card"><h3>Touch panels</h3>
     <p class="muted" style="margin:0">A tablet or touch screen in the room runs sharing, layouts, the camera, sound, screens, lights and blinds. On the tablet's browser open ${(D.server.lan || []).slice(0, 1).map(u => `<code class="k">${esc(u.replace(/\/$/, ''))}/panel</code>`).join('') || '<code class="k">http://&lt;this PC&gt;:8080/panel</code>'}, then pair it here with the code it shows.${R.urls.length ? ` For an encrypted connection (no "Not secure" warning), first trust the controller's certificate on the tablet (<a href="/trust" target="_blank" rel="noopener">steps</a>), then open <code class="k">${esc(R.urls[0].replace(/\/share$/, '/panel'))}</code> instead.` : ''}</p>
     <div id="panelsT" class="scroll"><span class="muted">Loading…</span></div>
@@ -2590,11 +2608,15 @@ async function renderRoom(v) {
     <div id="rbT">${roomButtonsTable(R.buttons || [])}</div>
     <div class="row"><button class="btn" data-act="rbadd">Add button</button></div>
   </div></div>` : ''}
+  <div data-sec="calendar">${wpKpis([['Calendar', R.booking ? esc(CAL_SRC[R.booking.source]?.split(' (')[0] || 'On') : 'Off', R.booking ? (R.booking.error ? 'bad' : 'good') : '', R.booking?.error ? esc(R.booking.error) : ''],
+    ['Now', R.booking?.now ? 'In use' : R.booking ? 'Free' : '–', R.booking?.now ? 'warn' : R.booking ? 'good' : '', R.booking?.now ? esc(R.booking.now.title) + ' · until ' + hmL(R.booking.now.end) : ''],
+    ['Next meeting', R.booking?.next ? hmL(R.booking.next.start) : '–', '', R.booking?.next ? esc(R.booking.next.title) : R.booking ? 'Nothing more today' : ''], ['Meetings today', (R.booking?.today || []).length, '']])}</div>
   <div class="panel card" id="calCard" data-sec="calendar"><h3>Room calendar</h3><div id="calBody"><span class="muted">Loading…</span></div></div>
   ${can(3) ? '<div class="panel card" id="aiCard" data-sec="ai"><h3>Meeting Room Private AI</h3><p class="muted small" style="margin:0 0 8px">Runs only on this PC: no internet, no cloud. A yearly add-on to Meet Pro. The control room AI is under Wall Pro → Private AI.</p><div id="aiBody"><span class="muted">Loading…</span></div></div>' : ''}
   <div class="panel card" id="byomCard" data-sec="byom"><h3>Bring your own meeting</h3>${byomBody(R.byom, ed)}</div>
   <div class="panel card" id="sgCard" data-sec="idle"><h3>Idle screen (signage)</h3><div id="sgBody"></div></div>`;
   U.roomButtons = R.buttons || []; U.roomR = R;
+  wireRbSort();
   clearInterval(U.rsnapT); U.rsnapT = setInterval(() => { const im = $('#rsnap'); if (!im || U.page !== 'room') return clearInterval(U.rsnapT); if (!document.hidden) im.src = `/api/engine/snapshot?w=960&wall=main&t=${Date.now()}`; }, 4000);
   $('#roomLive')._html = roomLive(R);
   // 10 Dec 2026 (note 12): one part of the meeting room at a time, chosen in the menu; only that part loads.
@@ -2825,7 +2847,7 @@ function sgRow(it, i, ed) {
     : it.kind === 'text' ? `<div class="g2" style="gap:6px"><input type="text" data-f="title" maxlength="80" value="${esc(it.title || '')}" placeholder="Title"${dis}><input type="text" data-f="text" maxlength="240" value="${esc(it.text || '')}" placeholder="One line of text"${dis}></div>`
     : '<span class="muted small">The welcome screen with the sharing code and QR code</span>';
   const vid = it.kind === 'source' && (med.find(m => m.id === it.src) || {}).type === 'media';
-  return `<tr data-i="${i}"><td class="nowrap muted">${i + 1}</td><td class="nowrap">${SG_KIND[it.kind]}</td><td style="width:100%">${what}</td>
+  return `<tr data-i="${i}" class="sgrow"><td class="nowrap muted">${ed ? '<span class="dgdrag" title="Drag to reorder">⋮⋮</span> ' : ''}${i + 1}</td><td class="nowrap">${SG_KIND[it.kind]}</td><td style="width:100%">${what}</td>
     <td class="nowrap"><input type="number" data-f="secs" min="0" max="3600" value="${it.secs}" style="width:74px"${dis}> <span class="muted small">s${vid ? ' (0 = whole video)' : ''}</span></td>
     ${ed ? `<td class="acts"><button type="button" class="btn sm" data-sg="up"${i ? '' : ' disabled'} title="Earlier">↑</button><button type="button" class="btn sm" data-sg="down"${i < SGL.length - 1 ? '' : ' disabled'} title="Later">↓</button><button type="button" class="btn sm" data-sg="del" title="Remove">✕</button></td>` : ''}</tr>`;
 }
@@ -2851,6 +2873,12 @@ function renderSg(S, ed) {
   };
   draw();
   if (!ed) return;
+  // 22 Dec 2026: slides reorder by the ⋮⋮ grip (mouse or finger); pictures and videos dropped from the computer are
+  // uploaded and added at the end. Save keeps them, as before.
+  HSDrag.sortable($('#sgRows'), { items: 'tr.sgrow', handle: '.dgdrag', move: (f, t) => { SGL.splice(t, 0, SGL.splice(f, 1)[0]); U.sgDirty = true; draw(); } });
+  fileDrop($('#sgCard'), 'Drop pictures or videos to add them as slides', async files => {
+    for (const f of files) { const s0 = await upMedia(f); if (s0) { SGL.push({ id: '', kind: 'source', src: s0.id, secs: 10 }); U.sgDirty = true; } }
+    draw(); toast('Added: press Save to keep the new slides'); });
   b.addEventListener('input', () => U.sgDirty = true); b.addEventListener('click', e => { if (e.target.closest('[data-sg],[data-sgadd]')) U.sgDirty = true; });
   $$('[data-sgadd]').forEach(bt => bt.onclick = () => { const k = bt.dataset.sgadd; SGL.push({ id: '', kind: k, secs: k === 'web' ? 30 : k === 'source' ? 10 : 10 }); draw(); });
   $('#sgSave').onclick = async () => {
@@ -2930,7 +2958,7 @@ const RB_KINDS = { tcp: 'Network (TCP)', udp: 'Network (UDP)', serial: 'Serial p
 const rbStep = a => a.kind === 'command' ? `Command <code class="k">${esc(a.data)}</code>` : a.kind === 'wol' ? `Wake ${esc(a.target)}` : a.kind === 'http' ? `${esc(a.method)} ${esc(a.target)}` : `${RB_KINDS[a.kind]} ${esc(a.target)}${a.kind === 'serial' ? ' @' + a.baud : ''}: <code class="k">${esc(a.data)}</code>`;
 function roomButtonsTable(bs) {
   if (!bs.length) return '<p class="muted" style="margin:0">No buttons yet.</p>';
-  return `<div class="scroll"><table class="stack"><thead><tr><th>Group</th><th>Button</th><th>Does</th><th></th></tr></thead><tbody>${bs.map((b, i) => `<tr><td>${esc(b.group)}</td><td><b>${esc(b.label)}</b></td><td class="small">${(b.actions || []).map(a => (a.delayMs ? `<span class="muted">wait ${a.delayMs / 1000}s, </span>` : '') + rbStep(a)).join('<br>')}</td><td class="nowrap"><button class="btn sm" data-act="rbpress" data-id="${esc(b.id)}">Press</button><button class="btn sm" data-act="rbedit" data-id="${i}">Edit</button><button class="btn sm" data-act="rbdel" data-id="${i}">Delete</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Group</th><th>Button</th><th>Does</th><th></th></tr></thead><tbody id="rbRows">${bs.map((b, i) => `<tr class="rbrow"><td>${can(2) && bs.length > 1 ? '<span class="dgdrag" title="Drag to change the order on the touch panel">⋮⋮</span> ' : ''}${esc(b.group)}</td><td><b>${esc(b.label)}</b></td><td class="small">${(b.actions || []).map(a => (a.delayMs ? `<span class="muted">wait ${a.delayMs / 1000}s, </span>` : '') + rbStep(a)).join('<br>')}</td><td class="nowrap"><button class="btn sm" data-act="rbpress" data-id="${esc(b.id)}">Press</button><button class="btn sm" data-act="rbedit" data-id="${i}">Edit</button><button class="btn sm" data-act="rbdel" data-id="${i}">Delete</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 async function loadPanels() {
   const t = $('#panelsT'); if (!t) return;
@@ -2940,6 +2968,9 @@ async function loadPanels() {
     const ago = d => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 6 ? 'online' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(d).toLocaleDateString(); };
     t.innerHTML = ps.length ? `<table><thead><tr><th>Panel</th><th>Address</th><th>Last seen</th><th></th></tr></thead><tbody>${ps.map(p => `<tr><td><b>${esc(p.name)}</b><br><span class="muted small">${p.mode === 'door' ? 'Door panel' : 'Room control'}</span></td><td class="muted">${esc(p.ip || '')}</td><td>${ago(p.lastSeen) === 'online' ? '<span class="pill ok">Online</span>' : esc(ago(p.lastSeen))}</td><td class="nowrap"><button class="btn sm" data-act="panelren" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-mode="${esc(p.mode)}">Edit</button><button class="btn sm" data-act="paneldel" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="muted" style="margin:0">No panels paired yet.</p>';
+    // 22 Dec 2026 (new look): status tiles over the two cards.
+    const k = $('#devKpi'), m = 6 * 60000; if (k) setH(k, wpKpis([['Touch panels', ps.length, '', ps.length ? '' : 'None paired'], ['Online now', ps.filter(p => p.lastSeen && Date.now() - new Date(p.lastSeen) < m).length, ps.length && ps.every(p => p.lastSeen && Date.now() - new Date(p.lastSeen) < m) ? 'good' : ps.length ? 'warn' : ''],
+      ['Room controls', (U.roomButtons || []).length, ''], ['Settings PIN', U.roomR?.panelPin ? 'Set' : 'Not set', U.roomR?.panelPin ? 'good' : 'warn']]));
   } catch (e) { t.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }
 function rbStepRow(a, i) {
@@ -2981,9 +3012,28 @@ function rbModal(idx) {
   draw(b.actions);
   $('#rbAddS').onclick = () => draw([...readSteps(), { kind: readSteps().slice(-1)[0]?.kind || 'tcp', target: readSteps().slice(-1)[0]?.target || '', data: '', method: 'GET', baud: 9600, delayMs: 0 }]);
 }
-async function saveButtons(bs) {
+async function saveButtons(bs, quiet) {
   const r = await api('PUT', '/api/room/buttons', { buttons: bs });
-  U.roomButtons = r.buttons || []; const t = $('#rbT'); if (t) t.innerHTML = roomButtonsTable(U.roomButtons); toast('Room controls saved');
+  U.roomButtons = r.buttons || []; const t = $('#rbT'); if (t) t.innerHTML = roomButtonsTable(U.roomButtons); wireRbSort(); if (!quiet) toast('Room controls saved');
+}
+function wireRbSort() { const t = $('#rbRows'); if (!t || !can(2)) return;
+  HSDrag.sortable(t, { items: 'tr.rbrow', handle: '.dgdrag', move: (f, to) => { const bs = [...(U.roomButtons || [])], was = [...bs]; bs.splice(to, 0, bs.splice(f, 1)[0]);
+    saveButtons(bs, true).then(() => undoToast('Order of the room controls changed', () => saveButtons(was, true))).catch(fail); } }); }
+// 22 Dec 2026: files dragged from the computer onto a place (the browser's own file drop; works with any mouse).
+function fileDrop(el, hint, onFiles, accept = /^(image|video)\//) {
+  if (!el || el._fd) return; el._fd = 1; let n = 0;
+  const has = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  el.addEventListener('dragenter', e => { if (!has(e)) return; e.preventDefault(); if (!n++) { el.classList.add('fdover'); el.dataset.fdhint = hint; } });
+  el.addEventListener('dragover', e => { if (has(e)) e.preventDefault(); });
+  el.addEventListener('dragleave', () => { if (n && !--n) el.classList.remove('fdover'); });
+  el.addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); n = 0; el.classList.remove('fdover');
+    const fs = [...e.dataTransfer.files].filter(f => accept.test(f.type)); if (!fs.length) return toast('Only pictures and videos can go here', 'warn');
+    Promise.resolve(onFiles(fs, e)).catch(fail); });
+}
+async function upMedia(f) {
+  const fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
+  let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+  try { return await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); } catch (e) { fail(e); return null; }
 }
 
 // ---------- audio ----------

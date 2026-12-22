@@ -610,3 +610,16 @@ body.dking .dknew{display:inline-flex}
 
 .kied .f>.kseg{align-self:flex-start}
 .kied div.f{display:flex;flex-direction:column;gap:4px}
+/* 22 Dec 2026: Meet Pro drag and drop. The room screens' windows take sources and files; over the live picture they
+   are invisible until something is dragged. The shelf of sources under the picture. */
+.rscreens{position:relative}.rscreens .rsnap{position:absolute;inset:0}
+.rscreens .rtwbox.over{background:transparent;border-color:transparent}.rscreens .rtwbox.over .sn{opacity:0}
+.rscreens .rtwbox.over.dkok,.rscreens .rtwbox.over.dkover{border:2px dashed rgba(255,255,255,.7);background:rgba(37,99,235,.18)}
+.rscreens .rtwbox.dkok .sn,.rscreens .rtwbox.dkover .sn{opacity:1}
+.rscreens .rtwbox.dkover{outline:3px solid var(--accent,#2563eb);outline-offset:-3px}
+.rshelf{display:grid;gap:6px;margin:10px 0 4px}.rshelfl{display:flex;flex-wrap:wrap;gap:6px}
+.rchip{display:inline-flex;align-items:center;gap:6px;cursor:grab;touch-action:none}.rchip .tile{width:26px;height:17px;border-radius:4px;display:inline-grid;place-items:center}.rchip .tile b{font-size:7px;color:#fff}
+.fdover{outline:2px dashed var(--accent,#2563eb);outline-offset:4px;position:relative}
+.fdover::after{content:'⬇  ' attr(data-fdhint);position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--panel,#fff) 88%,transparent);font-size:17px;font-weight:700;color:var(--accent,#2563eb);border-radius:inherit;pointer-events:none;z-index:5}
+.sgrow .dgdrag,.rbrow .dgdrag{touch-action:none;margin-inline-end:4px}.rbrow>td:first-child{white-space:nowrap}
+.dkgt>.tile{border-radius:0}.dkgt>.tile b{color:#fff;font-size:11px;font-weight:800;letter-spacing:.04em}.dkgt>.tile img{width:100%;height:100%;object-fit:cover}

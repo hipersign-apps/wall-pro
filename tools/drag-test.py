@@ -2,7 +2,8 @@
 # Screens: content from the tray onto a screen, a group and every screen (the menu, Play now, Undo, when nothing is
 # scheduled, Cancel, Esc); screens onto a group and onto "+ New group". Playlist editor: reorder by the grip and media
 # dropped in at a place. Layout part, kiosk buttons, the calendar, media folders and the ad booking calendar.
-# Wall Pro (22 Dec 2026): sources onto the wall and onto Routing windows, by mouse and finger.
+# Wall Pro (22 Dec 2026): sources onto the wall and onto Routing windows, by mouse and finger. Meet Pro: the room
+# screens, idle-screen slides (and files from the computer) and room-control buttons.
 # On a fresh server (admin/admin) at http://127.0.0.1:8096.
 import json, sys, time, urllib.request, http.cookiejar
 from playwright.sync_api import sync_playwright
@@ -203,6 +204,36 @@ with sync_playwright() as p:
     cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1200)
     ok(sorted(wins()).count('Display numbers') == before.count('Display numbers') + 1, 'Routing: the window shows the dropped source', wins())
     cp.locator('.undotoast button').click(); cp.wait_for_timeout(1200); ok(wins() == before, 'Routing: Undo routes the old source back', wins())
+
+    # 22 Dec 2026: Meet Pro: a source from the shelf onto a window of the room screens (menu, Undo); idle-screen slides
+    # and room-control buttons reorder by the grip; a picture from the computer dropped on the idle screen adds a slide.
+    cp.evaluate("() => localStorage.setItem('wp.product','rooms')"); cp.reload(); cp.wait_for_timeout(1500)
+    cp.evaluate("() => location.hash='room'"); cp.wait_for_timeout(2000)
+    ok(cp.locator('.rchip').count() > 3 and cp.locator('.rscreens [data-dt=rwin]').count() == 4, 'Meet Pro: the room screens show their windows and a shelf of sources', cp.locator('.rchip').count())
+    mdrag(cp, centre(cp, '.rchip[data-dk-label="Display numbers"]'), centre(cp, '.rscreens [data-dt=rwin]', 0))
+    t = cp.inner_text('.dkmenu') if cp.locator('.dkmenu').count() else ''
+    ok('Show it in window 1' in t, 'Meet Pro: a source dropped on a room-screen window asks first', t[:120])
+    cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1200)
+    ok(wins().count('Display numbers') == before.count('Display numbers') + 1, 'Meet Pro: the window shows it', wins())
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1200); ok(wins() == before, 'Meet Pro: Undo puts it back', wins())
+    cp.evaluate("() => location.hash='room/idle'"); cp.wait_for_timeout(1800)
+    cp.click('[data-sgadd="text"]'); cp.click('[data-sgadd="web"]'); cp.wait_for_timeout(300)
+    kinds = lambda: cp.evaluate("() => [...document.querySelectorAll('#sgRows tr.sgrow td:nth-child(2)')].map(x => x.textContent.trim())")
+    k0 = kinds(); a0 = centre(cp, '#sgRows tr.sgrow .dgdrag', 1); t0 = centre(cp, '#sgRows tr.sgrow', 0)
+    mdrag(cp, a0, (t0[0], t0[1] - 12)); ok(kinds() == k0[::-1], 'Meet Pro idle screen: a slide dragged by its grip moves up', [k0, kinds()])
+    dt = cp.evaluate_handle("() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array([137,80,78,71])], 'menu.png', { type: 'image/png' })); return d; }")
+    cp.locator('#sgCard').dispatch_event('dragenter', {'dataTransfer': dt}); cp.wait_for_timeout(150)
+    ok(cp.locator('#sgCard.fdover').count() == 1, 'Meet Pro idle screen: a file from the computer over the card says where it goes')
+    cp.locator('#sgCard').dispatch_event('drop', {'dataTransfer': dt}); cp.wait_for_timeout(2500)
+    ok(len(kinds()) == 3, 'Meet Pro idle screen: the dropped picture is uploaded and added as a slide', kinds())
+    r('PUT', '/api/room/buttons', {'buttons': [{'group': 'Lights', 'label': 'Lights on', 'actions': [{'kind': 'tcp', 'target': '10.0.0.5:23', 'data': 'ON', 'method': 'GET', 'baud': 9600, 'delayMs': 0}]},
+        {'group': 'Blinds', 'label': 'Blinds down', 'actions': [{'kind': 'tcp', 'target': '10.0.0.6:23', 'data': 'DN', 'method': 'GET', 'baud': 9600, 'delayMs': 0}]}]})
+    cp.evaluate("() => location.hash='room/devices'"); cp.reload(); cp.wait_for_timeout(2200)
+    order = lambda: [x['label'] for x in r('GET', '/api/room')[1].get('buttons', [])]
+    a0 = centre(cp, '#rbRows .dgdrag', 1); t0 = centre(cp, '#rbRows tr.rbrow', 0); mdrag(cp, a0, (t0[0], t0[1] - 14)); cp.wait_for_timeout(1000)
+    ok(order() == ['Blinds down', 'Lights on'], 'Meet Pro room controls: dragged by the grip, the new order is saved', order())
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1300); ok(order() == ['Lights on', 'Blinds down'], 'Meet Pro room controls: Undo restores the order', order())
+    cp.evaluate("() => localStorage.removeItem('wp.product')")
 
     # Arabic (right to left): the tray and the menu are there and in Arabic.
     cp.evaluate("() => localStorage.setItem('wp-lang','ar')"); cp.evaluate("() => location.hash='signage'"); cp.reload(); cp.wait_for_timeout(2500)
