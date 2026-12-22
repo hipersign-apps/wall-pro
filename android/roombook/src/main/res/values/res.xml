@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RoomBook Panel</string>
+    <string name="app_name">Book Pro Panel</string>
     <color name="accent">#16A34A</color>
     <style name="Theme.RoomBook" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>

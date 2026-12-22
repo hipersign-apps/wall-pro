@@ -43,7 +43,11 @@ html.look-calm .prodbtn .pn{font:700 16px/1 var(--ui)}
 html.look-calm .prodbtn .pn b{font-weight:800}
 html.look-calm .verchip{font:700 11px var(--ui);border-radius:999px;padding:3px 9px;background:var(--panel2);border-color:transparent}
 html.look-calm .gsbtn{height:40px;border-radius:12px;background:var(--panel2);border-color:transparent;font-size:14px;padding:0 12px}
-@media(min-width:901px){html.look-calm .gsbtn{min-width:min(380px,30vw)}}
+@media(min-width:901px){html.look-calm .gsbtn{flex:0 60 min(380px,30vw);min-width:44px;overflow:hidden}}
+/* 22 Dec 2026: the top bar at 1440 px with an alarm: nothing squeezes into anything; see statsFit() */
+html.look-calm .gsbtn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:1500px){html.look-calm .gsbtn kbd{display:none}}
+
 html.look-calm .gsbtn:hover{border-color:var(--line);background:var(--panel)}
 html.look-calm .gsbtn span{text-align:start}
 html.look-calm .stat{border-color:transparent;font-weight:600;font-size:12.5px}
@@ -222,3 +226,17 @@ html.look-calm .adsteps{display:grid;grid-template-columns:repeat(auto-fit,minma
 html.look-calm .adsteps>div{display:flex;gap:10px;align-items:center;padding:12px;border-radius:12px;background:var(--panel2)}
 html.look-calm .adsteps>div>b{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;flex:none}
 html.look-calm .adsteps>div.done>b{background:var(--good)}
+
+/* 22 Dec 2026: Wall Pro pages in the new look */
+html.look-calm .srcchips{margin:0 0 12px;flex-wrap:wrap}
+html.look-calm .srcchips .chip b{font-weight:700;opacity:.7;margin-inline-start:4px}
+html.look-calm .srcchips .warnchip:not(.on){border-color:color-mix(in srgb,var(--warn) 45%,transparent);color:var(--warn)}
+html.look-calm .laychips .chip b{font-weight:700;opacity:.7;margin-inline-start:4px}
+html.look-calm .onwallpill{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good);border-color:transparent;font-weight:700}
+html.look-calm .laytag{background:var(--panel2);border-color:transparent}
+html.look-calm .wpkpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px}
+html.look-calm .wpkpi{background:var(--panel);border-radius:14px;padding:12px 14px;box-shadow:0 0 0 1px var(--line);display:grid;gap:2px;min-width:0}
+html.look-calm .wpkpi span{font-size:12.5px;color:var(--muted);font-weight:600}
+html.look-calm .wpkpi b{font-size:22px;font-weight:750;font-variant-numeric:tabular-nums}
+html.look-calm .wpkpi small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.look-calm .wpkpi.good b{color:var(--good)}html.look-calm .wpkpi.warn b{color:var(--warn)}html.look-calm .wpkpi.bad{box-shadow:0 0 0 1px color-mix(in srgb,var(--bad) 45%,transparent)}html.look-calm .wpkpi.bad b{color:var(--bad)}

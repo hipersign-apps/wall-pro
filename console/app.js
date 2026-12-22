@@ -237,7 +237,8 @@ const HSDrag = (() => {
     for (const [l, o] of lists) { if (!l.isConnected) { lists.delete(l); continue; } const it = tg.closest(o.items); if (it && l.contains(it)) { el = it; list = l; opt = o; break; } }
     if (!el) el = tg.closest('[data-dk]'); if (!el || el.closest('[data-nodk]')) return;
     const grip = !!tg.closest('.dkgrip,' + ((opt && opt.handle) || '.dkgrip'));
-    if (!grip && tg.closest('input,select,textarea,button,a,label,[contenteditable],.dgzr,.dgcrs')) return;
+    // A button that is itself the thing dragged (a Routing source tile) still drags; a click without moving stays a click.
+    const ia = tg.closest('input,select,textarea,button,a,label,[contenteditable],.dgzr,.dgcrs'); if (!grip && ia && !(ia === el && ia.tagName === 'BUTTON')) return;
     if (opt && opt.handle && !grip && e.pointerType === 'touch') return;
     const ids = (el.dataset.dkIds || '').split(',').filter(Boolean);
     S = { el, list, opt, kind: list ? 'sort' : el.dataset.dk, id: el.dataset.dkId || '', label: el.dataset.dkLabel || el.textContent.trim().slice(0, 60), hint: el.dataset.dkHint || 'Drop it on a glowing place',
@@ -471,7 +472,7 @@ function renderTop() {
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   mtBanner();
   { const g = $('#gsBtn'), lab = `Search ${gsProdName()}`; if (g && g.dataset.l !== lab) { g.dataset.l = lab; g.innerHTML = `${ic('search')}<span>${esc(lab)}</span><kbd>Ctrl K</kbd>`; g.title = lab + ' (Ctrl+K or /)'; } }
-  $('#stats').innerHTML = soleRole() ? `<span class="stat"><i></i>${bookingRole() ? 'RoomBook server' : cloudMode() ? 'Sign Pro Cloud' : 'Sign Pro server'}</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
+  $('#stats').innerHTML = soleRole() ? `<span class="stat"><i></i>${bookingRole() ? 'Book Pro server' : cloudMode() ? 'Sign Pro Cloud' : 'Sign Pro server'}</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
@@ -498,7 +499,23 @@ function renderTop() {
   const si = D.addons?.shareInfo;   // 12 Dec 2026: wireless share resting on the Meet Pro trial
   if (si && ((si.from === 'rooms-trial' && si.daysLeft <= 7) || si.from === 'trial-ended'))
     $('#stats').innerHTML += `<a class="stat ${si.from === 'trial-ended' ? 'bad' : 'warn'}" href="#system" title="${esc(si.note)}"><i></i>${si.from === 'trial-ended' ? 'Wireless share stopped: trial ended' : `Wireless share: trial ends in ${si.daysLeft} day${si.daysLeft === 1 ? '' : 's'}`}</a>`;
+  statsFit();
 }
+// 22 Dec 2026 (both looks): the top bar never squeezes its chips into each other. The search box narrows first; then the
+// calmer chips (from the end) fold into a "+N" chip that lists them. Red ones (alarm, recording, recovery…) always stay.
+function statsFit() {
+  const st = $('#stats'); if (!st) return;
+  st.querySelectorAll('.statmore').forEach(x => x.remove()); [...st.children].forEach(x => x.hidden = false);
+  const hid = [], kids = () => [...st.children].filter(x => !x.hidden && !x.classList.contains('bad') && !x.classList.contains('statmore'));
+  const top = st.parentElement, gs = $('#gsBtn'), tight = () => top.scrollWidth > top.clientWidth + 1 || st.scrollWidth > st.clientWidth + 1 || (gs && gs.offsetWidth && gs.offsetWidth < 180);
+  while (tight()) { const k = kids(); if (!k.length) break; const x = k[k.length - 1]; x.hidden = true; hid.unshift(x);
+    if (hid.length === 1) st.insertAdjacentHTML('beforeend', '<button type="button" class="stat statmore" title="More status"><b></b></button>'); st.querySelector('.statmore b').textContent = `+${hid.length}`; }
+  const m = st.querySelector('.statmore'); if (!m) return;
+  m.title = hid.map(x => x.textContent.trim()).join(' · ');
+  m.onclick = () => { const r = m.getBoundingClientRect(); HSDrag.menu(r.left, r.bottom + 4, 'Status', '', hid.map(x => ({ icon: x.classList.contains('warn') ? '●' : '○', label: x.textContent.trim(), sub: x.title || '',
+    run: () => { if (x.href) location.href = x.href; else x.click(); } }))); };
+}
+addEventListener('resize', () => { clearTimeout(statsFit._t); statsFit._t = setTimeout(statsFit, 120); });
 // 12 Dec 2026: wireless share says where it comes from, so a Meet Pro trial is never taken for part of Wall Pro.
 function shareRow(si, on) {
   si = si || { on, from: on ? 'addon' : '' };
@@ -976,7 +993,7 @@ const onWallNow = () => U.active === D.onWall && !(U.pending && !U.live);
 function setStyle(el, w) { const W = WW(), H = HH(); el.style.left = w.x / W * 100 + '%'; el.style.top = w.y / H * 100 + '%'; el.style.width = w.w / W * 100 + '%'; el.style.height = w.h / H * 100 + '%'; }
 function winHTML(w) {
   const s = src(w.src), ghost = onWallNow() && D.engine.connected;
-  return `<div class="win${isSel(w.id) && selIds().length === 1 ? ' sel' : ''}${isSel(w.id) && selIds().length > 1 ? ' msel' : ''}${w.locked ? ' lk' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}${w.locked ? '<span class="lock" title="Locked">&#128274;</span>' : ''}${w.group ? '<span class="grpm" title="In a group"></span>' : ''}${w.locked ? '' : '<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i>'}</div>`;
+  return `<div data-dt="wwin" class="win${isSel(w.id) && selIds().length === 1 ? ' sel' : ''}${isSel(w.id) && selIds().length > 1 ? ' msel' : ''}${w.locked ? ' lk' : ''}${ghost ? ' ghost' : ''}${w.border ? ' bd' : ''}${w.blink ? ' blink' : ''}" data-w="${esc(w.id)}" style="z-index:${w.z + 1};--bc:${esc(w.bcol)}">${ghost ? '' : `<div class="fill" style="background:${s ? TCOL[s.type] : '#555'}cc">${esc(winName(w))}</div>`}${w.cap ? `<span class="cap lp-${esc(w.labelPos || 'tl')}">${esc(w.label || winName(w))}</span>` : ''}${w.aud ? `<span class="aud" title="Sound plays from this window">${ic('audio')}</span>` : ''}${w.locked ? '<span class="lock" title="Locked">&#128274;</span>' : ''}${w.group ? '<span class="grpm" title="In a group"></span>' : ''}${w.locked ? '' : '<i class="hd nw" data-h="nw"></i><i class="hd ne" data-h="ne"></i><i class="hd sw" data-h="sw"></i><i class="hd se" data-h="se"></i>'}</div>`;
 }
 const stateLabel = s => GENERATED.includes(s.type) ? 'Built in' : FILES.includes(s.type) && s.state === 'idle' ? 'Ready' : ({ playing: 'Live', connecting: 'Connecting', nosignal: 'No signal', error: 'Error', unsupported: 'Not available', paused: 'Paused', ended: 'Finished', idle: s.type === 'media' ? 'Ready' : 'Not on the wall' }[s.state] || s.state);
 const stateClass = s => GENERATED.includes(s.type) || s.state === 'playing' || s.state === 'paused' || s.state === 'ended' || (s.state === 'idle' && FILES.includes(s.type)) ? '' : s.state === 'idle' ? 'off' : 'warn';
@@ -1088,15 +1105,52 @@ setInterval(pvTick, 1500);
 function srcItem(s) {
   const sub = s.type === 'hdmi' ? s.fmt || 'Capture input' : s.typeLabel + (s.fmt ? ' · ' + s.fmt : '');
   const st = { playing: '', connecting: 'reconnecting', nosignal: 'nosignal', error: 'reconnecting', unsupported: 'nosignal' }[s.state] ?? '';
-  return `<div class="src${U.pv === s.id ? ' on' : ''}" draggable="true" data-pick="${esc(s.id)}" tabindex="0" title="Drag onto the wall, or double-click to put it in the emptiest display or grid cell">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(s.folder ? s.folder + ' · ' + sub : sub)}</span></div>${favBtn(s.id)}${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
+  return `<div class="src${U.pv === s.id ? ' on' : ''}" data-pick="${esc(s.id)}" data-dk="wsrc" data-dk-id="${esc(s.id)}" data-dk-label="${esc(s.name)}" data-dk-thumb=".tile" data-dk-hint="Drop on the wall or on a window" tabindex="0" title="Drag onto the wall or onto a window, or double-click to put it in the emptiest display or grid cell">${thumbTile(s)}<div class="si"><b>${esc(s.name)}</b><span>${esc(s.folder ? s.folder + ' · ' + sub : sub)}</span></div>${favBtn(s.id)}${s.state !== 'idle' ? `<i class="sd ${st}"></i>` : ''}<button class="ic" data-act="addsrc" data-id="${esc(s.id)}" aria-label="Add ${esc(s.name)} to the wall">+</button></div>`;
 }
+
+// 22 Dec 2026 (Adipoly: drag and drop in Wall Pro too): sources dragged with the shared engine (mouse, finger, pen)
+// onto the wall (a new window where it is dropped) or onto a window (replace what it shows). When the change goes to
+// the wall at once (Live), a menu asks first and Undo comes after, as in Sign Pro.
+function wallDropAt(at) { const wl = $('#vw'), r = wl.getBoundingClientRect(), px = (at.x - r.left) / r.width * WW(), py = (at.y - r.top) / r.height * HH();
+  return { px, py, col: Math.max(0, Math.min(D.wall.cols - 1, Math.floor(px / D.wall.dw))), row: Math.max(0, Math.min(D.wall.rows - 1, Math.floor(py / D.wall.dh))) }; }
+function wallAddDropped(id, at) {
+  const p = wallDropAt(at), live = U.live && onWallNow(), name = src(id)?.name || 'Source', disp = p.row * D.wall.cols + p.col + 1;
+  const go = () => { addWin(id, p.col, p.row, [p.px, p.py]); if (live) undoToast(`${name} is on display ${disp}`, () => ACT.undo()); };
+  if (!live) return go();
+  HSDrag.menu(at.x, at.y, name, `on display ${disp} of ${D.wall.name || 'the wall'} · live`, [
+    { icon: '＋', label: 'Show it here as a new window', sub: 'It appears on the wall at once', run: go }]);
+}
+function wallReplaceDropped(id, wid, at) {
+  const w = cur().wins.find(x => x.id === wid); if (!w) return;
+  if (layLocked()) return lockedMsg();
+  if (w.locked) return toast('That window is locked: unlock it first', 'warn');
+  const name = src(id)?.name || 'Source', was = src(w.src)?.name || 'empty', live = U.live && onWallNow();
+  const replace = () => { pushHist(); w.src = id; w.crop = startCrop(id); U.sel = w.id; renderStage(); renderProps(); commit(`${name} replaces ${was}`);
+    if (live) undoToast(`${name} replaces ${was}`, () => ACT.undo()); else toast(`${name} replaces ${was}`); };
+  HSDrag.menu(at.x, at.y, name, `on the window showing ${was}${live ? ' · live' : ''}`, [
+    { icon: '⇄', label: `Replace ${was}`, sub: 'Same place and size', run: replace },
+    { icon: '＋', label: 'Add it on top as a new window', sub: 'In the display under the pointer', run: () => wallAddDropped(id, at) }]);
+}
+HSDrag.rule('wwall', 'wsrc', (sr, t, at) => wallAddDropped(sr.id, at), { label: () => U.live && onWallNow() ? '＋ New window here (live)' : '＋ New window here', ok: () => !layLocked() });
+HSDrag.rule('wwin', 'wsrc', (sr, t, at) => wallReplaceDropped(sr.id, t.dataset.w, at), { label: (sr, t) => `⇄ Replace ${src((cur().wins.find(x => x.id === t.dataset.w) || {}).src)?.name || 'this window'}`, ok: (sr, t) => !layLocked() && !(cur().wins.find(x => x.id === t.dataset.w) || {}).locked });
+// Routing: a source onto a window of a wall (it changes the wall at once: a menu first, then Undo).
+async function rtRoute(wall, win, source, at) {
+  const l = (D.allLayouts || D.layouts).find(x => x.id === (D.walls.find(w => w.id === wall) || {}).onWall), w = l?.wins.find(x => x.id === win);
+  if (!w || w.src === source) return;
+  const n = readingOrder(l).indexOf(w) + 1, was = w.src, name = src(source)?.name || 'Source', wname = (D.walls.find(x => x.id === wall) || {}).name || 'the wall';
+  const doit = async () => { try { await api('POST', '/api/route', { wall, window: win, source }); w.src = source; U.rtDest = null; render();
+    undoToast(`${name} → window ${n} on ${wname}`, async () => { await api('POST', '/api/route', { wall, window: win, source: was }); w.src = was; render(); }); } catch (e) { fail(e); } };
+  HSDrag.menu(at.x, at.y, name, `window ${n} on ${wname} · now ${src(was)?.name || 'empty'} · live`, [
+    { icon: '⇄', label: `Show it in window ${n}`, sub: 'The wall changes at once', run: doit }]);
+}
+HSDrag.rule('rwin', 'rsrc', (sr, t, at) => { const [wall, win] = t.dataset.rtdest.split('|'); rtRoute(wall, win, sr.id, at); }, { label: () => '⇄ Show it in this window', ok: (sr, t) => !t.disabled });
 function renderWall(v) {
   v.innerHTML = `<div class="wallpage">
   <section class="panel srcpanel" aria-label="Sources"><div class="pv" id="pv"></div>
     <div class="srchead"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources" style="flex:1;min-width:0"><label class="ck small" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn"${U.thumbs === false ? '' : ' checked'}>Live</label></div><div class="chips" id="chips"></div></div>
     <div class="srclist" id="srclist"></div></section>
   <section class="center"><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
-    <div class="stage" id="stage"><div class="wall" id="vw"></div></div><div class="strip" id="strip"></div></section>
+    <div class="stage" id="stage"><div class="wall" id="vw" data-dt="wwall"></div></div><div class="strip" id="strip"></div></section>
   <section class="panel props" id="props" aria-label="Properties"></section></div>`;
   renderPv(); renderChips(); renderSrcList(); refreshWall();
   $('#thOn').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSrcList(); if (U.thumbs) thumbTick(); };
@@ -1964,13 +2018,22 @@ document.addEventListener('keydown', e => {
 // ---------- sources ----------
 // 22 Dec 2026: a capture input another entry also uses (the same channel): a duplicate, which can be deleted.
 const capTwin = s => s.type === 'hdmi' && !!s.addr && D.sources.some(x => x.id !== s.id && x.type === 'hdmi' && (x.addr || '').toLowerCase() === s.addr.toLowerCase());
+// 22 Dec 2026: the sources shown on any wall now (the layout on each wall), for the Sources page's chips and marks.
+function srcOnWalls() { const on = new Set(), L = D.allLayouts || D.layouts || [];
+  for (const w of D.walls || [{ onWall: D.onWall }]) { const l = L.find(x => x.id === w.onWall); (l?.wins || []).forEach(x => x.src && on.add(x.src)); }
+  return on; }
 function renderSources(v) {
   const ed = can(2), room = ['share', 'welcome', 'airplay', 'miracast'];
   U.srcSel = U.srcSel || new Set();
   const more = s => ed ? `<details class="more"><summary class="btn sm" aria-label="More for ${esc(s.name)}">⋯</summary><div class="menu">${s.type !== 'hdmi' && !room.includes(s.type) && s.type !== 'document' ? `<button data-act="dupsrc" data-id="${esc(s.id)}">Duplicate</button>` : ''}<button data-act="foldsrc" data-id="${esc(s.id)}">Move to folder…</button><button data-act="expsrc" data-id="${esc(s.id)}">Export…</button></div></details>` : '';
   const row = s => `<tr><td class="cb">${ed ? `<input type="checkbox" data-ssel="${esc(s.id)}"${U.srcSel.has(s.id) ? ' checked' : ''} aria-label="Select ${esc(s.name)}">` : ''}${favBtn(s.id)}</td><td>${thumbTile(s, true)}</td><td><b>${esc(s.name)}</b>${s.folder ? `<br><span class="muted small">📁 ${esc(s.folder)}</span>` : ''}</td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.type === 'sender' ? senderLabel(s) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${(s.type !== 'hdmi' || capTwin(s)) && !room.includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}"${s.type === 'hdmi' ? ` title="Another entry uses the same capture channel (${esc(s.addr)}): this one can go"` : ''}>Delete</button>` : ''}${more(s)}` : ''}</td></tr>`;
   const hd = D.sources.filter(x => x.type === 'hdmi');
-  const shown = () => { const q = ($('#sq')?.value || '').toLowerCase(); return favFirst(D.sources.filter(x => inFolder(x, U.srcFold2 || '') && (!q || (x.name + ' ' + x.addr + ' ' + (x.folder || '')).toLowerCase().includes(q)))); };
+  // 22 Dec 2026 (new look): state chips over the list: what is on a wall, what needs attention, what no wall uses.
+  const onW = srcOnWalls(), stOf = x => stateClass(x) === 'warn' ? 'bad' : onW.has(x.id) ? 'on' : 'free';
+  const stOk = x => !CALM() || !U.srcSt || U.srcSt === 'all' || (U.srcSt === 'on' ? onW.has(x.id) : U.srcSt === 'bad' ? stOf(x) === 'bad' : !onW.has(x.id));
+  const shown = () => { const q = ($('#sq')?.value || '').toLowerCase(); return favFirst(D.sources.filter(x => stOk(x) && inFolder(x, U.srcFold2 || '') && (!q || (x.name + ' ' + x.addr + ' ' + (x.folder || '')).toLowerCase().includes(q)))); };
+  const nOn = D.sources.filter(x => onW.has(x.id)).length, nBad = D.sources.filter(x => stOf(x) === 'bad').length, nFree = D.sources.length - nOn;
+  const chips = CALM() ? `<div class="srcchips row tight" role="group" aria-label="Show">${[['all', 'All', D.sources.length], ['on', 'On the wall', nOn], ['bad', 'Needs attention', nBad], ['free', 'Not on any wall', nFree]].map(([k, l, n]) => `<button type="button" class="chip${(U.srcSt || 'all') === k ? ' on' : ''}${k === 'bad' && n ? ' warnchip' : ''}" data-srcst="${k}">${l} <b>${n}</b></button>`).join('')}</div>` : '';
   // Grouped by folder when showing everything; a flat list when one folder is chosen.
   const body = () => {
     const list = shown(); if (!list.length) return `<tr><td colspan="8" class="muted">No sources here.</td></tr>`;
@@ -1980,12 +2043,13 @@ function renderSources(v) {
     return (fl.length || favs0.length ? sect('★ Favourites', favs0) : '') + fl.map(f => sect('📁 ' + esc(f), list.filter(x => !isFav(x.id) && x.folder === f))).join('') + (fl.length || favs0.length ? sect('Not in a folder', list.filter(x => !isFav(x.id) && !x.folder)) : list.map(row).join(''));
   };
   v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" hidden><button class="btn" data-act="importf" title="Add sources or a layout from a Wall Pro export file">Import…</button><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
-  <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>
+  ${chips}<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>
   ${ed ? `<span class="sp"></span><span class="row tight" id="sbulk"${U.srcSel.size ? '' : ' hidden'}><span class="muted small" id="scount">${U.srcSel.size} selected</span><button class="btn sm" data-act="foldsel">Move to folder…</button><button class="btn sm" data-act="expsel">Export</button><button class="btn sm" data-act="clrsel">Clear</button></span>` : ''}</div>
   <div class="panel scroll"><table class="stack"><thead><tr><th class="cb">${ed ? '<input type="checkbox" id="sall" aria-label="Select all shown">' : ''}</th><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${body()}</tbody></table></div>
   <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders are shared by everyone.</p>`;
   const bulk = () => { const b = $('#sbulk'); if (b) { b.hidden = !U.srcSel.size; $('#scount').textContent = U.srcSel.size + ' selected'; } };
   $('#sq').oninput = () => { $('#stb').innerHTML = body(); thumbTick(); };
+  v.querySelectorAll('[data-srcst]').forEach(b => b.onclick = () => { U.srcSt = b.dataset.srcst; renderSources(v); });
   $('#sfold').onchange = e => { U.srcFold2 = e.target.value; $('#stb').innerHTML = body(); thumbTick(); };
   $('#thOn2').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSources(v); };
   $('#stb').onclick = e => { const t = e.target.closest('.tile.xl'); if (t) bigPreview(t.dataset.th); };
@@ -2136,9 +2200,12 @@ function recTargetName(t) {
 }
 function layCards() {
   const ed = can(2), adm = can(3);
-  const card = l => `<article class="panel card"><h3 class="lh">${favBtn(l.id)}<span class="ln">${esc(l.name)}</span> ${l.locked ? '<span class="pill" title="Only administrators can change it">🔒 Locked</span>' : ''} ${l.id === D.onWall ? '<span class="pill">On the wall</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows${l.folder ? ' · 📁 ' + esc(l.folder) : ''}</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">${l.locked && !adm ? 'Open' : 'Edit'}</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall || l.locked ? ` disabled title="${l.locked ? 'Locked' : 'On the wall'}"` : ''}>Delete</button><details class="more"><summary class="btn sm" aria-label="More for ${esc(l.name)}">⋯</summary><div class="menu">${!l.locked || adm ? `<button data-act="foldlay" data-id="${esc(l.id)}">Move to folder…</button>` : ''}<button data-act="explay" data-id="${esc(l.id)}">Export…</button>${adm ? `<button data-act="locklay" data-id="${esc(l.id)}" data-on="${l.locked ? '0' : '1'}">${l.locked ? 'Unlock' : 'Lock (only administrators can change it)'}</button>` : ''}</div></details>` : ''}</div></article>`;
-  const list = favFirst(D.layouts.filter(l => inFolder(l, U.layFold || '')));
-  if (!list.length) return '<p class="muted">No layouts here.</p>';
+  const card = l => `<article class="panel card"><h3 class="lh">${favBtn(l.id)}<span class="ln">${esc(l.name)}</span> ${l.locked ? '<span class="pill" title="Only administrators can change it">🔒 Locked</span>' : ''} ${l.id === D.onWall ? '<span class="pill onwallpill">On the wall</span>' : ''}${CALM() && (D.settings.tourLayouts || []).includes(l.id) ? '<span class="pill laytag">In the tour</span>' : ''}</h3>${thumb(l)}<p class="muted" style="margin:0">${esc(l.desc || 'No description')} · ${l.wins.length} windows${l.folder ? ' · 📁 ' + esc(l.folder) : ''}</p><div class="row"><button class="btn sm pri" data-act="recall" data-id="${esc(l.id)}"${l.id === D.onWall ? ' disabled' : ''}>Recall to wall</button><button class="btn sm" data-act="editlay" data-id="${esc(l.id)}">${l.locked && !adm ? 'Open' : 'Edit'}</button>${ed ? `<button class="btn sm" data-act="duplay" data-id="${esc(l.id)}">Duplicate</button><button class="btn sm dan" data-act="dellay" data-id="${esc(l.id)}"${l.id === D.onWall || l.locked ? ` disabled title="${l.locked ? 'Locked' : 'On the wall'}"` : ''}>Delete</button><details class="more"><summary class="btn sm" aria-label="More for ${esc(l.name)}">⋯</summary><div class="menu">${!l.locked || adm ? `<button data-act="foldlay" data-id="${esc(l.id)}">Move to folder…</button>` : ''}<button data-act="explay" data-id="${esc(l.id)}">Export…</button>${adm ? `<button data-act="locklay" data-id="${esc(l.id)}" data-on="${l.locked ? '0' : '1'}">${l.locked ? 'Unlock' : 'Lock (only administrators can change it)'}</button>` : ''}</div></details>` : ''}</div></article>`;
+  // 22 Dec 2026 (new look): search and quick filters over the cards.
+  const tour = new Set(D.settings.tourLayouts || []), sch = new Set((D.schedules || []).map(x => x.lay).filter(Boolean)), q = CALM() ? (U.layQ || '').toLowerCase() : '', st = CALM() ? U.laySt || 'all' : 'all';
+  const okSt = l => st === 'all' || (st === 'tour' ? tour.has(l.id) : st === 'sched' ? sch.has(l.id) : st === 'locked' ? !!l.locked : true);
+  const list = favFirst(D.layouts.filter(l => inFolder(l, U.layFold || '') && okSt(l) && (!q || (l.name + ' ' + (l.desc || '') + ' ' + (l.folder || '')).toLowerCase().includes(q))));
+  if (!list.length) return `<p class="muted">${q || st !== 'all' ? 'No layout matches.' : 'No layouts here.'}</p>`;
   const fl = folderList(list), fv = list.filter(l => isFav(l.id));
   if (U.layFold || (!fl.length && !fv.length)) return `<div class="cards">${list.map(card).join('')}</div>`;
   const sect = (t, xs) => xs.length ? `<h2 class="foldh">${t} <span class="muted">${xs.length}</span></h2><div class="cards">${xs.map(card).join('')}</div>` : '';
@@ -2147,8 +2214,8 @@ function layCards() {
 function renderLayouts(v) {
   const ed = can(2), nm = id => esc(lay(id)?.name || 'Deleted');
   v.innerHTML = `<div class="pghead"><div><h1>Layouts and schedules</h1><p>${D.layouts.length} layouts for ${esc(D.wall.name)} · ${esc(lay(D.onWall)?.name || '')} is on the wall now</p></div>${ed ? '<div class="row"><button class="btn" data-act="importf" title="Add a layout from a Wall Pro export file">Import…</button><button class="btn pri" data-act="newlay">New layout</button></div>' : ''}</div>
-  <div class="row" style="margin-bottom:10px">${folderSel('lfold', D.layouts, U.layFold || '')}</div>
-  ${layCards()}
+  <div class="row" style="margin-bottom:10px;flex-wrap:wrap">${CALM() ? `<input type="search" id="layQ" placeholder="Search layouts" value="${esc(U.layQ || '')}" style="max-width:260px" aria-label="Search layouts">` : ''}${folderSel('lfold', D.layouts, U.layFold || '')}${CALM() ? `<span class="row tight laychips" role="group" aria-label="Show">${[['all', 'All', D.layouts.length], ['tour', 'In the tour', (D.settings.tourLayouts || []).length], ['sched', 'Scheduled', new Set((D.schedules || []).map(x => x.lay).filter(Boolean)).size], ['locked', 'Locked', D.layouts.filter(l => l.locked).length]].map(([k, l, n]) => `<button type="button" class="chip${(U.laySt || 'all') === k ? ' on' : ''}" data-layst="${k}">${l} <b>${n}</b></button>`).join('')}</span>` : ''}</div>
+  <div id="layCardsBox">${layCards()}</div>
   <div class="sec"><h2>Layout tour ${D.settings.tourOn ? '<span class="pill">Running</span>' : ''}</h2><p class="muted" style="margin:-4px 0 10px">Shows the ticked layouts in turn. Recalling a layout by hand stops the tour.</p>
   <div class="panel" style="padding:12px;display:grid;gap:12px"><div class="row" style="flex-wrap:wrap;gap:6px 16px">${D.layouts.map(l => `<label class="ck"><input type="checkbox" data-tour="${esc(l.id)}"${(U.tourSel || D.settings.tourLayouts || []).includes(l.id) ? ' checked' : ''}${can(1) ? '' : ' disabled'}>${esc(l.name)}</label>`).join('')}</div>
   <div class="row"><label class="f" style="width:170px"><span>Seconds per layout</span><input type="number" id="tS" min="5" value="${D.settings.tourSec || 30}"${can(1) ? '' : ' disabled'}></label>${can(1) ? `<button class="btn ${D.settings.tourOn ? 'dan' : 'pri'}" data-act="tourgo" style="align-self:end">${D.settings.tourOn ? 'Stop tour' : 'Start tour'}</button>` : ''}</div></div></div>
@@ -2162,6 +2229,8 @@ function renderLayouts(v) {
     ${ed ? `<form class="row" id="mwf" style="flex-wrap:wrap"><input type="text" id="mwN" placeholder="Name, e.g. Weekly updates" style="width:200px" aria-label="Name">${daysPicker('mw')}<span>from</span><input type="time" id="mwF" value="02:00" style="width:auto" aria-label="From"><span>to</span><input type="time" id="mwT" value="04:00" style="width:auto" aria-label="To"><button class="btn">Add window</button></form>` : ''}
   </div></div>`;
   $('#lfold').onchange = e => { U.layFold = e.target.value; renderLayouts(v); };
+  const lq = $('#layQ'); if (lq) lq.oninput = () => { U.layQ = lq.value; $('#layCardsBox').innerHTML = layCards(); };
+  v.querySelectorAll('[data-layst]').forEach(b => b.onclick = () => { U.laySt = b.dataset.layst; renderLayouts(v); });
   // Ticks are kept here and saved together, so a re-render between quick clicks cannot drop one.
   const saveTour = () => api('PUT', '/api/tour', { layouts: U.tourSel || D.settings.tourLayouts || [], sec: +($('#tS').value || 30) }).catch(fail);
   $$('[data-tour]').forEach(i => i.onchange = () => { const sel = new Set(U.tourSel || D.settings.tourLayouts || []); i.checked ? sel.add(i.dataset.tour) : sel.delete(i.dataset.tour); U.tourSel = D.layouts.map(l => l.id).filter(id => sel.has(id)); clearTimeout(U.tourT); U.tourT = setTimeout(saveTour, 400); });
@@ -3723,7 +3792,7 @@ async function rbLoad() { try { RB = await api('GET', '/api/spaces'); } catch (e
 function renderBooking(v) {
   // 10 Dec 2026: Book Pro's own pages: rooms and door panels, calendars, signage on panels, reports.
   const sec = U.bkSec || 'rooms', T = { rooms: ['Room booking', ''], calendars: ['Calendars', 'Where each room\'s meetings come from: Microsoft 365, Google, a published calendar or Wall Pro\'s own'], signage: ['Signage on door panels', 'Pictures, videos, web pages and text the door panels show when idle or beside the booking view'], reports: ['Reports', 'How the rooms were booked and used'] }[sec] || ['Room booking', ''];
-  v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p id="rbSub">${esc(T[1] || 'Hipersign RoomBook: door panels for every meeting room, including rooms without a Wall Pro PC.')}</p></div>
+  v.innerHTML = `<div class="pghead"><div><h1>${esc(T[0])}</h1><p id="rbSub">${esc(T[1] || 'Hipersign Book Pro: door panels for every meeting room, including rooms without a Wall Pro PC.')}</p></div>
     <div class="row">${sec === 'rooms' ? `<button class="btn" data-rb="pair">Pair a door panel</button><button class="btn pri" data-rb="add">Add a room</button>` : sec === 'calendars' && can(3) ? '<button class="btn pri" data-rb="accounts">Calendar accounts</button>' : ''}</div></div>
     <div id="rbBody"><p class="muted">Loading…</p></div>`;
   v.onclick = rbClick;
@@ -3774,10 +3843,10 @@ function rbDraw() {
       <td>${esc(p.app || '–')}</td><td>${esc([p.device, p.os].filter(Boolean).join(' · ') || '–')}</td><td>${esc(p.led || '–')}</td>
       <td class="acts"><button class="btn sm" data-rb="pedit" data-id="${esc(p.id)}">Edit</button> <button class="btn sm dan" data-rb="pdel" data-id="${esc(p.id)}">Remove</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No door panels paired yet.</td></tr>'}</tbody></table></div></div>
   <div class="sec"><h2>Setting up a door panel</h2><div class="panel card"><ol style="margin:0;padding-inline-start:20px;display:grid;gap:6px">
-    <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>RoomBook Panel</b> from <a href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
+    <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>Book Pro Panel</b> from <a href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
     <li><b>Any other tablet or screen</b> with a browser: open <b>${esc(location.origin)}/door</b> in full screen.</li>
     <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
-    <li>For a locked kiosk, choose RoomBook Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
+    <li>For a locked kiosk, choose Book Pro Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
     <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set on the Meeting room page.</li></ol></div></div>`;
 }
 // 10 Dec 2026 (notes 14, 15): the playlist door panels play when idle or beside the booking view (each panel's display
@@ -3838,7 +3907,7 @@ function rbWireSrc() { const f = () => $$('[data-rs]').forEach(x => x.hidden = x
 function rbPair(spaceId) {
   const sp = RB.spaces || [];
   if (!sp.length) return toast('Add a room first', 'err');
-  modal('Pair a door panel', `<p class="muted" style="margin:0">Open RoomBook Panel on the device (or ${esc(location.origin)}/door in its browser): it shows a six-digit code.</p>
+  modal('Pair a door panel', `<p class="muted" style="margin:0">Open Book Pro Panel on the device (or ${esc(location.origin)}/door in its browser): it shows a six-digit code.</p>
     <label class="f"><span>Code on the panel</span><input type="text" id="pC" inputmode="numeric" maxlength="7" placeholder="123 456" required></label>
     <div class="g2"><label class="f"><span>Room</span><select id="pR">${sp.map(s => `<option value="${esc(s.id)}"${s.id === spaceId ? ' selected' : ''}>${esc(s.name)}${s.site ? ' · ' + esc(s.site) : ''}</option>`).join('')}</select></label>
     <label class="f"><span>Panel name</span><input type="text" id="pN" maxlength="60" placeholder="Door of the room"></label></div>`, async () => {
@@ -3960,14 +4029,14 @@ function renderRoutingWall(v, cols, list, total) {
     for (let i = 1; i < c.w.rows; i++) g += `<i class="rg" style="top:${i / c.w.rows * 100}%;left:0;right:0;height:1px"></i>`;
     return `<section class="rtw panel"><header><b>${esc(c.w.name)}</b>${c.l ? `<span class="muted small">${esc(c.l.name)}</span>` : ''}${c.blocked ? `<span class="pill bad">${esc(c.blocked)} controls it</span>` : ''}</header>
     <div class="rtmap" style="aspect-ratio:${W}/${H}">${g}${c.wins.map(({ x, n }) => { const key = `${c.w.id}|${x.id}`, sname = src(x.src)?.name || 'Empty', ty = src(x.src)?.type;
-      return `<button type="button" class="rtwbox${sel === key ? ' sel' : ''}${x.locked ? ' lk' : ''}" data-rtdest="${esc(key)}" ${x.locked || c.blocked ? 'disabled' : ''} style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || n};--tc:${TCOL[ty] || '#475569'}"><span class="n">${n}</span><span class="sn">${esc(sname)}</span>${x.locked ? '<span class="lkk">🔒</span>' : ''}</button>`; }).join('')}</div></section>`; };
+      return `<button type="button" class="rtwbox${sel === key ? ' sel' : ''}${x.locked ? ' lk' : ''}" data-dt="rwin" data-rtdest="${esc(key)}" ${x.locked || c.blocked ? 'disabled' : ''} style="left:${x.x / W * 100}%;top:${x.y / H * 100}%;width:${x.w / W * 100}%;height:${x.h / H * 100}%;z-index:${x.z || n};--tc:${TCOL[ty] || '#475569'}"><span class="n">${n}</span><span class="sn">${esc(sname)}</span>${x.locked ? '<span class="lkk">🔒</span>' : ''}</button>`; }).join('')}</div></section>`; };
   const groups = {}; for (const s0 of list) (groups[s0.folder || s0.typeLabel || 'Other'] ||= []).push(s0);
   const aside = selL ? `<div class="rtstep"><span class="stepn">2</span><div><b>Choose the input for layer ${selLn}</b><span class="muted small">on ${esc(selL.name)} · now ${esc(selL.layerInputs[selLn - 1] ? ledIn(selL, selL.layerInputs[selLn - 1]) : 'not known')}</span></div><button class="btn sm" id="rtX">Cancel</button></div>
     <div class="rtlist"><div class="rtg"><h4>${esc(selL.name)} inputs</h4><div class="rttiles">${selL.inputs.map((x, i) => `<button type="button" class="rtt${selL.layerInputs[selLn - 1] === i + 1 ? ' cur' : ''}" data-ledin="${i + 1}"><span class="tile" style="background:#7c3aed"><b>${esc(x.replace(/\s+/g, '').slice(0, 5))}</b></span><span class="tn">${esc(ledIn(selL, i + 1))}</span></button>`).join('')}</div></div>
     <p class="muted small">The processor's own inputs: what is plugged into it. To show this controller's windows on the LED, feed one of our outputs into one of these inputs.</p></div>`
     : `<div class="rtstep">${selW ? `<span class="stepn">2</span><div><b>Choose the source for window ${selW.n}</b><span class="muted small">on ${esc(selC.w.name)} · now ${esc(src(selW.x.src)?.name || 'empty')}</span></div><button class="btn sm" id="rtX">Cancel</button>` : (LP.length ? '<span class="stepn">1</span><div><b>Choose a window on a wall, or a layer on an LED processor</b><span class="muted small">then the source or input to show in it</span></div>' : '<span class="stepn">1</span><div><b>Choose a window on the wall</b><span class="muted small">then the source to show in it</span></div>')}</div>
     <input type="search" id="rtQ" placeholder="Search sources" value="${esc(U.rtQ || '')}">
-    <div class="rtlist">${Object.entries(groups).map(([g, xs]) => `<div class="rtg"><h4>${esc(g)}</h4><div class="rttiles">${xs.map(s0 => `<button type="button" class="rtt${selW && selW.x.src === s0.id ? ' cur' : ''}" data-rtsrc="${esc(s0.id)}" ${selW ? '' : 'aria-disabled="true"'}><span class="tile" style="background:${TCOL[s0.type]}"><b>${TSHORT[s0.type]}</b></span><span class="tn">${isFav(s0.id) ? '★ ' : ''}${esc(s0.name)}</span></button>`).join('')}</div></div>`).join('') || '<p class="muted">No sources match.</p>'}</div>`;
+    <div class="rtlist">${Object.entries(groups).map(([g, xs]) => `<div class="rtg"><h4>${esc(g)}</h4><div class="rttiles">${xs.map(s0 => `<button type="button" class="rtt${selW && selW.x.src === s0.id ? ' cur' : ''}" data-rtsrc="${esc(s0.id)}" data-dk="rsrc" data-dk-id="${esc(s0.id)}" data-dk-label="${esc(s0.name)}" data-dk-thumb=".tile" data-dk-hint="Drop on a window of the wall" ${selW ? '' : 'aria-disabled="true"'}><span class="tile" style="background:${TCOL[s0.type]}"><b>${TSHORT[s0.type]}</b></span><span class="tn">${isFav(s0.id) ? '★ ' : ''}${esc(s0.name)}</span></button>`).join('')}</div></div>`).join('') || '<p class="muted">No sources match.</p>'}</div>`;
   v.innerHTML = `<div class="pghead"><div><h1>Routing</h1><p>${total} window${total === 1 ? '' : 's'} on ${cols.length} wall${cols.length === 1 ? '' : 's'} · ${D.sources.length} sources${LP.length ? ` · ${LP.length} LED processor${LP.length === 1 ? '' : 's'}` : ''}</p></div><div class="row">${rtToggle()}</div></div>${proNote('Routing')}
   ${total || LP.length ? `<div class="rtgrid"><div class="rtwalls">${cols.map(wallHTML).join('')}${LP.map(p => ledRtHTML(p, sel)).join('')}</div>
   <aside class="rtsrcs panel">${aside}</aside></div>`
@@ -4525,10 +4594,13 @@ function repView(title, text, imgBase) {
   modal(title, `<div style="max-height:65vh;overflow:auto" dir="auto">${mdLite(text, imgBase)}</div><div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="repDl">Download</button></div>`);
   $('#repDl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })); a.download = title.toLowerCase().replace(/ /g, '-') + '.md'; a.click(); };
 }
+// 22 Dec 2026 (new look): a row of status tiles at the top of a Wall Pro page. items: [label, value, tone ('' | good | warn | bad), sub]
+const wpKpis = items => CALM() ? `<div class="wpkpis">${items.map(([l, n, t, sub]) => `<div class="wpkpi${t ? ' ' + t : ''}"><span>${l}</span><b>${n}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>` : '';
 function renderAlarms(v) {
   const ed = can(2), op = can(1), rules = D.alarmRules || [], act = D.alarms || [];
   const host = location.origin;
   v.innerHTML = `<div class="pghead"><div><h1>Alarms</h1><p>${act.length ? `${act.length} alarm${act.length > 1 ? 's' : ''} on now` : 'No alarms on now'} · ${rules.length} rule${rules.length === 1 ? '' : 's'}</p></div>${ed ? '<button class="btn pri" data-act="newalarm">Add alarm rule</button>' : ''}</div>
+  ${wpKpis([['On now', act.length, act.length ? 'bad' : 'good', act.length ? esc(act[0].name) : 'All quiet'], ['Not acknowledged', act.filter(a => !a.acked).length, act.some(a => !a.acked) ? 'warn' : ''], ['Rules on', rules.filter(r => r.on).length, '', `of ${rules.length}`], ['Rules off', rules.filter(r => !r.on).length, rules.some(r => !r.on) ? 'warn' : '']])}
   ${act.map(a => `<div class="panel alarmcard${a.acked ? '' : ' new'}"><div><b>${esc(a.name)}</b><span class="muted"> · since ${esc(fmtTime(a.since))}${a.acked ? ` · acknowledged by ${esc(a.ackedBy)}` : ''}</span><div>${esc(a.reason)}</div></div>
     ${op ? `<div class="row">${a.acked ? '' : `<button class="btn" data-act="alarmack" data-id="${esc(a.id)}">Acknowledge</button>`}<button class="btn pri" data-act="alarmclear" data-id="${esc(a.id)}">Clear alarm</button></div>` : ''}</div>`).join('')}
   <div class="panel scroll"><table class="stack"><thead><tr><th>Alarm</th><th>Starts when</th><th>What happens</th><th>Ends</th><th></th></tr></thead><tbody>${rules.map(r => `<tr><td><b>${esc(r.name)}</b>${r.on ? '' : ' <span class="pill off">Off</span>'}${r.priority > 1 ? ` <span class="pill">Priority ${r.priority}</span>` : ''}</td>
@@ -4586,7 +4658,7 @@ async function renderRecordings(v) {
     v.innerHTML = `<div class="pghead"><div><h1>Recordings</h1><p id="recSum">&nbsp;</p></div><div class="row">
       <a class="btn" href="/api/snapshot.png${U.wallId && U.wallId !== 'main' ? '?wall=' + encodeURIComponent(U.wallId) : ''}" download title="A full-quality picture of what the wall shows now">Picture of the wall (PNG)</a>
       ${can(1) ? '<button class="btn pri" data-act="recnew" id="recNewB">Record…</button>' : ''}</div></div>
-      ${proNote('Recording')}<div id="recLive"></div>
+      ${proNote('Recording')}<div id="recKpi"></div><div id="recLive"></div>
       <div class="panel scroll"><table class="stack"><thead><tr><th>Recording</th><th>What</th><th>Started</th><th>Length</th><th>Size</th><th>By</th><th></th></tr></thead><tbody id="recB"><tr><td colspan="7"><div class="spin"></div></td></tr></tbody></table></div>
       <div id="recSet"></div>`;
     clearInterval(snapTimer); snapTimer = setInterval(() => { if (U.page === 'recordings' && $('#recB')) loadRecordings(); else { clearInterval(snapTimer); snapTimer = null; } }, 2000);
@@ -4599,6 +4671,8 @@ async function loadRecordings() {
   const st = RECS.storage, list = RECS.recordings, on = list.filter(r => r.state === 'recording');
   if ($('#recNewB')) $('#recNewB').hidden = !RECS.canRecord;
   $('#recSum').textContent = `${on.length ? on.length + ' recording now · ' : ''}${list.length} recording${list.length === 1 ? '' : 's'} · ${fmtBytes(st.used)} used · ${st.free >= 0 ? fmtBytes(st.free) + ' free' : 'free space unknown'} in ${st.dir}`;
+  if ($('#recKpi')) setH($('#recKpi'), wpKpis([['Recording now', on.length, on.length ? 'bad' : '', on.length ? esc(on[0].name) : 'Nothing recording'], ['Saved', list.length - on.length, ''], ['Space used', fmtBytes(st.used), ''],
+    ['Free', st.free >= 0 ? fmtBytes(st.free) : '–', st.free >= 0 && st.free < 5e9 ? 'warn' : 'good', esc(st.dir)]]));
   setH($('#recLive'), on.map(r => `<div class="panel alarmcard new reccard"><div><b><span class="recdot"></span>${esc(r.name)}</b><span class="muted"> · ${esc(recWhat(r))} · ${r.width}×${r.height}, ${r.fps} fps${r.encoder ? ' · ' + esc(r.encoder) : ''}</span>
     <div>${fmtLen(r.seconds)} · ${fmtBytes(r.bytes)} · started by ${r.trigger === 'manual' ? esc(r.by) : r.trigger === 'alarm' ? 'an alarm' : 'a schedule'}${r.stopAt ? ' · stops at ' + new Date(r.stopAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
     ${r.liveFps != null && r.liveFps < r.fps * 0.8 ? `<div class="twarn">Recording at ${r.liveFps} frames a second instead of ${r.fps}: the controller is too busy. Record a smaller part, fewer frames a second, or fewer recordings at once.</div>` : ''}</div>

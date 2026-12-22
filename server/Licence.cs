@@ -93,8 +93,8 @@ public class Licence
     {
         // 10 Dec 2026: from the Book Pro product (licence key v2, old "doors" keys, or its 90-day trial).
         var p = ProductState("booking");
-        if (p.State == "trial") return (true, p.Qty > 0 ? p.Qty : int.MaxValue, $"RoomBook trial: any number of door panels for {p.DaysLeft} more days.");
-        if (p.State == "licensed") return p.Qty > 0 ? (true, p.Qty, $"RoomBook for {p.Qty} door panel{(p.Qty == 1 ? "" : "s")}.") : (true, int.MaxValue, "RoomBook for any number of door panels.");
+        if (p.State == "trial") return (true, p.Qty > 0 ? p.Qty : int.MaxValue, $"Book Pro trial: any number of door panels for {p.DaysLeft} more days.");
+        if (p.State == "licensed") return p.Qty > 0 ? (true, p.Qty, $"Book Pro for {p.Qty} door panel{(p.Qty == 1 ? "" : "s")}.") : (true, int.MaxValue, "Book Pro for any number of door panels.");
         if (p.State == "expired") return (false, 0, "The Book Pro licence has ended. Ask Hipersign to renew it.");
         return (false, 0, "Door panels for other rooms need Book Pro on this server's licence. Ask Hipersign, or try it free for 90 days.");
     }

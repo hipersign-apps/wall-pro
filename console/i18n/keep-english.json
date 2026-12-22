@@ -238,7 +238,8 @@
 "dkghost dkrow",
 "transform .26s cubic-bezier(.3,.8,.3,1), opacity .26s",
 "Remove the folder “",
-"s stay"
+"s stay",
+"srcchips row tight"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",

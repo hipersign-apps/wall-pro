@@ -2,6 +2,7 @@
 # Screens: content from the tray onto a screen, a group and every screen (the menu, Play now, Undo, when nothing is
 # scheduled, Cancel, Esc); screens onto a group and onto "+ New group". Playlist editor: reorder by the grip and media
 # dropped in at a place. Layout part, kiosk buttons, the calendar, media folders and the ad booking calendar.
+# Wall Pro (22 Dec 2026): sources onto the wall and onto Routing windows, by mouse and finger.
 # On a fresh server (admin/admin) at http://127.0.0.1:8096.
 import json, sys, time, urllib.request, http.cookiejar
 from playwright.sync_api import sync_playwright
@@ -168,6 +169,40 @@ with sync_playwright() as p:
     seen.clear(); mdrag(cp, centre(cp, f'.mcard[data-mid="{m2}"] .mth'), centre(cp, '[data-dt=mfolder][data-f="Food"]'), hold=lambda: seen.update(c=cp.inner_text('.dkghost .dkcount') if cp.locator('.dkcount').count() else ''))
     cp.wait_for_timeout(900); ok(seen.get('c') == '2' and fold(m2) == 'Food', 'two selected files dragged together (the card shows 2) into the folder', seen)
     cp.locator('.undotoast button').click(); cp.wait_for_timeout(1200); ok(fold(m2) == '' and fold(m1) == 'Food', 'Undo puts each file back where it was', [fold(m1), fold(m2)])
+
+    # 22 Dec 2026: Wall Pro: a source from the list onto a window of the wall (menu, Replace, Undo), with a finger too,
+    # and on Routing a source tile onto a window (it changes the wall at once: menu first, then Undo).
+    def wins():
+        st = r('GET', '/api/state')[1]; L = st.get('allLayouts') or st['layouts']; on = st['walls'][0]['onWall'] if st.get('walls') else st['onWall']
+        nm = {x['id']: x['name'] for x in st['sources']}; return sorted(nm.get(w.get('src'), '-') for w in next(l for l in L if l['id'] == on)['wins'])
+    before = wins(); cp.evaluate("() => location.hash='wall'"); cp.wait_for_timeout(1800)
+    noCover = ".restart{display:none!important}"   # CI has no wall engine: its black notice covers the windows
+    cp.add_style_tag(content=noCover)
+    srcSel = lambda n: f'[data-dk="wsrc"][data-dk-label="{n}"]'
+    cp.locator(srcSel('Motion test')).scroll_into_view_if_needed()
+    mdrag(cp, centre(cp, srcSel('LED cabinets')), centre(cp, '#vw .win', 0))
+    t = cp.inner_text('.dkmenu') if cp.locator('.dkmenu').count() else ''
+    ok('Replace' in t and 'Add it on top as a new window' in t, 'Wall: a source dropped on a window asks: replace, or add on top', t[:160])
+    cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1200)
+    ok('LED cabinets' in wins() and wins() != before, 'Wall: Replace puts the source in that window', wins())
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1200); ok(wins() == before, 'Wall: Undo puts the old source back', wins())
+    cp.locator(srcSel('LED cabinets')).click(); cp.wait_for_timeout(300)
+    ok(cp.locator('.dkmenu').count() == 0, 'Wall: a plain click on a source is still a click (no drag)')
+    tc = b.new_context(viewport={'width': 1400, 'height': 950}, has_touch=True); tpg = tc.new_page(); tcdp = tc.new_cdp_session(tpg)
+    tpg.goto(B + '/'); tpg.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
+    tpg.reload(); tpg.wait_for_timeout(1200); tpg.evaluate("() => location.hash='wall'"); tpg.wait_for_timeout(1800)
+    tpg.add_style_tag(content=noCover)
+    tdrag(tpg, tcdp, centre(tpg, srcSel('LED cabinets')), centre(tpg, '#vw .win', 1))
+    ok(tpg.locator('.dkmenu').count() == 1, 'Wall: the same drop works with a finger (press, hold and drag)')
+    tpg.keyboard.press('Escape'); tpg.wait_for_timeout(300); ok(wins() == before, 'Wall: Esc / Cancel changes nothing', wins()); tc.close()
+    cp.evaluate("() => location.hash='routing'"); cp.wait_for_timeout(1600)
+    rt = '[data-dk="rsrc"][data-dk-label="Display numbers"]'; cp.locator(rt).scroll_into_view_if_needed()
+    mdrag(cp, centre(cp, rt), centre(cp, '[data-dt=rwin]:not([disabled])', 0))
+    t = cp.inner_text('.dkmenu') if cp.locator('.dkmenu').count() else ''
+    ok('Show it in window 1' in t, 'Routing: a source tile dropped on a window asks first (the wall changes at once)', t[:160])
+    cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1200)
+    ok(sorted(wins()).count('Display numbers') == before.count('Display numbers') + 1, 'Routing: the window shows the dropped source', wins())
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1200); ok(wins() == before, 'Routing: Undo routes the old source back', wins())
 
     # Arabic (right to left): the tray and the menu are there and in Arabic.
     cp.evaluate("() => localStorage.setItem('wp-lang','ar')"); cp.evaluate("() => location.hash='signage'"); cp.reload(); cp.wait_for_timeout(2500)

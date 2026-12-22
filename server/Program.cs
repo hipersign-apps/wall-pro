@@ -2700,7 +2700,7 @@ app.MapPut("/api/spaces-accounts", (HttpContext c, JsonElement b, Spaces spaces)
         var l = ls.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => Math.Clamp(x.GetInt32(), 5, 240)).Distinct().OrderBy(x => x).Take(4).ToList();
         if (l.Count > 0) s.BookLengths = l;
     }
-    store.SaveSettings(s); spaces.ResetAll(); store.Log(a, "Booking", "Changed RoomBook calendar accounts and door panel options");
+    store.SaveSettings(s); spaces.ResetAll(); store.Log(a, "Booking", "Changed Book Pro calendar accounts and door panel options");
     return Results.Ok(BookAccounts());
 });
 
@@ -2711,7 +2711,7 @@ object RoomBookApp()
     try { var j = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(roombookApk, ".json"))).RootElement; code = j.GetProperty("versionCode").GetInt32(); name = j.GetProperty("versionName").GetString(); } catch { }
     return new { available = File.Exists(roombookApk), versionCode = code, versionName = name, size = File.Exists(roombookApk) ? new FileInfo(roombookApk).Length : 0 };
 }
-app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignRoomBook.apk") : Results.NotFound("RoomBook Panel is not installed with this server."));
+app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignBookPro.apk") : Results.NotFound("Book Pro Panel is not installed with this server."));
 app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
 // 12 Dec 2026: the Sign Pro player page (any browser; also inside the Hipersign player apps).
 app.MapGet("/signage", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "signage.html"), "text/html"); });
@@ -2806,7 +2806,7 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
         var d = lic.Doors();
         var mine = store.Panels.Where(x => !string.IsNullOrEmpty(x.Space)).OrderBy(x => x.Created).ToList().FindIndex(x => x.Id == p.Id);
         licensed = d.Ok && mine < d.Allowed;
-        if (!licensed) mark = "Unlicensed · Hipersign RoomBook";
+        if (!licensed) mark = "Unlicensed · Hipersign Book Pro";
     }
     var now = DateTime.UtcNow;
     var free = bk.Current(now) == null ? (bk.Next(now)?.Start - now)?.TotalMinutes ?? 24 * 60 : 0;
@@ -2819,7 +2819,7 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
                           : new { name = sp.Name, site = sp.Site, floor = sp.Floor, capacity = sp.Capacity, equipment = sp.Equipment },
         state = Spaces.State(bk), booking = bk.View(false),
         lengths = store.Settings.BookLengths.Where(m => m <= free).ToList(),
-        brand = new { product = b?.Product ?? "Hipersign RoomBook", accent = store.Settings.BookColor is { Length: > 0 } bc ? bc : b?.Accent, logo = b != null && brand.Logo != null },
+        brand = new { product = b?.Product ?? "Hipersign Book Pro", accent = store.Settings.BookColor is { Length: > 0 } bc ? bc : b?.Accent, logo = b != null && brand.Logo != null },
         lang = store.Settings.Lang, licensed, mark, locked = DoorLocked(p, lic) != null,
         serverTime = now.ToString("o"), tzMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes,
         app = RoomBookApp()
@@ -2909,7 +2909,11 @@ var connectSetup = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..",
 app.MapGet("/app/room-connect.exe", () => File.Exists(connectSetup) ? Results.File(connectSetup, "application/octet-stream", "HipersignRoomConnect-Setup.exe") : Results.NotFound());
 app.MapGet("/app/room-connect/info", () => Results.Ok(new { available = File.Exists(connectSetup), size = File.Exists(connectSetup) ? new FileInfo(connectSetup).Length : 0 }));
 // 12 Dec 2026: the sharing page says when sharing is a trial (no sign-in: the page is for guests).
-app.MapGet("/share/info", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { trial = licence.ShareTrialDays() }); });
+// 22 Dec 2026: the name on the sharing page follows what the sharing came with: the Wall Pro add-on says Wall Pro,
+// Meet Pro (or its trial) says Meet Pro, and a white-label brand shows its own product name.
+app.MapGet("/share/info", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store";
+    var sh = licence.Share(); var product = brand.Active?.Product is { Length: > 0 } bp ? bp : sh.From == "addon" ? "Hipersign Wall Pro" : "Hipersign Meet Pro";
+    return Results.Ok(new { trial = licence.ShareTrialDays(), product, from = sh.From }); });
 app.MapGet("/app/info", () => Results.Ok(new { available = File.Exists(apkPath), size = File.Exists(apkPath) ? new FileInfo(apkPath).Length : 0 }));
 app.MapGet("/app/hipersign-share.apk", () => File.Exists(apkPath)
     ? Results.File(apkPath, "application/vnd.android.package-archive", "HipersignShare.apk")

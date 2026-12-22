@@ -5,7 +5,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0e13">
-<title>RoomBook Panel</title>
+<title>Book Pro Panel</title>
 <style>
 [hidden]{display:none !important}
 :root{--u:1px;color-scheme:dark;--bg:#0b0e13;--p1:#131821;--p2:#1b2230;--line:#273041;--ink:#f3f5f9;--mute:#9aa4b6;
@@ -127,7 +127,7 @@ html.idle #app{visibility:hidden}
   </aside>
 </div>
 <div id="pair" hidden><div>
-  <div class="brandline" id="pairBrand">Hipersign RoomBook</div>
+  <div class="brandline" id="pairBrand">Hipersign Book Pro</div>
   <div id="pairServer" hidden>
     <p id="pairServerP"></p>
     <input id="srv" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="192.168.1.20:8080">
@@ -153,7 +153,7 @@ const T = {
     confirm: 'Book', cancel: 'Cancel', checkIn: 'Check in', extend: '+{m} min', end: 'End now', endSure: 'Tap again to end', today: 'Today',
     nothing: 'No more meetings today', lockedMsg: 'Booking here is paused: the licence has ended. Please contact your administrator.', offline: 'Offline', offlineSince: 'Offline since {t}', booked: 'Booked until {t}', ended: 'The room is free',
     extended: 'Extended', checkedIn: 'Checked in', people: '{n} people', hm: '{h} h {m} min', mins: '{m} min', hours: '{h} h',
-    pairServer: 'Type the address of the RoomBook server (shown in Wall Pro under Room booking).', connect: 'Connect',
+    pairServer: 'Type the address of the Book Pro server (shown in Wall Pro under Room booking).', connect: 'Connect',
     pairP1: 'Pair this door panel: in Wall Pro open Room booking, choose the room and Pair a door panel, then type this code:', pairP2: 'The code changes every 15 minutes.',
     noServer: 'The server cannot be reached. Check the address and the network.', removed: 'This panel was removed from its room.',
     pin: 'Panel settings', pinP: 'Type the panel PIN set in Wall Pro.', ok: 'OK', reload: 'Reload', unpair: 'Unpair this panel', server: 'Change server', ledTest: 'Test the LED bar', close: 'Close', tapBook: 'Touch to book or see the day', orient: 'Mounted', oSrv: 'As set in Wall Pro', oAuto: 'Automatic', oLand: 'Landscape', oPort: 'Portrait', oLand180: 'Landscape, upside down', oPort180: 'Portrait, upside down', wrongPin: 'Wrong PIN.',
@@ -164,7 +164,7 @@ const T = {
     confirm: 'احجز', cancel: 'إلغاء', checkIn: 'تسجيل الحضور', extend: '+{m} دقيقة', end: 'إنهاء الآن', endSure: 'اضغط مرة أخرى للإنهاء', today: 'اليوم',
     nothing: 'لا توجد اجتماعات أخرى اليوم', lockedMsg: 'الحجز متوقف هنا: انتهى الترخيص. يرجى التواصل مع المسؤول.', offline: 'غير متصل', offlineSince: 'غير متصل منذ {t}', booked: 'محجوزة حتى {t}', ended: 'الغرفة متاحة',
     extended: 'تم التمديد', checkedIn: 'تم تسجيل الحضور', people: '{n} أشخاص', hm: '{h} س {m} د', mins: '{m} دقيقة', hours: '{h} ساعة',
-    pairServer: 'اكتب عنوان خادم RoomBook (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
+    pairServer: 'اكتب عنوان خادم Book Pro (يظهر في Wall Pro ضمن حجز الغرف).', connect: 'اتصال',
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
     noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
     pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', tapBook: 'المس للحجز أو لعرض اليوم', orient: 'طريقة التركيب', oSrv: 'كما في Wall Pro', oAuto: 'تلقائي', oLand: 'أفقي', oPort: 'عمودي', oLand180: 'أفقي مقلوب', oPort180: 'عمودي مقلوب', wrongPin: 'رقم سري خاطئ.',
@@ -279,7 +279,7 @@ function render() {
     const cls = new Date(m.end) <= now ? 'past' : new Date(m.start) <= now ? 'now' : '';
     return `<li class="${cls}"><span class="t">${at(m.start)}–${at(m.end)}</span><span class="n">${esc(m.title || '')}</span>${m.organizer ? `<span class="o">${esc(m.organizer)}</span>` : ''}</li>`;
   }).join('') : `<li class="empty">${tr('nothing')}</li>`;
-  $('#prod').textContent = (v.brand && v.brand.product) || 'Hipersign RoomBook';
+  $('#prod').textContent = (v.brand && v.brand.product) || 'Hipersign Book Pro';
   $('#net').hidden = online; if (!online) $('#net').innerHTML = svg('wifi') + esc(lastOk ? tr('offlineSince', { t: hhmm(new Date(lastOk + tzMin * 60000)) }) : tr('offline'));
   $('#mark').hidden = !v.mark; $('#mark').textContent = v.mark || '';
   $('#app').hidden = false;
