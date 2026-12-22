@@ -205,7 +205,7 @@ def main():
     vcr = dumpinfo.get('msvcp140') or (m.get('software') or {}).get('vcRuntime') or ''
     if vcr and ver_cmp(vcr, '14.40') < 0 and (dumpinfo.get('mf_plugin') or any(re.search('msvcp140', k or '', re.I) for k in mods)):
         cause(f"The Microsoft C++ runtime in use is {vcr}{' (' + dumpinfo['msvcp140_path'] + ')' if dumpinfo.get('msvcp140_path') else ''}: too old for the GStreamer plugins (they need 14.40 or newer). "
-              "This is the crash in MSVCP140.dll. Install the newest Visual C++ Redistributable x64 (https://aka.ms/vc14/vc_redist.x64.exe); Wall Pro 0.9.250 and newer also carry their own copy.")
+              "This is the crash in MSVCP140.dll. Install the newest Visual C++ Redistributable x64 (https://aka.ms/vc14/vc_redist.x64.exe); Wall Pro 0.9.251 and newer also carry their own copy.")
     if any(f[0] == 'fail' and f[1] in ('Processor', 'processor') for f in findings):
         cause('Intel 13th/14th gen processor without microcode 0x12F: random access violations and crashes. Update the BIOS (Intel Default Settings); if crashes stay, ask Intel for a replacement processor.')
     if evc.get('Hardware error (processor, memory or PCIe)'):
