@@ -234,6 +234,59 @@ with sync_playwright() as p:
     ok(order() == ['Blinds down', 'Lights on'], 'Meet Pro room controls: dragged by the grip, the new order is saved', order())
     cp.locator('.undotoast button').click(); cp.wait_for_timeout(1300); ok(order() == ['Lights on', 'Blinds down'], 'Meet Pro room controls: Undo restores the order', order())
     cp.evaluate("() => localStorage.removeItem('wp.product')")
+    # 22 Dec 2026: Book Pro: the day view. A Wall Pro calendar booking drags to another room and time (menu, Undo); a
+    # clash is refused with the other meeting named; dragging across free time books it (Undo removes it); a door
+    # panel drags onto another room. The server refuses moves and bookings for rooms on other calendars.
+    import datetime as _dt
+    nowu = _dt.datetime.now(_dt.timezone.utc).replace(second=0, microsecond=0); base = nowu - _dt.timedelta(minutes=nowu.minute % 15)
+    T = lambda m: (base + _dt.timedelta(minutes=m)).isoformat()
+    sp = {}
+    for n, src in (('Boardroom', 'local'), ('Huddle 1', 'local'), ('Training room', 'local'), ('Focus pod', 'none')):
+        sp[n] = r('POST', '/api/spaces', {'name': n, 'site': 'HQ', 'floor': '3', 'capacity': 6, 'source': src, 'equipment': [], 'showTitles': True, 'allowBook': True})[1]['id']
+    for room, a0, d0, t0 in (('Boardroom', -30, 60, 'Board review'), ('Boardroom', 90, 45, 'Sales forecast'), ('Huddle 1', 30, 30, 'Design stand-up')):
+        ok(r('POST', f'/api/spaces/{sp[room]}/bookings', {'start': T(a0), 'end': T(a0 + d0), 'title': t0})[0] == 200, f'Book Pro: booked {t0} in {room}')
+    st, x = r('POST', f'/api/spaces/{sp["Boardroom"]}/bookings', {'start': T(0), 'end': T(20), 'title': 'Clash'})
+    ok(st == 400 and 'Board review' in str(x), 'Book Pro: a booking over another one is refused, naming it', x)
+    st, x = r('POST', f'/api/spaces/{sp["Focus pod"]}/bookings', {'start': T(60), 'end': T(90), 'title': 'X'}); ok(st == 400, 'Book Pro: a room without the Wall Pro calendar is not booked here', x)
+    c1 = json.loads(urllib.request.urlopen(urllib.request.Request(B + '/panel/pair', method='POST', data=b'{}', headers={'Content-Type': 'application/json'})).read())
+    ok(r('POST', '/api/panels', {'code': c1['code'], 'name': 'Huddle door', 'space': sp['Huddle 1'], 'mode': 'door'})[0] == 200, 'Book Pro: a door panel paired to Huddle 1')
+    SP = lambda: {q['name']: sorted((m['title'], m['start'][:16]) for m in q['today']) for q in r('GET', '/api/spaces')[1]['spaces']}
+    PN = lambda: {pp['name']: q['name'] for q in r('GET', '/api/spaces')[1]['spaces'] for pp in q['panels']}
+    cp.set_viewport_size({'width': 1400, 'height': 1500})
+    cp.evaluate("() => localStorage.setItem('wp.product','booking')"); cp.reload(); cp.wait_for_timeout(1500); cp.evaluate("() => location.hash='booking'"); cp.wait_for_timeout(2500)
+    s0 = SP(); lane = lambda n: f'.rbdlane[data-space="{sp[n]}"]'
+    ok(cp.locator('.rbdlane').count() == 4 and cp.locator('.rbdm.mv').count() == 3, 'Book Pro: the day view shows every room and the moveable bookings', cp.locator('.rbdm').count())
+    bx = cp.locator('.rbdm.mv[data-dk-label="Sales forecast"]').bounding_box(); tl = cp.locator(lane('Training room')).bounding_box()
+    mdrag(cp, (bx['x'] + 6, bx['y'] + bx['height'] / 2), (bx['x'] + 6, tl['y'] + tl['height'] / 2))
+    t = cp.inner_text('.dkmenu') if cp.locator('.dkmenu').count() else ''
+    ok('Move to Training room' in t, 'Book Pro: a booking dropped on another room asks first', t[:120])
+    cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1500); s1 = SP()
+    ok([m[0] for m in s1['Training room']] == ['Sales forecast'] and s1['Training room'][0][1] == s0['Boardroom'][1][1], 'Book Pro: it moves to that room at the same time', s1)
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1500); ok(SP() == s0, 'Book Pro: Undo moves it back', SP())
+    bx = cp.locator('.rbdm.mv[data-dk-label="Design stand-up"]').bounding_box(); cur = cp.locator(lane('Boardroom') + ' .rbdm.now').bounding_box()
+    mdrag(cp, (bx['x'] + 4, bx['y'] + bx['height'] / 2), (cur['x'] + cur['width'] * 0.55, cur['y'] + cur['height'] / 2))
+    if cp.locator('.dkmenu').count(): cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1300)
+    ok(SP() == s0 and 'is booked then' in cp.evaluate("() => [...document.querySelectorAll('.toast')].map(t => t.innerText).join(' ')"), 'Book Pro: a move onto another meeting is refused and says why')
+    hl = cp.locator(lane('Huddle 1')).bounding_box(); y = hl['y'] + hl['height'] / 2
+    cp.mouse.move(hl['x'] + hl['width'] * 0.62, y); cp.mouse.down(); cp.mouse.move(hl['x'] + hl['width'] * 0.70, y, steps=10); cp.wait_for_timeout(150); cp.mouse.up(); cp.wait_for_timeout(600)
+    ok(cp.locator('#rbkT').count() == 1, 'Book Pro: dragging across free time asks for a title')
+    cp.fill('#rbkT', 'Interview'); cp.click('#mok'); cp.wait_for_timeout(1500)
+    ok('Interview' in [m[0] for m in SP()['Huddle 1']], 'Book Pro: the free time is booked', SP()['Huddle 1'])
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1500); ok(SP() == s0, 'Book Pro: Undo removes the new booking', SP())
+    p0 = PN(); mdrag(cp, centre(cp, 'tr[data-dk=rpanel] .dgdrag', 0), centre(cp, lane('Training room')))
+    t = cp.inner_text('.dkmenu') if cp.locator('.dkmenu').count() else ''
+    ok('Move it to Training room' in t, 'Book Pro: a door panel dropped on another room asks first', t[:100])
+    cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1500); ok(PN() == {'Huddle door': 'Training room'}, 'Book Pro: the panel moves to that room', PN())
+    cp.locator('.undotoast button').click(); cp.wait_for_timeout(1500); ok(PN() == p0, 'Book Pro: Undo puts the panel back', PN())
+    cp.evaluate("() => location.hash='booking/signage'"); cp.wait_for_timeout(1800)
+    cp.click('[data-dsadd="text"]'); cp.click('[data-dsadd="web"]'); cp.wait_for_timeout(300)
+    dk = lambda: cp.evaluate("() => [...document.querySelectorAll('#dsRows tr.sgrow td:nth-child(2)')].map(x => x.textContent.trim())")
+    k0 = dk(); a0 = centre(cp, '#dsRows tr.sgrow .dgdrag', 1); t0 = centre(cp, '#dsRows tr.sgrow', 0); mdrag(cp, a0, (t0[0], t0[1] - 12))
+    ok(dk() == k0[::-1], 'Book Pro signage: a slide dragged by its grip moves up', [k0, dk()])
+    dt = cp.evaluate_handle("() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array([137,80,78,71])], 'door.png', { type: 'image/png' })); return d; }")
+    cp.locator('#dsCard').dispatch_event('drop', {'dataTransfer': dt}); cp.wait_for_timeout(2500)
+    ok(len(dk()) == 3, 'Book Pro signage: a picture dropped from the computer is uploaded and added', dk())
+    cp.evaluate("() => localStorage.removeItem('wp.product')"); cp.set_viewport_size({'width': 1400, 'height': 950})
 
     # Arabic (right to left): the tray and the menu are there and in Arabic.
     cp.evaluate("() => localStorage.setItem('wp-lang','ar')"); cp.evaluate("() => location.hash='signage'"); cp.reload(); cp.wait_for_timeout(2500)

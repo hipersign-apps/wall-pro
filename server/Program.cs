@@ -2671,6 +2671,54 @@ app.MapDelete("/api/spaces/{id}", (HttpContext c, string id, Spaces spaces) =>
     store.DeleteSpace(id); spaces.Forget(id); store.Log(a, "Booking", $"Removed bookable room {sp.Name} and its door panels");
     return Results.Ok();
 });
+// 22 Dec 2026: book a free time in a room on the Wall Pro calendar from the console (drag across the day view).
+app.MapPost("/api/spaces/{id}/bookings", async (HttpContext c, string id, JsonElement b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var sp = store.Spaces.FirstOrDefault(x => x.Id == id); if (sp == null) return Results.NotFound();
+    if (sp.Source != "local") return Bad($"{sp.Name} uses {(sp.Source == "ms365" ? "Microsoft 365" : sp.Source == "google" ? "Google" : "another")} calendar: book it there.");
+    var U0 = System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal;
+    if (!DateTime.TryParse(Str(b, "start"), null, U0, out var st) || !DateTime.TryParse(Str(b, "end"), null, U0, out var en)) return Bad("Give a start and an end.");
+    DateTime R5(DateTime t) => new(t.Ticks - t.Ticks % TimeSpan.FromMinutes(5).Ticks, DateTimeKind.Utc);
+    st = R5(st); en = R5(en); if (en - st < TimeSpan.FromMinutes(5) || en - st > TimeSpan.FromHours(12)) return Bad("A booking is 5 minutes to 12 hours.");
+    if (en <= DateTime.UtcNow) return Bad("That time has already passed.");
+    var clash = store.Bookings.FirstOrDefault(x => x.Space == id && x.Start < en && x.End > st);
+    if (clash != null) return Bad($"{sp.Name} is booked then ({clash.Title}, {clash.Start.ToLocalTime():HH:mm}–{clash.End.ToLocalTime():HH:mm}).");
+    var bk = new LocalBooking { Id = Store.NewId("bk"), Title = Clean(Str(b, "title") ?? "", 80) is { Length: > 0 } t ? t : "Booked", Organizer = a.Name, Start = st, End = en, Space = id };
+    store.SaveBooking(bk); var bo = spaces.Of(id); if (bo != null) await bo.Refresh();
+    store.Log(a, "Booking", $"Booked {sp.Name} {bk.Start.ToLocalTime():HH:mm}–{bk.End.ToLocalTime():HH:mm}: {bk.Title}");
+    return Results.Ok(new { id = bk.Id });
+});
+app.MapDelete("/api/spaces/{id}/bookings/{bid}", async (HttpContext c, string id, string bid, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var bk = store.Bookings.FirstOrDefault(x => x.Id == bid && x.Space == id); if (bk == null) return Bad("Only bookings on the Wall Pro calendar can be removed here.");
+    store.DeleteBooking(bid); var bo = spaces.Of(id); if (bo != null) await bo.Refresh();
+    store.Log(a, "Booking", $"Removed the booking \"{bk.Title}\""); return Results.Ok();
+});
+// 22 Dec 2026: move a booking Wall Pro keeps itself (rooms on the Wall Pro calendar) to another time and/or room, for
+// drag and drop on the day view. Meetings from Microsoft 365 or Google are moved by their organiser in Outlook or Google
+// (moving them here would change other people's invitations), so they are refused.
+app.MapPost("/api/spaces/{id}/bookings/{bid}/move", async (HttpContext c, string id, string bid, JsonElement b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var bk = store.Bookings.FirstOrDefault(x => x.Id == bid && x.Space == id);
+    if (bk == null) return Bad("Only bookings on the Wall Pro calendar can be moved here. Move Outlook and Google meetings in Outlook or Google.");
+    var to = Str(b, "space") is { Length: > 0 } ts ? ts : id;
+    var tsp = store.Spaces.FirstOrDefault(x => x.Id == to); if (tsp == null) return Bad("That room no longer exists.");
+    if (tsp.Source != "local") return Bad($"{tsp.Name} uses {(tsp.Source == "ms365" ? "Microsoft 365" : tsp.Source == "google" ? "Google" : "another")} calendar: book it there.");
+    var len = bk.End - bk.Start; var start = bk.Start;
+    if (Str(b, "start") is string st0 && DateTime.TryParse(st0, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var st1)) start = st1;
+    start = new DateTime(start.Ticks - start.Ticks % TimeSpan.FromMinutes(5).Ticks, DateTimeKind.Utc);
+    if (start + len <= DateTime.UtcNow) return Bad("That time has already passed.");
+    var clash = store.Bookings.FirstOrDefault(x => x.Id != bk.Id && x.Space == to && x.Start < start + len && x.End > start);
+    if (clash != null) return Bad($"{tsp.Name} is booked then ({clash.Title}, {clash.Start.ToLocalTime():HH:mm}–{clash.End.ToLocalTime():HH:mm}).");
+    var from = bk.Space; var was = (bk.Start, bk.Space);
+    bk.Start = start; bk.End = start + len; bk.Space = to; store.SaveBooking(bk);
+    foreach (var sid in new[] { from, to }.Distinct()) { var bo = spaces.Of(sid); if (bo != null) await bo.Refresh(); }
+    store.Log(a, "Booking", $"Moved the booking \"{bk.Title}\" to {tsp.Name} at {bk.Start.ToLocalTime():HH:mm}");
+    return Results.Ok(new { id = bk.Id, space = to, start = bk.Start.ToString("o"), end = bk.End.ToString("o") });
+});
 app.MapPost("/api/spaces/{id}/test", async (HttpContext c, string id, Spaces spaces) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

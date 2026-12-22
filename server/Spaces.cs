@@ -67,6 +67,9 @@ public class Spaces
             state = State(b), error = b.Error,
             now = cur == null ? null : new { title = b.Title(cur), start = cur.Start.ToString("o"), end = cur.End.ToString("o") },
             next = nx == null ? null : new { title = b.Title(nx), start = nx.Start.ToString("o"), end = nx.End.ToString("o") },
+            // 22 Dec 2026: today's meetings (and the next 24 hours) for the console's day view; "moveable" when Wall Pro keeps the booking itself.
+            today = full ? b.Meetings.Where(m => m.Start.ToLocalTime().Date == DateTime.Now.Date || (m.End > now.AddHours(-12) && m.Start < now.AddHours(24))).OrderBy(m => m.Start)
+                .Select(m => new { id = m.Id, title = b.Title(m), start = m.Start.ToString("o"), end = m.End.ToString("o"), moveable = s.Source == "local" && _store.Bookings.Any(x => x.Id == m.Id) }) : null,
             panels = panels.Select(p => new { p.Id, p.Name, online = p.LastSeen != null && DateTime.UtcNow - p.LastSeen < TimeSpan.FromMinutes(3), lastSeen = p.LastSeen?.ToString("o"), p.App, p.Device, p.Os, p.Led })
         };
     }

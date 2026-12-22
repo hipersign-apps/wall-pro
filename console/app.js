@@ -3837,7 +3837,7 @@ const RB_SRC = { local: 'Wall Pro calendar', ms365: 'Microsoft 365 room mailbox'
 const RB_EQ = [['screen', 'Screen'], ['video', 'Video call'], ['whiteboard', 'Whiteboard'], ['phone', 'Phone'], ['projector', 'Projector'], ['ac', 'Air conditioning'], ['accessible', 'Accessible']];
 const RB_ST = { free: ['Available', ''], busy: ['In use', 'off'], checkin: ['Waiting for check-in', 'warn'], soon: ['Starting soon', 'warn'], off: ['No calendar', 'warn'] };
 const rbTime = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-function rbSoon() { clearTimeout(rbT); rbT = setTimeout(() => { if (U.page === 'booking' && !$('#modalRoot .mask')) rbLoad(); }, 600); }
+function rbSoon() { clearTimeout(rbT); rbT = setTimeout(() => { if (HSDrag.active || document.querySelector('.dkmenu,.rbdsel')) return rbSoon(); if (U.page === 'booking' && !$('#modalRoot .mask')) rbLoad(); }, 600); }
 async function rbLoad() { try { RB = await api('GET', '/api/spaces'); } catch (e) { $('#rbBody') && ($('#rbBody').innerHTML = `<p class="muted">${esc(e.message)}</p>`); return; } if (U.page === 'booking') rbDraw(); }
 function renderBooking(v) {
   // 10 Dec 2026: Book Pro's own pages: rooms and door panels, calendars, signage on panels, reports.
@@ -3865,6 +3865,62 @@ async function rpLoad(days) {
     <p class="muted small">From the event log. Meetings booked in Outlook or Google are counted when they are checked in, extended, ended early or given back at the door.</p>`;
   $$('[data-rpd]').forEach(x => x.onclick = () => rpLoad(+x.dataset.rpd));
 }
+// 22 Dec 2026: Book Pro's day view: every room's meetings today on one time line, with "now". Bookings on the Wall Pro
+// calendar drag to another time or room; dragging across free time in such a room books it. Outlook and Google
+// meetings are shown but not moved here (their organiser moves them, so invitations stay right).
+const RBD = { from: 7, to: 21 };
+function rbDayRange(sp) { const H = 3600e3, now = Date.now(), ts = sp.flatMap(s => (s.today || []).flatMap(m => [+new Date(m.start), +new Date(m.end)])), d7 = new Date(); d7.setHours(7, 0, 0, 0);
+  let lo = Math.min(now - H, ...ts.filter(t => t > now - 12 * H)); if (now - +d7 < 10 * H && +d7 < lo) lo = +d7; lo = Math.floor(lo / H) * H;
+  let hi = Math.max(lo + 12 * H, now + 3 * H, ...ts.filter(t => t < lo + 24 * H)); hi = Math.min(lo + 24 * H, Math.ceil(hi / H) * H); return [lo, hi]; }
+function rbDay(sp) {
+  const [t0, t1] = rbDayRange(sp), span = t1 - t0, n = Math.round(span / 3600e3), pc = t => Math.max(0, Math.min(100, (new Date(t) - t0) / span * 100));
+  U.rbDay = { t0, span }; const nowP = pc(Date.now());
+  return `<div class="panel card rbday"><div class="rbdh"><h3>Today and next hours</h3><span class="muted small">${ed2() ? 'Drag a Wall Pro calendar booking to move it; drag across free time to book' : ''}</span></div>
+  <div class="rbdgrid"><div></div><div class="rbdhours">${Array.from({ length: n }, (_, i) => `<span style="left:${i / n * 100}%">${String(new Date(t0 + i * 3600e3).getHours()).padStart(2, '0')}</span>`).join('')}</div>
+  ${sp.map(s => `<div class="rbdname"><b>${esc(s.name)}</b><small class="muted">${esc(s.source === 'local' ? 'Wall Pro calendar' : (RB_SRC[s.source] || s.source).split(' (')[0])}</small></div>
+    <div class="rbdlane${s.source === 'local' && ed2() ? ' bookable' : ''}" data-dt="rroom" data-space="${esc(s.id)}" data-local="${s.source === 'local' ? 1 : ''}">${Array.from({ length: n }, (_, i) => `<i style="left:${i / n * 100}%"></i>`).join('')}
+      ${(s.today || []).map(m => { const L = pc(m.start), W = Math.max(1.2, pc(m.end) - L), mv = m.moveable && ed2() && new Date(m.end) > Date.now();
+        return `<span class="rbdm${s.now && s.now.start === m.start ? ' now' : ''}${mv ? ' mv' : ''}" style="left:${L}%;width:${W}%" title="${esc(m.title)} · ${rbTime(m.start)}–${rbTime(m.end)}${m.moveable ? '' : ' · move it in ' + (s.source === 'ms365' ? 'Outlook' : s.source === 'google' ? 'Google Calendar' : 'its calendar')}"${mv ? ` data-dk="rbk" data-dk-id="${esc(s.id)}|${esc(m.id)}" data-dk-label="${esc(m.title)}" data-dk-icon="🗓" data-dk-hint="${esc(rbTime(m.start) + '–' + rbTime(m.end))}" data-start="${esc(m.start)}" data-end="${esc(m.end)}"` : ''}><b>${esc(m.title)}</b><small>${rbTime(m.start)}–${rbTime(m.end)}</small></span>`; }).join('')}
+      ${nowP > 0 && nowP < 100 ? `<em class="rbdnow" style="left:${nowP}%"></em>` : ''}</div>`).join('')}</div></div>`;
+}
+const ed2 = () => can(2);
+const rbAt = (lane, x) => { const r = lane.getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left) / r.width)); const t = U.rbDay.t0 + f * U.rbDay.span; return Math.round(t / 9e5) * 9e5; };
+const rbHM = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+async function rbMove(space, id, to, start, back) {
+  const r = await api('POST', `/api/spaces/${encodeURIComponent(space)}/bookings/${encodeURIComponent(id)}/move`, { space: to, start: new Date(start).toISOString() }); await rbLoad(); return r; }
+HSDrag.rule('rroom', 'rbk', async (sr, t, at) => {
+  const [space, id] = sr.id.split('|'), el = sr.el, st = +new Date(el.dataset.start), len = new Date(el.dataset.end) - st;
+  const lane = t.classList.contains('rbdlane') ? t : null, to = t.dataset.space, start = lane ? rbAt(lane, at.x - (U.rbGrab || 0)) : st;
+  const room = (RB.spaces.find(x => x.id === to) || {}).name || 'the room', from = (RB.spaces.find(x => x.id === space) || {}).name;
+  if (to === space && Math.abs(start - st) < 6e4) return;
+  if (start + len <= Date.now()) return toast('That time has already passed.', 'warn');
+  HSDrag.menu(at.x, at.y, sr.label, `${rbHM(st)}–${rbHM(st + len)} in ${from}`, [{ icon: '🗓', label: `Move to ${room} at ${rbHM(start)}–${rbHM(start + len)}`, sub: 'The door panels change at once',
+    run: async () => { try { await rbMove(space, id, to, start); undoToast(`${sr.label} moved to ${room} ${rbHM(start)}`, async () => { try { await rbMove(to, id, space, st); } catch (e) { fail(e); } }); } catch (e) { fail(e); } } }]);
+}, { label: (sr, t) => t.dataset.local ? '🗓 Move here' : 'Not on the Wall Pro calendar', ok: (sr, t) => !!t.dataset.local || !t.classList.contains('rbdlane') && (RB.spaces.find(x => x.id === t.dataset.space) || {}).source === 'local' });
+HSDrag.rule('rroom', 'rpanel', (sr, t, at) => {
+  const pnl = RB.spaces.flatMap(s => s.panels.map(p => ({ ...p, space: s.id }))).find(p => p.id === sr.id); if (!pnl || pnl.space === t.dataset.space) return;
+  const to = RB.spaces.find(x => x.id === t.dataset.space), from = RB.spaces.find(x => x.id === pnl.space);
+  const put = sp0 => api('PUT', '/api/panels/' + encodeURIComponent(pnl.id), { name: pnl.name, space: sp0 }).then(rbLoad);
+  HSDrag.menu(at.x, at.y, pnl.name, `now on ${from?.name || 'no room'}`, [{ icon: '▭', label: `Move it to ${to.name}`, sub: 'The panel shows that room from now on',
+    run: () => put(to.id).then(() => undoToast(`${pnl.name} is on ${to.name}`, () => put(pnl.space).catch(fail))).catch(fail) }]);
+}, { label: () => '▭ Put the panel here', ok: (sr, t) => { const p = RB.spaces.flatMap(s => s.panels.map(q => ({ ...q, space: s.id }))).find(q => q.id === sr.id); return !p || p.space !== t.dataset.space; } });
+// Dragging across free time on a Wall Pro calendar room books it (mouse or pen).
+document.addEventListener('pointerdown', e => { const m0 = e.target.closest && e.target.closest('.rbdm.mv'); if (m0) U.rbGrab = e.clientX - m0.getBoundingClientRect().left; }, true);
+document.addEventListener('pointerdown', e => {
+  const lane = e.target.closest && e.target.closest('.rbdlane.bookable'); if (!lane || e.target.closest('.rbdm') || e.button) return;
+  const a = rbAt(lane, e.clientX); let b = a, sel = null, moved = false;
+  const draw = () => { if (!sel) { sel = document.createElement('div'); sel.className = 'rbdsel'; lane.appendChild(sel); }
+    const lo = Math.min(a, b), hi = Math.max(a, b) || lo, P = t => (t - U.rbDay.t0) / U.rbDay.span * 100; sel.style.left = P(lo) + '%'; sel.style.width = Math.max(0.6, P(hi) - P(lo)) + '%'; sel.textContent = `${rbHM(lo)}–${rbHM(hi)}`; };
+  const mv = ev => { const nb = rbAt(lane, ev.clientX); if (Math.abs(ev.clientX - e.clientX) > 6) moved = true; if (moved && nb !== b) { b = nb; draw(); } };
+  const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (!moved || a === b) { sel?.remove(); return; }
+    const lo = Math.min(a, b), hi = Math.max(a, b), spc = RB.spaces.find(x => x.id === lane.dataset.space);
+    modal(`Book ${spc.name}`, `<p class="muted" style="margin:0">${esc(rbHM(lo))}–${esc(rbHM(hi))} ${new Date(lo).toDateString() === new Date().toDateString() ? 'today' : 'tomorrow'}, on the Wall Pro calendar. The door panels show it at once.</p><label class="f"><span>Title</span><input id="rbkT" maxlength="80" placeholder="Meeting"></label>`,
+      async () => { const r = await api('POST', `/api/spaces/${encodeURIComponent(spc.id)}/bookings`, { start: new Date(lo).toISOString(), end: new Date(hi).toISOString(), title: $('#rbkT').value.trim() || 'Booked' });
+        await rbLoad(); undoToast(`${spc.name} booked ${rbHM(lo)}–${rbHM(hi)}`, async () => { try { await api('DELETE', `/api/spaces/${encodeURIComponent(spc.id)}/bookings/${encodeURIComponent(r.id)}`); await rbLoad(); } catch (er) { fail(er); } }); }, 'Book');
+    setTimeout(() => sel?.remove(), 50); };
+  if (e.pointerType === 'touch') return;   // a finger scrolls the page here; book with a mouse or a pen
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
 function rbDraw() {
   const b = $('#rbBody'); if (!b || !RB || !['rooms', 'calendars'].includes(U.bkSec || 'rooms')) return;
   const L = RB.licence || {}, sp = RB.spaces || [];
@@ -3872,28 +3928,32 @@ function rbDraw() {
   const panels = sp.flatMap(s => s.panels.map(p => ({ ...p, room: s.name, space: s.id })));
   if (U.bkSec === 'calendars') {
     $('#rbSub').textContent = 'Where each room\'s meetings come from. Microsoft 365 and Google use the accounts under Calendar accounts; change a room\'s calendar with Edit.';
-    b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Calendar</th><th>Mailbox or calendar</th><th>Status</th><th></th></tr></thead><tbody>${sp.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(RB_SRC[s.source] || s.source)}</td><td class="muted">${esc(s.source === 'ms365' ? s.mailbox || '' : s.source === 'google' ? s.googleId || '' : s.source === 'ics' ? 'Published calendar' : 'Bookings kept by Wall Pro')}</td>
+    const by = k => sp.filter(s => s.source === k).length, bad = sp.filter(s => s.error).length;
+    b.innerHTML = `${wpKpis([['Wall Pro calendar', by('local'), ''], ['Microsoft 365', by('ms365'), ''], ['Google', by('google'), ''], ['Calendar problems', bad, bad ? 'bad' : 'good', bad ? esc(sp.find(s => s.error).name) : 'All calendars answer']])}<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Calendar</th><th>Mailbox or calendar</th><th>Status</th><th></th></tr></thead><tbody>${sp.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(RB_SRC[s.source] || s.source)}</td><td class="muted">${esc(s.source === 'ms365' ? s.mailbox || '' : s.source === 'google' ? s.googleId || '' : s.source === 'ics' ? 'Published calendar' : 'Bookings kept by Wall Pro')}</td>
       <td>${s.error ? `<span class="pill bad">${esc(s.error)}</span>` : '<span class="pill">OK</span>'}</td><td class="acts"><button class="btn sm" data-rb="test" data-id="${esc(s.id)}">Check calendar</button> <button class="btn sm" data-rb="edit" data-id="${esc(s.id)}">Edit</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No rooms yet: add them under Rooms & door panels.</td></tr>'}</tbody></table></div>
       <p class="muted small">This controller's own meeting room has its calendar under Meet Pro → Calendar.</p>`;
     return;
   }
-  b.innerHTML = `<div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Where</th><th>Seats</th><th>Calendar</th><th>Now</th><th>Door panels</th><th></th></tr></thead><tbody>${sp.map(s => {
+  const onl = panels.filter(p => p.online).length, busy = sp.filter(s => s.now).length;
+  b.innerHTML = `${wpKpis([['Rooms', sp.length, '', `${sp.filter(s => s.source === 'local').length} on the Wall Pro calendar`], ['Free now', sp.length - busy, sp.length - busy ? 'good' : ''], ['In use', busy, busy ? 'warn' : ''], ['Door panels online', `${onl}/${panels.length}`, panels.length && onl < panels.length ? 'warn' : panels.length ? 'good' : '']])}
+  ${sp.length ? rbDay(sp) : ''}
+  <div class="panel scroll"><table class="stack"><thead><tr><th>Room</th><th>Where</th><th>Seats</th><th>Calendar</th><th>Now</th><th>Door panels</th><th></th></tr></thead><tbody>${sp.map(s => {
       const st = RB_ST[s.state] || RB_ST.off;
       const now = s.now ? `${esc(s.now.title)} · until ${rbTime(s.now.end)}` : s.next ? `Next ${rbTime(s.next.start)}: ${esc(s.next.title)}` : 'Free all day';
       const on = s.panels.filter(p => p.online).length;
-      return `<tr><td><b>${esc(s.name)}</b>${s.equipment.length ? `<div class="muted small">${esc(s.equipment.map(e => (RB_EQ.find(x => x[0] === e) || [e, e])[1]).join(', '))}</div>` : ''}</td>
+      return `<tr data-dt="rroom" data-space="${esc(s.id)}"><td><b>${esc(s.name)}</b>${s.equipment.length ? `<div class="muted small">${esc(s.equipment.map(e => (RB_EQ.find(x => x[0] === e) || [e, e])[1]).join(', '))}</div>` : ''}</td>
         <td>${esc([s.floor, s.site].filter(Boolean).join(' · ') || '–')}</td><td>${s.capacity || '–'}</td>
         <td>${esc(RB_SRC[s.source] || s.source)}${s.mailbox && s.source === 'ms365' ? `<div class="muted small">${esc(s.mailbox)}</div>` : ''}${s.error ? `<div class="small" style="color:var(--bad)">${esc(s.error)}</div>` : ''}</td>
         <td><span class="pill ${st[1]}">${st[0]}</span><div class="muted small">${now}</div></td>
         <td>${s.panels.length ? `${on}/${s.panels.length} online` : '<span class="muted">None</span>'}</td>
         <td class="acts"><button class="btn sm" data-rb="pairto" data-id="${esc(s.id)}">Pair panel</button> <button class="btn sm" data-rb="test" data-id="${esc(s.id)}">Check calendar</button> <button class="btn sm" data-rb="edit" data-id="${esc(s.id)}">Edit</button> <button class="btn sm dan" data-rb="del" data-id="${esc(s.id)}">Remove</button></td></tr>`;
     }).join('') || '<tr><td colspan="7" class="muted">No rooms yet. Add each meeting room that should have a door panel. This controller\'s own meeting room is on the Meeting room page.</td></tr>'}</tbody></table></div>
-  <div class="sec"><h2>Door panels</h2><div class="panel scroll"><table class="stack"><thead><tr><th>Panel</th><th>Room</th><th>Status</th><th>App</th><th>Device</th><th>LED bar</th><th></th></tr></thead><tbody>${panels.map(p => `<tr>
-      <td><b>${esc(p.name)}</b></td><td>${esc(p.room)}</td><td><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span><div class="muted small">${p.online ? '' : 'Last seen ' + fAgo(p.lastSeen)}</div></td>
+  <div class="sec"><h2>Door panels</h2>${sp.length > 1 ? '<p class="muted small" style="margin:-4px 0 8px">Drag a door panel by its ⋮⋮ grip onto another room (here or in the day view) to move it there.</p>' : ''}<div class="panel scroll"><table class="stack"><thead><tr><th>Panel</th><th>Room</th><th>Status</th><th>App</th><th>Device</th><th>LED bar</th><th></th></tr></thead><tbody>${panels.map(p => `<tr data-dk="rpanel" data-dk-id="${esc(p.id)}" data-dk-label="${esc(p.name)}" data-dk-icon="▭" data-dk-hint="Drop on a room">
+      <td><b>${sp.length > 1 ? '<span class="dgdrag" title="Drag onto another room">⋮⋮</span> ' : ''}${esc(p.name)}</b></td><td>${esc(p.room)}</td><td><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span><div class="muted small">${p.online ? '' : 'Last seen ' + fAgo(p.lastSeen)}</div></td>
       <td>${esc(p.app || '–')}</td><td>${esc([p.device, p.os].filter(Boolean).join(' · ') || '–')}</td><td>${esc(p.led || '–')}</td>
       <td class="acts"><button class="btn sm" data-rb="pedit" data-id="${esc(p.id)}">Edit</button> <button class="btn sm dan" data-rb="pdel" data-id="${esc(p.id)}">Remove</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No door panels paired yet.</td></tr>'}</tbody></table></div></div>
   <div class="sec"><h2>Setting up a door panel</h2><div class="panel card"><ol style="margin:0;padding-inline-start:20px;display:grid;gap:6px">
-    <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>Book Pro Panel</b> from <a href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
+    <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>Book Pro Panel</b> from <a class="applink" href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
     <li><b>Any other tablet or screen</b> with a browser: open <b>${esc(location.origin)}/door</b> in full screen.</li>
     <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
     <li>For a locked kiosk, choose Book Pro Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
@@ -3924,15 +3984,18 @@ function dsDraw() {
   draw();
   $$('[data-dsadd]').forEach(bt => bt.onclick = () => { DSL.push({ id: '', kind: bt.dataset.dsadd, secs: bt.dataset.dsadd === 'web' ? 30 : 10 }); draw(); });
   // 10 Dec 2026: upload straight from here (the files also land in the Media library) and add each as a slide.
-  $('#dsUp').onchange = async () => {
-    const up = $('#dsUp'); let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
-    for (const f of [...up.files]) {
+  // 22 Dec 2026: slides reorder by the ⋮⋮ grip; pictures and videos dragged from the computer onto the card are
+  // uploaded and added, like the Upload button.
+  HSDrag.sortable($('#dsRows'), { items: 'tr.sgrow', handle: '.dgdrag', move: (f, t) => { DSL.splice(t, 0, DSL.splice(f, 1)[0]); draw(); } });
+  const addFiles = async files => { let box = $('#uplFloat'); if (!box) { box = document.createElement('div'); box.id = 'uplFloat'; document.body.appendChild(box); }
+    for (const f of files) {
       const fd = new FormData(); fd.append('file', f); fd.append('name', f.name.replace(/\.[^.]+$/, ''));
       try { const s0 = await uploadWithProgress('/api/media', fd, box, 'Uploading ' + f.name); D.sources.push(s0); DSL.push({ id: '', kind: 'source', src: s0.id, secs: s0.type === 'media' ? 0 : 10 }); draw(); toast(s0.name + ' added: press Save'); }
       catch (e) { fail(e); }
     }
-    up.value = '';
   };
+  $('#dsUp').onchange = async () => { const up = $('#dsUp'); await addFiles([...up.files]); up.value = ''; };
+  fileDrop($('#dsCard'), 'Drop pictures or videos to add them as slides', addFiles);
   $('#dsSave').onclick = async () => { try { DSL = (await api('PUT', '/api/booking/signage', { items: DSL })).items; toast('Door panel signage saved'); dsDraw(); } catch (e) { fail(e); } };
 }
 function rbRoomForm(s) {

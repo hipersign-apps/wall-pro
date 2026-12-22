@@ -623,3 +623,22 @@ body.dking .dknew{display:inline-flex}
 .fdover::after{content:'⬇  ' attr(data-fdhint);position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--panel,#fff) 88%,transparent);font-size:17px;font-weight:700;color:var(--accent,#2563eb);border-radius:inherit;pointer-events:none;z-index:5}
 .sgrow .dgdrag,.rbrow .dgdrag{touch-action:none;margin-inline-end:4px}.rbrow>td:first-child{white-space:nowrap}
 .dkgt>.tile{border-radius:0}.dkgt>.tile b{color:#fff;font-size:11px;font-weight:800;letter-spacing:.04em}.dkgt>.tile img{width:100%;height:100%;object-fit:cover}
+/* 22 Dec 2026: Book Pro day view (Rooms & door panels) */
+.rbday{margin:0 0 14px}.rbdh{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}.rbdh h3{margin:0}
+.rbdgrid{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center}
+.rbdhours{position:relative;height:16px;font-size:11px;color:var(--muted)}.rbdhours span{position:absolute;transform:translateX(-2px)}
+.rbdname{display:grid;line-height:1.2;min-width:0}.rbdname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rbdname small{font-size:11px}
+.rbdlane{position:relative;height:44px;border-radius:10px;background:var(--panel2,#f1f5f9);overflow:hidden;user-select:none}
+.rbdlane>i{position:absolute;top:0;bottom:0;border-left:1px solid color-mix(in srgb,var(--line,#cbd5e1) 70%,transparent)}
+.rbdlane.bookable{cursor:crosshair}
+.rbdm{position:absolute;top:4px;bottom:4px;border-radius:8px;background:color-mix(in srgb,var(--accent,#2563eb) 18%,var(--panel,#fff));border:1px solid color-mix(in srgb,var(--accent,#2563eb) 45%,transparent);padding:3px 7px;display:grid;align-content:center;overflow:hidden;min-width:0;font-size:12px;line-height:1.15}
+.rbdm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rbdm small{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.rbdm.now{background:color-mix(in srgb,var(--warn,#d97706) 22%,var(--panel,#fff));border-color:color-mix(in srgb,var(--warn,#d97706) 55%,transparent)}
+.rbdm.mv{cursor:grab;touch-action:none}.rbdm.mv:hover{box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.rbdnow{position:absolute;top:0;bottom:0;width:2px;background:var(--bad,#dc2626);pointer-events:none}
+.rbdsel{position:absolute;top:4px;bottom:4px;border-radius:8px;background:color-mix(in srgb,var(--good,#16a34a) 22%,transparent);border:2px dashed var(--good,#16a34a);font-size:11.5px;font-weight:700;display:grid;place-items:center;white-space:nowrap;overflow:hidden;pointer-events:none}
+.rbdlane.dkok{outline:2px dashed var(--accent,#2563eb);outline-offset:-2px}.rbdlane.dkover{outline:3px solid var(--accent,#2563eb);outline-offset:-3px}
+tr[data-dt=rroom].dkover>td{background:color-mix(in srgb,var(--accent,#2563eb) 10%,transparent)}
+tr[data-dk=rpanel] .dgdrag{cursor:grab;touch-action:none}
+/* 22 Dec 2026: a long download address wraps as one box, so its middle is on the link (phones) */
+a.applink{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top}
