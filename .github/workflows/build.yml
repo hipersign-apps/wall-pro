@@ -497,6 +497,17 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/engine, dist/console | Out-Null
           Copy-Item build/engine/Release/WallEngine.exe dist/engine/
+          # 22 Dec 2026: the newest Microsoft C++ runtime from Visual Studio, for the GStreamer plugins: an app-local copy the
+          # engine loads first (engine\crt) and the redistributable the installer runs (deps\vc_redist.x64.exe)
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $redist = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Where-Object { $_.Name -match '^\d' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          $crt = Get-ChildItem "$($redist.FullName)\x64" -Directory -Filter 'Microsoft.VC14*.CRT' | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist/engine/crt, deps | Out-Null
+          Copy-Item "$($crt.FullName)\*.dll" dist/engine/crt/
+          Copy-Item "$($redist.FullName)\vc_redist.x64.exe" deps/ -ErrorAction SilentlyContinue
+          $v = (Get-Item dist/engine/crt/msvcp140.dll).VersionInfo.FileVersion
+          Write-Host "C++ runtime $v from $($crt.FullName): $((Get-ChildItem dist/engine/crt).Name -join ', '); redistributable: $(Test-Path deps/vc_redist.x64.exe)"
+          if (-not (Test-Path dist/engine/crt/msvcp140.dll)) { Write-Host "::error::C++ runtime not found in Visual Studio"; exit 1 }
           if (Test-Path build/rdp/Release/WallRdp.exe) { Copy-Item build/rdp/Release/WallRdp.exe dist/engine/ } else { Write-Host "::warning::RDP helper not built; RDP sources will show 'not installed'." }
           New-Item -ItemType Directory -Force dist/android | Out-Null
           if (Test-Path HipersignShare-apk/HipersignShare.apk) { Copy-Item HipersignShare-apk/HipersignShare.apk dist/android/ } else { Write-Host "::warning::Android app not built" }

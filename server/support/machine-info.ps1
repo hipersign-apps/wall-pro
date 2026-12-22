@@ -117,6 +117,8 @@ $out.software = [ordered]@{
   wallPro = (Get-Item (Join-Path $app 'server\WallPro.Server.exe')).VersionInfo.ProductVersion
   engine = (Get-Item (Join-Path $app 'engine\WallEngine.exe')).VersionInfo.ProductVersion
   gstreamer = (Get-ItemProperty 'HKLM:\SOFTWARE\GStreamer1.0\x86_64').Version
+  vcRuntime = (Get-Item (Join-Path $env:SystemRoot 'System32\msvcp140.dll')).VersionInfo.FileVersion
+  vcRuntimeOwn = (Get-Item (Join-Path $app 'engine\crt\msvcp140.dll')).VersionInfo.FileVersion
   webview2 = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
   others = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
     Where-Object { $_.DisplayName -match 'Magewell|OBS Studio|NVIDIA Graphics Driver|Datapath|Blackmagic|AnyDesk|TeamViewer|Capture Express' } |
@@ -126,19 +128,20 @@ $out.software = [ordered]@{
 # --- Windows events that explain crashes (optional, -Events) ---
 if ($Events) {
   $since = (Get-Date).AddDays(-$Days)
+  # Each event is matched by its id AND the program that writes it (the same ids are used by unrelated programs).
   $want = @(
-    @{ log = 'System'; id = 41; why = 'Unexpected restart or power loss (Kernel-Power 41)' },
-    @{ log = 'System'; id = 6008; why = 'The previous shutdown was unexpected' },
-    @{ log = 'System'; id = 1001; why = 'Blue screen (BugCheck)' },
-    @{ log = 'System'; id = 4101; why = 'Display driver stopped responding and recovered (TDR)' },
-    @{ log = 'System'; id = 7; why = 'Disk: bad block' }, @{ log = 'System'; id = 51; why = 'Disk: paging error' }, @{ log = 'System'; id = 153; why = 'Disk: IO retried' },
-    @{ log = 'System'; id = 55; why = 'File system corrupt (NTFS)' },
-    @{ log = 'System'; id = 7031; why = 'A service stopped unexpectedly' }, @{ log = 'System'; id = 7034; why = 'A service stopped unexpectedly' },
-    @{ log = 'Application'; id = 1000; why = 'Application crash' }, @{ log = 'Application'; id = 1002; why = 'Application hang' },
-    @{ log = 'Application'; id = 1026; why = '.NET runtime error' })
+    @{ log = 'System'; id = 41; src = 'Microsoft-Windows-Kernel-Power'; why = 'Unexpected restart or power loss (Kernel-Power 41)' },
+    @{ log = 'System'; id = 6008; src = 'EventLog'; why = 'The previous shutdown was unexpected' },
+    @{ log = 'System'; id = 1001; src = 'Microsoft-Windows-WER-SystemErrorReporting'; why = 'Blue screen (BugCheck)' },
+    @{ log = 'System'; id = 4101; src = 'Display'; why = 'Display driver stopped responding and recovered (TDR)' },
+    @{ log = 'System'; id = 7; src = 'disk'; why = 'Disk: bad block' }, @{ log = 'System'; id = 51; src = 'disk'; why = 'Disk: paging error' }, @{ log = 'System'; id = 153; src = 'disk'; why = 'Disk: IO retried' },
+    @{ log = 'System'; id = 55; src = 'Ntfs'; why = 'File system corrupt (NTFS)' }, @{ log = 'System'; id = 55; src = 'Microsoft-Windows-Ntfs'; why = 'File system corrupt (NTFS)' },
+    @{ log = 'System'; id = 7031; src = 'Service Control Manager'; why = 'A service stopped unexpectedly' }, @{ log = 'System'; id = 7034; src = 'Service Control Manager'; why = 'A service stopped unexpectedly' },
+    @{ log = 'Application'; id = 1000; src = 'Application Error'; why = 'Application crash' }, @{ log = 'Application'; id = 1002; src = 'Application Hang'; why = 'Application hang' },
+    @{ log = 'Application'; id = 1026; src = '.NET Runtime'; why = '.NET runtime error' })
   $ev = New-Object System.Collections.ArrayList
   foreach ($w in $want) {
-    try { Get-WinEvent -FilterHashtable @{ LogName = $w.log; Id = $w.id; StartTime = $since } -MaxEvents 200 -ErrorAction Stop | ForEach-Object {
+    try { Get-WinEvent -FilterHashtable @{ LogName = $w.log; Id = $w.id; ProviderName = $w.src; StartTime = $since } -MaxEvents 200 -ErrorAction Stop | ForEach-Object {
       [void]$ev.Add([ordered]@{ time = $_.TimeCreated.ToString('o'); log = $w.log; id = $_.Id; source = $_.ProviderName; why = $w.why; message = Clean ("$($_.Message)".Substring(0, [math]::Min(600, "$($_.Message)".Length))) }) } } catch {}
   }
   # Hardware errors reported by the processor or PCIe (WHEA): a strong sign of a hardware or BIOS problem

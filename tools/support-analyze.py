@@ -92,6 +92,9 @@ def main():
     for n in sorted(x for x in names if re.match(r'logs/support-.*\.log$', x)):
         logs += read(z, n).decode('utf-8', 'replace').splitlines()
     events = load(z, 'windows-events.json') or m.get('events') or []
+    # files from 0.9.248 matched events by id only: drop the ones written by unrelated programs
+    want_src = {'File system corrupt (NTFS)': 'ntfs', 'Disk: IO retried': 'disk', 'Disk: bad block': 'disk', 'Disk: paging error': 'disk'}
+    events = [e for e in events if e.get('why') not in want_src or want_src[e['why']] in (e.get('source') or '').lower()]
     crashes = [load(z, n) for n in names if n.startswith('crash/') and n.endswith('.json')]
     crashes = [c for c in crashes if c]
 
@@ -121,13 +124,47 @@ def main():
 
     # Engine stops and crashes
     stops = [l for l in logs if 'Wall engine stopped' in l]
-    codes = collections.Counter(re.search(r'exit code ([^;)]+)', l).group(1).split()[0] for l in stops if re.search(r'exit code ([^;)]+)', l))
+    codes = collections.Counter(re.search(r'exit code ([^;),]+)', l).group(1).split()[0] for l in stops if re.search(r'exit code ([^;),]+)', l))
     mods = collections.Counter(c.get('module') for c in crashes if c.get('module'))
     P(f"\nWall engine: {len(stops)} stop(s) in the support log" + (f", exit codes {dict(codes)}" if codes else ''))
     for c in crashes:
         P(f"  crash record {c.get('time')}: {c.get('code')} in {c.get('module')} +{c.get('offset')} {c.get('what') or ''} (engine {c.get('version')})")
         for l in (c.get('last') or [])[-5:]:
             P(f"     | {l}")
+    # Memory dumps: the crashing module and the C++ runtime actually loaded (pip install minidump)
+    dumpinfo = {}
+    dumps = [n for n in names if n.startswith('crash/') and n.endswith('.dmp')]
+    if dumps:
+        try:
+            import tempfile, struct
+            from minidump.minidumpfile import MinidumpFile
+            import logging; logging.disable(logging.ERROR)
+            for n in dumps[:2]:
+                with tempfile.NamedTemporaryFile(suffix='.dmp', delete=False) as t:
+                    t.write(read(z, n)); tp = t.name
+                md = MinidumpFile.parse(tp)
+                dmods = [(x.baseaddress, x.baseaddress + x.size, x.name, x) for x in md.modules.modules]
+                def at(a):
+                    for b, e, nm, _ in dmods:
+                        if b <= a < e:
+                            return f"{nm.split(chr(92))[-1]}+{a - b:#x}"
+                    return hex(a)
+                def ver(x):
+                    v = x.versioninfo
+                    return f"{v.dwFileVersionMS >> 16}.{v.dwFileVersionMS & 0xffff}.{v.dwFileVersionLS >> 16}.{v.dwFileVersionLS & 0xffff}" if v else '?'
+                ex = md.exception.exception_records[0] if md.exception else None
+                P(f"  dump {n}: {ex.ExceptionRecord.ExceptionCode.name if ex else '?'} at {at(ex.ExceptionRecord.ExceptionAddress) if ex else '?'}")
+                for b, e, nm, x in dmods:
+                    if re.search(r'msvcp140\.dll$|vcruntime140\.dll$', nm, re.I):
+                        P(f"     loaded {nm} {ver(x)}")
+                        if nm.lower().endswith('msvcp140.dll'):
+                            dumpinfo['msvcp140'] = ver(x); dumpinfo['msvcp140_path'] = nm
+                    if re.search(r'gstmediafoundation', nm, re.I):
+                        dumpinfo['mf_plugin'] = True
+        except ImportError:
+            P('  (install the python package "minidump" to read the memory dumps: pip install minidump)')
+        except Exception as e:
+            P(f'  (could not read the dump: {e})')
     restarts = [l for l in logs if 'RECOVERY MODE' in l or 'quick crashes' in l]
     if restarts:
         P(f"  control server recovery mode: {len(restarts)} time(s)")
@@ -165,6 +202,10 @@ def main():
     C = R['causes']
     def cause(t):
         C.append(t)
+    vcr = dumpinfo.get('msvcp140') or (m.get('software') or {}).get('vcRuntime') or ''
+    if vcr and ver_cmp(vcr, '14.40') < 0 and (dumpinfo.get('mf_plugin') or any(re.search('msvcp140', k or '', re.I) for k in mods)):
+        cause(f"The Microsoft C++ runtime in use is {vcr}{' (' + dumpinfo['msvcp140_path'] + ')' if dumpinfo.get('msvcp140_path') else ''}: too old for the GStreamer plugins (they need 14.40 or newer). "
+              "This is the crash in MSVCP140.dll. Install the newest Visual C++ Redistributable x64 (https://aka.ms/vc14/vc_redist.x64.exe); Wall Pro 0.9.250 and newer also carry their own copy.")
     if any(f[0] == 'fail' and f[1] in ('Processor', 'processor') for f in findings):
         cause('Intel 13th/14th gen processor without microcode 0x12F: random access violations and crashes. Update the BIOS (Intel Default Settings); if crashes stay, ask Intel for a replacement processor.')
     if evc.get('Hardware error (processor, memory or PCIe)'):
@@ -181,7 +222,7 @@ def main():
         cause('Crashes in Windows Media Foundation (capture path): update the capture driver; close other programs using the card (OBS, Teams, Camera).')
     if any(re.search(r'^gst|libgst', k or '', re.I) for k in mods):
         cause('Crashes in GStreamer (video decoding): note which source was playing (last log lines) and send the file to Hipersign development.')
-    if any(re.search(r'WallEngine|ucrtbase|ntdll|KERNELBASE', k or '', re.I) for k in mods) or codes.get('0xC0000409'):
+    if not any(c.startswith('The Microsoft C++ runtime') for c in C) and (any(re.search(r'WallEngine|ucrtbase|ntdll|KERNELBASE', k or '', re.I) for k in mods) or codes.get('0xC0000409')):
         cause('Crashes in the engine itself: send this file with the memory dumps (crash/*.dmp) to Hipersign development.')
     if max(temps_c, default=0) >= 95 or max(temps_g, default=0) >= 90:
         cause('Overheating: clean the fans and filters, check the rack airflow.')

@@ -69,6 +69,8 @@ Source: "{#BrandHwb}"; DestDir: "{commonappdata}\Hipersign\WallPro"; DestName: "
 #endif
 Source: "..\dist\server\*"; DestDir: "{app}\server"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
+; 22 Dec 2026: the engine's own copy of the Microsoft C++ runtime for the GStreamer plugins (see engine/src/gst.cpp)
+Source: "..\dist\engine\crt\*"; DestDir: "{app}\engine\crt"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\console\*"; DestDir: "{app}\console"; Flags: recursesubdirs ignoreversion
 Source: "..\dist\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 ; 1.4: list of installed files with their checksums (System > Updates > Check installation), signed by Hipersign.
@@ -106,6 +108,7 @@ Source: "..\dist\airplay\*"; DestDir: "{app}\airplay"; Flags: recursesubdirs ign
 Source: "..\deps\gstreamer-runtime.msi"; DestDir: "{app}\node"; Flags: ignoreversion
 #endif
 Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+Source: "..\deps\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#AppName} console"; Filename: "http://localhost:8080/"; IconFilename: "{app}\engine\WallEngine.exe"
@@ -133,6 +136,8 @@ Filename: "{sys}\sc.exe"; Parameters: "start HipersignWallProHelper"; Flags: run
 #ifdef WithGStreamer
 Filename: "msiexec.exe"; Parameters: "/i ""{app}\node\gstreamer-runtime.msi"" /passive /norestart ADDLOCAL=ALL"; StatusMsg: "Installing the GStreamer video runtime..."; Check: NeedGStreamer; Flags: waituntilterminated
 #endif
+; 22 Dec 2026: GStreamer's plugins need the Microsoft C++ runtime 14.40 or newer (the V-Server had 14.26 and crashed)
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing the Microsoft Visual C++ runtime..."; Check: NeedVCRedist; Flags: waituntilterminated
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime for web page sources..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hipersign Wall Pro console"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hipersign Wall Pro console"" dir=in action=allow protocol=TCP localport=8080"; Flags: runhidden; StatusMsg: "Opening firewall ports..."
@@ -185,6 +190,15 @@ function NeedGStreamer: Boolean;
 begin
   Result := (not FileExists(ExpandConstant('{commonpf64}\gstreamer\1.0\msvc_x86_64\bin\gstreamer-1.0-0.dll')))
         and (not FileExists('C:\gstreamer\1.0\msvc_x86_64\bin\gstreamer-1.0-0.dll'));
+end;
+
+function NeedVCRedist: Boolean;
+var Major, Minor: Cardinal;
+begin
+  Result := FileExists(ExpandConstant('{tmp}\vc_redist.x64.exe'));
+  if Result and RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Major', Major)
+     and RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Minor', Minor)
+     and ((Major > 14) or ((Major = 14) and (Minor >= 40))) then Result := False;
 end;
 
 function NeedWebView2: Boolean;

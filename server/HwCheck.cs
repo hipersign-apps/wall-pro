@@ -88,6 +88,19 @@ public static class HwCheck
             Add("Magewell driver", drv == null ? "warn" : "ok", drv == null ? "Version not read yet" : "Pro Capture driver " + drv,
                 "Use Magewell's newest Pro Capture driver and firmware (magewell.com → Download Center → Pro Capture). Recent drivers fix crashes, device loss and high processor use when cables are plugged in or out during capture.");
         }
+        // 22 Dec 2026 (V-Server crash): GStreamer's plugins need the Microsoft C++ runtime 14.40 or newer. The engine loads its
+        // own copy (engine\crt) when Windows' is older, but other programs on the PC still use the old one.
+        if (OperatingSystem.IsWindows())
+        {
+            var rt = CppRuntime.System; var own = CppRuntime.Own;
+            if (rt != null || own != null)
+            {
+                var old = rt == null || CppRuntime.Key(rt) < 14040;
+                Add("Microsoft C++ runtime", old ? (own != null ? "warn" : "fail") : "ok",
+                    $"Windows {rt ?? "none"}" + (own != null ? $"; the wall engine's own copy {own}" : ""),
+                    old ? "Install the newest Microsoft Visual C++ Redistributable (x64): https://aka.ms/vc14/vc_redist.x64.exe" + (own != null ? " (the wall engine already uses its own copy, so the wall is safe)." : ". Until then the video and capture plugins crash the wall engine (0xC0000005 in MSVCP140.dll).") : null);
+            }
+        }
         if (Supervisor.LastCrash is JsonNode lc)
         {
             var what = (string?)lc["what"]; var mod = (string?)lc["module"];
@@ -144,4 +157,14 @@ public static class MagewellDriver
             return _v;
         }
     }
+}
+
+
+/// <summary>22 Dec 2026: the Microsoft C++ runtime in Windows (System32\msvcp140.dll) and the wall engine's own copy.</summary>
+public static class CppRuntime
+{
+    static string? Ver(string p) { try { return File.Exists(p) ? global::System.Diagnostics.FileVersionInfo.GetVersionInfo(p).FileVersion?.Split(' ')[0] : null; } catch { return null; } }
+    public static string? System => OperatingSystem.IsWindows() ? Ver(Path.Combine(Environment.SystemDirectory, "msvcp140.dll")) : null;
+    public static string? Own => Ver(Path.Combine(AppContext.BaseDirectory, "..", "engine", "crt", "msvcp140.dll"));
+    public static int Key(string v) { var p = v.Split('.'); return (int.TryParse(p[0], out var a) ? a : 0) * 1000 + (p.Length > 1 && int.TryParse(p[1], out var b) ? b : 0); }
 }

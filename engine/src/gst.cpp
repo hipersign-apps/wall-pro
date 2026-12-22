@@ -12,6 +12,43 @@
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 
+// 22 Dec 2026 (V-Server crash): the GStreamer plugins (gstmediafoundation.dll for capture cards, and others) are built
+// with a new Visual C++ and need the Microsoft C++ runtime 14.40 or newer. The V-Server had 14.26 (2020) in System32:
+// the plugin's std::mutex then reads address 0 inside msvcp140.dll and the engine dies with 0xC0000005 on every start.
+// The engine itself uses the static runtime, so it ships an up-to-date copy of the runtime DLLs in engine\crt and loads
+// them first: Windows then gives the plugins the copy already loaded instead of the old one in System32.
+static std::string fileVersion(const std::wstring& path) {
+    DWORD h = 0, n = GetFileVersionInfoSizeW(path.c_str(), &h);
+    if (!n) return "";
+    std::vector<char> buf(n);
+    VS_FIXEDFILEINFO* fi = nullptr; UINT len = 0;
+    if (!GetFileVersionInfoW(path.c_str(), 0, n, buf.data()) || !VerQueryValueW(buf.data(), L"\\", (void**)&fi, &len) || !fi) return "";
+    char out[64]; snprintf(out, sizeof out, "%u.%u.%u.%u", HIWORD(fi->dwFileVersionMS), LOWORD(fi->dwFileVersionMS), HIWORD(fi->dwFileVersionLS), LOWORD(fi->dwFileVersionLS));
+    return out;
+}
+static int versionKey(const std::string& v) { int a = 0, b = 0; sscanf(v.c_str(), "%d.%d", &a, &b); return a * 1000 + b; }
+static void preloadCppRuntime() {
+    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dir(exe); dir = dir.substr(0, dir.find_last_of(L"\\/")) + L"\\crt";
+    wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH);
+    auto sysVer = fileVersion(std::wstring(sys) + L"\\msvcp140.dll"), ownVer = fileVersion(dir + L"\\msvcp140.dll");
+    bool oldSys = !sysVer.empty() && versionKey(sysVer) < 14040;
+    if (ownVer.empty()) {
+        logLine("C++ runtime: Windows has " + (sysVer.empty() ? std::string("none") : sysVer) + " (no copy of our own in engine\\crt)" +
+                (oldSys ? ". It is older than 14.40: capture and video plugins can crash. Install the newest Microsoft Visual C++ Redistributable (x64)." : ""));
+        return;
+    }
+    if (!sysVer.empty() && versionKey(sysVer) >= versionKey(ownVer)) { logLine("C++ runtime: Windows has " + sysVer + " (our copy " + ownVer + " not needed)"); return; }
+    int loaded = 0;
+    for (const wchar_t* n : {L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll", L"msvcp140_1.dll", L"msvcp140_2.dll", L"msvcp140_atomic_wait.dll", L"msvcp140_codecvt_ids.dll", L"concrt140.dll"}) {
+        auto p = dir + L"\\" + n;
+        if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (LoadLibraryExW(p.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)) loaded++;
+    }
+    logLine("C++ runtime: using our own " + ownVer + " (" + std::to_string(loaded) + " files); Windows has " + (sysVer.empty() ? std::string("none") : sysVer) +
+            (oldSys ? ", too old for the video plugins: install the newest Microsoft Visual C++ Redistributable (x64)" : ""));
+}
+
 namespace {
 
 // ---- the few GStreamer/GLib types and functions we use, declared by hand ----
@@ -81,6 +118,7 @@ Api& api() {
             if (GetFileAttributesW((r + L"\\bin\\gstreamer-1.0-0.dll").c_str()) != INVALID_FILE_ATTRIBUTES) { bin = r + L"\\bin"; break; }
         }
         if (bin.empty()) { a.why = "GStreamer runtime not installed"; return; }
+        preloadCppRuntime();   // 22 Dec 2026: before any GStreamer DLL (see the function)
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS);
         AddDllDirectory(bin.c_str());
         auto load = [&](const wchar_t* n) { return LoadLibraryExW((bin + L"\\" + n).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS); };
