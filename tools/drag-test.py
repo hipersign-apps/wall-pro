@@ -268,7 +268,12 @@ with sync_playwright() as p:
     if cp.locator('.dkmenu').count(): cp.locator('.dkmenu button').first.click(); cp.wait_for_timeout(1300)
     ok(SP() == s0 and 'is booked then' in cp.evaluate("() => [...document.querySelectorAll('.toast')].map(t => t.innerText).join(' ')"), 'Book Pro: a move onto another meeting is refused and says why')
     hl = cp.locator(lane('Huddle 1')).bounding_box(); y = hl['y'] + hl['height'] / 2
-    cp.mouse.move(hl['x'] + hl['width'] * 0.62, y); cp.mouse.down(); cp.mouse.move(hl['x'] + hl['width'] * 0.70, y, steps=10); cp.wait_for_timeout(150); cp.mouse.up(); cp.wait_for_timeout(600)
+    # Free time well after the seeded meetings (they sit near "now"), whatever the time of day the test runs.
+    fa, fb = cp.evaluate("""(sel) => { const ln = document.querySelector(sel), W = ln.getBoundingClientRect().width;
+      const hs = [...document.querySelectorAll('.rbdhours span')], H = 3600e3, t0 = new Date(); t0.setHours(+hs[0].textContent, 0, 0, 0); if (+t0 > Date.now()) t0.setDate(t0.getDate() - 1);
+      const nowP = (Date.now() - +t0) / (hs.length * H), ends = [...ln.querySelectorAll('.rbdm')].map(m => (m.offsetLeft + m.offsetWidth) / W);
+      const a = Math.max(nowP, ...ends) + 0.03; return [a, Math.min(a + 0.07, 0.98)]; }""", lane('Huddle 1'))
+    cp.mouse.move(hl['x'] + hl['width'] * fa, y); cp.mouse.down(); cp.mouse.move(hl['x'] + hl['width'] * fb, y, steps=10); cp.wait_for_timeout(150); cp.mouse.up(); cp.wait_for_timeout(600)
     ok(cp.locator('#rbkT').count() == 1, 'Book Pro: dragging across free time asks for a title')
     cp.fill('#rbkT', 'Interview'); cp.click('#mok'); cp.wait_for_timeout(1500)
     ok('Interview' in [m[0] for m in SP()['Huddle 1']], 'Book Pro: the free time is booked', SP()['Huddle 1'])

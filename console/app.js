@@ -96,7 +96,7 @@ const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centr
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
 try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, gridOff: U.gridOff, thumbs: U.thumbs, pvMin: U.pvMin })); } catch (e) { } };
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, gridOff: U.gridOff, thumbs: U.thumbs, pvMin: U.pvMin, liveBeside: U.liveBeside })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------
@@ -1319,6 +1319,99 @@ function styleModal(w) {
   }, 'Save');
   $$('[data-stdel]').forEach(b => b.onclick = async () => { try { const r = await api('PUT', '/api/winstyles', { styles: winStyles().filter(x => x.id !== b.dataset.stdel) }); D.settings.winStyles = r.styles; $('#modalRoot').innerHTML = ''; renderProps(); styleModal(w); } catch (e) { fail(e); } });
 }
+// ---------- 23 Dec 2026: Wall Pro grid, round 3 (control room) ----------
+// Zoom and the overview map. Ctrl + wheel over the wall zooms around the pointer; the map pans.
+function zoomUi() {
+  const zc = $('#zoomctl'); if (!zc) return; const z = U.zoom || 1, pct = Math.round(z * 100);
+  const h = `<button type="button" class="btn sm" data-zoom="out" title="Zoom out (Ctrl + wheel)" aria-label="Zoom out"${z <= 1 ? ' disabled' : ''}>−</button><button type="button" class="btn sm zpct" data-zoom="fit" title="Fit the whole wall">${z > 1 ? pct + ' %' : 'Fit'}</button><button type="button" class="btn sm" data-zoom="in" title="Zoom in (Ctrl + wheel)" aria-label="Zoom in"${z >= 8 ? ' disabled' : ''}>+</button><button type="button" class="btn sm${U.liveBeside ? ' on' : ''}" data-zoom="live" title="Show what the wall shows now beside the layout you are editing" aria-pressed="${!!U.liveBeside}">Live beside</button>`;
+  if (zc.__h !== h) { zc.innerHTML = h; zc.__h = h; }
+}
+function setZoom(z, at) {
+  const st = $('#stage'), wl = $('#vw'); if (!st || !wl) return; const old = U.zoom || 1; z = Math.max(1, Math.min(8, z)); if (Math.abs(z - old) < .001) return;
+  const r = wl.getBoundingClientRect(), sr = st.getBoundingClientRect(), p = at || { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 };
+  const fx = (p.x - r.left) / r.width, fy = (p.y - r.top) / r.height; U.zoom = z; fitWall();
+  const r2 = wl.getBoundingClientRect(); st.scrollLeft += (r2.left + fx * r2.width) - p.x; st.scrollTop += (r2.top + fy * r2.height) - p.y; miniMap();
+}
+function miniMap() {
+  const mm = $('#minimap'), st = $('#stage'), wl = $('#vw'); if (!mm || !st || !wl) return;
+  if ((U.zoom || 1) <= 1.001) { mm.hidden = true; return; } mm.hidden = false;
+  const W = 150, H = W * HH() / WW(), r = wl.getBoundingClientRect(), sr = st.getBoundingClientRect();
+  const vx = Math.max(0, (sr.left - r.left) / r.width), vy = Math.max(0, (sr.top - r.top) / r.height), vw = Math.min(1, sr.width / r.width), vh = Math.min(1, sr.height / r.height);
+  const { cols, rows } = D.wall; let g = ''; for (let i = 1; i < cols; i++) g += `<i class="mml v" style="left:${i / cols * 100}%"></i>`; for (let i = 1; i < rows; i++) g += `<i class="mml h" style="top:${i / rows * 100}%"></i>`;
+  mm.style.width = W + 'px'; mm.style.height = H + 'px';
+  mm.innerHTML = g + cur().wins.map(w => `<b style="left:${w.x / WW() * 100}%;top:${w.y / HH() * 100}%;width:${w.w / WW() * 100}%;height:${w.h / HH() * 100}%"></b>`).join('') + `<span class="mmv" style="left:${vx * 100}%;top:${vy * 100}%;width:${vw * 100}%;height:${vh * 100}%"></span>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-zoom]'); if (!b) return; const a = b.dataset.zoom, z = U.zoom || 1;
+  if (a === 'in') setZoom(z * 1.5); else if (a === 'out') setZoom(z / 1.5); else if (a === 'fit') { U.zoom = 1; fitWall(); } else if (a === 'live') { U.liveBeside = !U.liveBeside; saveUi(); zoomUi(); livePip(); } });
+document.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey) || !e.target.closest || !e.target.closest('#stage')) return; e.preventDefault(); setZoom((U.zoom || 1) * (e.deltaY < 0 ? 1.15 : 1 / 1.15), { x: e.clientX, y: e.clientY }); }, { passive: false });
+document.addEventListener('scroll', e => { if (e.target && e.target.id === 'stage') miniMap(); }, true);
+document.addEventListener('pointerdown', e => { const mm = e.target.closest && e.target.closest('#minimap'); if (!mm) return; e.preventDefault();
+  const go2 = ev => { const r = mm.getBoundingClientRect(), st = $('#stage'), wl = $('#vw'), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    st.scrollLeft = fx * wl.offsetWidth - st.clientWidth / 2; st.scrollTop = fy * wl.offsetHeight - st.clientHeight / 2; miniMap(); };
+  go2(e); const mv = ev => go2(ev), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); });
+// Live beside: what the wall shows now, while another layout (or Preview) is being edited, with Take to wall.
+let livePipT = null;
+function livePip() {
+  const lp = $('#livepip'); if (!lp) return; const editingOther = U.active !== D.onWall || (!U.live && U.pending);
+  const show = !!U.liveBeside, eng = !!D.engine?.connected; lp.hidden = !show; clearInterval(livePipT); if (!show) return;
+  const ow = lay(D.onWall), q = `/api/engine/snapshot?w=480${U.wallId && U.wallId !== 'main' ? '&wall=' + encodeURIComponent(U.wallId) : ''}`;
+  lp.innerHTML = `<div class="lphead"><b>On the wall now</b><span>${esc(ow ? ow.name : 'Nothing')}</span></div>${eng ? `<img alt="What the wall shows now" src="${q}&t=${Date.now()}">` : '<div class="lpoff">The wall engine is not connected</div>'}${editingOther && can(1) ? `<button type="button" class="btn sm pri" data-act="take">Take ${esc(cur().name)} to wall →</button>` : '<span class="muted small lpnote">You are editing the layout on the wall</span>'}`;
+  if (eng) livePipT = setInterval(() => { const im = $('#livepip img'); if (!im || U.page !== 'wall' || document.hidden) return; im.src = `${q}&t=${Date.now()}`; }, 2500);
+}
+// Split a source: the window becomes A × B windows next to each other, each showing its part of the same picture.
+function splitWin(w, a, b) {
+  if (w.locked) return toast('This window is locked'); const l = cur(), i0 = l.wins.indexOf(w); if (i0 < 0) return;
+  pushHist(); const c = w.crop || [0, 0, 0, 0], sw = 100 - c[0] - c[2], sh = 100 - c[1] - c[3], g = newId(), parts = [];
+  for (let r = 0; r < b; r++) for (let k = 0; k < a; k++) parts.push({ ...JSON.parse(JSON.stringify(w)), id: newId(), group: g,
+    x: Math.round(w.x + w.w * k / a), y: Math.round(w.y + w.h * r / b), w: Math.round(w.w / a), h: Math.round(w.h / b),
+    crop: [c[0] + sw * k / a, c[1] + sh * r / b, c[2] + sw * (a - 1 - k) / a, c[3] + sh * (b - 1 - r) / b].map(v => Math.round(v * 100) / 100) });
+  l.wins.splice(i0, 1, ...parts); U.msel = parts.map(x => x.id); U.sel = parts[0].id;
+  renderStage(); renderProps(); commit(`Split ${winName(w)} into ${a} × ${b} windows`); toast(`${winName(w)}: ${parts.length} windows, each showing its part (grouped, so they move together)`);
+}
+// Carousel: the window shows several sources in turn (a "Source cycle" source, made here).
+function carouselModal(w) {
+  const order = [w.src].filter(id => src(id) && src(id).type !== 'cycle'), opts = favFirst(D.sources.filter(x => x.type !== 'cycle'));
+  modal('Carousel window', `<p class="muted" style="margin:0">This window shows the ticked sources in turn. All of them keep running, so each switch is instant.</p>
+  <div class="g2"><label class="f"><span>Name</span><input id="cyN" maxlength="60" value="${esc((src(w.src)?.name || 'Carousel') + ' carousel')}"></label><label class="f"><span>Seconds per source</span><input type="number" id="cyS" min="3" max="3600" value="10"></label></div>
+  <div class="glist" id="cyL">${opts.map(x => `<label class="ck"><input type="checkbox" data-cy="${esc(x.id)}"${order.includes(x.id) ? ' checked' : ''}><span class="tile sm" style="background:${TCOL[x.type]}">${TSHORT[x.type]}</span>${esc(x.name)}<b class="gn">${order.indexOf(x.id) >= 0 ? order.indexOf(x.id) + 1 : ''}</b></label>`).join('')}</div>`, async () => {
+    if (order.length < 2) throw new Error('Tick at least two sources');
+    const s0 = await api('POST', '/api/sources', { type: 'cycle', name: $('#cyN').value.trim() || 'Carousel', items: order, interval: Math.max(3, Math.min(3600, +$('#cyS').value || 10)) });
+    if (!D.sources.some(x => x.id === s0.id)) D.sources.push(s0);
+    const f = cur().wins.find(x => x.id === w.id); if (!f) return; pushHist(); f.src = s0.id; renderStage(); renderProps(); renderSrcList(); commit(`${winName(f)} is now a carousel of ${order.length} sources`);
+  }, 'Make it a carousel');
+  $('#cyL').onchange = e => { const id = e.target.dataset.cy; if (!id) return; const i = order.indexOf(id); if (e.target.checked && i < 0) order.push(id); if (!e.target.checked && i >= 0) order.splice(i, 1);
+    $$('#cyL [data-cy]').forEach(c => { const k = order.indexOf(c.dataset.cy); c.parentElement.querySelector('.gn').textContent = k >= 0 ? k + 1 : ''; }); };
+}
+// Several walls: a strip with every wall's live picture. Click one to work on it; drop a source or a window on another
+// wall's picture to put it there.
+let wallStripT = null;
+function wallStrip() {
+  const ws = $('#wallstrip'); if (!ws) return; const walls = (D.walls || []).filter(w => w.onWall !== undefined || true);
+  if (walls.length < 2) { ws.hidden = true; return; } ws.hidden = false;
+  const h = walls.map(w => { const on = (U.wallId || 'main') === w.id, l = (D.allLayouts || D.layouts).find(x => x.id === w.onWall);
+    return `<button type="button" class="wthumb2${on ? ' on' : ''}" data-wallthumb="${esc(w.id)}" data-dt="wallthumb" title="${on ? 'You are working on this wall' : 'Work on ' + esc(w.name) + '. Drop a source or a window here to put it on this wall.'}"><span class="wtpic" style="aspect-ratio:${w.cols * w.dw}/${w.rows * w.dh}">${D.engine?.connected ? `<img alt="" data-wsnap="${esc(w.id)}" src="/api/engine/snapshot?w=240&wall=${encodeURIComponent(w.id)}&t=${Math.floor(Date.now() / 5000)}">` : ''}</span><span class="wtname"><b>${esc(w.name)}</b><small>${esc(l ? l.name : 'Nothing on it')}</small></span></button>`; }).join('');
+  if (ws.__h !== h) { ws.innerHTML = h; ws.__h = h; }
+  clearInterval(wallStripT); wallStripT = setInterval(() => { if (U.page !== 'wall' || document.hidden) return; $$('#wallstrip img[data-wsnap]').forEach(im => im.src = `/api/engine/snapshot?w=240&wall=${encodeURIComponent(im.dataset.wsnap)}&t=${Date.now()}`); }, 5000);
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-wallthumb]'); if (!b || b.dataset.wallthumb === (U.wallId || 'main')) return; setWall(b.dataset.wallthumb); });
+// Put sources (or copies of windows) on another wall's layout that is on it now: in its emptiest displays.
+async function toOtherWall(wins, wallId, at, move) {
+  const w = (D.walls || []).find(x => x.id === wallId), l = w && (D.allLayouts || D.layouts).find(x => x.id === w.onWall);
+  if (!w || !l) return toast(`${w ? w.name : 'That wall'} has no layout on it: open it and recall one first`, 'warn');
+  const run = async mv => { const nw = JSON.parse(JSON.stringify(l.wins)), z0 = Math.max(0, ...nw.map(x => x.z)), added = [];
+    wins.forEach((x, i) => { let best = 0, bs = Infinity; for (let k = 0; k < w.cols * w.rows; k++) { const cx = (k % w.cols) * w.dw, cy = Math.floor(k / w.cols) * w.dh; let ov = 0;
+        nw.forEach(o => { ov += Math.max(0, Math.min(cx + w.dw, o.x + o.w) - Math.max(cx, o.x)) * Math.max(0, Math.min(cy + w.dh, o.y + o.h) - Math.max(cy, o.y)); }); if (ov < bs) { bs = ov; best = k; } }
+      const nwin = { ...JSON.parse(JSON.stringify(x)), id: newId(), x: (best % w.cols) * w.dw, y: Math.floor(best / w.cols) * w.dh, w: w.dw, h: w.dh, z: z0 + 1 + i, locked: false, group: null }; nw.push(nwin); added.push(nwin); });
+    await api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: nw }, { 'X-Change': encodeURIComponent(`Added ${wins.length} window${wins.length === 1 ? '' : 's'} from ${D.wall.name}`) }); l.wins = nw;
+    if (mv) { pushHist(); const ids = new Set(wins.map(x => x.id)); cur().wins = cur().wins.filter(x => !ids.has(x.id)); select(null); renderStage(); renderProps(); commit(`Moved ${wins.length > 1 ? wins.length + ' windows' : winName(wins[0])} to ${w.name}`); }
+    undoToast(`${wins.length > 1 ? wins.length + ' windows' : winName(wins[0])} ${mv ? 'moved' : 'copied'} to ${w.name}`, async () => { try { const keep = l.wins.filter(x => !added.some(a => a.id === x.id)); await api('PUT', '/api/layouts/' + l.id, { name: l.name, desc: l.desc, wins: keep }); l.wins = keep; if (mv) ACT.undo(); } catch (e) { fail(e); } }); };
+  if (move === undefined && wins.every(x => x.src)) HSDrag.menu(at.x, at.y, wins.length > 1 ? `${wins.length} windows` : winName(wins[0]), `to ${w.name} · on its layout ${l.name}`, [
+    { icon: '⧉', label: `Copy to ${w.name}`, sub: 'It stays here too', run: () => run(false).catch(fail) },
+    ...(wins[0].id && cur().wins.some(x => x.id === wins[0].id) ? [{ icon: '→', label: `Move to ${w.name}`, sub: 'It leaves this wall', run: () => run(true).catch(fail) }] : [])]);
+  else run(!!move).catch(fail);
+}
+HSDrag.rule('wallthumb', 'wsrc', (sr, t, at) => { const s0 = src(sr.id); if (!s0) return; toOtherWall([{ src: s0.id, cap: true, border: false, bcol: '#e5484d', crop: startCrop(s0.id), aud: false, fit: 'stretch', opacity: 100, rotate: 0 }], t.dataset.wallthumb, at); },
+  { label: (sr, t) => `＋ Put it on ${((D.walls || []).find(x => x.id === t.dataset.wallthumb) || {}).name || 'that wall'}`, ok: (sr, t) => t.dataset.wallthumb !== (U.wallId || 'main') });
 // Where a source dropped here would go: the grid cell under the pointer, or that display; shown while dragging.
 function dropRectAt(at) { const p = wallDropAt(at), c = gridOn() ? gridCellAt(p.px, p.py) : null, { dw, dh, cols } = D.wall;
   return c ? { ...c, label: `Cell ${gridCells(U.grid).indexOf(c) + 1}` } : { x: p.col * dw, y: p.row * dh, w: dw, h: dh, label: `Display ${p.row * cols + p.col + 1}` }; }
@@ -1371,8 +1464,9 @@ function renderWall(v) {
   <section class="panel srcpanel" aria-label="Sources"><div class="pv" id="pv"></div>
     <div class="srchead"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources" style="flex:1;min-width:0"><label class="ck small" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn"${U.thumbs === false ? '' : ' checked'}>Live</label></div><div class="chips" id="chips"></div></div>
     <div class="srclist" id="srclist"></div></section>
-  <section class="center"><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
-    <div class="stage" id="stage"><div class="wall" id="vw" data-dt="wwall"></div></div><div class="strip" id="strip"></div></section>
+  <section class="center"><div class="wallstrip" id="wallstrip"></div><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
+    <div class="stagewrap"><div class="stage" id="stage"><div class="wall" id="vw" data-dt="wwall"></div></div>
+      <div class="zoomctl" id="zoomctl"></div><div class="minimap" id="minimap" hidden></div><div class="livepip" id="livepip" hidden></div></div><div class="strip" id="strip"></div></section>
   <section class="panel props" id="props" aria-label="Properties"></section></div>`;
   renderPv(); renderChips(); renderSrcList(); refreshWall();
   $('#thOn').onchange = e => { U.thumbs = e.target.checked; saveUi(); renderSrcList(); if (U.thumbs) thumbTick(); };
@@ -1396,12 +1490,15 @@ function renderWall(v) {
   sl.addEventListener('keydown', e => { const it = e.target.closest('[data-pick]'); if (it && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); addWin(it.dataset.pick); } });
   snapTimer = setInterval(refreshSnap, 1000); refreshSnap();
 }
-function refreshWall() { renderTabs(); renderTools(); renderStage(); renderStrip(); renderProps(); }
+function refreshWall() { renderTabs(); renderTools(); renderStage(); renderStrip(); renderProps(); wallStrip(); livePip(); }
 function fitWall() {
   const st = $('#stage'), wl = $('#vw'); if (!st || !wl) return;
   const ar = WW() / HH(), b = st.getBoundingClientRect(), narrow = matchMedia('(max-width:760px)').matches, pad = narrow ? 20 : 28;
   let w = Math.min(b.width - pad, narrow ? Infinity : (b.height - pad) * ar); w = Math.max(120, w);
-  wl.style.width = w + 'px'; wl.style.height = w / ar + 'px';
+  // 23 Dec 2026 (round 3): zoom (1 = the whole wall fits); above 1 the stage scrolls and an overview map shows where you are.
+  const z = U.zoom || 1; w *= z;
+  wl.style.width = w + 'px'; wl.style.height = w / ar + 'px'; st.classList.toggle('zoomed', z > 1.001);
+  zoomUi(); miniMap();
 }
 function refreshSnap() {
   const wl = $('#vw'); if (!wl || drag || document.hidden) return;
@@ -1478,6 +1575,7 @@ function renderTools() {
   ${ownChip()}<label class="sw" title="Live sends every change to the wall at once"><input type="checkbox" id="live"${U.live ? ' checked' : ''}>${U.live ? 'Live' : 'Preview'}</label>
   ${U.live ? '' : `<button class="btn sm pri" data-act="take" ${dirty ? '' : 'disabled'}>Take to wall${U.pending ? ' (' + U.pending + ')' : ''}</button>`}`;
   $('#snap').onchange = e => { U.snap = e.target.value; saveUi(); renderStage(); };
+  livePip();
   $('#live').onchange = e => { U.live = e.target.checked; saveUi(); if (U.live && (U.pending || U.active !== D.onWall)) ACT.take(); else { refreshWall(); refreshSnap(); } };
 }
 function renderStage() {
@@ -1587,12 +1685,15 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>
     <label class="f"><span>This window's level <b id="pVolV">${w.vol ?? 100}%</b></span><input type="range" id="pVol" min="0" max="100" step="1" value="${w.vol ?? 100}"${w.aud ? '' : ' disabled'}></label>
     <label class="f"><span>Wall volume <b id="pMVolV">${D.settings?.masterVolume ?? 80}%</b>${D.settings?.masterMute ? ' <span class="tbad">(muted)</span>' : ''}</span><input type="range" id="pMVol" min="0" max="100" step="1" value="${D.settings?.masterVolume ?? 80}"></label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
+  ${can(2) && !w.locked ? `<div class="grp"><h4>Split and carousel</h4><div class="row tight"><select id="pSplit" aria-label="Split this source across windows"><option value="">Split the picture into…</option><option value="2x1">2 side by side</option><option value="1x2">2 above each other</option><option value="3x1">3 side by side</option><option value="2x2">2 × 2</option><option value="3x3">3 × 3</option></select><button type="button" class="btn sm" id="pCar" title="This window shows several sources in turn">Carousel…</button></div></div>` : ''}
   <div class="grp"><h4>Crop and zoom</h4><div class="row"><span class="muted">${esc(cropText(w.crop))}</span><span class="sp"></span><button class="btn sm" data-act="cropwin">Crop and zoom…</button>${w.crop.some(v => v > 0) ? '<button class="btn sm" data-act="cropreset">Whole picture</button>' : ''}</div></div>
   ${src(w.src)?.type === 'document' ? `<div class="grp"><h4>Document</h4>${docPager(src(w.src))}</div>` : ''}${src(w.src)?.ptz && can(1) ? `<button class="btn" data-act="ptz" data-id="${esc(w.src)}">Move this camera</button>` : ''}${KVM_TYPES.includes(src(w.src)?.type) ? `<button class="btn" data-act="kvm" data-id="${esc(w.src)}">Control this source</button>` : ''}<button class="btn dan" data-act="delwin">Remove window</button>`;
   const upd = (fn, msg) => { fresh(); pushHist(); fn(); const el = $(`#vw .win[data-w="${CSS.escape(w.id)}"]`); if (el) { el.outerHTML = winHTML(w); setStyle($(`#vw .win[data-w="${CSS.escape(w.id)}"]`), w); } commit(msg); };
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
   ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
   $('#pCap').onchange = e => upd(() => w.cap = e.target.checked, `Caption ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  { const sp = $('#pSplit'); if (sp) sp.onchange = () => { const [a, b] = sp.value.split('x').map(Number); if (a) splitWin(w, a, b); };
+    const pc = $('#pCar'); if (pc) pc.onclick = () => carouselModal(w); }
   { const ps = $('#pStyle'); if (ps) ps.onchange = () => { const st = winStyles().find(x => x.id === ps.value); if (st) applyStyle([w], st); };
     const pss = $('#pStyleSave'); if (pss) pss.onclick = () => styleModal(w); }
   $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
@@ -1820,6 +1921,8 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', () => {
   if (!drag) return; const d = drag; drag = null;
   $$('#vw .guide, #vw .band, #vw .szchip').forEach(g => g.remove());
+  if (d.mode === 'mv' && d.moved && d.ptr) { const ws0 = document.elementsFromPoint(d.ptr[0], d.ptr[1]).map(e => e.closest && e.closest('[data-wallthumb]')).find(Boolean);
+    if (ws0 && ws0.dataset.wallthumb !== (U.wallId || 'main')) { const wins = d.others.map(m => m.x), back = JSON.parse(d.snap); cur().wins.forEach(w => { const o = back.find(x => x.id === w.id); if (o) Object.assign(w, { x: o.x, y: o.y }); }); renderStage(); setTimeout(() => toOtherWall(wins, ws0.dataset.wallthumb, { x: d.ptr[0], y: d.ptr[1] }), 0); return; } }
   if (d.mode === 'mv' && d.moved && d.others.length === 1 && d.ptr) setTimeout(() => swapOffer(d), 0);
   if (d.mode === 'band') { renderProps(); renderTools(); afterDrag(); return; }
   if (!d.moved) { afterDrag(); return; }
