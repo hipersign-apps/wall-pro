@@ -642,3 +642,13 @@ tr[data-dt=rroom].dkover>td{background:color-mix(in srgb,var(--accent,#2563eb) 1
 tr[data-dk=rpanel] .dgdrag{cursor:grab;touch-action:none}
 /* 22 Dec 2026: a long download address wraps as one box, so its middle is on the link (phones) */
 a.applink{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top}
+/* 23 Dec 2026: the source preview on the Wall page never pushes the source list away (both looks): it takes at most
+   about half the panel and scrolls inside; the picture and controls fold away with ▾. */
+.srcpanel>.pv{flex:0 1 auto;min-height:0;max-height:min(52%,560px);overflow:auto;overscroll-behavior:contain}
+.srcpanel>.srclist{min-height:150px}
+.pvhead{flex-wrap:nowrap;gap:8px;align-items:center}.pvhead .pvmeta{flex:1;min-width:0}.pvhead .pvmeta b,.pvhead .pvmeta span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pvhead .pill{flex:none;white-space:nowrap}.pvhead .pvtog{flex:none;min-width:30px;padding:3px 8px}
+.pvact{gap:6px;flex-wrap:wrap}.pvbody{display:grid;gap:6px}.pvbody .pvpic{margin:2px 0}
+.pvbox .kv dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pvbody .wctl .vctl{flex-wrap:wrap;gap:4px}.pvbody .wctl .btn.sm{padding:3px 7px;min-width:30px}.pvbody .wctl{gap:4px}
+.pvact .pill{order:9;margin-inline-start:auto;white-space:nowrap}

@@ -96,7 +96,7 @@ const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centr
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
 try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, thumbs: U.thumbs })); } catch (e) { } };
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, thumbs: U.thumbs, pvMin: U.pvMin })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------
@@ -1192,23 +1192,32 @@ function refreshSnap() {
   next.onload = () => { const old = $('img.snap', wl); if (old) old.replaceWith(next); else wl.prepend(next); };
   next.src = `/api/engine/snapshot?w=${w}${U.wallId && U.wallId !== 'main' ? '&wall=' + encodeURIComponent(U.wallId) : ''}&t=${Date.now()}`;
 }
-function renderPv() {
+function renderPv(force) {
   const s = src(U.pv) || D.sources[0]; if (!s) { $('#pv').innerHTML = '<p class="muted" style="margin:0">No sources yet.</p>'; return; }
   U.pv = s.id;
   const stl = stateLabel(s);
   // 1.1: while the pointer is over the preview of the same source, only its status changes, so its buttons stay
   // put under the mouse (a click must not land on a button that was just redrawn).
   const pvEl = $('#pv');
-  if (pvEl && pvEl.matches(':hover') && $('#pvImg')?.dataset.id === s.id) {
+  if (!force && pvEl && pvEl.matches(':hover') && $('#pvImg')?.dataset.id === s.id) {
     const pill = pvEl.querySelector('.pill'); if (pill) { pill.className = 'pill ' + stateClass(s); pill.textContent = stl; }
     return;
   }
   const keep = $('#pvImg') && $('#pvImg').dataset.id === s.id ? $('#pvImg').dataset.u : (THUMBS[s.id] || '');
-  $('#pv').innerHTML = `<div class="pvbox"><div class="row"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b>${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div></div>
+  // 23 Dec 2026 (Adipoly: "this area takes lots of space and unable to see the bottom inputs"): the name, status and
+  // main buttons stay at the top; the picture, the player/browser buttons and the address fold away (▾), folded at
+  // first on short screens, and remembered. The whole preview is never more than about half the panel (see .pv).
+  if (U.pvMin == null) U.pvMin = innerHeight < 820;
+  const addr = FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.type === 'sender' ? senderLabel(s) : s.addr;
+  $('#pv').innerHTML = `<div class="pvbox${U.pvMin ? ' min' : ''}"><div class="row pvhead"><span class="tile" style="background:${TCOL[s.type]}">${TSHORT[s.type]}</span><div class="pvmeta"><b title="${esc(s.name)}">${esc(s.name)}</b><span>${esc(s.typeLabel)}</span></div>
+      <button type="button" class="btn sm pvtog" id="pvTog" aria-expanded="${!U.pvMin}" title="${U.pvMin ? 'Show the picture and controls' : 'Fold the picture and controls away (more room for the list)'}" aria-label="${U.pvMin ? 'Show preview' : 'Hide preview'}">${U.pvMin ? '▸' : '▾'}</button></div>
+    <div class="row pvact"><span class="pill ${stateClass(s)}">${esc(stl)}</span><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}</div>
+    <div class="pvbody"${U.pvMin ? ' hidden' : ''}>
     <div class="pvpic${keep ? ' has' : ''}"><img id="pvImg" data-id="${esc(s.id)}"${keep ? ` src="${keep}" data-u="${keep}"` : ''} alt=""><span>${D.engine.connected ? 'Loading the picture…' : 'The wall engine is not connected'}</span></div>
     ${s.type === 'media' && can(1) ? `<div class="row vctl"><button type="button" class="btn sm" data-vid="restart" data-id="${esc(s.id)}" title="Play again from the start" aria-label="Restart">⟲</button><button type="button" class="btn sm" data-vid="pause" data-id="${esc(s.id)}" title="Pause" aria-label="Pause">❚❚</button><button type="button" class="btn sm" data-vid="play" data-id="${esc(s.id)}" title="Play" aria-label="Play">▶</button><span class="muted small">${s.loop === false ? 'Plays once' : 'Loops'}</span></div>` : ''}${webCtl(s)}
-    <dl class="kv"><dt>Address</dt><dd>${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.type === 'sender' ? senderLabel(s) : s.addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
-    ${s.type === 'document' ? docPager(s) : ''}<div class="row"><button class="btn sm pri" data-act="addsrc" data-id="${esc(s.id)}">Add to wall</button>${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button>` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}" title="Use your keyboard and mouse on this source">Control</button>` : ''}<span class="pill ${stateClass(s)}">${esc(stl)}</span></div></div>`;
+    <dl class="kv"><dt>Address</dt><dd title="${esc(addr)}">${esc(addr)}</dd>${s.fmt ? `<dt>Format</dt><dd>${esc(s.fmt)}</dd>` : ''}</dl>
+    ${s.type === 'document' ? docPager(s) : ''}</div></div>`;
+  $('#pvTog').onclick = () => { U.pvMin = !U.pvMin; saveUi(); renderPv(true); if (!U.pvMin) thumbTick(); };
 }
 function renderChips() {
   const fl = folderList(D.sources);

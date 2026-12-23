@@ -4891,7 +4891,11 @@
 "Microsoft 365": "Microsoft 365",
 "Google": "Google",
 "today": "今天",
-"tomorrow": "明天"
+"tomorrow": "明天",
+"Fold the picture and controls away (more room for the list)": "收起画面和控制（给列表更多空间）",
+"Show the picture and controls": "显示画面和控制",
+"Hide preview": "隐藏预览",
+"Show preview": "显示预览"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",

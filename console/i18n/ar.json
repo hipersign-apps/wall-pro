@@ -4821,7 +4821,11 @@
 "Microsoft 365": "Microsoft 365",
 "Google": "Google",
 "today": "اليوم",
-"tomorrow": "غدًا"
+"tomorrow": "غدًا",
+"Fold the picture and controls away (more room for the list)": "اطوِ الصورة وعناصر التحكم (مساحة أكبر للقائمة)",
+"Show the picture and controls": "اعرض الصورة وعناصر التحكم",
+"Hide preview": "إخفاء المعاينة",
+"Show preview": "عرض المعاينة"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
