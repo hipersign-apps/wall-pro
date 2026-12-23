@@ -16,4 +16,6 @@ if [ -s "$tmp/HipersignSignPlayer-linux.deb" ]; then cp "$tmp/HipersignSignPlaye
 # 18 Dec 2026 (R4): the BrightSign card files.
 if [ -s "$tmp/HipersignSignPlayer-brightsign.zip" ]; then cp "$tmp/HipersignSignPlayer-brightsign.zip" "$apps/connect/.new.zip" && mv -f "$apps/connect/.new.zip" "$apps/connect/HipersignSignPlayer-brightsign.zip"; fi
 cp "$tmp/VERSION" "$apps/android/VERSION"; cp "$tmp/VERSION" "$apps/connect/VERSION"
+# 23 Dec 2026: COMMIT is the code this release was built from (upgrade.sh builds the cloud from it).
+if [ -s "$tmp/COMMIT" ]; then cp "$tmp/COMMIT" "$apps/COMMIT"; else rm -f "$apps/COMMIT"; fi
 rm -rf "$tmp"; echo "player apps $(cat "$apps/android/VERSION") in $apps"

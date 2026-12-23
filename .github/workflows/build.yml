@@ -750,3 +750,36 @@ jobs:
         run: |
           Write-Host "::error::smoke test: ${{ steps.smoke.outcome }}, update test: ${{ steps.updtest.outcome }}, display node build: ${{ steps.node.outcome }}, support scripts: ${{ steps.supportps.outcome }}"
           exit 1
+
+  cloud-release:
+    # 23 Dec 2026: every finished, passing build of main becomes the release that Sign Pro Cloud's "Upgrade the cloud"
+    # installs. The player-apps branch (one commit, replaced each time) holds the player apps, VERSION (0.9.<build>)
+    # and COMMIT (the code that build was made from), so the cloud's version number and code always match a build.
+    needs: [android, windows]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android.result == 'success' && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: HipersignShare-apk, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: HipersignSignPlayer-Setup, path: win }
+      - name: Publish to the player-apps branch
+        env:
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir rel && cd rel
+          cp ../apk/HipersignSignPlayer.apk .
+          exe=$(ls ../win/*.exe | head -1); cp "$exe" HipersignSignPlayer-Setup.exe
+          for f in HipersignSignPlayer-linux.deb HipersignSignPlayer-brightsign.zip; do [ -s "../apk/$f" ] && cp "../apk/$f" . || true; done
+          echo "0.9.${{ github.run_number }}" > VERSION
+          echo "${{ github.sha }}" > COMMIT
+          for f in HipersignSignPlayer.apk HipersignSignPlayer-Setup.exe VERSION COMMIT; do [ -s "$f" ] || { echo "::error::missing $f"; exit 1; }; done
+          git init -q -b player-apps
+          git -c user.name="Hipersign build" -c user.email="build@hipersign.com" add -A
+          git -c user.name="Hipersign build" -c user.email="build@hipersign.com" commit -q -m "Release 0.9.${{ github.run_number }} for Sign Pro Cloud (code ${GITHUB_SHA::7})"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" player-apps
+          echo "Sign Pro Cloud release 0.9.${{ github.run_number }} (code ${GITHUB_SHA::7}) is ready: press Upgrade the cloud."
