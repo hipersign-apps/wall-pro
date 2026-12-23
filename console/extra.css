@@ -652,3 +652,18 @@ a.applink{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-al
 .pvbox .kv dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pvbody .wctl .vctl{flex-wrap:wrap;gap:4px}.pvbody .wctl .btn.sm{padding:3px 7px;min-width:30px}.pvbody .wctl{gap:4px}
 .pvact .pill{order:9;margin-inline-start:auto;white-space:nowrap}
+/* 23 Dec 2026: Wall Pro grid, round 1 (both looks): size while dragging, swap offer, where a drop goes, uneven grid
+   cells, the quick-layout gallery. */
+#vw .szchip{position:absolute;z-index:9002;transform:translate(-50%,6px);background:#111827e6;color:#fff;font:600 11.5px/1 system-ui,sans-serif;padding:5px 8px;border-radius:6px;white-space:nowrap;pointer-events:none}
+#stage .swapoffer{position:absolute;z-index:9003;background:#0f766e;color:#fff;border-color:#0f766e;box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap}
+#vw .dropprev{position:absolute;z-index:8999;border:2px dashed #5DCAA5;background:rgba(29,158,117,.22);border-radius:4px;display:grid;place-items:center;color:#E1F5EE;font:600 12px/1.2 system-ui,sans-serif;text-shadow:0 1px 2px #000;pointer-events:none}
+.wall .gc{position:absolute;border:1px dashed #ffd54a;opacity:.75;pointer-events:none;z-index:1;box-sizing:border-box}
+.wall .gc span{position:absolute;left:4px;top:2px;font-size:10px;color:#ffd54a;font-weight:700}
+.qlgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;margin:4px 0}
+.qlbtn{display:grid;gap:6px;justify-items:center;padding:8px;border:1px solid var(--line,#d0d5dd);border-radius:10px;background:var(--panel,#fff);cursor:pointer;font:inherit;font-size:12.5px;color:inherit}
+.qlbtn:hover,.qlbtn:focus-visible{border-color:var(--accent,#2563eb);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2563eb) 25%,transparent)}
+.qlbtn.on{border-color:var(--accent,#2563eb);background:color-mix(in srgb,var(--accent,#2563eb) 8%,var(--panel,#fff))}
+.qlpic{position:relative;width:96px;aspect-ratio:16/9;background:#1b1f27;border-radius:4px;overflow:hidden}
+.qlpic i{position:absolute;box-sizing:border-box;border:2px solid #1b1f27;background:#475569;border-radius:3px}.qlpic i.main{background:#378ADD}
+.qlmore{gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.modal:has(.qlgal){width:min(720px,94vw)}

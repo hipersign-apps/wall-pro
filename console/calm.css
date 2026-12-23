@@ -240,3 +240,27 @@ html.look-calm .wpkpi span{font-size:12.5px;color:var(--muted);font-weight:600}
 html.look-calm .wpkpi b{font-size:22px;font-weight:750;font-variant-numeric:tabular-nums}
 html.look-calm .wpkpi small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.look-calm .wpkpi.good b{color:var(--good)}html.look-calm .wpkpi.warn b{color:var(--warn)}html.look-calm .wpkpi.bad{box-shadow:0 0 0 1px color-mix(in srgb,var(--bad) 45%,transparent)}html.look-calm .wpkpi.bad b{color:var(--bad)}
+/* 23 Dec 2026: the wall canvas in the new look: dark like a control room, each display a panel with a bezel frame,
+   a corner chip with its size; windows with a title bar (state dot, name) and their live picture. */
+html.look-calm .stage{background:#12151b;border-color:#232833}
+html.look-calm .wall.canvas2{background:#1c2129;box-shadow:0 0 0 8px #0b0d11,0 10px 30px rgba(0,0,0,.45);border-radius:4px}
+html.look-calm .wall.canvas2 .gl{background:transparent}
+html.look-calm .wall.canvas2 .dcell{box-shadow:inset 0 0 0 3px #0b0d11,inset 0 0 0 4px #2c3340;border-radius:3px;z-index:8000}
+html.look-calm .wall.canvas2 .dl{left:8px;right:auto;bottom:6px;top:auto;opacity:.85;font-size:11px;color:#9aa4b2;background:#0b0d11b3;padding:2px 6px;border-radius:5px;font-weight:700}
+html.look-calm .wall.canvas2 .dres{position:absolute;right:8px;bottom:6px;font-size:10.5px;color:#7b8594;background:#0b0d1199;padding:2px 6px;border-radius:5px;pointer-events:none}
+html.look-calm .win.w2{border-radius:4px;box-shadow:0 0 0 1px #ffffff26}
+html.look-calm .win.w2 .fill{border-radius:4px}
+html.look-calm .win.w2 .fill{display:block;background-blend-mode:normal}
+html.look-calm .win.w2 .wthumb{position:absolute;inset:0}html.look-calm .win.w2 .wthumb.has{background:#0b0d11}
+html.look-calm .win.w2 .wthumb img{width:100%;height:100%;object-fit:cover;display:block;opacity:.92}
+html.look-calm .win.w2 .wtb{position:absolute;left:0;right:0;top:0;height:22px;border-radius:4px 4px 0 0;display:flex;align-items:center;gap:6px;padding:0 7px;background:#0b0d11c7;color:#f1f5f9;font-size:11.5px;pointer-events:none;z-index:2}
+html.look-calm .win.w2 .wtb b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+html.look-calm .win.w2 .wst{flex:none;width:8px;height:8px;border-radius:50%;background:#22c55e}
+html.look-calm .win.w2 .wst.warn{background:#ef4444}html.look-calm .win.w2 .wst.off{background:#94a3b8}
+html.look-calm .win.w2 .wic{font-size:10.5px;opacity:.85}
+html.look-calm .win.w2.ghost .wtb{background:#0b0d1199}
+html.look-calm .win.w2.sel{box-shadow:0 0 0 2px #60a5fa,0 0 0 5px #60a5fa40}
+html.look-calm .win.w2 .cap.lp-tl{top:26px}
+html.look-calm .win.w2 .hd{width:12px;height:12px;border-radius:3px;background:#60a5fa;border:2px solid #0b0d11}
+html.look-calm .win.w2 .fill{display:grid;place-items:center}
+html.look-calm .win.w2 .wtype{color:#ffffffb3;font:700 11px/1 system-ui,sans-serif;letter-spacing:.06em}
