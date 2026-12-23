@@ -96,7 +96,7 @@ const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centr
 let D = null;                 // state from the server
 const U = { page: 'wall', sel: null, active: null, live: true, pending: 0, snap: 'half', grid: null, filter: 'All', pv: null, logQ: '', logCat: 'All', apiOut: [] };
 try { Object.assign(U, JSON.parse(localStorage.getItem('wp-ui') || '{}'), { sel: null, pending: 0, apiOut: [], filter: 'All' }); } catch (e) { }
-const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, thumbs: U.thumbs, pvMin: U.pvMin })); } catch (e) { } };
+const saveUi = () => { try { localStorage.setItem('wp-ui', JSON.stringify({ live: U.live, snap: U.snap, grid: U.grid, gridOff: U.gridOff, thumbs: U.thumbs, pvMin: U.pvMin })); } catch (e) { } };
 let hist = [], drag = null, stageRO = null, ws = null, snapTimer = null;
 
 // ---------- server calls ----------
@@ -1155,7 +1155,7 @@ const QL = [
 ];
 const qlCells = q => q.cells || Array.from({ length: q.c * q.r }, (_, i) => [(i % q.c) / q.c, Math.floor(i / q.c) / q.r, 1 / q.c, 1 / q.r]);
 const qlPic = q => `<span class="qlpic">${qlCells(q).map(([x, y, w, h], i) => `<i class="${i ? '' : 'main'}" style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"></i>`).join('')}</span>`;
-function qlGrid(q, scope, disp) { return q.cells ? { scope, disp, cells: q.cells, name: q.n, k: q.k } : { scope, disp, c: q.c, r: q.r, k: q.k }; }
+function qlGrid(q, scope, disp) { return q.cells ? { scope, disp, cells: q.cells, name: q.n, k: q.k } : { scope, disp, c: q.c, r: q.r, k: q.k, name: q.n }; }
 // Big cells first (then reading order); windows biggest first (then reading order): the main window takes the main cell.
 const byBig = (a, b) => (b.w * b.h - a.w * a.h) || (a.y - b.y) || (a.x - b.x);
 function applyQuick(q, scope, disp) {
@@ -1164,7 +1164,7 @@ function applyQuick(q, scope, disp) {
   const inArea = w => { if (scope === 'wall') return true; const cx = w.x + w.w / 2, cy = w.y + w.h / 2, i = Math.floor(cy / dh) * cols + Math.floor(cx / dw) + 1; return !disp || i === disp; };
   const wins = l.wins.filter(w => !w.locked && inArea(w)).sort(byBig);
   const order = scope === 'wall' || disp ? cells.map((c, i) => ({ c, i })).sort((a, b) => (q.cells && (a.i === 0) !== (b.i === 0)) ? (a.i === 0 ? -1 : 1) : (b.c.w * b.c.h - a.c.w * a.c.h) || (a.c.y - b.c.y) || (a.c.x - b.c.x)).map(x => x.c) : cells;
-  pushHist(); U.grid = g; U.snap = 'grid'; saveUi();
+  pushHist(); U.grid = g; U.gridOff = false; U.snap = 'grid'; saveUi();
   const n = Math.min(wins.length, order.length); wins.slice(0, n).forEach((w, i) => { const c = order[i]; Object.assign(w, { x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) }); });
   const left = wins.length - n, empty = order.length - n;
   renderTools(); renderStage(); renderProps(); commit(`${q.n} layout: ${n} window${n === 1 ? '' : 's'} arranged`);
@@ -1204,13 +1204,120 @@ function quickModal() {
   const n = D.wall.cols * D.wall.rows, g = U.grid;
   modal('Quick layouts', `<p class="muted" style="margin:0">One click arranges the windows already on the wall into the layout, biggest window into the biggest cell. Sources stay; Undo puts everything back.</p>
   <div class="g2"><label class="f"><span>Layout over</span><select id="qlS"><option value="wall">The whole wall</option>${n > 1 ? `<option value="each">Each display</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">Display ${i + 1}</option>`).join('')}` : ''}</select></label></div>
+  ${wallGrids().length ? `<h4 class="qlh">Saved with ${esc(D.wall.name || 'this wall')}</h4><div class="qlgal" role="list">${wallGrids().map(sg => `<div class="qlsaved" role="listitem"><button type="button" class="qlbtn${g && g.k === 's:' + sg.id ? ' on' : ''}" data-qls="${esc(sg.id)}">${qlPic({ cells: sg.cells, c: sg.c, r: sg.r })}<span>${esc(sg.name)}${sg.default ? ' ★' : ''}</span></button>${can(2) ? `<button type="button" class="qlx" data-qldef="${esc(sg.id)}" title="${sg.default ? 'No longer the default' : 'Make it the default grid of this wall'}" aria-label="Default">${sg.default ? '★' : '☆'}</button><button type="button" class="qlx" data-qldel="${esc(sg.id)}" title="Delete this saved grid" aria-label="Delete ${esc(sg.name)}">×</button>` : ''}</div>`).join('')}</div><h4 class="qlh">Ready-made</h4>` : ''}
   <div class="qlgal" role="list">${QL.map(q => `<button type="button" class="qlbtn${g && g.k === q.k ? ' on' : ''}" data-ql="${q.k}" role="listitem">${qlPic(q)}<span>${esc(q.n)}</span></button>`).join('')}</div>
-  <div class="row qlmore"><button type="button" class="btn sm" id="qlTidy" title="Every window that is not locked moves into the cells it mostly covers">Tidy windows into the grid</button><button type="button" class="btn sm" id="qlFill">Fill empty cells…</button>${U.grid ? '<button type="button" class="btn sm" id="qlOff">Grid off</button>' : ''}<span class="muted small">${U.grid ? 'Now: ' + esc(gridName(U.grid)) : 'No grid: windows snap to ' + ({ off: 'nothing', display: 'displays', half: 'halves', quarter: 'quarters' }[U.snap] || 'displays')}</span></div>`, null);
+  <div class="row qlmore"><button type="button" class="btn sm" id="qlEdit" title="Merge cells into bigger ones, or split them">Edit cells…</button>${U.grid && can(2) ? '<button type="button" class="btn sm" id="qlSave" title="Keep this grid with the wall, for every console">Save grid for this wall…</button>' : ''}<button type="button" class="btn sm" id="qlTidy" title="Every window that is not locked moves into the cells it mostly covers">Tidy windows into the grid</button><button type="button" class="btn sm" id="qlFill">Fill empty cells…</button>${U.grid ? '<button type="button" class="btn sm" id="qlOff">Grid off</button>' : ''}<span class="muted small">${U.grid ? 'Now: ' + esc(gridName(U.grid)) : 'No grid: windows snap to ' + ({ off: 'nothing', display: 'displays', half: 'halves', quarter: 'quarters' }[U.snap] || 'displays')}</span></div>`, null);
   if (g && g.scope !== 'wall') $('#qlS').value = g.disp ? String(g.disp) : 'each';
   $$('[data-ql]').forEach(b => b.onclick = () => { const v = $('#qlS').value, q = QL.find(x => x.k === b.dataset.ql); $('#modalRoot').innerHTML = ''; applyQuick(q, v === 'wall' ? 'wall' : 'display', v === 'wall' || v === 'each' ? 0 : +v); });
   $('#qlTidy').onclick = () => { $('#modalRoot').innerHTML = ''; tidyWins(); };
+  $('#qlEdit').onclick = () => { $('#modalRoot').innerHTML = ''; cellEditor(); };
+  const qs = $('#qlSave'); if (qs) qs.onclick = () => { const gg = U.grid; $('#modalRoot').innerHTML = ''; saveGridModal(gg); };
+  $$('[data-qls]').forEach(b => b.onclick = () => { const sg = wallGrids().find(x => x.id === b.dataset.qls); if (!sg) return; $('#modalRoot').innerHTML = '';
+    applyQuick({ n: sg.name, k: 's:' + sg.id, cells: sg.cells && sg.cells.length ? sg.cells : null, c: sg.c, r: sg.r }, sg.scope, sg.disp || 0); });
+  $$('[data-qldel]').forEach(b => b.onclick = async () => { const sg = wallGrids().find(x => x.id === b.dataset.qldel); if (!sg) return;
+    try { await saveGrids(wallGrids().filter(x => x.id !== sg.id)); if (U.grid && U.grid.k === 's:' + sg.id) U.grid.k = 'custom'; quickModal(); undoToast(`${sg.name} deleted`, async () => { try { await saveGrids(wallGrids().concat(sg)); } catch (e) { fail(e); } }); } catch (e) { fail(e); } });
+  $$('[data-qldef]').forEach(b => b.onclick = async () => { const id = b.dataset.qldef; try { await saveGrids(wallGrids().map(x => ({ ...x, default: x.id === id ? !x.default : false }))); quickModal(); } catch (e) { fail(e); } });
   $('#qlFill').onclick = () => { $('#modalRoot').innerHTML = ''; fillEmpty(); };
-  const off = $('#qlOff'); if (off) off.onclick = () => { $('#modalRoot').innerHTML = ''; U.grid = null; if (U.snap === 'grid') U.snap = 'half'; saveUi(); renderTools(); renderStage(); toast('Grid off'); };
+  const off = $('#qlOff'); if (off) off.onclick = () => { $('#modalRoot').innerHTML = ''; U.grid = null; U.gridOff = true; if (U.snap === 'grid') U.snap = 'half'; saveUi(); renderTools(); renderStage(); toast('Grid off'); };
+}
+// ---------- 23 Dec 2026: Wall Pro grid, round 2 ----------
+// Grids saved with the wall (everyone sees them), one may be the wall's default; a cell editor to merge and split
+// cells; window styles (label, border, fit, opacity and, if kept, the crop) to give many windows at once.
+const wallGrids = () => (D.wall && D.wall.grids) || [];
+const savedToGrid = g => g.cells && g.cells.length ? { scope: g.scope, disp: g.disp || 0, cells: g.cells, name: g.name, k: 's:' + g.id } : { scope: g.scope, disp: g.disp || 0, c: g.c, r: g.r, name: g.name, k: 's:' + g.id };
+const gridToSaved = (g, name, def, id) => ({ id: id || '', name, scope: g.scope, disp: g.disp || 0, c: g.c || 1, r: g.r || 1, cells: g.cells || null, default: !!def });
+async function saveGrids(list) {
+  const r = await api('PUT', `/api/walls/${encodeURIComponent(U.wallId || 'main')}/grids`, { grids: list });
+  D.wall.grids = r.grids; const w = (D.walls || []).find(x => x.id === (U.wallId || 'main')); if (w) w.grids = r.grids; return r.grids;
+}
+// A console that has not chosen a grid of its own (or "Grid off") uses the wall's default grid.
+function defaultGrid() { if (U.grid || U.gridOff || !D || !D.wall) return; const g = wallGrids().find(x => x.default); if (g) { U.grid = savedToGrid(g); if (U.snap !== 'off') U.snap = 'grid'; } }
+// Cells of a grid as fractions of its area (even grids become cells).
+const fracCells = g => g && g.cells ? g.cells.map(c => c.slice()) : qlCells({ c: (g && g.c) || 2, r: (g && g.r) || 2 });
+function saveGridModal(g) {
+  const ex = wallGrids();
+  modal('Save the grid for this wall', `<p class="muted" style="margin:0">Saved grids are kept with ${esc(D.wall.name || 'the wall')}: every console and every operator sees them under Quick layouts.</p>
+  <label class="f"><span>Name</span><input id="sgN" maxlength="40" value="${esc(g.name && !/^custom$/i.test(g.name) ? g.name : '')}" placeholder="For example Security 4 × 4"></label>
+  <label class="ck"><input type="checkbox" id="sgD">Make it this wall's default grid (for consoles that have not chosen one)</label>`, async () => {
+    const n = $('#sgN').value.trim(); if (!n) throw new Error('Give the grid a name');
+    const same = ex.find(x => x.name.toLowerCase() === n.toLowerCase()), def = $('#sgD').checked;
+    const list = ex.filter(x => x !== same).map(x => ({ ...x, default: def ? false : x.default })).concat(gridToSaved(g, n, def, same?.id));
+    const out = await saveGrids(list); const mine = out.find(x => x.name === n); if (mine) { U.grid = savedToGrid(mine); saveUi(); }
+    renderTools(); renderStage(); toast(`${n} saved with ${D.wall.name || 'the wall'}`);
+  }, 'Save');
+}
+function cellEditor() {
+  if (U.page !== 'wall') go('wall');
+  const n = D.wall.cols * D.wall.rows, g0 = U.grid;
+  let scope = g0 ? (g0.scope === 'wall' ? 'wall' : g0.disp ? String(g0.disp) : 'each') : 'wall', cells = fracCells(g0), sel = new Set(), hist2 = [];
+  const aspect = () => scope === 'wall' ? `${WW()}/${HH()}` : `${D.wall.dw}/${D.wall.dh}`;
+  const keep = () => { hist2.push(JSON.stringify(cells)); if (hist2.length > 40) hist2.shift(); };
+  const eps = 1e-4, area = c => c[2] * c[3];
+  const bbox = cs => { const x = Math.min(...cs.map(c => c[0])), y = Math.min(...cs.map(c => c[1])); return [x, y, Math.max(...cs.map(c => c[0] + c[2])) - x, Math.max(...cs.map(c => c[1] + c[3])) - y]; };
+  const canMerge = () => { if (sel.size < 2) return false; const cs = [...sel].map(i => cells[i]), b = bbox(cs);
+    if (Math.abs(cs.reduce((t, c) => t + area(c), 0) - area(b)) > eps) return false;
+    return !cells.some((c, i) => !sel.has(i) && Math.min(c[0] + c[2], b[0] + b[2]) - Math.max(c[0], b[0]) > eps && Math.min(c[1] + c[3], b[1] + b[3]) - Math.max(c[1], b[1]) > eps); };
+  modal('Edit cells', `<p class="muted" style="margin:0">Click cells (or drag across them) to select. <b>Merge</b> joins selected cells into one big cell; <b>Split</b> divides a cell. Then use the grid, and save it with the wall if you like.</p>
+  <div class="g2"><label class="f"><span>Grid over</span><select id="ceS"><option value="wall">The whole wall</option>${n > 1 ? `<option value="each">Each display</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">Display ${i + 1}</option>`).join('')}` : ''}</select></label>
+  <div class="f"><span>Start again with an even grid</span><div class="row tight"><input type="number" id="ceC" min="1" max="8" value="${(g0 && g0.c) || 2}" aria-label="Columns" style="width:64px">×<input type="number" id="ceR" min="1" max="8" value="${(g0 && g0.r) || 2}" aria-label="Rows" style="width:64px"><button type="button" class="btn sm" id="ceEven">Even grid</button></div></div></div>
+  <div class="cebox" id="ceBox"></div>
+  <div class="row tight cebtns"><button type="button" class="btn sm" id="ceMerge">Merge</button><button type="button" class="btn sm" id="ceSv">Split side by side</button><button type="button" class="btn sm" id="ceSh">Split above each other</button><button type="button" class="btn sm" id="ceS4">Split in four</button><button type="button" class="btn sm" id="ceUndo">Undo</button><span class="muted small" id="ceInfo"></span></div>
+  <label class="ck"><input type="checkbox" id="ceArr" checked>Arrange the windows into it</label>
+  <label class="ck"><input type="checkbox" id="ceSave">Save it with this wall, so every console has it</label>`, async () => {
+    const sc = scope === 'wall' ? 'wall' : 'display', disp = scope === 'wall' || scope === 'each' ? 0 : +scope;
+    const g = { scope: sc, disp, cells, name: 'Custom', k: 'custom' };
+    if ($('#ceArr').checked) applyQuick({ n: 'Custom', k: 'custom', cells }, sc, disp); else { U.grid = g; U.snap = 'grid'; saveUi(); renderTools(); renderStage(); }
+    if ($('#ceSave').checked) setTimeout(() => saveGridModal(g), 50);
+  }, 'Use this grid');
+  const draw = () => {
+    $('#ceBox').style.aspectRatio = aspect();
+    $('#ceBox').innerHTML = cells.map((c, i) => `<button type="button" class="cecell${sel.has(i) ? ' on' : ''}" data-ce="${i}" style="left:${c[0] * 100}%;top:${c[1] * 100}%;width:${c[2] * 100}%;height:${c[3] * 100}%" aria-pressed="${sel.has(i)}" aria-label="Cell ${i + 1}">${i + 1}</button>`).join('');
+    const one = sel.size === 1; $('#ceMerge').disabled = !canMerge(); ['#ceSv', '#ceSh', '#ceS4'].forEach(b => $(b).disabled = !one || cells.length >= 64); $('#ceUndo').disabled = !hist2.length;
+    $('#ceInfo').textContent = `${cells.length} cell${cells.length === 1 ? '' : 's'}${sel.size ? ` · ${sel.size} selected` : ''}${sel.size > 1 && !canMerge() ? ' · only cells that make a rectangle can merge' : ''}`;
+  };
+  $('#ceS').value = scope; $('#ceS').onchange = e => { scope = e.target.value; draw(); };
+  $('#ceEven').onclick = () => { keep(); cells = qlCells({ c: Math.max(1, Math.min(8, +$('#ceC').value || 1)), r: Math.max(1, Math.min(8, +$('#ceR').value || 1)) }); sel.clear(); draw(); };
+  $('#ceMerge').onclick = () => { if (!canMerge()) return; keep(); const b = bbox([...sel].map(i => cells[i])); const first = Math.min(...sel); cells = cells.filter((c, i) => !sel.has(i)); cells.splice(Math.min(first, cells.length), 0, b); sel = new Set([Math.min(first, cells.length - 1)]); draw(); };
+  const split = how => { if (sel.size !== 1) return; keep(); const i = [...sel][0], [x, y, w, h] = cells[i];
+    const parts = how === 'v' ? [[x, y, w / 2, h], [x + w / 2, y, w / 2, h]] : how === 'h' ? [[x, y, w, h / 2], [x, y + h / 2, w, h / 2]] : [[x, y, w / 2, h / 2], [x + w / 2, y, w / 2, h / 2], [x, y + h / 2, w / 2, h / 2], [x + w / 2, y + h / 2, w / 2, h / 2]];
+    cells.splice(i, 1, ...parts); sel = new Set([i]); draw(); };
+  $('#ceSv').onclick = () => split('v'); $('#ceSh').onclick = () => split('h'); $('#ceS4').onclick = () => split('4');
+  $('#ceUndo').onclick = () => { if (!hist2.length) return; cells = JSON.parse(hist2.pop()); sel.clear(); draw(); };
+  // Click to select one more (or less); drag across to select every cell the band touches.
+  let band = null;
+  $('#ceBox').onpointerdown = e => { const r = $('#ceBox').getBoundingClientRect(); band = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, r, moved: false, base: new Set(sel) }; $('#ceBox').setPointerCapture(e.pointerId); e.preventDefault(); };
+  $('#ceBox').onpointermove = e => { if (!band) return; const x = (e.clientX - band.r.left) / band.r.width, y = (e.clientY - band.r.top) / band.r.height; if (!band.moved && Math.hypot(x - band.x, y - band.y) < .01) return; band.moved = true;
+    const x1 = Math.min(x, band.x), x2 = Math.max(x, band.x), y1 = Math.min(y, band.y), y2 = Math.max(y, band.y);
+    sel = new Set(cells.map((c, i) => c[0] < x2 && c[0] + c[2] > x1 && c[1] < y2 && c[1] + c[3] > y1 ? i : -1).filter(i => i >= 0)); draw(); };
+  $('#ceBox').onpointerup = e => { if (!band) return; const b = band; band = null; if (b.moved) return;
+    const i = cells.findIndex(c => b.x >= c[0] && b.x < c[0] + c[2] && b.y >= c[1] && b.y < c[1] + c[3]); if (i < 0) return; sel.has(i) ? sel.delete(i) : sel.add(i); draw(); };
+  draw();
+}
+// Window styles.
+const winStyles = () => (D.settings && D.settings.winStyles) || [];
+function styleGrp(multi) {
+  if (!can(1)) return '';
+  const st = winStyles();
+  return `<div class="grp"><h4>Style</h4><div class="row tight">${st.length ? `<select id="pStyle" aria-label="Give the window a style"><option value="">${multi ? 'Give them a style…' : 'Give it a style…'}</option>${st.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` : `<span class="muted small">No styles yet.</span>`}${multi ? '' : '<button type="button" class="btn sm" id="pStyleSave">Save as style…</button>'}</div></div>`;
+}
+function applyStyle(ws, st) {
+  const mv = ws.filter(w => !w.locked); if (!mv.length) return toast('Locked windows keep their look', 'warn');
+  pushHist();
+  mv.forEach(w => { w.cap = st.cap; w.labelPos = st.labelPos; w.border = st.border; w.bcol = st.bcol; w.borderW = st.borderW; w.fit = st.fit; w.opacity = st.opacity; if (st.crop) w.crop = st.crop.slice(); });
+  renderStage(); renderProps(); commit(`Style ${st.name} given to ${mv.length > 1 ? mv.length + ' windows' : winName(mv[0])}`);
+}
+function styleModal(w) {
+  const list = winStyles();
+  modal('Save as style', `<p class="muted" style="margin:0">A style keeps this window's label place, border, fit and opacity${w.crop && w.crop.some(v => v > 0) ? ' (and, if you tick it, its crop)' : ''}, to give other windows the same look in one step. Everyone sees the styles.</p>
+  <label class="f"><span>Name</span><input id="stN" maxlength="40" placeholder="For example Camera tile"></label>
+  ${w.crop && w.crop.some(v => v > 0) ? '<label class="ck"><input type="checkbox" id="stC">Keep the crop too</label>' : ''}
+  ${list.length ? `<div class="grp"><h4>Styles</h4><div class="stlist">${list.map(x => `<div class="row tight"><span>${esc(x.name)}</span><button type="button" class="btn sm" data-stdel="${esc(x.id)}" aria-label="Delete ${esc(x.name)}">Delete</button></div>`).join('')}</div></div>` : ''}`, async () => {
+    const n = $('#stN').value.trim(); if (!n) throw new Error('Give the style a name');
+    const same = list.find(x => x.name.toLowerCase() === n.toLowerCase());
+    const st = { id: same?.id || '', name: n, cap: !!w.cap, labelPos: w.labelPos || 'tl', border: !!w.border, bcol: w.bcol || '#e5484d', borderW: w.borderW || 0, fit: w.fit || 'stretch', opacity: w.opacity ?? 100, crop: $('#stC')?.checked ? w.crop.slice() : null };
+    const r = await api('PUT', '/api/winstyles', { styles: list.filter(x => x !== same).concat(st) }); D.settings.winStyles = r.styles; renderProps(); toast(`Style ${n} saved`);
+  }, 'Save');
+  $$('[data-stdel]').forEach(b => b.onclick = async () => { try { const r = await api('PUT', '/api/winstyles', { styles: winStyles().filter(x => x.id !== b.dataset.stdel) }); D.settings.winStyles = r.styles; $('#modalRoot').innerHTML = ''; renderProps(); styleModal(w); } catch (e) { fail(e); } });
 }
 // Where a source dropped here would go: the grid cell under the pointer, or that display; shown while dragging.
 function dropRectAt(at) { const p = wallDropAt(at), c = gridOn() ? gridCellAt(p.px, p.py) : null, { dw, dh, cols } = D.wall;
@@ -1374,7 +1481,7 @@ function renderTools() {
   $('#live').onchange = e => { U.live = e.target.checked; saveUi(); if (U.live && (U.pending || U.active !== D.onWall)) ACT.take(); else { refreshWall(); refreshSnap(); } };
 }
 function renderStage() {
-  const wl = $('#vw'); if (!wl) return;
+  const wl = $('#vw'); if (!wl) return; defaultGrid();
   const { cols, rows } = D.wall; let g = '';
   for (let i = 1; i < cols; i++) g += `<div class="gl" style="left:calc(${i / cols * 100}% - 1px);top:0;bottom:0;width:2px"></div>`;
   for (let i = 1; i < rows; i++) g += `<div class="gl" style="top:calc(${i / rows * 100}% - 1px);left:0;right:0;height:2px"></div>`;
@@ -1439,9 +1546,11 @@ function renderProps(force) {
       <div class="row tight">${ib('dist', 'h', 'Space evenly across', sv('<path d="M2 3v14M18 3v14"/><rect x="5" y="6" width="3" height="8"/><rect x="12" y="6" width="3" height="8"/>'))}${ib('dist', 'v', 'Space evenly down', sv('<path d="M3 2h14M3 18h14"/><rect x="6" y="5" width="8" height="3"/><rect x="6" y="12" width="8" height="3"/>'))}
       <button class="btn sm" data-act="samesize" data-id="wh" title="Give every selected window the size of ${esc(w ? winName(w) : '')}">Same size</button></div>
       <p class="muted small" style="margin:4px 0 0">Same size copies the size of the window you clicked last${w ? `: <b>${esc(winName(w))}</b>` : ''}.</p></div>
+    ${styleGrp(true)}
     <div class="grp"><h4>Together</h4><div class="row">${ws.length === 2 ? `<button class="btn sm" data-act="swapsel" title="The two windows exchange places and sizes">⇄ Swap places</button>` : ''}${grouped ? '<button class="btn sm" data-act="ungroup">Ungroup</button>' : '<button class="btn sm" data-act="group">Group</button>'}${locked ? '<button class="btn sm" data-act="unlock">Unlock</button>' : '<button class="btn sm" data-act="lock">Lock</button>'}<button class="btn sm" data-act="dupwins">Duplicate</button><button class="btn sm" data-act="copywins">Copy</button><button class="btn sm dan" data-act="delwin">Remove</button></div></div>
     <div class="grp"><h4>Selected</h4><div class="wl">${[...ws].sort((a, b) => b.z - a.z).map(x => { const s = src(x.src); return `<button data-act="selwin" data-id="${esc(x.id)}"><i style="background:${s ? TCOL[s.type] : '#777'}"></i>${esc(winName(x))}${x.locked ? ' &#128274;' : ''}</button>`; }).join('')}</div></div>
     ${edKeys()}`;
+    const ps = $('#pStyle'); if (ps) ps.onchange = () => { const st = winStyles().find(x => x.id === ps.value); if (st) applyStyle(selWins(), st); };
     return;
   }
   if (!w) {
@@ -1474,6 +1583,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   <div class="grp"><h4>Border</h4><div class="row"><label class="ck"><input type="checkbox" id="pBd"${w.border ? ' checked' : ''}>Border</label><input type="color" id="pBc" value="${esc(w.bcol)}" aria-label="Border colour"></div>
   <label class="f"><span>Width, pixels (0 = automatic)</span><input type="number" id="pBw" min="0" max="60" value="${w.borderW || 0}"></label>
   <label class="ck"><input type="checkbox" id="pBl"${w.blink ? ' checked' : ''}>Flash the border (alarm)</label></div>
+  ${styleGrp()}
   <div class="grp"><h4>Sound</h4><label class="ck"><input type="checkbox" id="pAud"${w.aud ? ' checked' : ''}>Play this window's sound on the wall</label>
     <label class="f"><span>This window's level <b id="pVolV">${w.vol ?? 100}%</b></span><input type="range" id="pVol" min="0" max="100" step="1" value="${w.vol ?? 100}"${w.aud ? '' : ' disabled'}></label>
     <label class="f"><span>Wall volume <b id="pMVolV">${D.settings?.masterVolume ?? 80}%</b>${D.settings?.masterMute ? ' <span class="tbad">(muted)</span>' : ''}</span><input type="range" id="pMVol" min="0" max="100" step="1" value="${D.settings?.masterVolume ?? 80}"></label>${src(w.src)?.type === 'stream' && /^rtsps?:/i.test(src(w.src).addr) ? '<span class="muted" style="font-size:12.5px">RTSP cameras play without sound.</span>' : ''}</div>
@@ -1483,6 +1593,8 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pSrc').onchange = e => upd(() => w.src = e.target.value, `Switched window to ${src(e.target.value).name}`);
   ['pX', 'pY', 'pW', 'pH'].forEach(id => $('#' + id).onchange = e => upd(() => { w[{ pX: 'x', pY: 'y', pW: 'w', pH: 'h' }[id]] = +e.target.value || 0; clampWin(w); }, `Set position of ${winName(w)}`));
   $('#pCap').onchange = e => upd(() => w.cap = e.target.checked, `Caption ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
+  { const ps = $('#pStyle'); if (ps) ps.onchange = () => { const st = winStyles().find(x => x.id === ps.value); if (st) applyStyle([w], st); };
+    const pss = $('#pStyleSave'); if (pss) pss.onclick = () => styleModal(w); }
   $('#pBd').onchange = e => upd(() => w.border = e.target.checked, `Border ${e.target.checked ? 'on' : 'off'} for ${winName(w)}`);
   $('#pBc').onchange = e => upd(() => { w.bcol = e.target.value; w.border = true; }, `Border colour for ${winName(w)}`);
   $('#pBw').onchange = e => upd(() => { w.borderW = Math.max(0, Math.min(60, +e.target.value || 0)); w.border = true; }, `Border width for ${winName(w)}`);

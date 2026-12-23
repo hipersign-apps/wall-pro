@@ -468,7 +468,7 @@ object StateFor(Actor a)
     {
     me = MeView(a),
     wall = store.Wall,
-    walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id) }),
+    walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id), w.Grids }),
     onWall = store.Settings.OnWall,
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     mediaFolders = MediaFolderList(),   // 19 Dec 2026
@@ -508,6 +508,7 @@ object StateFor(Actor a)
         apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
         store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut,
         store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn, store.Settings.TransitionMs,
+        store.Settings.WinStyles,
         store.Settings.LabelSize, store.Settings.LabelColor, store.Settings.LabelBg, store.Settings.LabelBgOpacity,
         alerts = a.Level >= 3 ? new { to = store.Settings.AlertTo, smtpHost = store.Settings.SmtpHost, smtpPort = store.Settings.SmtpPort, smtpTls = store.Settings.SmtpTls,
             smtpUser = store.Settings.SmtpUser, hasSecret = !string.IsNullOrEmpty(store.Settings.SmtpSecret), from = store.Settings.AlertFrom, webhook = store.Settings.AlertWebhook,
@@ -5162,6 +5163,8 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
             store.SaveLayout(l);
         }
     }
+    // 23 Dec 2026: the grids saved with a wall are changed only by PUT /api/walls/{id}/grids, never by saving the wall.
+    w.Grids = create ? new() : (store.WallById(w.Id)?.Grids ?? new());
     store.SaveWall(w);
     if (create)
     {   // Every new wall starts with a "Display numbers" layout so installers can check the wiring.
@@ -5171,6 +5174,59 @@ IResult SaveWallFrom(Actor a, Wall w, bool create)
     store.Log(a, "Display", $"{(create ? "Added" : "Set")} {w.Name}: {w.Cols}×{w.Rows} at {w.Dw}×{w.Dh}{(w.Led ? $" LED area in {w.OutW}×{w.OutH} outputs at {w.LedX},{w.LedY}" : "")}{(w.Monitors.Count > 0 ? ", outputs " + string.Join(", ", w.Monitors) : "")}");
     return Results.Ok(w);
 }
+// 23 Dec 2026 (Wall Pro grid round 2): the grids saved with a wall (shared by every console) and the window styles.
+static List<double[]>? CleanCells(List<double[]>? cells)
+{
+    if (cells == null) return null;
+    var o = new List<double[]>();
+    foreach (var c in cells.Take(64))
+    {
+        if (c == null || c.Length != 4 || c.Any(v => double.IsNaN(v) || double.IsInfinity(v))) continue;
+        double x = Math.Clamp(c[0], 0, 1), y = Math.Clamp(c[1], 0, 1), w = Math.Clamp(c[2], 0.01, 1 - x), h = Math.Clamp(c[3], 0.01, 1 - y);
+        if (w >= 0.01 && h >= 0.01) o.Add(new[] { Math.Round(x, 5), Math.Round(y, 5), Math.Round(w, 5), Math.Round(h, 5) });
+    }
+    return o.Count > 0 ? o : null;
+}
+app.MapPut("/api/walls/{id}/grids", (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var w = store.Walls.FirstOrDefault(x => Store.SameWall(x.Id, id)); if (w == null) return Results.NotFound();
+    if (!a.CanWall(w.Id)) return NoRight("wall");
+    List<WallGrid>? gs; try { gs = b.GetProperty("grids").Deserialize<List<WallGrid>>(new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch { return Bad("The grids could not be read."); }
+    var n = w.Cols * w.Rows; var outp = new List<WallGrid>();
+    foreach (var g in (gs ?? new()).Take(40))
+    {
+        g.Name = Clean(g.Name, 40); if (g.Name.Length == 0) continue;
+        g.Id = string.IsNullOrWhiteSpace(g.Id) ? Store.NewId("gr") : Clean(g.Id, 40);
+        g.Scope = g.Scope == "display" ? "display" : "wall"; g.Disp = g.Scope == "wall" ? 0 : Math.Clamp(g.Disp, 0, n);
+        g.C = Math.Clamp(g.C, 1, 8); g.R = Math.Clamp(g.R, 1, 8); g.Cells = CleanCells(g.Cells);
+        outp.Add(g);
+    }
+    var defs = outp.Where(g => g.Default).ToList(); foreach (var g in defs.Skip(1)) g.Default = false;
+    w.Grids = outp; store.SaveWall(w);
+    store.Log(a, "Display", $"Saved grids of {w.Name}: {(outp.Count == 0 ? "none" : string.Join(", ", outp.Select(g => g.Name + (g.Default ? " (default)" : ""))))}");
+    return Results.Ok(new { grids = w.Grids });
+});
+app.MapPut("/api/winstyles", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    List<WinStyle>? ss; try { ss = b.GetProperty("styles").Deserialize<List<WinStyle>>(new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch { return Bad("The styles could not be read."); }
+    var outp = new List<WinStyle>();
+    foreach (var st in (ss ?? new()).Take(50))
+    {
+        st.Name = Clean(st.Name, 40); if (st.Name.Length == 0) continue;
+        st.Id = string.IsNullOrWhiteSpace(st.Id) ? Store.NewId("ws") : Clean(st.Id, 40);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(st.Bcol ?? "", "^#[0-9a-fA-F]{6}$")) st.Bcol = "#e5484d";
+        st.LabelPos = st.LabelPos is "tl" or "tc" or "tr" or "bl" or "bc" or "br" ? st.LabelPos : "tl";
+        st.Fit = st.Fit is "stretch" or "fit" or "fill" ? st.Fit : "stretch";
+        st.BorderW = Math.Clamp(st.BorderW, 0, 60); st.Opacity = Math.Clamp(st.Opacity, 0, 100);
+        if (st.Crop != null && (st.Crop.Length != 4 || st.Crop.Any(v => double.IsNaN(v) || v < 0 || v > 95))) st.Crop = null;
+        outp.Add(st);
+    }
+    var s0 = store.Settings; s0.WinStyles = outp; store.SaveSettings(s0);
+    store.Log(a, "Layout", $"Saved window styles: {(outp.Count == 0 ? "none" : string.Join(", ", outp.Select(x => x.Name)))}");
+    return Results.Ok(new { styles = outp });
+});
 app.MapPut("/api/wall", (HttpContext c, Wall w) => Who(c) is { Level: >= 2 } a ? SaveWallFrom(a, w, false) : Deny(Who(c)));
 app.MapPost("/api/walls", (HttpContext c, Wall w) => Who(c) is { Level: >= 3 } a ? SaveWallFrom(a, w, true) : Deny(Who(c)));
 app.MapDelete("/api/walls/{id}", (HttpContext c, string id) =>

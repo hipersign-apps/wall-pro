@@ -39,6 +39,9 @@ public class Wall
     /// <summary>LED cabinet (panel module) size in pixels, for the cabinet test pattern; 0 = not set.</summary>
     public int CabW { get; set; }
     public int CabH { get; set; }
+    /// <summary>23 Dec 2026 (Wall Pro grid round 2): grids saved with this wall, shared by every console. One may be the
+    /// wall's default (used by a console that has not picked a grid of its own).</summary>
+    public List<WallGrid> Grids { get; set; } = new();
     [JsonIgnore] public int Width => Cols * Dw;
     [JsonIgnore] public int Height => Rows * Dh;
     /// <summary>1.5: a wall made only of display nodes (no outputs of this controller); the engine draws it off-screen
@@ -524,6 +527,8 @@ public class Settings
 {
     /// <summary>19 Dec 2026: media library folders, kept even while empty (a file's folder is its Folder).</summary>
     public List<string> MediaFolders { get; set; } = new();
+    /// <summary>23 Dec 2026: window styles (label, border, fit, opacity and, if kept, the crop) to give many windows at once.</summary>
+    public List<WinStyle> WinStyles { get; set; } = new();
     public bool AutoStart { get; set; } = true;
     public bool Kiosk { get; set; } = true;
     public string Ntp { get; set; } = "pool.ntp.org";
@@ -1402,4 +1407,33 @@ public class DsAlertFeed
     public int Active { get; set; }
     /// <summary>Messages someone cleared by hand: not shown again by this feed.</summary>
     public List<string> Dismissed { get; set; } = new();
+}
+
+/// <summary>23 Dec 2026: a grid saved with a wall. Either an even grid (C × R) or uneven cells, each [x, y, w, h] as
+/// fractions (0–1) of the area: the whole wall (Scope "wall"), every display (Disp 0) or one display (Disp N).</summary>
+public class WallGrid
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Scope { get; set; } = "wall";
+    public int Disp { get; set; }
+    public int C { get; set; } = 2;
+    public int R { get; set; } = 2;
+    public List<double[]>? Cells { get; set; }
+    public bool Default { get; set; }
+}
+/// <summary>23 Dec 2026: a window style.</summary>
+public class WinStyle
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Cap { get; set; } = true;
+    public string LabelPos { get; set; } = "tl";
+    public bool Border { get; set; }
+    public string Bcol { get; set; } = "#e5484d";
+    public int BorderW { get; set; }
+    public string Fit { get; set; } = "stretch";
+    public int Opacity { get; set; } = 100;
+    /// <summary>Crop as a window keeps it (percent cut from the left, top, right, bottom), or null to leave each window's own crop.</summary>
+    public double[]? Crop { get; set; }
 }
