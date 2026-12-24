@@ -20,7 +20,7 @@ static class Program
     static void Main()
     {
         using var single = new Mutex(true, "Hipersign.Operator.Single", out var first);
-        if (!first) { MessageBox.Show("Hipersign Operator is already running (see the notification area).", "Hipersign Operator"); return; }
+        if (!first) { MessageBox.Show(Lx.T("Hipersign Operator is already running (see the notification area)."), "Hipersign Operator"); return; }
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
     }
@@ -36,7 +36,7 @@ public class Settings
     public bool AutoStart { get; set; } = true;
     /// <summary>1.5: let people control this PC from the wall while its screen is sent there (off unless the operator ticks it).</summary>
     public bool AllowControl { get; set; }
-    /// <summary>1.5: pictures a second for "Send to wall" (30 or 60).</summary>
+    /// <summary>1.5: pictures a second for Lx.T("Send to wall") (30 or 60).</summary>
     public int SendFps { get; set; } = 30;
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hipersign", "Operator");
     static string File => Path.Combine(Dir, "settings.json");
@@ -54,20 +54,20 @@ public class MainForm : Form
     readonly Settings _set = Settings.Load();
     readonly TextBox _addr = new() { Width = 220 }, _user = new() { Width = 220 }, _pass = new() { Width = 220, UseSystemPasswordChar = true };
     readonly ComboBox _edge = new() { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList }, _wall = new() { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly CheckBox _auto = new() { Text = "Start with Windows", AutoSize = true };
-    readonly Button _go = new() { Text = "Connect", AutoSize = true };
+    readonly CheckBox _auto = new() { Text = Lx.T("Start with Windows"), AutoSize = true };
+    readonly Button _go = new() { Text = Lx.T("Connect"), AutoSize = true };
     // 1.5 operator node
-    readonly Button _send = new() { Text = "Send to wall…", AutoSize = true };
-    readonly Button _test = new() { Text = "Test connection", AutoSize = true };
-    readonly Button _diag = new() { Text = "Diagnose…", AutoSize = true };
-    readonly CheckBox _ctl = new() { Text = "Let others control this PC from the wall", AutoSize = true };
-    readonly CheckBox _fps60 = new() { Text = "Smooth video (60 pictures a second; more network)", AutoSize = true };
+    readonly Button _send = new() { Text = Lx.T("Send to wall…"), AutoSize = true };
+    readonly Button _test = new() { Text = Lx.T("Test connection"), AutoSize = true };
+    readonly Button _diag = new() { Text = Lx.T("Diagnose…"), AutoSize = true };
+    readonly CheckBox _ctl = new() { Text = Lx.T("Let others control this PC from the wall"), AutoSize = true };
+    readonly CheckBox _fps60 = new() { Text = Lx.T("Smooth video (60 pictures a second; more network)"), AutoSize = true };
     readonly Label _sends = new() { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.FromArgb(180, 30, 40), Text = "" };
-    readonly Label _state = new() { AutoSize = true, MaximumSize = new Size(420, 0), Text = "Not connected." };
+    readonly Label _state = new() { AutoSize = true, MaximumSize = new Size(420, 0), Text = Lx.T("Not connected.") };
     readonly NotifyIcon _tray = new() { Text = "Hipersign Operator", Visible = true };
     readonly Bridge _bridge;
 
-    static readonly (string key, string label)[] Edges = { ("top", "Top of my screens (the wall is above)"), ("bottom", "Bottom of my screens"), ("left", "Left of my screens"), ("right", "Right of my screens") };
+    static readonly (string key, string label)[] Edges = { ("top", Lx.T("Top of my screens (the wall is above)")), ("bottom", Lx.T("Bottom of my screens")), ("left", Lx.T("Left of my screens")), ("right", Lx.T("Right of my screens")) };
 
     public MainForm()
     {
@@ -76,28 +76,28 @@ public class MainForm : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); _tray.Icon = Icon; } catch { _tray.Icon = SystemIcons.Application; }
         var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
         void Row(string l, Control c) { t.Controls.Add(new Label { Text = l, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 7, 10, 0) }); t.Controls.Add(c); }
-        Row("Controller address", _addr); Row("Sign-in name", _user); Row("Password", _pass); Row("The wall is past the", _edge); Row("Wall", _wall);
+        Row(Lx.T("Controller address"), _addr); Row(Lx.T("Sign-in name"), _user); Row(Lx.T("Password"), _pass); Row(Lx.T("The wall is past the"), _edge); Row(Lx.T("Wall"), _wall);
         t.Controls.Add(new Label()); t.Controls.Add(_auto);
         t.Controls.Add(new Label()); t.Controls.Add(_go);
         t.Controls.Add(new Label()); t.Controls.Add(_state);
         var help = new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray, Margin = new Padding(0, 10, 0, 0),
-            Text = "Push the mouse past that edge of your screens to move onto the wall; move back over the same edge of the wall to return. Ctrl+Alt+Esc brings the mouse back at once." };
+            Text = Lx.T("Push the mouse past that edge of your screens to move onto the wall; move back over the same edge of the wall to return. Ctrl+Alt+Esc brings the mouse back at once.") };
         t.Controls.Add(new Label()); t.Controls.Add(help);
-        t.Controls.Add(new Label { Text = "Send to wall", AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 16, 10, 0) });
+        t.Controls.Add(new Label { Text = Lx.T("Send to wall"), AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 16, 10, 0) });
         var sendRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 12, 0, 0) };
         var tools = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0) };
         tools.Controls.Add(_send); tools.Controls.Add(_test); tools.Controls.Add(_diag);
         sendRow.Controls.Add(tools); sendRow.Controls.Add(_sends); sendRow.Controls.Add(_fps60); sendRow.Controls.Add(_ctl);
         sendRow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = Color.DimGray,
-            Text = "Shows this PC's screen, one monitor, a part of the screen or one window on the wall as a source. A red frame shows what is sent; it is not in the picture itself." });
+            Text = Lx.T("Shows this PC's screen, one monitor, a part of the screen or one window on the wall as a source. A red frame shows what is sent; it is not in the picture itself.") });
         t.Controls.Add(sendRow);
         Controls.Add(t);
         foreach (var (_, l) in Edges) _edge.Items.Add(l);
         _edge.SelectedIndex = Math.Max(0, Array.FindIndex(Edges, e => e.key == _set.Edge));
-        _wall.Items.Add("Main wall"); _wall.SelectedIndex = 0;
+        _wall.Items.Add(Lx.T("Main wall")); _wall.SelectedIndex = 0;
         _addr.Text = _set.Address; _user.Text = _set.User; _pass.Text = _set.Password; _auto.Checked = _set.AutoStart;
         _bridge = new Bridge(this);
-        _bridge.State += s => BeginInvoke(() => { _state.Text = s; _tray.Text = ("Hipersign Operator: " + s)[..Math.Min(63, ("Hipersign Operator: " + s).Length)]; });
+        _bridge.State += s => BeginInvoke(() => { _state.Text = s; _tray.Text = Lx.T("Hipersign Operator: {0}", s)[..Math.Min(63, Lx.T("Hipersign Operator: {0}", s).Length)]; });
         _bridge.Walls += ws => BeginInvoke(() =>
         {
             _wall.Items.Clear(); _wallIds.Clear();
@@ -109,7 +109,7 @@ public class MainForm : Form
         _ctl.CheckedChanged += (_, _) => { _set.AllowControl = _ctl.Checked; _set.Save(); _bridge.Reconfigure(_set); };
         _fps60.CheckedChanged += (_, _) => { _set.SendFps = _fps60.Checked ? 60 : 30; _set.Save(); };
         _send.Click += (_, _) => SendMenu().Show(_send, new Point(0, _send.Height));
-        _test.Click += async (_, _) => { _test.Enabled = false; try { MessageBox.Show(this, await _bridge.Test(), "Hipersign Operator: connection test"); } finally { _test.Enabled = true; } };
+        _test.Click += async (_, _) => { _test.Enabled = false; try { MessageBox.Show(this, await _bridge.Test(), Lx.T("Hipersign Operator: connection test")); } finally { _test.Enabled = true; } };
         // 14 Dec 2026: Diagnose: the connection test, this PC and the screen sender, in one zip on the Desktop for
         // Hipersign support (the password is never in it); the summary is also copied for an email or chat.
         _diag.Click += async (_, _) =>
@@ -132,11 +132,11 @@ public class MainForm : Form
                     try { using var fs = new FileStream(ScreenCapture.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var rd = new StreamReader(fs); var all = rd.ReadToEnd(); Text("sender.log", all.Length > 3_000_000 ? all[^3_000_000..] : all); } catch { }
                 }
                 try { Clipboard.SetText(sb.ToString()); } catch { }
-                _state.Text = "Diagnose file saved on the Desktop and the summary copied: send them to Hipersign support.";
-                if (MessageBox.Show(this, test + "\r\n\r\nThe diagnose file is on the Desktop:\r\n" + Path.GetFileName(zipPath) + "\r\n\r\nOpen the folder?", "Hipersign Operator: diagnose", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                _state.Text = Lx.T("Diagnose file saved on the Desktop and the summary copied: send them to Hipersign support.");
+                if (MessageBox.Show(this, test + "\r\n\r\n" + Lx.T("The diagnose file is on the Desktop:") + "\r\n" + Path.GetFileName(zipPath) + "\r\n\r\n" + Lx.T("Open the folder?"), Lx.T("Hipersign Operator: diagnose"), MessageBoxButtons.YesNo) == DialogResult.Yes)
                     System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + zipPath + "\"");
             }
-            catch (Exception e) { _state.Text = "Diagnose failed: " + e.Message; }
+            catch (Exception e) { _state.Text = Lx.T("Diagnose failed: {0}", e.Message); }
             finally { _diag.Enabled = true; }
         };
         _bridge.SendsChanged += () => BeginInvoke(() => _sends.Text = _bridge.SendsText());
@@ -144,17 +144,17 @@ public class MainForm : Form
         _edge.SelectedIndexChanged += (_, _) => { _set.Edge = Edges[_edge.SelectedIndex].key; _set.Save(); _bridge.Reconfigure(_set); };
         _auto.CheckedChanged += (_, _) => { _set.AutoStart = _auto.Checked; _set.Save(); AutoStart(_auto.Checked); };
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
-        menu.Items.Add("Bring the mouse back to this PC", null, (_, _) => _bridge.Leave());
-        var sendItem = new ToolStripMenuItem("Send to wall");
+        menu.Items.Add(Lx.T("Open"), null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
+        menu.Items.Add(Lx.T("Bring the mouse back to this PC"), null, (_, _) => _bridge.Leave());
+        var sendItem = new ToolStripMenuItem(Lx.T("Send to wall"));
         sendItem.DropDownOpening += (_, _) => { sendItem.DropDownItems.Clear(); foreach (var i in SendMenu().Items.Cast<ToolStripItem>().ToList()) sendItem.DropDownItems.Add(i); };
         sendItem.DropDownItems.Add("…");
         menu.Items.Add(sendItem);
-        menu.Items.Add("Diagnose…", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); _diag.PerformClick(); });
-        menu.Items.Add("Quit", null, (_, _) => { _quit = true; Close(); });
+        menu.Items.Add(Lx.T("Diagnose…"), null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); _diag.PerformClick(); });
+        menu.Items.Add(Lx.T("Quit"), null, (_, _) => { _quit = true; Close(); });
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
-        FormClosing += (_, e) => { if (!_quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(3000, "Hipersign Operator", "Still running. Right-click the icon to quit.", ToolTipIcon.Info); } };
+        FormClosing += (_, e) => { if (!_quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(3000, "Hipersign Operator", Lx.T("Still running. Right-click the icon to quit."), ToolTipIcon.Info); } };
         FormClosed += (_, _) => { _bridge.Dispose(); _tray.Visible = false; };
         Shown += (_, _) => { if (_set.Address.Length > 0 && _set.User.Length > 0 && _set.Secret != null) { Connect(); if (!IsController()) BeginInvoke(Hide); } };
         AutoStart(_set.AutoStart);
@@ -165,19 +165,19 @@ public class MainForm : Form
     ContextMenuStrip SendMenu()
     {
         var m = new ContextMenuStrip();
-        if (!_bridge.Connected) { m.Items.Add(new ToolStripMenuItem("Connect to the controller first") { Enabled = false }); return m; }
+        if (!_bridge.Connected) { m.Items.Add(new ToolStripMenuItem(Lx.T("Connect to the controller first")) { Enabled = false }); return m; }
         var screens = Screen.AllScreens;
         for (int i = 0; i < screens.Length; i++)
         {
             var sc = screens[i]; var n = i + 1;
-            m.Items.Add($"Monitor {n} ({sc.Bounds.Width} × {sc.Bounds.Height}){(sc.Primary ? ", main" : "")}", null, (_, _) => _bridge.StartSend($"monitor:{n}", $"Monitor {n}", sc.Bounds, IntPtr.Zero, _set));
+            m.Items.Add(Lx.T("Monitor {0} ({1} × {2}){3}", n, sc.Bounds.Width, sc.Bounds.Height, sc.Primary ? Lx.T(", main") : ""), null, (_, _) => _bridge.StartSend($"monitor:{n}", Lx.T("Monitor {0}", n), sc.Bounds, IntPtr.Zero, _set));
         }
-        m.Items.Add("A part of the screen…", null, (_, _) =>
+        m.Items.Add(Lx.T("A part of the screen…"), null, (_, _) =>
         {
             using var p = new RegionPicker(); p.ShowDialog();
-            if (p.Result is Rectangle r) _bridge.StartSend("region", "Part of the screen", r, IntPtr.Zero, _set);
+            if (p.Result is Rectangle r) _bridge.StartSend("region", Lx.T("Part of the screen"), r, IntPtr.Zero, _set);
         });
-        var win = new ToolStripMenuItem("A window");
+        var win = new ToolStripMenuItem(Lx.T("A window"));
         foreach (var (h, title) in ScreenCapture.Windows().Take(30))
         {
             var t = title.Length > 60 ? title[..60] + "…" : title;
@@ -189,8 +189,8 @@ public class MainForm : Form
         if (active.Count > 0)
         {
             m.Items.Add(new ToolStripSeparator());
-            foreach (var (key, label) in active) m.Items.Add($"Stop sending {label}", null, (_, _) => _bridge.StopSend(key));
-            if (active.Count > 1) m.Items.Add("Stop sending everything", null, (_, _) => _bridge.StopAllSends());
+            foreach (var (key, label) in active) m.Items.Add(Lx.T("Stop sending {0}", label), null, (_, _) => _bridge.StopSend(key));
+            if (active.Count > 1) m.Items.Add(Lx.T("Stop sending everything"), null, (_, _) => _bridge.StopAllSends());
         }
         return m;
     }
@@ -199,9 +199,9 @@ public class MainForm : Form
     void Connect()
     {
         _set.Address = _addr.Text.Trim(); _set.User = _user.Text.Trim(); _set.Password = _pass.Text; _set.Edge = Edges[Math.Max(0, _edge.SelectedIndex)].key; _set.Save();
-        if (_set.Address.Length == 0 || _set.User.Length == 0) { _state.Text = "Type the controller's address and your sign-in."; return; }
+        if (_set.Address.Length == 0 || _set.User.Length == 0) { _state.Text = Lx.T("Type the controller's address and your sign-in."); return; }
         // On the controller itself the wall is this PC's own screens, so there is no edge to cross (seen 30 Nov 2026).
-        if (IsController()) { _state.Text = "This PC is the video wall controller itself. Run the Operator app on an operator's own PC in front of the wall; on the controller, use the console instead."; return; }
+        if (IsController()) { _state.Text = Lx.T("This PC is the video wall controller itself. Run the Operator app on an operator's own PC in front of the wall; on the controller, use the console instead."); return; }
         _bridge.Start(_set);
     }
 
@@ -254,26 +254,26 @@ public sealed class Bridge : IDisposable
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
             var t0 = DateTime.UtcNow; using var r = await http.GetAsync(b + "/");
-            sb.AppendLine($"✓ The controller {b} answers ({(int)(DateTime.UtcNow - t0).TotalMilliseconds} ms).");
+            sb.AppendLine(Lx.T("✓ The controller {0} answers ({1} ms).", b, (int)(DateTime.UtcNow - t0).TotalMilliseconds));
         }
-        catch (Exception e) { sb.AppendLine($"✗ The controller {b} does not answer: {e.Message}. Check the address, the network and that Wall Pro is running there."); return sb.ToString(); }
-        sb.AppendLine(Connected ? $"✓ Signed in as {_set.User}." : "✗ Not signed in to the controller (see the message above the Send to wall button).");
+        catch (Exception e) { sb.AppendLine(Lx.T("✗ The controller {0} does not answer: {1}. Check the address, the network and that Wall Pro is running there.", b, e.Message)); return sb.ToString(); }
+        sb.AppendLine(Connected ? Lx.T("✓ Signed in as {0}.", _set.User) : Lx.T("✗ Not signed in to the controller (see the message above the Send to wall button)."));
         if (ControllerVersion.Length > 0)
         {
             var ok = Version.TryParse(ControllerVersion, out var v) && v >= new Version(0, 9, 117);
-            sb.AppendLine(ok ? $"✓ Wall Pro {ControllerVersion} on the controller." : $"✗ Wall Pro {ControllerVersion} on the controller: update it to 0.9.117 or later for Send to wall.");
+            sb.AppendLine(ok ? Lx.T("✓ Wall Pro {0} on the controller.", ControllerVersion) : Lx.T("✗ Wall Pro {0} on the controller: update it to 0.9.117 or later for Send to wall.", ControllerVersion));
         }
-        sb.AppendLine(EngineOn ? "✓ The wall engine is running." : "✗ The wall engine is not running on the controller: start it from the console (System → Engine).");
+        sb.AppendLine(EngineOn ? Lx.T("✓ The wall engine is running.") : Lx.T("✗ The wall engine is not running on the controller: start it from the console (System → Engine)."));
         // 10 Dec 2026: the picture goes over UDP 9100–9163; the controller echoes on 9163 when UDP gets through.
         var host = new Uri(b).Host;
-        if (await ScreenCapture.Echo(host)) sb.AppendLine("✓ UDP to the controller gets through (ports 9100–9163).");
-        else if (Version.TryParse(ControllerVersion, out var cv) && cv >= new Version(0, 9, 145)) sb.AppendLine($"✗ UDP to {host} is blocked: the picture cannot get through. Allow UDP 9100–9163 in the controller's firewall or antivirus, and check that this PC and the controller are on the same network (no guest Wi-Fi or VLAN in between).");
-        else sb.AppendLine("… The UDP check needs Wall Pro 0.9.145 or later on the controller.");
-        sb.AppendLine(ScreenCapture.Ready ? "✓ The screen sender is on this PC." : "… The screen sender has not been downloaded yet; it comes the first time you send.");
+        if (await ScreenCapture.Echo(host)) sb.AppendLine(Lx.T("✓ UDP to the controller gets through (ports 9100–9163)."));
+        else if (Version.TryParse(ControllerVersion, out var cv) && cv >= new Version(0, 9, 145)) sb.AppendLine(Lx.T("✗ UDP to {0} is blocked: the picture cannot get through. Allow UDP 9100–9163 in the controller's firewall or antivirus, and check that this PC and the controller are on the same network (no guest Wi-Fi or VLAN in between).", host));
+        else sb.AppendLine(Lx.T("… The UDP check needs Wall Pro 0.9.145 or later on the controller."));
+        sb.AppendLine(ScreenCapture.Ready ? Lx.T("✓ The screen sender is on this PC.") : Lx.T("… The screen sender has not been downloaded yet; it comes the first time you send."));
         lock (_sending)
             foreach (var x in _sending.Values)
-                sb.AppendLine(x.State == "Sending" ? $"✓ {x.Label}: on the wall (UDP port {x.Port})." : $"✗ {x.Label}: {x.State}");
-        if (_sending.Count == 0) sb.AppendLine("Send something to the wall to test the picture itself (UDP 9100–9163 to the controller).");
+                sb.AppendLine(x.State == "Sending" ? Lx.T("✓ {0}: on the wall (UDP port {1}).", x.Label, x.Port) : $"✗ {x.Label}: {Lx.T(x.State)}");
+        if (_sending.Count == 0) sb.AppendLine(Lx.T("Send something to the wall to test the picture itself (UDP 9100–9163 to the controller)."));
         return sb.ToString();
     }
 
@@ -314,15 +314,15 @@ public sealed class Bridge : IDisposable
     public string SendsText()
     {
         lock (_sending)
-            return _sending.Count == 0 ? "" : string.Join("\n", _sending.Values.Select(x => $"● {x.Label}: {x.State}{(x.State == "Sending" ? $" ({x.Encoder}, {x.Rect.Width & ~1} × {x.Rect.Height & ~1})" : "")}"));
+            return _sending.Count == 0 ? "" : string.Join("\n", _sending.Values.Select(x => $"● {x.Label}: {Lx.T(x.State)}{(x.State == "Sending" ? $" ({x.Encoder}, {x.Rect.Width & ~1} × {x.Rect.Height & ~1})" : "")}"));
     }
     public async void StartSend(string key, string label, Rectangle rect, IntPtr window, Settings s)
     {
         var b = Base(_set.Address);
-        State?.Invoke(ScreenCapture.Ready ? "Preparing to send to the wall…" : "Getting the screen sender ready before sending…");
+        State?.Invoke(ScreenCapture.Ready ? Lx.T("Preparing to send to the wall…") : Lx.T("Getting the screen sender ready before sending…"));
         ScreenCapture.Log($"Send {label} requested");
         if (await ScreenCapture.EnsureFfmpeg(b, m => State?.Invoke(m)) is string err) { State?.Invoke(err); ScreenCapture.Log(err); return; }
-        State?.Invoke($"Connected to {b} as {_set.User}.");
+        State?.Invoke(Lx.T("Connected to {0} as {1}.", b, _set.User));
         lock (_sending)
         {
             if (_sending.Remove(key, out var old)) old.Dispose();
@@ -372,7 +372,7 @@ public sealed class Bridge : IDisposable
             try
             {
                 var b = Base(_set.Address);
-                State?.Invoke($"Signing in to {b}…");
+                State?.Invoke(Lx.T("Signing in to {0}…", b));
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
                 var r = await http.PostAsync(b + "/api/login", new StringContent(JsonSerializer.Serialize(new { username = _set.User, password = _set.Password }), Encoding.UTF8, "application/json"), ct);
                 var j = JsonNode.Parse(await r.Content.ReadAsStringAsync(ct));
@@ -383,7 +383,7 @@ public sealed class Bridge : IDisposable
                 await ws.ConnectAsync(new Uri(b.Replace("http://", "ws://").Replace("https://", "wss://") + "/ws/operator"), ct);
                 _ws = ws; wait = 2;
                 Hello();
-                State?.Invoke($"Connected to {b} as {_set.User}. Push the mouse past the {_set.Edge} edge to move onto the wall.");
+                State?.Invoke(Lx.T("Connected to {0} as {1}. Push the mouse past the {2} edge to move onto the wall.", b, _set.User, Lx.T(_set.Edge)));
                 var buf = new byte[64 * 1024];
                 while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
@@ -394,7 +394,7 @@ public sealed class Bridge : IDisposable
                 }
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception e) { State?.Invoke($"Cannot reach the controller ({e.Message}). Trying again…"); }
+            catch (Exception e) { State?.Invoke(Lx.T("Cannot reach the controller ({0}). Trying again…", e.Message)); }
             _ws = null;
             if (_onWall) _ui.BeginInvoke(() => Back(0.5));
             try { await Task.Delay(TimeSpan.FromSeconds(wait), ct); } catch { return; }
@@ -415,7 +415,7 @@ public sealed class Bridge : IDisposable
         switch ((string?)m?["t"])
         {
             case "welcome":
-                var list = (m!["walls"]?.AsArray() ?? new JsonArray()).Select(w => ((string?)w!["id"] ?? "main", (string?)w["name"] ?? "Wall")).ToList();
+                var list = (m!["walls"]?.AsArray() ?? new JsonArray()).Select(w => ((string?)w!["id"] ?? "main", (string?)w["name"] ?? Lx.T("Wall"))).ToList();
                 Walls?.Invoke(list);
                 ControllerVersion = (string?)m["version"] ?? ""; EngineOn = (bool?)m["engine"] ?? true;
                 ScreenCapture.HasEcho = Version.TryParse(ControllerVersion, out var cv0) && cv0 >= new Version(0, 9, 145);
@@ -456,11 +456,11 @@ public sealed class Bridge : IDisposable
         var scr = Screen.PrimaryScreen!.Bounds;
         _center = new Point(scr.Left + scr.Width / 2, scr.Top + scr.Height / 2);
         _overlay ??= new Overlay();
-        _overlay.ShowOver(SystemInformation.VirtualScreen, $"The mouse is on the wall ({WallName()}). Move back over the {_set.Edge} edge of the wall, or press Ctrl+Alt+Esc, to return.");
+        _overlay.ShowOver(SystemInformation.VirtualScreen, Lx.T("The mouse is on the wall ({0}). Move back over the {1} edge of the wall, or press Ctrl+Alt+Esc, to return.", WallName(), Lx.T(_set.Edge)));
         Native.SetCursorPos(_center.X, _center.Y);
         Post(new { t = "enter", at });
     }
-    string WallName() => _set.Wall == "main" ? "main wall" : _set.Wall;
+    string WallName() => _set.Wall == "main" ? Lx.T("main wall") : _set.Wall;
 
     /// <summary>Back on this PC, at the matching place on the edge.</summary>
     void Back(double at)

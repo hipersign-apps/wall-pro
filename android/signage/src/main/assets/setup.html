@@ -20,7 +20,19 @@ body.typing #row input{font-size:max(18px,2.2vw);padding:10px 14px;width:min(60v
 body.typing #go{font-size:max(16px,1.8vw);padding:10px 24px}
 body.typing #back{display:none}
 #row{display:contents}
-</style></head><body><main>
+</style><script>
+// 24 Dec 2026: this page in Arabic or Simplified Chinese when the box is set to one of them (its own words; addresses stay).
+const LANG = /^ar/i.test(navigator.language) ? 'ar' : /^zh/i.test(navigator.language) ? 'zh' : 'en';
+const TRD = { ar: {"Hipersign Sign Pro player": "مشغل Hipersign Sign Pro", "Type the address of your Hipersign Pro Suite server, as shown in its console (for example ": "اكتب عنوان خادم Hipersign Pro Suite كما يظهر في وحدة التحكم (مثلًا ", ", or for Sign Pro Cloud ": "، أو لـ Sign Pro Cloud ", ").": ").", "Connect": "اتصال", "Back to the player": "العودة إلى المشغل", "🩺 Diagnose": "🩺 تشخيص", "No network? Play from a USB stick…": "لا توجد شبكة؟ شغّل من وحدة USB…", "Play the USB content again": "شغّل محتوى USB مجددًا", "⏏ Leave the player (Android menu)": "⏏ الخروج من المشغل (قائمة Android)", "⚙ Android settings": "⚙ إعدادات Android", "So the player comes back by itself after updates and power cuts:": "ليعود المشغل من تلقاء نفسه بعد التحديثات وانقطاع الكهرباء:", "Allow “Display over other apps”": "اسمح بـ «العرض فوق التطبيقات الأخرى»", "Make the player the home app": "اجعل المشغل تطبيق الشاشة الرئيسية", "On the screen: Menu or Settings key, Back five times quickly, or tap the top-left corner five times opens this page.": "على الشاشة: زر القائمة أو الإعدادات، أو الرجوع خمس مرات بسرعة، أو المس الزاوية العلوية اليسرى خمس مرات لفتح هذه الصفحة.", "Type the server address.": "اكتب عنوان الخادم.", "That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com": "هذا ليس عنوانًا. أمثلة: 192.168.20.8:8080 أو yourname.signpro.hipersign.com", "Checking {0}…": "جارٍ فحص {0}…", "Cannot reach {0}. Check the address and the network, then try again.": "تعذر الوصول إلى {0}. تحقق من العنوان والشبكة ثم حاول مجددًا.", " or ": " أو ", "This player is the box’s home app, so the Home key brings it back. Leave the player opens Android’s home-app setting: choose the box’s own launcher there to stop the player starting by itself.": "هذا المشغل هو تطبيق الشاشة الرئيسية للجهاز، لذا يعيده زر الصفحة الرئيسية. «الخروج من المشغل» يفتح إعداد تطبيق الشاشة الرئيسية في Android: اختر مشغّل الجهاز الأصلي هناك لإيقاف بدء المشغل تلقائيًا.", "Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).": "اختر المجلد hipersign-signage على وحدة USB (المُنشأ من وحدة التحكم: Sign Pro، الشاشات، USB).", "Checking…": "جارٍ الفحص…", "Player {0} · {1} · {2}": "المشغل {0} · {1} · {2}"}, zh: {"Hipersign Sign Pro player": "Hipersign Sign Pro 播放器", "Type the address of your Hipersign Pro Suite server, as shown in its console (for example ": "输入您的 Hipersign Pro Suite 服务器地址，与其控制台中显示的一致（例如 ", ", or for Sign Pro Cloud ": "，Sign Pro 云端则为 ", ").": "）。", "Connect": "连接", "Back to the player": "返回播放器", "🩺 Diagnose": "🩺 诊断", "No network? Play from a USB stick…": "没有网络？从 U 盘播放…", "Play the USB content again": "重新播放 U 盘内容", "⏏ Leave the player (Android menu)": "⏏ 退出播放器（Android 菜单）", "⚙ Android settings": "⚙ Android 设置", "So the player comes back by itself after updates and power cuts:": "让播放器在更新和断电后自动恢复：", "Allow “Display over other apps”": "允许“显示在其他应用上层”", "Make the player the home app": "将播放器设为主屏幕应用", "On the screen: Menu or Settings key, Back five times quickly, or tap the top-left corner five times opens this page.": "在屏幕上：按菜单键或设置键、快速按五次返回键，或点击左上角五次即可打开此页面。", "Type the server address.": "请输入服务器地址。", "That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com": "这不是有效地址。示例：192.168.20.8:8080，或 yourname.signpro.hipersign.com", "Checking {0}…": "正在检查 {0}…", "Cannot reach {0}. Check the address and the network, then try again.": "无法连接 {0}。请检查地址和网络，然后重试。", " or ": " 或 ", "This player is the box’s home app, so the Home key brings it back. Leave the player opens Android’s home-app setting: choose the box’s own launcher there to stop the player starting by itself.": "此播放器是设备的主屏幕应用，因此按主页键会回到播放器。“退出播放器”会打开 Android 的主屏幕应用设置：在那里选择设备自带的启动器，即可停止播放器自动启动。", "Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).": "选择 U 盘上的 hipersign-signage 文件夹（在控制台中制作：Sign Pro、屏幕、USB）。", "Checking…": "正在检查…", "Player {0} · {1} · {2}": "播放器 {0} · {1} · {2}"} }[LANG] || {};
+const T = (s, ...a) => (TRD[s] || s).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
+if (LANG !== 'en') document.addEventListener('DOMContentLoaded', () => {
+  document.documentElement.lang = LANG; if (LANG === 'ar') document.documentElement.dir = 'rtl';
+  document.title = T(document.title);
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+  while ((n = w.nextNode())) { const k = n.nodeValue, c = k.trim(); if (TRD[k]) n.nodeValue = TRD[k]; else if (c && TRD[c]) n.nodeValue = k.replace(c, TRD[c]); }
+});
+</script>
+</head><body><main>
 <h1>Hipersign Sign Pro player</h1>
 <p>Type the address of your Hipersign Pro Suite server, as shown in its console (for example <b>192.168.1.20:8080</b>, or for Sign Pro Cloud <b>yourname.signpro.hipersign.com</b>).</p>
 <div id="row"><input id="a" inputmode="url" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8080">
@@ -36,7 +48,7 @@ body.typing #back{display:none}
 </main>
 <script>
 const P = window.HipersignPlayer, a = document.getElementById('a'), msg = document.getElementById('msg');
-if (P) { a.value = P.server().replace(/^https:\/\/([^/:]+)$/, '$1').replace(/^http:\/\//, ''); try { const i = JSON.parse(P.info()); document.getElementById('info').textContent = `Player ${i.app} · ${i.device} · ${i.os}`; } catch (e) { } }
+if (P) { a.value = P.server().replace(/^https:\/\/([^/:]+)$/, '$1').replace(/^http:\/\//, ''); try { const i = JSON.parse(P.info()); document.getElementById('info').textContent = T('Player {0} · {1} · {2}', i.app, i.device, i.os); } catch (e) { } }
 document.getElementById('back').style.display = P && P.server() ? '' : 'none';
 document.getElementById('back').onclick = () => P && P.back();
 // 16 Dec 2026, the same rule as the Windows player: a typed scheme or port is kept; an IP address, localhost, name.local
@@ -53,15 +65,15 @@ function candidates(v) {
   return lan ? [H('http', 8080), H('https', 8446)] : [H('https', 443), H('http', 8080)];
 }
 const go = async () => {
-  let v = a.value.trim(); if (!v) { msg.textContent = 'Type the server address.'; return; }
-  const list = candidates(v); if (!list.length) { msg.textContent = 'That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com'; return; }
+  let v = a.value.trim(); if (!v) { msg.textContent = T('Type the server address.'); return; }
+  const list = candidates(v); if (!list.length) { msg.textContent = T('That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com'); return; }
   // 16 Dec 2026: the likely address first, then the other scheme; the message says what was tried.
   let url = null;
   for (const c of list) {
-    msg.textContent = 'Checking ' + c + '…';
+    msg.textContent = T('Checking {0}…', c);
     try { await fetch(c + '/signage', { mode: 'no-cors', cache: 'no-store' }); url = c; break; } catch (e) { }
   }
-  if (!url) { msg.textContent = 'Cannot reach ' + list.join(' or ') + '. Check the address and the network, then try again.'; return; }
+  if (!url) { msg.textContent = T('Cannot reach {0}. Check the address and the network, then try again.', list.join(T(' or '))); return; }
   if (P) P.setServer(url); else location.href = url + '/signage';
 };
 document.getElementById('go').onclick = go;
@@ -70,7 +82,7 @@ document.getElementById('go').addEventListener('pointerdown', e => e.preventDefa
 if (P && P.exitToAndroid) {
   document.getElementById('leave').style.display = 'flex';
   const home = P.homeApp && P.homeApp(), n = document.getElementById('leaveNote');
-  if (home) { n.style.display = ''; n.textContent = 'This player is the box\u2019s home app, so the Home key brings it back. Leave the player opens Android\u2019s home-app setting: choose the box\u2019s own launcher there to stop the player starting by itself.'; }
+  if (home) { n.style.display = ''; n.textContent = T('This player is the box’s home app, so the Home key brings it back. Leave the player opens Android’s home-app setting: choose the box’s own launcher there to stop the player starting by itself.'); }
   document.getElementById('exitB').onclick = () => P.exitToAndroid();
   document.getElementById('setB').onclick = () => P.androidSettings();
 }
@@ -85,10 +97,10 @@ a.onkeydown = e => { if (e.key === 'Enter') go(); };
 const touch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 a.addEventListener('focus', () => { if (touch) document.body.classList.add('typing'); setTimeout(() => a.scrollIntoView({block:'start'}), 50); });
 a.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== a) document.body.classList.remove('typing'); }, 150));
-if (P && P.usbPick) { document.getElementById('usbPick').onclick = () => { msg.textContent = 'Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).'; P.usbPick(); };
+if (P && P.usbPick) { document.getElementById('usbPick').onclick = () => { msg.textContent = T('Choose the hipersign-signage folder on the USB stick (made in the console: Sign Pro, Screens, USB).'); P.usbPick(); };
   if (P.usbHas && P.usbHas()) { const b = document.getElementById('usbPlay'); b.style.display = ''; b.onclick = () => P.usbPlay(); } }
 else document.getElementById('usb').style.display = 'none';
-if (P && P.diagnose) document.getElementById('diagB').onclick = () => { const o = document.getElementById('diagOut'); o.style.display = ''; o.textContent = 'Checking…'; setTimeout(() => { o.textContent = P.diagnose(); }, 50); };
+if (P && P.diagnose) document.getElementById('diagB').onclick = () => { const o = document.getElementById('diagOut'); o.style.display = ''; o.textContent = T('Checking…'); setTimeout(() => { o.textContent = P.diagnose(); }, 50); };
 else document.getElementById('diagB').style.display = 'none';
 a.focus();
 </script></body></html>

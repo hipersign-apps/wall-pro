@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
     private val askCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val room = pending ?: return@registerForActivityResult
         if (r.resultCode != Activity.RESULT_OK || r.data == null) {
-            ShareState.set(ShareState.Phase.IDLE, "Sharing was cancelled.")
+            ShareState.set(ShareState.Phase.IDLE, Tr.t("Sharing was cancelled."))
             return@registerForActivityResult
         }
         val i = Intent(this, ShareService::class.java).setAction(ShareService.ACTION_START)
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         val text = r.contents ?: return@registerForActivityResult
         val u = android.net.Uri.parse(text)
         val room = (if (u.scheme == "hipersignshare") RoomAddress.fromLink(u) else RoomAddress.parse(text))
-        if (room == null) { ShareState.set(ShareState.Phase.ERROR, "That QR code is not a Hipersign room. Scan the code on the room screen."); return@registerForActivityResult }
+        if (room == null) { ShareState.set(ShareState.Phase.ERROR, Tr.t("That QR code is not a Hipersign room. Scan the code on the room screen.")); return@registerForActivityResult }
         host.setText(room.hostPort.removeSuffix(":${RoomAddress.SHARE_PORT}"))
         room.code?.let { code.setText(it) }
         if (!code.text.isNullOrBlank()) start() else code.requestFocus()
@@ -76,14 +76,14 @@ class MainActivity : ComponentActivity() {
         scan.setOnClickListener {
             scanner.launch(com.journeyapps.barcodescanner.ScanOptions()
                 .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
-                .setPrompt("Point at the QR code on the room screen")
+                .setPrompt(Tr.t("Point at the QR code on the room screen"))
                 .setBeepEnabled(false).setOrientationLocked(false))
         }
         share.setOnClickListener { start() }
         stop.setOnClickListener { startService(Intent(this, ShareService::class.java).setAction(ShareService.ACTION_STOP)) }
         trust.setOnClickListener {
             ShareState.current.certChangedHost?.let { PinnedTrust.forget(this, it) }
-            ShareState.set(ShareState.Phase.IDLE, "The new certificate will be trusted. Tap Share my screen again.")
+            ShareState.set(ShareState.Phase.IDLE, Tr.t("The new certificate will be trusted. Tap Share my screen again."))
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -111,13 +111,13 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         val room = RoomAddress.parse(host.text.toString())
-        if (room == null) { host.error = "Type the address shown on the room screen"; return }
+        if (room == null) { host.error = Tr.t("Type the address shown on the room screen"); return }
         room.code?.let { if (code.text.isNullOrBlank()) code.setText(it) }
-        if (code.text.isNullOrBlank()) { code.error = "Type the code shown on the room screen"; return }
+        if (code.text.isNullOrBlank()) { code.error = Tr.t("Type the code shown on the room screen"); return }
         prefs.edit().putString("host", host.text.toString().trim()).putString("name", name.text.toString().trim()).apply()
         pending = room
         if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("askedSound", false)) {
-            ShareState.set(ShareState.Phase.IDLE, "Allow audio recording so the sound of videos and music on your phone plays in the room.")
+            ShareState.set(ShareState.Phase.IDLE, Tr.t("Allow audio recording so the sound of videos and music on your phone plays in the room."))
             askSound.launch(Manifest.permission.RECORD_AUDIO); return
         }
         val mpm = getSystemService(MediaProjectionManager::class.java)

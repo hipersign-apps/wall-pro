@@ -37,7 +37,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="Share your screen"
+            android:text="@string/title"
             android:textSize="30sp"
             android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Put your whole phone screen on the meeting room display. Scan the QR code on the room screen with your camera, or type the address and code it shows."
+            android:text="@string/intro"
             android:textColor="@color/muted"
             android:textSize="15sp" />
 
@@ -56,20 +56,20 @@
             android:layout_height="54dp"
             android:layout_marginTop="22dp"
             android:background="@drawable/field"
-            android:text="Scan the QR code on the room screen"
+            android:text="@string/scan"
             android:textAllCaps="false"
             android:textColor="@color/text"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <TextView style="@style/Label" android:text="Room address" />
+        <TextView style="@style/Label" android:text="@string/room_address" />
         <EditText
             android:id="@+id/host"
             style="@style/Field"
             android:hint="192.168.1.20"
             android:inputType="textUri" />
 
-        <TextView style="@style/Label" android:text="Code on the room screen" />
+        <TextView style="@style/Label" android:text="@string/room_code" />
         <EditText
             android:id="@+id/code"
             style="@style/Field"
@@ -79,11 +79,11 @@
             android:textSize="24sp"
             android:letterSpacing="0.2" />
 
-        <TextView style="@style/Label" android:text="Your name" />
+        <TextView style="@style/Label" android:text="@string/your_name" />
         <EditText
             android:id="@+id/name"
             style="@style/Field"
-            android:hint="Name shown to the host"
+            android:hint="@string/name_hint"
             android:inputType="textPersonName|textCapWords"
             android:maxLength="40" />
 
@@ -93,7 +93,7 @@
             android:layout_height="58dp"
             android:layout_marginTop="26dp"
             android:background="@drawable/button"
-            android:text="Share my screen"
+            android:text="@string/share"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
@@ -105,7 +105,7 @@
             android:layout_height="58dp"
             android:layout_marginTop="26dp"
             android:background="@drawable/button_stop"
-            android:text="Stop sharing"
+            android:text="@string/stop"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
@@ -129,7 +129,7 @@
             android:layout_marginTop="8dp"
             android:background="@drawable/field"
             android:paddingHorizontal="16dp"
-            android:text="Trust this room's new certificate"
+            android:text="@string/trust"
             android:textAllCaps="false"
             android:textColor="@color/text"
             android:visibility="gone" />
@@ -138,7 +138,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"
-            android:text="Your phone and the room must be on the same Wi-Fi network. Android asks what to share: pick the entire screen, or one app. On Android 10 and later the phone\'s sound plays in the room too."
+            android:text="@string/help"
             android:textColor="@color/muted"
             android:textSize="13sp" />
     </LinearLayout>

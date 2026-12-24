@@ -1,0 +1,13 @@
+<resources>
+    <string name="title">شارك شاشتك</string>
+    <string name="intro">اعرض شاشة هاتفك كاملة على شاشة غرفة الاجتماعات. امسح رمز QR الظاهر على شاشة الغرفة بالكاميرا، أو اكتب العنوان والرمز الظاهرين عليها.</string>
+    <string name="scan">امسح رمز QR على شاشة الغرفة</string>
+    <string name="room_address">عنوان الغرفة</string>
+    <string name="room_code">الرمز الظاهر على شاشة الغرفة</string>
+    <string name="your_name">اسمك</string>
+    <string name="name_hint">الاسم الذي يظهر للمضيف</string>
+    <string name="share">شارك شاشتي</string>
+    <string name="stop">إيقاف المشاركة</string>
+    <string name="trust">الوثوق بشهادة هذه الغرفة الجديدة</string>
+    <string name="help">يجب أن يكون هاتفك والغرفة على شبكة الواي فاي نفسها. يسألك Android عمّا تريد مشاركته: اختر الشاشة كاملة أو تطبيقًا واحدًا. في Android 10 وما بعده يُشغَّل صوت الهاتف في الغرفة أيضًا.</string>
+</resources>

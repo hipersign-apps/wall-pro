@@ -100,7 +100,7 @@ class NodeForm : Form
         KeyPreview = true;
         var pad = new Panel { Dock = DockStyle.Top, Height = 140 };
         Controls.Add(_text); Controls.Add(_code); Controls.Add(_title); Controls.Add(pad); Controls.Add(_foot);
-        _foot.Text = $"{Environment.MachineName}  ·  F2: controller address  ·  F3: diagnose  ·  Ctrl+Shift+Q: quit";
+        _foot.Text = $"{Environment.MachineName}  ·  {Lx.T("F2: controller address")}  ·  {Lx.T("F3: diagnose")}  ·  {Lx.T("Ctrl+Shift+Q: quit")}";
         _engine = new EngineHost(Path.Combine(AppContext.BaseDirectory, "engine", "WallEngine.exe"));
         _engine.Status += st => _ = Send(st);
         // This page stays up until the player really shows the picture (its first start on a new PC can take a minute
@@ -165,7 +165,7 @@ class NodeForm : Form
             Log.Write("Diagnose file made: " + zipPath);
         }
         catch (Exception e) { zipPath = "(could not save: " + e.Message + ")"; }
-        Say("Diagnose", "", (fixes.Count == 0 ? "Nothing wrong found here." : string.Join("\n", fixes.Take(3))) + $"\n\nThe diagnose file is on the Desktop:\n{Path.GetFileName(zipPath)}\nSend it to Hipersign support.");
+        Say(Lx.T("Diagnose"), "", (fixes.Count == 0 ? Lx.T("Nothing wrong found here.") : string.Join("\n", fixes.Take(3).Select(x => Lx.T(x)))) + $"\n\n{Lx.T("The diagnose file is on the Desktop:")}\n{Path.GetFileName(zipPath)}\n{Lx.T("Send it to Hipersign support.")}");
         if (!Visible) BeginInvoke(() => { Show(); Activate(); });
     }
 
@@ -174,11 +174,11 @@ class NodeForm : Form
     void AskController()
     {
         Cursor.Show();
-        using var f = new Form { Text = "Controller", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen, Width = 520, Height = 200, TopMost = true, MinimizeBox = false, MaximizeBox = false };
-        var l = new Label { Text = "Address of the Wall Pro controller (for example 192.168.1.20 or 192.168.1.20:8080):", AutoSize = false, Left = 16, Top = 14, Width = 470, Height = 40 };
+        using var f = new Form { Text = Lx.T("Controller"), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen, Width = 520, Height = 200, TopMost = true, MinimizeBox = false, MaximizeBox = false };
+        var l = new Label { Text = Lx.T("Address of the Wall Pro controller (for example 192.168.1.20 or 192.168.1.20:8080):"), AutoSize = false, Left = 16, Top = 14, Width = 470, Height = 40 };
         var t = new TextBox { Left = 16, Top = 58, Width = 470, Text = _set.Controller };
-        var ok = new Button { Text = "Save", Left = 330, Top = 100, Width = 75, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", Left = 411, Top = 100, Width = 75, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = Lx.T("Save"), Left = 330, Top = 100, Width = 75, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = Lx.T("Cancel"), Left = 411, Top = 100, Width = 75, DialogResult = DialogResult.Cancel };
         f.Controls.AddRange(new Control[] { l, t, ok, cancel }); f.AcceptButton = ok; f.CancelButton = cancel;
         if (f.ShowDialog(this) == DialogResult.OK && t.Text.Trim().Length > 0)
         {
@@ -202,10 +202,10 @@ class NodeForm : Form
         var wait = 2;
         while (!_cts.IsCancellationRequested)
         {
-            if (_set.Controller.Length == 0) { Say("Hipersign Display Node", "", "Press F2 and type the address of the Wall Pro controller."); await Task.Delay(2000); continue; }
+            if (_set.Controller.Length == 0) { Say("Hipersign Display Node", "", Lx.T("Press F2 and type the address of the Wall Pro controller.")); await Task.Delay(2000); continue; }
             Uri uri;
-            try { uri = WsUri(_set.Controller); } catch { Say("Hipersign Display Node", "", $"\"{_set.Controller}\" is not an address. Press F2 to correct it."); await Task.Delay(3000); continue; }
-            if (!_engine.Playing) Say("Hipersign Display Node", "", $"Connecting to {uri.Host}…");
+            try { uri = WsUri(_set.Controller); } catch { Say("Hipersign Display Node", "", Lx.T("\"{0}\" is not an address. Press F2 to correct it.", _set.Controller)); await Task.Delay(3000); continue; }
+            if (!_engine.Playing) Say("Hipersign Display Node", "", Lx.T("Connecting to {0}…", uri.Host));
             var ws = new ClientWebSocket(); ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
             _ws = ws;
             try
@@ -227,7 +227,7 @@ class NodeForm : Form
             }
             catch (Exception e) when (!_cts.IsCancellationRequested)
             {
-                if (!_engine.Playing) Say("Hipersign Display Node", "", $"Cannot reach the controller at {uri.Host} ({Short(e)}). Trying again…");
+                if (!_engine.Playing) Say("Hipersign Display Node", "", Lx.T("Cannot reach the controller at {0} ({1}). Trying again…", uri.Host, Short(e)));
             }
             finally { try { ws.Dispose(); } catch { } }
             if (_cts.IsCancellationRequested) break;
@@ -244,19 +244,19 @@ class NodeForm : Form
             case "pair":
                 _engine.Stop();
                 var code = (string?)m["code"] ?? "";
-                Say("Approve this display", code.Length == 6 ? code[..3] + " " + code[3..] : code,
-                    $"In the Wall Pro console on {(string?)m["controller"] ?? host}, open Display nodes, check this code and approve {Environment.MachineName}.");
+                Say(Lx.T("Approve this display"), code.Length == 6 ? code[..3] + " " + code[3..] : code,
+                    Lx.T("In the Wall Pro console on {0}, open Display nodes, check this code and approve {1}.", (string?)m["controller"] ?? host, Environment.MachineName));
                 break;
             case "idle":
                 _engine.Stop();
-                Say((string?)m["name"] ?? "Display", "", (string?)m["text"] ?? "");
+                Say((string?)m["name"] ?? Lx.T("Display"), "", Lx.T((string?)m["text"] ?? ""));
                 break;
             case "denied":
                 _engine.Stop();
-                Say("Not connected", "", (string?)m["text"] ?? "The controller refused this display.");
+                Say(Lx.T("Not connected"), "", Lx.T((string?)m["text"] ?? "The controller refused this display."));
                 break;
             case "play":
-                Say((string?)m["name"] ?? "Display", "", "Starting the picture…");
+                Say((string?)m["name"] ?? Lx.T("Display"), "", Lx.T("Starting the picture…"));
                 _engine.Play(new Play(host, (int?)m["port"] ?? 0, (string?)m["pass"] ?? "", (int?)m["latency"] ?? 120, (int?)m["w"] ?? 1920, (int?)m["h"] ?? 1080, (string?)m["label"] ?? ""));
                 break;
             case "identify":

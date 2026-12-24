@@ -178,7 +178,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 .w4greet{display:grid;justify-items:center;gap:3em;text-align:center}.w4greet b{font-size:24em;line-height:1.1;animation:wgin .6s ease}.w4greet span{font-size:7em;opacity:.85}@keyframes wgin{from{opacity:0;transform:translateY(.15em)}}
 </style></head>
 <body>
-<div id="clip"><div id="stage"></div></div>
+<div id="clip" data-noi18n><div id="stage"></div></div>
 <div id="pair"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1>Add this screen</h1><div class="code" id="pcode">······</div>
   <p>In the Hipersign Pro Suite console, open <b>Sign Pro → Screens → Add screen</b> and type this code.</p><p id="phost"></p></div>
 <div id="idle"><div class="brand"><i>▶</i>Hipersign Sign Pro</div><h1 id="iname"></h1><p>Nothing is scheduled for this screen yet. Choose what it plays in the console (Sign Pro → Screens).</p></div>
@@ -187,6 +187,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <script src="/vendor/qrcode/qrcode.js"></script>
 <script src="/design.js"></script>
+<script src="/i18n.js" data-nodir data-cache></script>
 <script>
 // 14 Dec 2026: Android boxes often have an old built-in browser (Android System WebView before Chrome 84), which lays
 // out flex boxes without their gap. There, children of flex boxes get the gap as a margin instead.
@@ -216,6 +217,10 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 const VERSION = '1.0.0';
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
+// 24 Dec 2026: the player's own words in Arabic and Chinese (customer content is never translated: see #stage)
+const LANG = () => (window.I18N && I18N.lang) || 'en';
+const W = t => (window.I18N && I18N.lang !== 'en') ? I18N.t(t) : t;
+const LOC = () => ({ ar: 'ar-u-nu-latn', zh: 'zh-CN' })[LANG()] || [];
 const PREVIEW = Q.get('preview');
 let KDRAFT = null;
 if (PREVIEW === 'kiosk-draft') addEventListener('message', async e => { if (e.origin !== location.origin || !e.data || e.data.type !== 'hsKiosk') return;
@@ -493,24 +498,24 @@ async function wGet(path) {
   try { const r = await fetchT(path + (KEY ? sep + 'k=' + encodeURIComponent(KEY) : ''), { cache: 'no-store' }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); LS.set(ck, JSON.stringify(j)); return j.stale ? j.data : j; }
   catch (e) { const c = LS.get(ck); if (c) { const j = JSON.parse(c); return j.stale ? j.data : j; } throw e; }
 }
-const WMO = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['🌤️', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫️', 'Fog'] : c <= 57 ? ['🌦️', 'Drizzle'] : c <= 67 ? ['🌧️', 'Rain'] : c <= 77 ? ['🌨️', 'Snow'] : c <= 82 ? ['🌧️', 'Showers'] : c <= 86 ? ['🌨️', 'Snow showers'] : ['⛈️', 'Thunderstorm'];
+const WMO = c => c === 0 ? ['☀️', W('Clear sky')] : c <= 2 ? ['🌤️', W('Partly cloudy')] : c === 3 ? ['☁️', W('Cloudy')] : c <= 48 ? ['🌫️', W('Fog')] : c <= 57 ? ['🌦️', W('Drizzle')] : c <= 67 ? ['🌧️', W('Rain')] : c <= 77 ? ['🌨️', W('Snow')] : c <= 82 ? ['🌧️', W('Showers')] : c <= 86 ? ['🌨️', W('Snow showers')] : ['⛈️', W('Thunderstorm')];
 function renderWidget(layer, w, el) {
   const box = document.createElement('div'); box.className = 'wdg wdg-' + w.type; box.style.background = w.bg || '#0f2a5c'; box.style.color = w.fg || '#fff'; layer.appendChild(box);
   const acc = w.accent || '#f2a20c', tm = [], every = (f, ms) => { f(); tm.push(setInterval(f, ms)); };
   const size = () => { box.style.fontSize = Math.max(4, Math.min(el.clientHeight, el.clientWidth * .62) / 100) + 'px'; }; size();
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(size) : null; if (ro) ro.observe(el);
   const title = w.title && !['clock'].includes(w.type) ? `<div class="wt">${wEsc(w.title)}</div>` : '';
-  const err = m => `${title}<div class="wmsg">${wEsc(m)}</div>`;
-  if (w.type === 'clock') every(() => { const t = wLocal(); box.innerHTML = `<div class="wclock"><b>${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !w.h24 })}</b><span>${t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>${w.caption ? `<i>${wEsc(w.caption)}</i>` : ''}</div>`; }, 1000);
+  const err = m => `${title}<div class="wmsg">${wEsc(W(m))}</div>`;
+  if (w.type === 'clock') every(() => { const t = wLocal(); box.innerHTML = `<div class="wclock"><b>${t.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit', hour12: !w.h24 })}</b><span>${t.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>${w.caption ? `<i>${wEsc(w.caption)}</i>` : ''}</div>`; }, 1000);
   else if (w.type === 'countdown') every(() => {
     const ms = new Date(w.to).getTime() - wLocal().getTime();
-    if (!(ms > 0)) { box.innerHTML = `${title}<div class="wdone" style="color:${acc}">${wEsc(w.doneText || 'Now!')}</div>`; return; }
-    const s = Math.floor(ms / 1000), parts = [[Math.floor(s / 86400), 'days'], [Math.floor(s % 86400 / 3600), 'hours'], [Math.floor(s % 3600 / 60), 'minutes'], [s % 60, 'seconds']];
+    if (!(ms > 0)) { box.innerHTML = `${title}<div class="wdone" style="color:${acc}">${wEsc(w.doneText || W('Now!'))}</div>`; return; }
+    const s = Math.floor(ms / 1000), parts = [[Math.floor(s / 86400), W('days')], [Math.floor(s % 86400 / 3600), W('hours')], [Math.floor(s % 3600 / 60), W('minutes')], [s % 60, W('seconds')]];
     box.innerHTML = `${title}<div class="wcd">${parts.map(([n, l]) => `<div><b style="color:${acc}">${String(n).padStart(2, '0')}</b><span>${l}</span></div>`).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
   else if (w.type === 'weather') every(async () => {
     try { const j = await wGet(`/signage/api/weather?lat=${w.lat}&lon=${w.lon}`), c = j.current || {}, d = j.daily || {}, [ic, tx] = WMO(c.weather_code);
-      const days = (d.time || []).slice(1, 4).map((t, i) => { const [di] = WMO(d.weather_code[i + 1]); return `<div><span>${new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short' })}</span><b>${di}</b><span>${Math.round(d.temperature_2m_max[i + 1])}° / ${Math.round(d.temperature_2m_min[i + 1])}°</span></div>`; }).join('');
-      box.innerHTML = `<div class="wt">${wEsc(w.title || w.place)}</div><div class="wnow"><span class="wic">${ic}</span><div><b>${Math.round(c.temperature_2m)}°C</b><span>${tx} · ${Math.round(d.temperature_2m_max?.[0])}° / ${Math.round(d.temperature_2m_min?.[0])}°</span><span class="wsm">Humidity ${Math.round(c.relative_humidity_2m)}% · Wind ${Math.round(c.wind_speed_10m)} km/h</span></div></div><div class="wdays">${days}</div>`;
+      const days = (d.time || []).slice(1, 4).map((t, i) => { const [di] = WMO(d.weather_code[i + 1]); return `<div><span>${new Date(t + 'T12:00').toLocaleDateString(LOC(), { weekday: 'short' })}</span><b>${di}</b><span>${Math.round(d.temperature_2m_max[i + 1])}° / ${Math.round(d.temperature_2m_min[i + 1])}°</span></div>`; }).join('');
+      box.innerHTML = `<div class="wt">${wEsc(w.title || w.place)}</div><div class="wnow"><span class="wic">${ic}</span><div><b>${Math.round(c.temperature_2m)}°C</b><span>${tx} · ${Math.round(d.temperature_2m_max?.[0])}° / ${Math.round(d.temperature_2m_min?.[0])}°</span><span class="wsm">${W(`Humidity ${Math.round(c.relative_humidity_2m)}% · Wind ${Math.round(c.wind_speed_10m)} km/h`)}</span></div></div><div class="wdays">${days}</div>`;
     } catch (e) { box.innerHTML = err('Weather is not available right now'); } }, 15 * 60000);
   else if (w.type === 'rss') {
     let items = [], i = 0;
@@ -534,13 +539,13 @@ function renderWidget(layer, w, el) {
   } else if (w.type === 'counter') {
     let last = null;
     every(() => { const v = (B && B.counters && B.counters[w.name]) || '–'; if (v === last) return; const fresh = last !== null; last = v;
-      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Now serving')}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(v)}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
+      box.innerHTML = `<div class="wt">${wEsc(w.title || W('Now serving'))}</div><div class="wctr${fresh ? ' flash' : ''}" style="color:${acc}">${wEsc(v)}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000);
   } else renderWidgetR1(box, w, el, title, err, acc, tm, every);
   return () => { tm.forEach(clearInterval); if (ro) ro.disconnect(); };
 }
 // ---------- 16 Dec 2026 (R1, competitor plan): 15 newer widgets ----------
 const wLines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
-const wTime = (d, h24) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !h24 });
+const wTime = (d, h24) => d.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit', hour12: !h24 });
 // The controller's local time of a UTC moment (screens show the controller's time zone, whatever the box is set to).
 const wAt = iso => { const t = new Date(iso).getTime(); return new Date(t + (zoneOff(t) + new Date(t).getTimezoneOffset()) * 60000); };
 const wDay = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
@@ -569,7 +574,7 @@ function wPrayTimes(y, mo, d, lat, lon, tz, method, hanafi) {
   return out;
 }
 // ---------- 18 Dec 2026 (R2, competitor plan): 17 more widgets (40 in all) ----------
-const R2W = ['forecast', 'aqi', 'sun', 'map', 'quote', 'wifi', 'review', 'progress', 'kpi', 'leaderboard', 'snapshot', 'hours', 'monthcal', 'analog', 'queueboard', 'announce', 'value'];
+const R2W = ['forecast', 'aqi', 'sun', 'map', 'quote', 'wifi', 'review', 'progress', 'kpi', 'leaderboard', 'snapshot', W('hours'), 'monthcal', 'analog', 'queueboard', 'announce', 'value'];
 const wNum = s => { const n = parseFloat(String(s == null ? '' : s).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; };
 const wFmt = n => n == null ? '–' : Math.abs(n) >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString();
 const WDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -583,7 +588,7 @@ function wSun(d, lat, lon, tzMin) {
 }
 // The moon's age in days (0 = new, about 14.8 = full) and a name.
 function wMoon(t) { const age = ((t / 86400000 - 947182.4 / 86.4) % 29.530588853 + 29.530588853) % 29.530588853; // from the new moon of 6 Jan 2000 18:14 UTC
-  const k = Math.round(age / 29.530588853 * 8) % 8; return { age, ic: ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'][k], name: ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'][k] }; }
+  const k = Math.round(age / 29.530588853 * 8) % 8; return { age, ic: ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'][k], name: [W('New moon'), W('Waxing crescent'), W('First quarter'), W('Waxing gibbous'), W('Full moon'), W('Waning gibbous'), W('Last quarter'), W('Waning crescent')][k] }; }
 const wHm = (m, h24) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return wTime(new Date(2000, 0, 1, Math.floor(m / 60), m % 60), h24); };
 function wHours(text) {   // "Mon-Fri 09:00-18:00" → {1:[[540,1080]],…}
   const days = {}; for (const l of wLines(text)) {
@@ -596,18 +601,18 @@ function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
   const T = w.type, ph = w.title || w.place || '';
   if (T === 'forecast') { every(async () => {
     try { const j = await wGet(`/signage/api/weather?lat=${w.lat}&lon=${w.lon}`), d = j.daily || {}, n = +w.opt || 5;
-      const days = (d.time || []).slice(0, n).map((t, i) => { const [ic, tx] = WMO(d.weather_code[i]); return `<div><span>${i === 0 ? 'Today' : new Date(t + 'T12:00').toLocaleDateString([], { weekday: 'short' })}</span><b>${ic}</b><i>${wEsc(tx)}</i><span><b style="color:${acc}">${Math.round(d.temperature_2m_max[i])}°</b> ${Math.round(d.temperature_2m_min[i])}°</span></div>`; }).join('');
+      const days = (d.time || []).slice(0, n).map((t, i) => { const [ic, tx] = WMO(d.weather_code[i]); return `<div><span>${i === 0 ? W('Today') : new Date(t + 'T12:00').toLocaleDateString(LOC(), { weekday: 'short' })}</span><b>${ic}</b><i>${wEsc(tx)}</i><span><b style="color:${acc}">${Math.round(d.temperature_2m_max[i])}°</b> ${Math.round(d.temperature_2m_min[i])}°</span></div>`; }).join('');
       box.innerHTML = `<div class="wt">${wEsc(ph)}</div><div class="wfc" style="grid-template-columns:repeat(${n},1fr)">${days}</div>`;
     } catch (e) { box.innerHTML = err('The forecast is not available right now'); } }, 30 * 60000); return; }
   if (T === 'aqi') { every(async () => {
     try { const c = (await wGet(`/signage/api/air?lat=${w.lat}&lon=${w.lon}`)).current || {}, v = Math.round(c.us_aqi);
-      const band = [[50, 'Good', '#2bb24c'], [100, 'Moderate', '#e6c300'], [150, 'Unhealthy for sensitive groups', '#f08a24'], [200, 'Unhealthy', '#e0403a'], [300, 'Very unhealthy', '#8f3f97'], [1e9, 'Hazardous', '#7e0023']].find(b => v <= b[0]);
-      box.innerHTML = `<div class="wt">${wEsc(w.title || ('Air quality · ' + (w.place || '')))}</div><div class="waqi"><b style="background:${band[2]}">${isFinite(v) ? v : '–'}</b><div><span>${band[1]}</span><i>PM2.5 ${wFmt(c.pm2_5)} µg/m³ · PM10 ${wFmt(c.pm10)} µg/m³ · Ozone ${wFmt(c.ozone)} µg/m³</i><i>US AQI</i></div></div>`;
+      const band = [[50, W('Good'), '#2bb24c'], [100, W('Moderate'), '#e6c300'], [150, W('Unhealthy for sensitive groups'), '#f08a24'], [200, W('Unhealthy'), '#e0403a'], [300, W('Very unhealthy'), '#8f3f97'], [1e9, W('Hazardous'), '#7e0023']].find(b => v <= b[0]);
+      box.innerHTML = `<div class="wt">${wEsc(w.title || (W('Air quality ·') + ' ' + (w.place || '')))}</div><div class="waqi"><b style="background:${band[2]}">${isFinite(v) ? v : '–'}</b><div><span>${band[1]}</span><i>PM2.5 ${wFmt(c.pm2_5)} µg/m³ · PM10 ${wFmt(c.pm10)} µg/m³ · Ozone ${wFmt(c.ozone)} µg/m³</i><i>${W('US AQI')}</i></div></div>`;
     } catch (e) { box.innerHTML = err('Air quality is not available right now'); } }, 30 * 60000); return; }
   if (T === 'sun') { every(() => {
     const now = wLocal(), tzm = zoneOff(serverNow().getTime()), s = wSun(now, w.lat, w.lon, tzm), mo = wMoon(serverNow().getTime());
     const len = s ? Math.round(s.set - s.rise) : 0;
-    box.innerHTML = `<div class="wt">${wEsc(ph)}</div><div class="wsun">${s ? `<div><span>☀️ Sunrise</span><b style="color:${acc}">${wHm(s.rise, w.h24)}</b></div><div><span>🌇 Sunset</span><b style="color:${acc}">${wHm(s.set, w.h24)}</b></div><div><span>Daylight</span><b>${Math.floor(len / 60)} h ${len % 60} min</b></div>` : '<div><span>The sun does not rise or set today here</span></div>'}<div><span>${mo.ic} ${mo.name}</span><b>${Math.round(mo.age)} days</b></div></div>`; }, 60000); return; }
+    box.innerHTML = `<div class="wt">${wEsc(ph)}</div><div class="wsun">${s ? `<div><span>${W('☀️ Sunrise')}</span><b style="color:${acc}">${wHm(s.rise, w.h24)}</b></div><div><span>${W('🌇 Sunset')}</span><b style="color:${acc}">${wHm(s.set, w.h24)}</b></div><div><span>${W('Daylight')}</span><b>${W(`${Math.floor(len / 60)} h ${len % 60} min`)}</b></div>` : `<div><span>${W('The sun does not rise or set today here')}</span></div>`}<div><span>${mo.ic} ${mo.name}</span><b>${W(`${Math.round(mo.age)} days`)}</b></div></div>`; }, 60000); return; }
   if (T === 'map') { box.style.padding = '0';
     const z = w.zoom || 15, dx = 360 / Math.pow(2, z) * 1.6, dy = dx * .6;
     box.innerHTML = `<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${(w.lon - dx).toFixed(5)},${(w.lat - dy).toFixed(5)},${(w.lon + dx).toFixed(5)},${(w.lat + dy).toFixed(5)}&layer=mapnik&marker=${w.lat},${w.lon}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" referrerpolicy="strict-origin-when-cross-origin"></iframe>${w.title ? `<div class="wmapt" style="background:${acc}">${wEsc(w.title)}</div>` : ''}`; return; }
@@ -621,8 +626,8 @@ function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
     let svg = ''; try { const q = qrcode(0, 'M'); q.addData(data); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { }
     const site = { google: 'Google', tripadvisor: 'Tripadvisor', facebook: 'Facebook', zomato: 'Zomato', justdial: 'Justdial' }[w.mode] || '';
     const side = T === 'wifi'
-      ? `<div class="wwifi"><span>📶 Wi-Fi</span><b>${wEsc(w.name)}</b>${w.opt !== 'nopass' && w.mode !== 'hide' ? `<span>Password</span><b style="color:${acc}">${wEsc(w.text)}</b>` : ''}<i>${wEsc(w.caption || 'Scan with your phone camera to join')}</i></div>`
-      : `<div class="wwifi"><b style="color:${acc};letter-spacing:.1em">★★★★★</b><b>${wEsc(w.title || 'Enjoyed your visit?')}</b><span>${wEsc(w.caption || ('Scan to rate us' + (site ? ' on ' + site : '')))}</span></div>`;
+      ? `<div class="wwifi"><span>${W('📶 Wi-Fi')}</span><b>${wEsc(w.name)}</b>${w.opt !== 'nopass' && w.mode !== 'hide' ? `<span>${W('Password')}</span><b style="color:${acc}">${wEsc(w.text)}</b>` : ''}<i>${wEsc(w.caption || W('Scan with your phone camera to join'))}</i></div>`
+      : `<div class="wwifi"><b style="color:${acc};letter-spacing:.1em">★★★★★</b><b>${wEsc(w.title || W('Enjoyed your visit?'))}</b><span>${wEsc(w.caption || (W('Scan to rate us') + (site ? ' on ' + site : '')))}</span></div>`;
     box.innerHTML = `<div class="wqrrow"><div class="wqrb">${svg}</div>${side}</div>`; return; }
   if (T === 'progress') { every(async () => {
     let a = null, b = null;
@@ -649,21 +654,21 @@ function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
     const img = new Image(); img.style.cssText = `position:absolute;top:0;left:0;width:100%;height:100%;object-fit:${w.zoom === 1 ? 'cover' : 'contain'}`; box.appendChild(img);
     const tag = document.createElement('div'); tag.className = 'wsnapt'; box.appendChild(tag);
     let ok = 0; img.onload = () => { ok = Date.now(); tag.textContent = w.title || ''; tag.style.display = w.title ? '' : 'none'; };
-    img.onerror = () => { tag.style.display = ''; tag.textContent = ok ? 'Camera not answering · last picture ' + wTime(wLocal(), true) : 'The camera picture is not available'; };
+    img.onerror = () => { tag.style.display = ''; tag.textContent = ok ? W('Camera not answering · last picture') + ' ' + wTime(wLocal(), true) : W('The camera picture is not available'); };
     every(() => { img.src = '/signage/api/snap?u=' + encodeURIComponent(w.url) + (KEY ? '&k=' + encodeURIComponent(KEY) : '') + '&t=' + Date.now(); }, (w.every || 10) * 1000); return; }
-  if (T === 'hours') { const days = wHours(w.text); every(() => {
+  if (T === W('hours')) { const days = wHours(w.text); every(() => {
     const t = wLocal(), d = t.getDay(), n = t.getHours() * 60 + t.getMinutes(), sp = days[d] || [], open = sp.some(([a, b]) => n >= a && n < b);
-    let next = ''; if (!open) { for (let k = 0; k < 7 && !next; k++) { const dd = (d + k) % 7; const s = (days[dd] || []).find(([a]) => k > 0 || a > n); if (s) next = (k === 0 ? 'Opens today at ' : k === 1 ? 'Opens tomorrow at ' : 'Opens ' + new Date(2026, 0, 4 + dd).toLocaleDateString([], { weekday: 'long' }) + ' at ') + wHm(s[0], w.h24); } }
-    else { const s = sp.find(([a, b]) => n >= a && n < b); next = 'Closes at ' + wHm(s[1], w.h24); }
+    let next = ''; if (!open) { for (let k = 0; k < 7 && !next; k++) { const dd = (d + k) % 7; const s = (days[dd] || []).find(([a]) => k > 0 || a > n); if (s) next = (k === 0 ? W('Opens today at') + ' ' : k === 1 ? W('Opens tomorrow at') + ' ' : W('Opens') + ' ' + new Date(2026, 0, 4 + dd).toLocaleDateString(LOC(), { weekday: 'long' }) + ' at ') + wHm(s[0], w.h24); } }
+    else { const s = sp.find(([a, b]) => n >= a && n < b); next = W('Closes at') + ' ' + wHm(s[1], w.h24); }
     const order = [1, 2, 3, 4, 5, 6, 0].filter(k => k in days);
-    box.innerHTML = `${title}<div class="whours"><b class="wopen" style="background:${open ? '#2bb24c' : '#c8322d'}">${open ? 'Open now' : 'Closed now'}</b><span>${wEsc(next)}</span><div>${order.map(k => `<div class="${k === d ? 'on' : ''}"${k === d ? ` style="border-color:${acc}"` : ''}><span>${new Date(2026, 0, 4 + k).toLocaleDateString([], { weekday: 'long' })}</span><span>${(days[k] || []).length ? days[k].map(([a, b]) => wHm(a, w.h24) + ' – ' + wHm(b, w.h24)).join(', ') : 'Closed'}</span></div>`).join('')}</div></div>`; }, 30000); return; }
+    box.innerHTML = `${title}<div class="whours"><b class="wopen" style="background:${open ? '#2bb24c' : '#c8322d'}">${open ? W('Open now') : W('Closed now')}</b><span>${wEsc(next)}</span><div>${order.map(k => `<div class="${k === d ? 'on' : ''}"${k === d ? ` style="border-color:${acc}"` : ''}><span>${new Date(2026, 0, 4 + k).toLocaleDateString(LOC(), { weekday: 'long' })}</span><span>${(days[k] || []).length ? days[k].map(([a, b]) => wHm(a, w.h24) + ' – ' + wHm(b, w.h24)).join(', ') : W('Closed')}</span></div>`).join('')}</div></div>`; }, 30000); return; }
   if (T === 'monthcal') { every(() => {
     const t = wLocal(), y = t.getFullYear(), m = t.getMonth(), first = new Date(y, m, 1).getDay(), dim = new Date(y, m + 1, 0).getDate(), mon = w.opt !== 'sunday', lead = mon ? (first + 6) % 7 : first;
     const marks = {}; for (const l of wLines(w.text)) { const x = /^(\d{1,2})[-/.](\d{1,2})\s+(.*)$/.exec(l); if (x && +x[2] === m + 1) marks[+x[1]] = x[3]; }
-    const heads = [...Array(7)].map((_, k) => new Date(2026, 0, 4 + (mon ? k + 1 : k)).toLocaleDateString([], { weekday: 'short' }));
+    const heads = [...Array(7)].map((_, k) => new Date(2026, 0, 4 + (mon ? k + 1 : k)).toLocaleDateString(LOC(), { weekday: 'short' }));
     const cells = [...Array(lead).fill(''), ...[...Array(dim)].map((_, k) => k + 1)];
     const notes = Object.entries(marks).sort((a, b) => a[0] - b[0]).slice(0, 4);
-    box.innerHTML = `<div class="wt">${wEsc(w.title || t.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</div><div class="wcal">${heads.map(h => `<span>${h}</span>`).join('')}${cells.map(c => `<b class="${c === t.getDate() ? 'on' : ''}${marks[c] ? ' mk' : ''}" style="${c === t.getDate() ? 'background:' + acc : marks[c] ? 'border-color:' + acc : ''}">${c}</b>`).join('')}</div>${notes.length ? `<div class="wcaln">${notes.map(([d, x]) => `<span><b style="color:${acc}">${d}</b> ${wEsc(x)}</span>`).join('')}</div>` : ''}`; }, 60000); return; }
+    box.innerHTML = `<div class="wt">${wEsc(w.title || t.toLocaleDateString(LOC(), { month: 'long', year: 'numeric' }))}</div><div class="wcal">${heads.map(h => `<span>${h}</span>`).join('')}${cells.map(c => `<b class="${c === t.getDate() ? 'on' : ''}${marks[c] ? ' mk' : ''}" style="${c === t.getDate() ? 'background:' + acc : marks[c] ? 'border-color:' + acc : ''}">${c}</b>`).join('')}</div>${notes.length ? `<div class="wcaln">${notes.map(([d, x]) => `<span><b style="color:${acc}">${d}</b> ${wEsc(x)}</span>`).join('')}</div>` : ''}`; }, 60000); return; }
   if (T === 'analog') {
     const nums = w.opt !== 'plain' ? [...Array(12)].map((_, k) => { const a = (k + 1) * Math.PI / 6; return `<text x="${50 + 33 * Math.sin(a)}" y="${50 - 33 * Math.cos(a) + 3.2}" text-anchor="middle" font-size="9" fill="currentColor">${k + 1}</text>`; }).join('') : '';
     const ticks = [...Array(60)].map((_, k) => `<line x1="50" y1="${k % 5 ? 4 : 3}" x2="50" y2="${k % 5 ? 6 : 9}" stroke="currentColor" stroke-width="${k % 5 ? .5 : 1.4}" transform="rotate(${k * 6} 50 50)"/>`).join('');
@@ -671,12 +676,12 @@ function renderWidgetR2(box, w, el, title, err, acc, tm, every) {
     const q = s => box.querySelector(s);
     every(() => { const t = wLocal(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = t.getHours() % 12 + m / 60;
       q('#hh').setAttribute('transform', `rotate(${h * 30} 50 50)`); q('#mm').setAttribute('transform', `rotate(${m * 6} 50 50)`); q('#ss').setAttribute('transform', `rotate(${s * 6} 50 50)`);
-      q('.wana span').textContent = (w.title ? w.title + ' · ' : '') + t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }, 1000); return; }
+      q('.wana span').textContent = (w.title ? w.title + ' · ' : '') + t.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' }); }, 1000); return; }
   if (T === 'queueboard') { const names = wLines(w.text); let last = {};
     every(() => { const C = (B && B.counters) || {}, cur = Object.fromEntries(names.map(n => [n, C[n] || '–'])); if (JSON.stringify(cur) === JSON.stringify(last)) return;
       const changed = names.filter(n => last[n] !== undefined && last[n] !== cur[n]); last = cur;
       const cols = names.length <= 3 ? names.length : names.length <= 8 ? 2 : 3;
-      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Now serving')}</div><div class="wqb" style="grid-template-columns:repeat(${cols},1fr)">${names.map(n => `<div class="${changed.includes(n) ? 'flash' : ''}"><span>${wEsc(n)}</span><b style="color:${acc}">${wEsc(cur[n])}</b></div>`).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000); return; }
+      box.innerHTML = `<div class="wt">${wEsc(w.title || W('Now serving'))}</div><div class="wqb" style="grid-template-columns:repeat(${cols},1fr)">${names.map(n => `<div class="${changed.includes(n) ? 'flash' : ''}"><span>${wEsc(n)}</span><b style="color:${acc}">${wEsc(cur[n])}</b></div>`).join('')}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 1000); return; }
   if (T === 'announce') { const lines = wLines(w.text);
     box.innerHTML = w.mode === 'scroll' ? `<div class="wann scroll"><div style="animation-duration:${Math.max(8, lines.join(' ').length / 4)}s">${lines.map(wEsc).join(' &nbsp;•&nbsp; ')}</div></div>` : `<div class="wann ${w.mode === 'pulse' ? 'pulse' : ''}">${title}${lines.map((l, i) => `<b style="${i === 0 ? 'color:' + acc : ''}">${wEsc(l)}</b>`).join('')}</div>`; return; }
   if (T === 'value') { let last = null;
@@ -693,32 +698,32 @@ const wDays = (a, b) => Math.round((wDay0(b) - wDay0(a)) / 86400000);
 function renderWidgetR4(box, w, el, title, err, acc, tm, every) {
   const T = w.type, C = () => (B && B.counters) || {};
   if (T === 'digital') { every(() => { const t = wLocal(), hh = t.getHours(), h = w.h24 ? hh : (hh % 12 || 12), p2 = n => String(n).padStart(2, '0');
-      box.innerHTML = `${title}<div class="w4dig"><b>${w.h24 ? p2(h) : h}<i style="color:${acc}">:</i>${p2(t.getMinutes())}${w.opt === 'seconds' ? `<small>${p2(t.getSeconds())}</small>` : ''}${w.h24 ? '' : `<em>${hh < 12 ? 'AM' : 'PM'}</em>`}</b><span>${wEsc(t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</span>${w.caption ? `<span>${wEsc(w.caption)}</span>` : ''}</div>`; }, w.opt === 'seconds' ? 1000 : 5000); return; }
+      box.innerHTML = `${title}<div class="w4dig"><b>${w.h24 ? p2(h) : h}<i style="color:${acc}">:</i>${p2(t.getMinutes())}${w.opt === W('seconds') ? `<small>${p2(t.getSeconds())}</small>` : ''}${w.h24 ? '' : `<em>${hh < 12 ? 'AM' : 'PM'}</em>`}</b><span>${wEsc(t.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</span>${w.caption ? `<span>${wEsc(w.caption)}</span>` : ''}</div>`; }, w.opt === 'seconds' ? 1000 : 5000); return; }
   if (T === 'since') { every(() => { const a = new Date(w.to + 'T00:00'), n = wLocal(), d = Math.max(0, wDays(a, n));
-      let big = `<b style="color:${acc}">${d.toLocaleString()}</b><span>${d === 1 ? 'day' : 'days'}</span>`;
+      let big = `<b style="color:${acc}">${d.toLocaleString()}</b><span>${d === 1 ? 'day' : W('days')}</span>`;
       if (w.mode === 'full') { let y = n.getFullYear() - a.getFullYear(), m = n.getMonth() - a.getMonth(), dd = n.getDate() - a.getDate(); if (dd < 0) { m--; dd += new Date(n.getFullYear(), n.getMonth(), 0).getDate(); } if (m < 0) { y--; m += 12; }
-        big = [[y, 'years'], [m, 'months'], [dd, 'days']].filter(([v], i) => v || i === 2).map(([v, l]) => `<div><b style="color:${acc}">${v}</b><span>${v === 1 ? l.slice(0, -1) : l}</span></div>`).join(''); }
+        big = [[y, 'years'], [m, 'months'], [dd, W('days')]].filter(([v], i) => v || i === 2).map(([v, l]) => `<div><b style="color:${acc}">${v}</b><span>${v === 1 ? l.slice(0, -1) : l}</span></div>`).join(''); }
       box.innerHTML = `${title}<div class="w4since${w.mode === 'full' ? ' full' : ''}">${big}</div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 60000); return; }
   if (T === 'nextup') { const rows = wLines(w.text).map(l => { const [t, ...x] = l.split(' '); return { m: wMin(t), what: x.join(' ') }; }).filter(r => r.m != null).sort((a, b) => a.m - b.m);
     every(() => { const n = wLocal(), now = n.getHours() * 60 + n.getMinutes();
       const up = rows.filter(r => r.m >= now).concat(rows.map(r => Object.assign({}, r, { tom: true }))).slice(0, 4);
       if (!up.length) { box.innerHTML = err('Nothing more today'); return; }
       const left = (up[0].tom ? up[0].m + 1440 : up[0].m) - now;
-      box.innerHTML = `${title}<div class="w4next"><div class="w4n1"><span>Next</span><b>${wEsc(up[0].what)}</b><i style="color:${acc}">${wHm(up[0].m, w.h24)}${up[0].tom ? ' tomorrow' : ''}</i><em>${left === 0 ? 'now' : left < 60 ? `in ${left} min` : `in ${Math.floor(left / 60)} h ${left % 60} min`}</em></div>
+      box.innerHTML = `${title}<div class="w4next"><div class="w4n1"><span>${W('Next up')}</span><b>${wEsc(up[0].what)}</b><i style="color:${acc}">${wHm(up[0].m, w.h24)}${up[0].tom ? ' ' + W('tomorrow') : ''}</i><em>${left === 0 ? W('now') : left < 60 ? W(`in ${left} min`) : W(`in ${Math.floor(left / 60)} h ${left % 60} min`)}</em></div>
         <div class="w4nl">${up.slice(1).map(r => `<div><i>${wHm(r.m, w.h24)}</i><span>${wEsc(r.what)}${r.tom ? ' <small style="opacity:.7">tomorrow</small>' : ''}</span></div>`).join('')}</div></div>`; }, 15000); return; }
   if (T === 'rating') { const v = +w.text, full = Math.floor(v), half = v - full >= .25 && v - full < .75, site = { google: 'Google', tripadvisor: 'Tripadvisor', zomato: 'Zomato', swiggy: 'Swiggy', justdial: 'Justdial', facebook: 'Facebook' }[w.mode] || '';
     const st = [0, 1, 2, 3, 4].map(i => `<i style="color:${i < full || (i === full && v - full >= .75) ? acc : half && i === full ? acc : 'rgba(255,255,255,.25)'}">${half && i === full ? '⯪' : '★'}</i>`).join('');
     box.innerHTML = `${title}<div class="w4rate"><b>${v.toFixed(1)}</b><div class="w4stars">${st}</div><span>${w.base ? wEsc(w.base) + ' reviews' : ''}${site ? (w.base ? ' on ' : 'on ') + site : ''}</span>${w.caption ? `<em>${wEsc(w.caption)}</em>` : ''}</div>`; return; }
   if (T === 'daymenu') { every(() => { const d = wLocal().getDay(), get = k => (wLines(w.text).find(l => l.toLowerCase().startsWith(WDAYS[k])) || '').replace(/^[a-z]+\s*[:\-–]\s*/i, '');
       const today = get(d), tom = get((d + 1) % 7);
-      box.innerHTML = `${title}<div class="w4dm"><span style="color:${acc}">${wEsc(wLocal().toLocaleDateString([], { weekday: 'long' }))}</span><b>${today ? wEsc(today) : 'Closed today'}</b>${tom ? `<i>Tomorrow: ${wEsc(tom)}</i>` : ''}</div>`; }, 60000); return; }
+      box.innerHTML = `${title}<div class="w4dm"><span style="color:${acc}">${wEsc(wLocal().toLocaleDateString(LOC(), { weekday: 'long' }))}</span><b>${today ? wEsc(today) : W('Closed today')}</b>${tom ? `<i>${W('Tomorrow')}: ${wEsc(tom)}</i>` : ''}</div>`; }, 60000); return; }
   if (T === 'html') { box.style.padding = '0'; const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent';
     f.srcdoc = w.text; box.appendChild(f); if (w.every > 0) tm.push(setInterval(() => { f.srcdoc = w.text + ' '; }, w.every * 60000)); return; }
   if (T === 'holiday') { every(() => { const n = wLocal(), list = wLines(w.text).map(l => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s+(.*)$/.exec(l); return m ? { d: new Date(+m[3], +m[2] - 1, +m[1]), what: m[4] } : null; }).filter(x => x && wDays(n, x.d) >= 0).sort((a, b) => a.d - b.d);
       if (!list.length) { box.innerHTML = err('No more holidays in the list'); return; }
       const k = wDays(n, list[0].d);
-      box.innerHTML = `${title || '<div class="wt">Next holiday</div>'}<div class="w4hol"><b>${wEsc(list[0].what)}</b><span>${wEsc(list[0].d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }))}</span><i style="color:${acc}">${k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : `in ${k} days`}</i></div>
-        <div class="w4nl">${list.slice(1, 4).map(x => `<div><i>${wEsc(x.d.toLocaleDateString([], { day: 'numeric', month: 'short' }))}</i><span>${wEsc(x.what)}</span></div>`).join('')}</div>`; }, 600000); return; }
+      box.innerHTML = `${title || `<div class="wt">${W('Next holiday')}</div>`}<div class="w4hol"><b>${wEsc(list[0].what)}</b><span>${wEsc(list[0].d.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' }))}</span><i style="color:${acc}">${k === 0 ? W('Today') : k === 1 ? W('Tomorrow') : W(`in ${k} days`)}</i></div>
+        <div class="w4nl">${list.slice(1, 4).map(x => `<div><i>${wEsc(x.d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }))}</i><span>${wEsc(x.what)}</span></div>`).join('')}</div>`; }, 600000); return; }
   if (T === 'onduty') { const rows = wLines(w.text).map(l => { const m = /^([a-z]+)(?:\s*[-–]\s*([a-z]+))?\s+(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})\s+(.*)$/i.exec(l); if (!m) return null;
       const a = m[1].toLowerCase().startsWith('daily') ? -1 : WDAYS.indexOf(m[1].slice(0, 3).toLowerCase()), b = m[2] ? WDAYS.indexOf(m[2].slice(0, 3).toLowerCase()) : a;
       const days = a < 0 ? [0, 1, 2, 3, 4, 5, 6] : (() => { const r = []; for (let k = a; ; k = (k + 1) % 7) { r.push(k); if (k === b) break; } return r; })();
@@ -726,16 +731,16 @@ function renderWidgetR4(box, w, el, title, err, acc, tm, every) {
     every(() => { const n = wLocal(), d = n.getDay(), mn = n.getHours() * 60 + n.getMinutes();
       const on = r => r.f < r.t ? r.days.includes(d) && mn >= r.f && mn < r.t : (r.days.includes(d) && mn >= r.f) || (r.days.includes((d + 6) % 7) && mn < r.t);
       const now = rows.filter(on), later = rows.filter(r => !on(r) && r.days.includes(d) && r.f > mn).sort((a, b) => a.f - b.f);
-      box.innerHTML = `${title || '<div class="wt">On duty now</div>'}<div class="w4duty">${now.length ? now.map(r => `<div><b>${wEsc(r.who)}</b><i style="color:${acc}">until ${wHm(r.t, w.h24)}</i></div>`).join('') : '<div><b>Nobody on duty now</b></div>'}</div>
+      box.innerHTML = `${title || `<div class="wt">${W('On duty now')}</div>`}<div class="w4duty">${now.length ? now.map(r => `<div><b>${wEsc(r.who)}</b><i style="color:${acc}">${W('until')} ${wHm(r.t, w.h24)}</i></div>`).join('') : `<div><b>${W('Nobody on duty now')}</b></div>`}</div>
         ${later.length ? `<div class="w4nl">${later.slice(0, 2).map(r => `<div><i>from ${wHm(r.f, w.h24)}</i><span>${wEsc(r.who)}</span></div>`).join('')}</div>` : ''}`; }, 30000); return; }
   if (T === 'occupancy') { let last = null; every(() => { const n = wNum(C()[w.name]) ?? 0, max = w.every || 1, full = n >= max, key = n + '/' + max; if (key === last) return; last = key;
       box.style.background = full ? '#b42318' : '#157f3b';
-      box.innerHTML = `<div class="w4occ"><b>${full ? '✋' : '✅'}</b><strong>${wEsc(full ? (w.caption || 'Please wait') : (w.title || 'Please come in'))}</strong><span>${Math.max(0, n)} of ${max} inside</span><div class="wbar"><i style="width:${Math.min(100, n / max * 100)}%;background:#fff"></i></div></div>`; }, 2000); return; }
+      box.innerHTML = `<div class="w4occ"><b>${full ? '✋' : '✅'}</b><strong>${wEsc(full ? (w.caption || W('Please wait')) : (w.title || W('Please come in')))}</strong><span>${Math.max(0, n)} of ${max} inside</span><div class="wbar"><i style="width:${Math.min(100, n / max * 100)}%;background:#fff"></i></div></div>`; }, 2000); return; }
   if (T === 'vcard') { const [phone, email, org, url, job, adr] = String(w.text || '').split('\n');
     const v = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:' + w.name, phone ? 'TEL;TYPE=CELL:' + phone : '', email ? 'EMAIL:' + email : '', org ? 'ORG:' + org : '', url ? 'URL:' + url : '', job ? 'TITLE:' + job : '', adr ? 'ADR:;;' + adr : '', 'END:VCARD'].filter(Boolean).join('\n');
-    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(v)}</div><div class="wwifi"><b>${wEsc(w.name)}</b>${job ? `<span>${wEsc(job)}${org ? ' · ' + wEsc(org) : ''}</span>` : org ? `<span>${wEsc(org)}</span>` : ''}${phone ? `<span>📞 ${wEsc(phone)}</span>` : ''}${email ? `<span>✉ ${wEsc(email)}</span>` : ''}<i>${wEsc(w.caption || 'Scan to save the contact')}</i></div></div>`; return; }
+    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(v)}</div><div class="wwifi"><b>${wEsc(w.name)}</b>${job ? `<span>${wEsc(job)}${org ? ' · ' + wEsc(org) : ''}</span>` : org ? `<span>${wEsc(org)}</span>` : ''}${phone ? `<span>📞 ${wEsc(phone)}</span>` : ''}${email ? `<span>✉ ${wEsc(email)}</span>` : ''}<i>${wEsc(w.caption || W('Scan to save the contact'))}</i></div></div>`; return; }
   if (T === 'upi') { const data = `upi://pay?pa=${encodeURIComponent(w.url)}&pn=${encodeURIComponent(w.name)}${w.base ? '&am=' + w.base : ''}&cu=INR`;
-    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(data)}</div><div class="wwifi"><span>Pay with any UPI app</span><b>${wEsc(w.name)}</b>${w.base ? `<b style="color:${acc}">₹${wEsc(w.base)}</b>` : ''}<span>${wEsc(w.url)}</span><i>${wEsc(w.caption || 'GPay · PhonePe · Paytm · BHIM')}</i></div></div>`; return; }
+    box.innerHTML = `<div class="wqrrow"><div class="wqrb">${wQr(data)}</div><div class="wwifi"><span>${W('Pay with any UPI app')}</span><b>${wEsc(w.name)}</b>${w.base ? `<b style="color:${acc}">₹${wEsc(w.base)}</b>` : ''}<span>${wEsc(w.url)}</span><i>${wEsc(w.caption || 'GPay · PhonePe · Paytm · BHIM')}</i></div></div>`; return; }
   if (T === 'scoreboard') { const [a, b] = wLines(w.text); let last = null; every(() => { const sa = C()[a] ?? '0', sb = C()[b] ?? '0', k = sa + '|' + sb; if (k === last) return; const fresh = last !== null; last = k;
       box.innerHTML = `${title}<div class="w4score"><div><span>${wEsc(a)}</span><b class="${fresh ? 'flash' : ''}" style="color:${acc}">${wEsc(sa)}</b></div><i>:</i><div><span>${wEsc(b)}</span><b class="${fresh ? 'flash' : ''}" style="color:${acc}">${wEsc(sb)}</b></div></div>${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 2000); return; }
   if (T === 'wayfinding') { const AR = { left: '←', right: '→', up: '↑', ahead: '↑', down: '↓', back: '↓', upstairs: '⬈', downstairs: '⬊', lift: '⇅' };
@@ -761,7 +766,7 @@ function renderWidgetR4(box, w, el, title, err, acc, tm, every) {
       box.style.background = s ? COL[s.c] : (w.bg || '#0f2a5c');
       box.innerHTML = `${title}<div class="w4stat"><b>${wEsc(s ? (raw.trim() || s.v) : raw || '–')}</b>${s && s.say && s.say.toLowerCase() !== raw.trim().toLowerCase() ? `<span>${wEsc(s.say)}</span>` : ''}</div>`; }, 2000); return; }
   if (T === 'deadlines') { every(() => { const n = wLocal(), list = wLines(w.text).map(l => { const m = /^(\d{4})-(\d{2})-(\d{2})\s+(.*)$/.exec(l); return m ? { d: new Date(+m[1], +m[2] - 1, +m[3]), what: m[4] } : null; }).filter(Boolean).sort((a, b) => a.d - b.d);
-      box.innerHTML = `${title}<div class="w4dl">${list.map(x => { const k = wDays(n, x.d); return `<div class="${k < 0 ? 'past' : k <= 7 ? 'soon' : ''}"><b style="${k >= 0 && k <= 7 ? 'color:' + acc : ''}">${k < 0 ? 'done' : k === 0 ? 'today' : k}</b><span>${k > 0 ? (k === 1 ? 'day' : 'days') : ''}</span><i>${wEsc(x.what)}</i><em>${wEsc(x.d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))}</em></div>`; }).join('')}</div>`; }, 600000); return; }
+      box.innerHTML = `${title}<div class="w4dl">${list.map(x => { const k = wDays(n, x.d); return `<div class="${k < 0 ? 'past' : k <= 7 ? 'soon' : ''}"><b style="${k >= 0 && k <= 7 ? 'color:' + acc : ''}">${k < 0 ? 'done' : k === 0 ? 'today' : k}</b><span>${k > 0 ? (k === 1 ? W('day') : W('days')) : ''}</span><i>${wEsc(x.what)}</i><em>${wEsc(x.d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: 'numeric' }))}</em></div>`; }).join('')}</div>`; }, 600000); return; }
   if (T === 'greet') { const ws = wLines(w.text); let i = 0;
     const show = () => { box.innerHTML = `<div class="w4greet"><b style="color:${acc}">${wEsc(ws[i++ % ws.length])}</b>${w.caption ? `<span>${wEsc(w.caption)}</span>` : w.title ? `<span>${wEsc(w.title)}</span>` : ''}</div>`; };
     show(); tm.push(setInterval(show, (w.every || 3) * 1000)); return; }
@@ -783,7 +788,7 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
     let at = Date.now(); f.src = w.url; badge.style.display = 'none';
     if (w.refresh > 0) tm.push(setInterval(async () => {
       try { await fetchT(w.url, { mode: 'no-cors', cache: 'no-store' }); f.src = w.url; at = Date.now(); badge.style.display = 'none'; }
-      catch (e) { badge.textContent = 'Last updated ' + wTime(wAt(new Date(at).toISOString()), true); badge.style.display = ''; }
+      catch (e) { badge.textContent = W('Last updated') + ' ' + wTime(wAt(new Date(at).toISOString()), true); badge.style.display = ''; }
     }, w.refresh * 60000));
     return;
   }
@@ -796,15 +801,15 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
     show(); if (links.length > 1) tm.push(setInterval(show, (w.every || 15) * 1000)); return;
   }
   if (T === 'prayer') {
-    const names = [['fajr', 'Fajr', 'فجر'], ['sunrise', 'Sunrise', 'شروق'], ['dhuhr', 'Dhuhr', 'ظهر'], ['asr', 'Asr', 'عصر'], ['maghrib', 'Maghrib', 'مغرب'], ['isha', 'Isha', 'عشاء']];
+    const names = [['fajr', W('Fajr'), 'فجر'], ['sunrise', W('Sunrise'), 'شروق'], ['dhuhr', W('Dhuhr'), 'ظهر'], ['asr', W('Asr'), 'عصر'], ['maghrib', W('Maghrib'), 'مغرب'], ['isha', W('Isha'), 'عشاء']];
     const adj = (w.text || '').split(/\s+/).map(Number);
     every(() => {
       const now = wLocal(), tz = zoneOff(serverNow().getTime()) / 60, p = wPrayTimes(now.getFullYear(), now.getMonth() + 1, now.getDate(), w.lat, w.lon, tz, w.mode, w.opt === 'hanafi');
       const mins = names.map(([k], i) => Math.round(((p[k] % 24) + 24) % 24 * 60) + (adj[i] || 0)), nowM = now.getHours() * 60 + now.getMinutes();
       let nx = mins.findIndex((m, i) => i !== 1 && m > nowM); const left = nx < 0 ? mins[0] + 1440 - nowM : mins[nx] - nowM; if (nx < 0) nx = 0;
       const hm = m => { const d = new Date(2000, 0, 1, Math.floor(m / 60) % 24, m % 60); return wTime(d, w.h24); };
-      box.innerHTML = `<div class="wt">${wEsc(w.title || ('Prayer times · ' + (w.place || '')))}</div><div class="wpray">${names.map(([k, en, ar], i) => `<div class="${i === nx ? 'on' : ''}" style="${i === nx ? 'background:' + acc : ''}"><span>${en}<i>${ar}</i></span><b>${hm(mins[i])}</b></div>`).join('')}</div>
-        <div class="wcap">${names[nx][1]} in ${Math.floor(left / 60) ? Math.floor(left / 60) + ' h ' : ''}${left % 60} min${w.caption ? ' · ' + wEsc(w.caption) : ''}</div>`;
+      box.innerHTML = `<div class="wt">${wEsc(w.title || (W('Prayer times ·') + ' ' + (w.place || '')))}</div><div class="wpray">${names.map(([k, en, ar], i) => `<div class="${i === nx ? 'on' : ''}" style="${i === nx ? 'background:' + acc : ''}"><span>${en}${LANG() === 'ar' ? '' : `<i>${ar}</i>`}</span><b>${hm(mins[i])}</b></div>`).join('')}</div>
+        <div class="wcap">${names[nx][1]} ${Math.floor(left / 60) ? W(`in ${Math.floor(left / 60)} h ${left % 60} min`) : W(`in ${left % 60} min`)}${w.caption ? ' · ' + wEsc(w.caption) : ''}</div>`;
     }, 20000); return;
   }
   if (T === 'dates') {
@@ -822,9 +827,9 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
     const n = (v, dp) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
     every(async () => {
       try { const j = await wGet('/signage/api/rates?b=' + encodeURIComponent(w.base)), cur = (w.text || '').split(',').filter(Boolean);
-        const g = j.gold && w.opt ? `<div class="wgold"><div><span>Gold 24K</span><b>${sym}${n(j.gold.k24, 0)}</b><i>per gram</i></div><div><span>Gold 22K</span><b>${sym}${n(j.gold.k22, 0)}</b><i>${w.base === 'INR' ? `per gram · ${sym}${n(j.gold.k22 * 8, 0)} per pavan (8 g)` : 'per gram'}</i></div><div><span>Gold 18K</span><b>${sym}${n(j.gold.k18, 0)}</b><i>per gram</i></div></div>` : '';
+        const g = j.gold && w.opt ? `<div class="wgold"><div><span>${W('Gold 24K')}</span><b>${sym}${n(j.gold.k24, 0)}</b><i>${W('per gram')}</i></div><div><span>${W('Gold 22K')}</span><b>${sym}${n(j.gold.k22, 0)}</b><i>${w.base === 'INR' ? `${W('per gram')} · ${sym}${n(j.gold.k22 * 8, 0)} per pavan (8 g)` : W('per gram')}</i></div><div><span>${W('Gold 18K')}</span><b>${sym}${n(j.gold.k18, 0)}</b><i>${W('per gram')}</i></div></div>` : '';
         const fx = w.opt === 'gold-only' ? '' : `<div class="wfx">${cur.filter(c => j.rates[c]).map(c => `<div><span style="background:${acc}">${c}</span><b>${sym}${n(j.rates[c], j.rates[c] < 1 ? 4 : 2)}</b></div>`).join('')}</div>`;
-        box.innerHTML = `${title}${g}${fx}<div class="wsm">${w.caption ? wEsc(w.caption) + ' · ' : ''}Indicative rates${j.stale ? ' (last known)' : ''}</div>`; }
+        box.innerHTML = `${title}${g}${fx}<div class="wsm">${w.caption ? wEsc(w.caption) + ' · ' : ''}${W('Indicative rates')}${j.stale ? ' ' + W('(last known)') : ''}</div>`; }
       catch (e) { box.innerHTML = err('Rates are not available right now'); }
     }, 30 * 60000); return;
   }
@@ -847,26 +852,26 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
       try { const j = await wGet('/signage/api/events?u=' + encodeURIComponent(w.url)), now = wLocal(), today = wDay(now), end = w.mode === 'week' ? today + 7 : today;
         const ev = (j.events || []).map(e => ({ ...e, s: wAt(e.start), e2: wAt(e.end) })).filter(e => e.e2 > now && wDay(e.s) <= end + (w.mode === 'week' ? 100 : 0) && (w.mode === 'week' ? true : wDay(e.s) <= today)).slice(0, Math.max(2, Math.floor(el.clientHeight * .8 / ((parseFloat(box.style.fontSize) || 8) * 14))));
         const allDay = e => e.s.getHours() === 0 && e.s.getMinutes() === 0 && (e.e2 - e.s) % 86400000 === 0;
-        box.innerHTML = `${title}<div class="wev">${ev.length ? ev.map(e => { const on = e.s <= now && e.e2 > now; return `<div class="${on ? 'on' : ''}" style="${on ? 'border-color:' + acc : ''}"><span>${w.mode === 'week' ? e.s.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' · ' : ''}${allDay(e) ? 'All day' : wTime(e.s, w.h24) + ' – ' + wTime(e.e2, w.h24)}</span><b>${wEsc(e.title)}</b></div>`; }).join('') : `<div class="wmsg">${w.mode === 'week' ? 'Nothing this week' : 'Nothing more today'}</div>`}</div>`; }
+        box.innerHTML = `${title}<div class="wev">${ev.length ? ev.map(e => { const on = e.s <= now && e.e2 > now; return `<div class="${on ? 'on' : ''}" style="${on ? 'border-color:' + acc : ''}"><span>${w.mode === 'week' ? e.s.toLocaleDateString(LOC(), { weekday: 'short', day: 'numeric' }) + ' · ' : ''}${allDay(e) ? W('All day') : wTime(e.s, w.h24) + ' – ' + wTime(e.e2, w.h24)}</span><b>${wEsc(e.title)}</b></div>`; }).join('') : `<div class="wmsg">${w.mode === 'week' ? W('Nothing this week') : W('Nothing more today')}</div>`}</div>`; }
       catch (e) { box.innerHTML = err('The calendar is not available right now'); }
     }, 60000); return;
   }
   if (T === 'rooms') {
-    const col = { free: '#16a34a', soon: '#d97706', busy: '#dc2626', checkin: '#d97706', off: '#6b7280' }, word = { free: 'Free', soon: 'Starting soon', busy: 'In use', checkin: 'Waiting for check-in', off: 'Not set up' };
+    const col = { free: '#16a34a', soon: '#d97706', busy: '#dc2626', checkin: '#d97706', off: '#6b7280' }, word = { free: W('Free'), soon: W('Starting soon'), busy: W('In use'), checkin: W('Waiting for check-in'), off: W('Not set up') };
     every(async () => {
       try { const j = await wGet('/signage/api/rooms'), rooms = (j.rooms || []).filter(r => !w.text || (r.site || '').toLowerCase() === w.text.toLowerCase());
-        box.innerHTML = `${title}<div class="wrooms">${rooms.map(r => `<div><i style="background:${col[r.state] || '#6b7280'}"></i><b>${wEsc(r.name)}</b><span>${word[r.state] || ''}${r.now ? ' · until ' + wTime(wAt(r.now.end), w.h24) : r.next ? ' · next ' + wTime(wAt(r.next.start), w.h24) : ''}</span><em>${wEsc(r.now ? r.now.title : r.next ? r.next.title : '')}</em></div>`).join('') || '<div class="wmsg">No rooms yet</div>'}</div>`; }
+        box.innerHTML = `${title}<div class="wrooms">${rooms.map(r => `<div><i style="background:${col[r.state] || '#6b7280'}"></i><b>${wEsc(r.name)}</b><span>${word[r.state] || ''}${r.now ? ' · ' + W('until') + ' ' + wTime(wAt(r.now.end), w.h24) : r.next ? ' · ' + W('next') + ' ' + wTime(wAt(r.next.start), w.h24) : ''}</span><em>${wEsc(r.now ? r.now.title : r.next ? r.next.title : '')}</em></div>`).join('') || `<div class="wmsg">${W('No rooms yet')}</div>`}</div>`; }
       catch (e) { box.innerHTML = err('Room bookings are not available right now'); }
     }, 30000); return;
   }
   if (T === 'people') {
     let list = [], pg = 0;
-    const word = { birthday: ['🎂', 'Happy birthday'], anniversary: ['🎉', 'Happy work anniversary'], welcome: ['👋', 'Welcome to the team'] };
+    const word = { birthday: ['🎂', W('Happy birthday')], anniversary: ['🎉', W('Happy work anniversary')], welcome: ['👋', W('Welcome to the team')] };
     const parse = rows => rows.map(r => { const [name, date, kind, dept] = r.map(x => String(x || '').trim()); const m = /^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?$/.exec(date || '') || /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date || '');
       if (!name || !m) return null; const iso = /^\d{4}/.test(date); return { name, d: +(iso ? m[3] : m[1]), mo: +(iso ? m[2] : m[2]), y: iso ? +m[1] : m[3] ? +m[3] : 0, kind: /anniv/i.test(kind) ? 'anniversary' : /welc|join|new/i.test(kind) ? 'welcome' : 'birthday', dept: dept || '' }; }).filter(Boolean);
     const show = () => { const now = wLocal(), n = w.opt === 'week' ? 7 : 1, days = Array.from({ length: n }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() + i); return [d.getDate(), d.getMonth() + 1]; });
       const hits = list.filter(p => days.some(([d, mo]) => p.d === d && p.mo === mo)), per = 4, pages = Math.max(1, Math.ceil(hits.length / per)); pg %= pages; const part = hits.slice(pg * per, pg * per + per); pg++;
-      box.innerHTML = `${title}${part.length ? `<div class="wppl">${part.map(p => `<div><b>${word[p.kind][0]}</b><span><strong>${wEsc(p.name)}</strong>${p.dept ? `<i>${wEsc(p.dept)}</i>` : ''}<em style="color:${acc}">${word[p.kind][1]}${p.kind === 'anniversary' && p.y ? ' · ' + (now.getFullYear() - p.y) + ' years' : ''}${n > 1 ? ' · ' + p.d + '/' + p.mo : ''}</em></span></div>`).join('')}</div>` : `<div class="wmsg">${wEsc(w.caption || 'No celebrations today')}</div>`}`; };
+      box.innerHTML = `${title}${part.length ? `<div class="wppl">${part.map(p => `<div><b>${word[p.kind][0]}</b><span><strong>${wEsc(p.name)}</strong>${p.dept ? `<i>${wEsc(p.dept)}</i>` : ''}<em style="color:${acc}">${word[p.kind][1]}${p.kind === 'anniversary' && p.y ? ' · ' + (now.getFullYear() - p.y) + ' years' : ''}${n > 1 ? ' · ' + p.d + '/' + p.mo : ''}</em></span></div>`).join('')}</div>` : `<div class="wmsg">${wEsc(w.caption || W('No celebrations today'))}</div>`}`; };
     if (w.mode === 'sheet') every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)); list = parse((j.rows || []).slice(1)); show(); } catch (e) { box.innerHTML = err('The sheet could not be read'); } }, 10 * 60000);
     else { list = parse(wLines(w.text).map(l => l.split(','))); show(); }
     tm.push(setInterval(show, (w.every || 8) * 1000)); tm.push(setInterval(show, 3600000)); return;
@@ -876,7 +881,7 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
     const show = () => { if (!cats.length) return; const H = el.clientHeight, fs = parseFloat(box.style.fontSize) || 8, rowsFit = Math.max(4, Math.floor(H * .78 / (fs * 7.2))), cols = el.clientWidth > el.clientHeight * 1.2 ? 2 : 1, cap = rowsFit * cols;
       const pages = []; let cur = [], used = 0; for (const c of cats) { const need = c.items.length + 1; if (used && used + need > cap) { pages.push(cur); cur = []; used = 0; } cur.push(c); used += need; } if (cur.length) pages.push(cur);
       pg %= pages.length; const part = pages[pg++];
-      box.innerHTML = `${title}<div class="wmenu" style="column-count:${cols}">${part.map(c => `<section><h3 style="color:${acc}">${wEsc(c.name)}</h3>${c.items.map(i => `<div class="${i.off ? 'off' : ''}"><span>${wEsc(i.name)}${i.note ? ` <i>${wEsc(i.note)}</i>` : ''}</span><b>${i.off ? 'Sold out' : wEsc(w.base || '') + wEsc(i.price)}</b></div>`).join('')}</section>`).join('')}</div>${pages.length > 1 ? `<div class="wpg">${pg} / ${pages.length}</div>` : ''}`; };
+      box.innerHTML = `${title}<div class="wmenu" style="column-count:${cols}">${part.map(c => `<section><h3 style="color:${acc}">${wEsc(c.name)}</h3>${c.items.map(i => `<div class="${i.off ? 'off' : ''}"><span>${wEsc(i.name)}${i.note ? ` <i>${wEsc(i.note)}</i>` : ''}</span><b>${i.off ? W('Sold out') : wEsc(w.base || '') + wEsc(i.price)}</b></div>`).join('')}</section>`).join('')}</div>${pages.length > 1 ? `<div class="wpg">${pg} / ${pages.length}</div>` : ''}`; };
     every(async () => { try { const j = await wGet('/signage/api/feed?u=' + encodeURIComponent(w.url)), rows = (j.rows || []).slice(1), by = new Map();
         for (const r of rows) { const [cat, name, price, note, av] = r.map(x => String(x || '').trim()); if (!name) continue; const k = cat || 'Menu'; if (!by.has(k)) by.set(k, []); by.get(k).push({ name, price, note, off: /^(no|n|0|false|sold)/i.test(av || '') }); }
         cats = [...by].map(([name, items]) => ({ name, items })); pg = 0; if (!cats.length) box.innerHTML = err('The menu sheet is empty'); else show(); } catch (e) { box.innerHTML = err('The menu could not be read: share the sheet with "Anyone with the link"'); } }, 2 * 60000);
@@ -890,7 +895,7 @@ function renderWidgetR1(box, w, el, title, err, acc, tm, every) {
   }
   if (T === 'safety') {
     every(() => { const now = wLocal(), [y, m, d] = (w.to || '').split('-').map(Number), days = Math.max(0, Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(y, m - 1, d)) / 86400000));
-      box.innerHTML = `<div class="wt">${wEsc(w.title || 'Days without an accident')}</div><div class="wctr" style="color:${acc}">${days}</div>${w.text ? `<div class="wcap">Best record: ${wEsc(w.text)} days</div>` : ''}${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 60000); return;
+      box.innerHTML = `<div class="wt">${wEsc(w.title || W('Days without an accident'))}</div><div class="wctr" style="color:${acc}">${days}</div>${w.text ? `<div class="wcap">Best record: ${wEsc(w.text)} days</div>` : ''}${w.caption ? `<div class="wcap">${wEsc(w.caption)}</div>` : ''}`; }, 60000); return;
   }
   if (T === 'notices') {
     const blocks = String(w.text || '').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean); let i = 0;
@@ -1097,7 +1102,7 @@ function show(content) {
   let lay;
   if (content.startsWith('layout:')) lay = B.layouts[content.slice(7)];
   else if (content.startsWith('playlist:')) lay = { bg: '#000000', zones: [{ id: 'main', name: 'Main', x: 0, y: 0, w: 100, h: 100, kind: 'playlist', playlist: content.slice(9) }] };
-  if (!lay) { $('iname').textContent = 'This content is not on this screen yet'; $('idle').style.display = 'flex'; return; }
+  if (!lay) { $('iname').textContent = W('This content is not on this screen yet'); $('idle').style.display = 'flex'; return; }
   st.style.background = lay.bg || '#000';
   for (const z of lay.zones) {
     const el = document.createElement('div'); el.className = 'zone';
@@ -1122,7 +1127,7 @@ function tickerZone(el, z) {
 function clockZone(el, z) {
   const d = document.createElement('div'); d.className = 'clock'; el.appendChild(d);
   const tick = () => { const t = new Date(serverNow().getTime() + (zoneOff(serverNow().getTime()) + new Date().getTimezoneOffset()) * 60000);
-    d.innerHTML = `<b>${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b><i>${t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</i>`; };
+    d.innerHTML = `<b>${t.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}</b><i>${t.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' })}</i>`; };
   const resize = () => d.style.fontSize = Math.max(12, Math.min(el.clientHeight * .45, el.clientWidth / 4)) + 'px';
   tick(); resize(); const iv = setInterval(tick, 1000);
   return { stop() { clearInterval(iv); }, resize, draw(g, r) { g.fillStyle = z.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, d.innerText, r, z.fg, .4); } };
@@ -1146,7 +1151,7 @@ function renderLive(layer, it, el) {
   const video = document.createElement('video'); video.playsInline = true; video.autoplay = true; video.muted = it.mute !== false;
   if (!video.muted && B && B.screen) video.volume = Math.max(0, Math.min(1, B.screen.volume / 100));
   fitInto(layer, video, spanFit(it.fit), el);
-  const card = document.createElement('div'); card.className = 'nosig'; card.innerHTML = `<b>No signal</b><span>${wEsc(it.title || 'Live input')}</span>`; card.hidden = true; layer.appendChild(card);
+  const card = document.createElement('div'); card.className = 'nosig'; card.innerHTML = `<b>${W('No signal')}</b><span>${wEsc(it.title || W('Live input'))}</span>`; card.hidden = true; layer.appendChild(card);
   const down = why => { if (stopped) return; card.hidden = false; if (why) plog('Live input "' + (it.title || '') + '": ' + why); clearTimeout(retry); retry = setTimeout(start, mode === 'capture' ? 5000 : 10000); };
   const up = () => { card.hidden = true; };
   video.addEventListener('playing', up); video.addEventListener('error', () => down('the stream stopped'));
@@ -1185,7 +1190,7 @@ const rotN = {};
 function playlistZone(el, z, content) {
   const pl = B.playlists[z.playlist];
   let i = -1, timer = null, stopped = false, cur = null, order = null, rec = null;
-  if (!pl || !pl.items.length) { const d = document.createElement('div'); d.className = 'ztext'; d.style.fontSize = '2vmin'; d.style.opacity = '.5'; d.textContent = pl ? 'This playlist is empty' : ''; el.appendChild(d); return { stop() { } }; }
+  if (!pl || !pl.items.length) { const d = document.createElement('div'); d.className = 'ztext'; d.style.fontSize = '2vmin'; d.style.opacity = '.5'; d.textContent = pl ? W('This playlist is empty') : ''; el.appendChild(d); return { stop() { } }; }
   const items = pl.items;
   const endRec = () => { if (rec) { rec.secs = Math.round((Date.now() - rec.at) / 1000); delete rec.at; plays.push(rec); if (plays.length > 3000) plays.splice(0, plays.length - 3000); rec = null; } };
   async function next() {
@@ -1531,7 +1536,7 @@ function drawMark() { const m = $('mark') || (() => { const d = document.createE
   m.textContent = free ? t.slice(5) : t; m.className = free ? 'free' : ''; m.style.display = t ? 'block' : 'none'; }
 function identify() {
   const d = $('ident') || (() => { const x = document.createElement('div'); x.id = 'ident'; document.body.appendChild(x); return x; })();
-  d.innerHTML = ''; const n = document.createElement('div'); n.textContent = (B && B.player.name) || 'This screen'; const s = document.createElement('small'); s.textContent = location.host + ' · ' + PLATFORM; d.append(n, s);
+  d.innerHTML = ''; const n = document.createElement('div'); n.textContent = (B && B.player.name) || W('This screen'); const s = document.createElement('small'); s.textContent = location.host + ' · ' + PLATFORM; d.append(n, s);
   d.style.display = 'flex'; setTimeout(() => d.style.display = 'none', 10000);
 }
 
@@ -1693,7 +1698,9 @@ async function start() {
     const appLog = () => { try { if (window.HipersignPlayer && window.HipersignPlayer.takeLog) JSON.parse(window.HipersignPlayer.takeLog() || '[]').forEach(l => plog(l)); } catch (e) { } };
     appLog(); setInterval(appLog, 30000); }
 }
-if (!PREVIEW && !USB && !KEY) pair(); else start();
+// 24 Dec 2026: the player's own words (pairing, waiting, widget labels) follow the server's language (System → Language).
+// Waits up to 4 s for the dictionary; the customer's own content is never translated (#stage is left alone).
+Promise.race([window.I18N ? I18N.ready : null, new Promise(r => setTimeout(r, 4000))]).catch(() => { }).then(() => { if (!PREVIEW && !USB && !KEY) pair(); else start(); });
 // 16 Dec 2026: the Windows player's own settings. While the signage plays the keyboard and mouse are inside this page,
 // so it passes them on: Ctrl+Shift+S (settings), Ctrl+Shift+D (diagnose file), Ctrl+Shift+Q (close), five right-clicks
 // within 3 s, or five taps in the top-left corner (touch screens). One right-click is "back" (kiosk home), as on Android.

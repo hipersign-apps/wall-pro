@@ -15,7 +15,7 @@ static class Program
     static void Main(string[] args)
     {
         using var single = new Mutex(true, "Hipersign.RoomConnect.Single", out var first);
-        if (!first) { MessageBox.Show("Hipersign Room Connect is already running (see the notification area).", "Hipersign Room Connect"); return; }
+        if (!first) { MessageBox.Show(Lx.T("Hipersign Room Connect is already running (see the notification area)."), "Hipersign Room Connect"); return; }
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm(args.FirstOrDefault()));
     }
@@ -45,15 +45,15 @@ static class VirtualCamera
     public static bool Start()
     {
         if (_h != IntPtr.Zero) return true;
-        if (Environment.OSVersion.Version.Build < 22000) { Problem = "The room camera needs Windows 11 (virtual cameras are not available on Windows 10)."; return false; }
+        if (Environment.OSVersion.Version.Build < 22000) { Problem = Lx.T("The room camera needs Windows 11 (virtual cameras are not available on Windows 10)."); return false; }
         try
         {
             var hr = HrcCreateCamera(out _h);
-            if (hr < 0) { Problem = hr == unchecked((int)0x80040154) ? "The room camera is not installed. Reinstall Hipersign Room Connect." : $"Windows did not add the room camera (0x{hr:X8})."; _h = IntPtr.Zero; return false; }
+            if (hr < 0) { Problem = hr == unchecked((int)0x80040154) ? Lx.T("The room camera is not installed. Reinstall Hipersign Room Connect.") : Lx.T("Windows did not add the room camera ({0}).", $"0x{hr:X8}"); _h = IntPtr.Zero; return false; }
             Problem = null; return true;
         }
-        catch (DllNotFoundException) { Problem = "HipersignRoomCamera.dll is missing. Reinstall Hipersign Room Connect."; return false; }
-        catch (EntryPointNotFoundException) { Problem = "Windows does not support virtual cameras here."; return false; }
+        catch (DllNotFoundException) { Problem = Lx.T("HipersignRoomCamera.dll is missing. Reinstall Hipersign Room Connect."); return false; }
+        catch (EntryPointNotFoundException) { Problem = Lx.T("Windows does not support virtual cameras here."); return false; }
     }
     public static void Stop() { if (_h != IntPtr.Zero) { try { HrcRemoveCamera(_h); } catch { } _h = IntPtr.Zero; } }
 }

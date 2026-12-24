@@ -56,7 +56,7 @@ class ScreenCapture(
         width = w; height = h
         val mgr = context!!.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = mgr.getMediaProjection(android.app.Activity.RESULT_OK, permission)
-            ?: throw IllegalStateException("Screen capture permission was not granted.")
+            ?: throw IllegalStateException(Tr.t("Screen capture permission was not granted."))
         projection = p
         p.registerCallback(callback, Handler(Looper.getMainLooper()))   // Android 14: before createVirtualDisplay
         val h2 = helper!!

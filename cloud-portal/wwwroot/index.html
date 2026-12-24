@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hipersign Sign Pro Cloud · Customers</title>
+<script src="/i18n.js" data-browserlang></script>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" href="/favicon.svg">
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#0f1b33;--mut:#5b6780;--line:#e3e8f2;--pri:#1d4ed8;--ok:#047857;--warn:#b45309;--dan:#b42318}
@@ -408,4 +409,6 @@ async function audit() {
   $('#main').innerHTML = `<h1>Activity</h1><div class="card" style="padding:4px 10px"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>${a.map(x => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }))} IST</td><td>${esc(x.who)}</td><td>${esc(x.what)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
 }
 boot();
-</script></body></html>
+</script><select id="lngSel" data-noi18n aria-label="Language" style="position:fixed;bottom:10px;inset-inline-end:10px;z-index:50;font:13px system-ui;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;background:#fff"><option value="en">English</option><option value="ar">العربية</option><option value="zh">简体中文</option></select>
+<script>/* 24 Dec 2026: the portal in English, Arabic or Chinese (the browser's language until one is chosen) */(function(){const s=document.getElementById('lngSel');if(!s||!window.I18N)return;I18N.ready.then(()=>{s.value=I18N.lang;});s.onchange=()=>I18N.set(s.value);})();</script>
+</body></html>

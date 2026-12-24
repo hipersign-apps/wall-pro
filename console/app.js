@@ -5960,7 +5960,7 @@ async function dgKiStart() {
   if (!window.HS_KIOSK_DEMOS) await new Promise(res => { const sc = document.createElement('script'); sc.src = '/kiosk-demos.js'; sc.onload = sc.onerror = res; document.head.appendChild(sc); });
   const D = window.HS_KIOSK_DEMOS || [];
   modal('New kiosk: choose a starting point', `<p class="muted" style="margin:0 0 10px">Start from a ready-made kiosk for a real place, with its pages and information cards filled in: it works at once for a demo, and you change the names, prices, pictures and links to your own.</p>
-    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="f" style="margin:0"><span>Language of the demo</span><select id="kdmL"><option value="en">English</option><option value="ar">العربية Arabic</option><option value="both">English and العربية, with a language button</option></select></label>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="f" style="margin:0"><span>Language of the demo</span><select id="kdmL"><option value="en">English</option><option value="ar">العربية Arabic</option><option value="zh">简体中文 Chinese</option><option value="both">English and العربية, with a language button</option><option value="enzh">English and 简体中文, with a language button</option><option value="all">English, العربية and 简体中文, with language buttons</option></select></label>
       <label class="ck"><input type="checkbox" id="kdmP" checked> Make a picture for every information card (added to the media library, folder “Demo pictures”)</label></div>
     <div class="dgkdemos"><button type="button" class="dgkdemo" data-kdemo=""><span class="dgkdi">＋</span><b>Blank kiosk</b><span class="muted small">Three buttons to start with</span></button>
     ${D.map(d => { const k = d.make('en'); return `<button type="button" class="dgkdemo" data-kdemo="${esc(d.key)}">${dgKiThumb(k)}<b>${esc(d.icon)} <span>${esc(d.label)}</span></b><span class="muted small">${esc(d.blurb)}</span><span class="pill off">${d.shape === 'portrait' ? '▯ Portrait screen' : '▭ Landscape screen'} · ${k.buttons.length} buttons · ${k.pages.length} more pages</span></button>`; }).join('')}</div>`, null);
@@ -5970,14 +5970,15 @@ async function dgKiStart() {
     const lang = $('#kdmL').value, pics = $('#kdmP').checked;
     $$('[data-kdemo]').forEach(x => x.disabled = true); b.querySelector('b').insertAdjacentHTML('beforeend', ' <span class="muted small" id="kdmW">…</span>');
     try {
-      const ks = lang === 'both' ? [d.make('en'), d.make('ar')] : [d.make(lang)];
+      // 24 Dec 2026: Chinese too, and two or three languages linked by language buttons.
+      const set = { both: ['en', 'ar'], enzh: ['en', 'zh'], all: ['en', 'ar', 'zh'] }[lang] || [lang], ks = set.map(l => d.make(l));
       if (pics) await dgKiDemoPics(ks, d, n => { const w = $('#kdmW'); if (w) w.textContent = n; });
-      if (lang !== 'both') return dgKiEditor(ks[0]);
-      // Both: the Arabic kiosk saved first, then the English one with a button to it, then the Arabic one linked back.
-      const ar = await api('PUT', '/api/ds/kiosks', ks[1]);
-      const en = await api('PUT', '/api/ds/kiosks', Object.assign(ks[0], { langs: [{ label: 'العربية', kiosk: ar.id }] }));
-      await api('PUT', '/api/ds/kiosks', Object.assign(ar, { langs: [{ label: 'English', kiosk: en.id }] }));
-      toast(`Made “${en.name}” and “${ar.name}”, linked by a language button`); await dgLoad(); dgKiEditor((DG.kiosks || []).find(x => x.id === en.id) || en);
+      if (ks.length === 1) return dgKiEditor(ks[0]);
+      // The other languages saved first, then each one given buttons to all the others.
+      const LBL = { en: 'English', ar: 'العربية', zh: '简体中文' }, saved = [];
+      for (const k of ks) saved.push(await api('PUT', '/api/ds/kiosks', k));
+      for (let i = 0; i < saved.length; i++) saved[i] = await api('PUT', '/api/ds/kiosks', Object.assign(saved[i], { langs: saved.map((o, j) => j === i ? null : { label: LBL[set[j]], kiosk: o.id }).filter(Boolean) }));
+      toast(`Made ${saved.map(o => '“' + o.name + '”').join(', ')}, linked by language buttons`); await dgLoad(); dgKiEditor((DG.kiosks || []).find(x => x.id === saved[0].id) || saved[0]);
     } catch (e) { fail(e); $$('[data-kdemo]').forEach(x => x.disabled = false); }
   });
 }

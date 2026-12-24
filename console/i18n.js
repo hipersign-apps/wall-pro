@@ -6,10 +6,16 @@
 // in the order they appear in the English. A value that is itself in "exact" is translated too.
 (function () {
   const LANGS = { en: { name: 'English', dir: 'ltr' }, ar: { name: 'العربية', dir: 'rtl' }, zh: { name: '简体中文', dir: 'ltr' } };   // 19 Dec 2026: Chinese (Simplified)
+  // 24 Dec 2026, the screen player: data-nodir keeps the page's direction (the customer's layouts stay as designed) and
+  // data-cache keeps the language and its dictionary on the box, so a screen that starts with no network keeps its words.
+  const ME = document.currentScript, NODIR = !!(ME && ME.hasAttribute('data-nodir')), CACHE = !!(ME && ME.hasAttribute('data-cache')), BROWSER = !!(ME && ME.hasAttribute('data-browserlang'));   // the cloud portal: the browser's language
+
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
   const I = window.I18N = { lang: 'en', langs: LANGS, ready: null, missing: new Set(), t: s => s };
   const pick = () => {
     try { const q = new URLSearchParams(location.search).get('lang'); if (q && LANGS[q]) return q; } catch (e) { }
     try { const s = localStorage.getItem('wp-lang'); if (s && LANGS[s]) return s; } catch (e) { }
+    if (BROWSER) { const n = (navigator.language || '').toLowerCase(); if (n.startsWith('ar')) return 'ar'; if (n.startsWith('zh')) return 'zh'; return 'en'; }
     return null;
   };
   let exact = new Map(), pats = [];
@@ -79,7 +85,7 @@
   }
   function dirs() {
     const d = (LANGS[I.lang] || LANGS.en).dir;
-    document.documentElement.lang = I.lang; document.documentElement.dir = d;
+    document.documentElement.lang = I.lang; if (!NODIR) document.documentElement.dir = d;
   }
   I.set = async lang => {
     try { if (LANGS[lang]) localStorage.setItem('wp-lang', lang); else localStorage.removeItem('wp-lang'); } catch (e) { }
@@ -100,16 +106,32 @@
   I.ready = (async () => {
     // This browser's choice, else the server's default language (System → Language), else English.
     const [lang, br] = await Promise.all([
-      pick() || fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => LANGS[j.lang] ? j.lang : 'en').catch(() => 'en'),
+      pick() || fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => { const l = LANGS[j.lang] ? j.lang : 'en'; if (CACHE) lsSet('wp-i18n-lang', l); return l; })
+        .catch(() => (CACHE && LANGS[lsGet('wp-i18n-lang')]) ? lsGet('wp-i18n-lang') : 'en'),
       fetch('/api/brand', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({}))]);
     I.lang = lang; BR = br && br.active ? br : null;
     const go = () => { brandLook(); walk(document.body); watch(); };
     if (I.lang === 'en') { if (BR) { if (document.body) go(); else document.addEventListener('DOMContentLoaded', go); } return; }
-    try { const r = await fetch('/i18n/' + I.lang + '.json', { cache: 'no-cache' }); compile(await r.json()); }
+    try {
+      let dict = null;
+      try { const r = await fetch('/i18n/' + I.lang + '.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(); dict = await r.json(); if (CACHE) lsSet('wp-i18n-' + I.lang, JSON.stringify(dict)); }
+      catch (e) { const c = CACHE && lsGet('wp-i18n-' + I.lang); if (!c) throw e; dict = JSON.parse(c); }
+      compile(dict);
+    }
     catch (e) { I.lang = 'en'; if (BR) { if (document.body) go(); else document.addEventListener('DOMContentLoaded', go); } return; }
-    dirs();
+    dirs(); dates();
     if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
   })();
+  // 24 Dec 2026: dates and times in the chosen language too ("Thursday, 24 December" → Arabic or Chinese): a date
+  // written with the browser's default language ([] or undefined) uses this one instead. An explicit language stays.
+  function dates() {
+    const loc = { ar: 'ar-u-nu-latn', zh: 'zh-CN' }[I.lang]; if (!loc) return; I.locale = loc;
+    const D = Date.prototype, N = Number.prototype;
+    for (const f of ['toLocaleDateString', 'toLocaleTimeString', 'toLocaleString']) {
+      const o = D[f]; D[f] = function (l, opt) { return o.call(this, (l == null || (Array.isArray(l) && !l.length)) ? loc : l, opt); };
+    }
+    try { const o = Intl.DateTimeFormat; Intl.DateTimeFormat = function (l, opt) { return new o((l == null || (Array.isArray(l) && !l.length)) ? loc : l, opt); }; Intl.DateTimeFormat.prototype = o.prototype; Intl.DateTimeFormat.supportedLocalesOf = o.supportedLocalesOf; } catch (e) { }
+  }
   // The wall's own screens follow the server's default language: reload when it changes.
   if (/room-(welcome|receiver)\.html$/.test(location.pathname) && !pick())
     setInterval(() => fetch('/api/language', { cache: 'no-cache' }).then(r => r.json()).then(j => { if ((LANGS[j.lang] ? j.lang : 'en') !== I.lang) location.reload(); }).catch(() => { }), 60000);

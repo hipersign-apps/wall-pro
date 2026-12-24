@@ -233,9 +233,9 @@ class MainActivity : Activity() {
         val v = versionOf(b.readText()); if (v.isEmpty()) return false
         val have = File(usbDir, "bundle.json").let { if (it.exists()) versionOf(it.readText()) else "" }
         if (v != have) {
-            notify("Copying content from the USB stick…")
+            notify(Tr.t("Copying content from the USB stick…"))
             val tmp = File(filesDir, "usb/incoming"); tmp.deleteRecursively()
-            if (!dir.copyRecursively(tmp, overwrite = true)) { notify("The USB stick could not be read"); return false }
+            if (!dir.copyRecursively(tmp, overwrite = true)) { notify(Tr.t("The USB stick could not be read")); return false }
             // 16 Dec 2026 (R1): the copy is checked, not the stick, so it cannot change between the check and the copy.
             val why = usbCheck(tmp)
             if (why != null) { tmp.deleteRecursively(); notify(why); return false }
@@ -249,16 +249,16 @@ class MainActivity : Activity() {
     private fun usbCheck(dir: File): String? {
         val pinned = prefs.getString("usbKey", "") ?: ""
         val mf = File(dir, "manifest.json"); val sf = File(dir, "manifest.sig")
-        if (!mf.isFile || !sf.isFile) return if (pinned.isEmpty()) null else "This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console."
+        if (!mf.isFile || !sf.isFile) return if (pinned.isEmpty()) null else Tr.t("This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console.")
         return try {
             val bytes = mf.readBytes(); val m = JSONObject(String(bytes, Charsets.UTF_8)); val key = m.getString("key")
-            if (pinned.isNotEmpty() && key != pinned) return "This USB stick was made by another Sign Pro: not played."
+            if (pinned.isNotEmpty() && key != pinned) return Tr.t("This USB stick was made by another Sign Pro: not played.")
             val pub = java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(Base64.decode(key, Base64.DEFAULT)))
             val sig = java.security.Signature.getInstance("SHA256withECDSA"); sig.initVerify(pub); sig.update(bytes)
-            if (!sig.verify(Base64.decode(sf.readText().trim(), Base64.DEFAULT))) return "This USB stick's signature is wrong: not played."
+            if (!sig.verify(Base64.decode(sf.readText().trim(), Base64.DEFAULT))) return Tr.t("This USB stick's signature is wrong: not played.")
             val files = m.getJSONObject("files"); val base = dir.canonicalPath.length + 1
             val have = dir.walkTopDown().filter { it.isFile }.map { it.canonicalPath.substring(base).replace('\\', '/') }.filter { it != "manifest.json" && it != "manifest.sig" }.toList()
-            if (have.size != files.length() || have.any { !files.has(it) }) return "Files on this USB stick were added or removed after it was made: not played."
+            if (have.size != files.length() || have.any { !files.has(it) }) return Tr.t("Files on this USB stick were added or removed after it was made: not played.")
             val md = java.security.MessageDigest.getInstance("SHA-256")
             for (f in have) {
                 md.reset(); FileInputStream(File(dir, f)).use { i -> val buf = ByteArray(1 shl 16); while (true) { val n = i.read(buf); if (n <= 0) break; md.update(buf, 0, n) } }
@@ -266,7 +266,7 @@ class MainActivity : Activity() {
             }
             if (pinned.isEmpty()) prefs.edit().putString("usbKey", key).apply()
             null
-        } catch (e: Exception) { "This USB stick could not be checked: " + (e.message ?: "") }
+        } catch (e: Exception) { Tr.t("This USB stick could not be checked: {0}", e.message ?: "") }
     }
     private fun usePlayUsb() {
         prefs.edit().putString("mode", "usb").apply()
@@ -289,14 +289,14 @@ class MainActivity : Activity() {
         val tree = data?.data ?: return
         Thread {
             try {
-                notify("Copying content from the USB stick…")
+                notify(Tr.t("Copying content from the USB stick…"))
                 val tmp = File(filesDir, "usb/incoming"); tmp.deleteRecursively(); tmp.mkdirs()
                 copyTree(tree, DocumentsContract.getTreeDocumentId(tree), tmp)
                 val dir = if (File(tmp, "bundle.json").exists()) tmp else File(tmp, "hipersign-signage")
-                if (!File(dir, "bundle.json").exists()) { notify("That folder has no Hipersign content (choose the hipersign-signage folder)"); return@Thread }
+                if (!File(dir, "bundle.json").exists()) { notify(Tr.t("That folder has no Hipersign content (choose the hipersign-signage folder)")); return@Thread }
                 usbCheck(dir)?.let { why -> tmp.deleteRecursively(); notify(why); return@Thread }
                 usbDir.deleteRecursively(); usbDir.parentFile?.mkdirs(); dir.renameTo(usbDir); tmp.deleteRecursively(); usePlayUsb()
-            } catch (e: Exception) { notify("The USB stick could not be read: " + (e.message ?: "")) }
+            } catch (e: Exception) { notify(Tr.t("The USB stick could not be read: {0}", e.message ?: "")) }
         }.start()
     }
     private fun copyTree(tree: Uri, docId: String, to: File) {
@@ -509,20 +509,20 @@ class MainActivity : Activity() {
               .append(" on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n")
             sb.append("Web view: ").append(try { if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "?" else "?" } catch (_: Exception) { "?" }).append("\n")
             val free = st?.let { it.availableBytes / 1048576 } ?: -1
-            sb.append("Storage free: $free MB\n"); if (free in 0..1023) todo.add("Storage is nearly full: remove big videos from this screen's playlists.")
+            sb.append(Tr.t("Storage free: {0} MB", free)).append("\n"); if (free in 0..1023) todo.add(Tr.t("Storage is nearly full: remove big videos from this screen's playlists."))
             sb.append("Mode: ${prefs.getString("mode", "server")}, controller: ${server ?: "(not set)"}, paired: ${if ((prefs.getString("key", "") ?: "").isNotEmpty()) "yes" else "no"}, USB content: ${if (File(usbDir, "bundle.json").exists()) "yes" else "no"}\n")
             try { java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.filter { it.isUp && !it.isLoopback }?.forEach { ni -> sb.append("Network ${ni.name}: ${ni.inetAddresses.toList().joinToString(", ") { it.hostAddress ?: "" }}\n") } } catch (_: Exception) { }
             val srv = server
-            if (srv == null) todo.add("Type the controller's address on this page.")
+            if (srv == null) todo.add(Tr.t("Type the controller's address on this page."))
             else try {
                 val c = (java.net.URL("$srv/signage/api/time").openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
                 val code = c.responseCode; c.disconnect()
-                sb.append("The controller answers: $code\n"); if (code != 200) todo.add("The controller answers but not as expected ($code): check the address and port.")
+                sb.append(Tr.t("The controller answers: {0}", code)).append("\n"); if (code != 200) todo.add(Tr.t("The controller answers but not as expected ({0}): check the address and port.", code))
             } catch (e: Exception) {
-                sb.append("The controller does not answer: ${e.message}\n")
-                todo.add("Check the network cable or Wi-Fi, that the controller is on, and its address and port (usually 8080).")
+                sb.append(Tr.t("The controller does not answer: {0}", e.message)).append("\n")
+                todo.add(Tr.t("Check the network cable or Wi-Fi, that the controller is on, and its address and port (usually 8080)."))
             }
-            sb.append("\n").append(if (todo.isEmpty()) "Nothing wrong found here. This screen's log also goes to the controller: System → Diagnose → Download the diagnose file." else "What to do:\n" + todo.joinToString("\n") { "- $it" })
+            sb.append("\n").append(if (todo.isEmpty()) Tr.t("Nothing wrong found here. This screen's log also goes to the controller: System → Diagnose → Download the diagnose file.") else Tr.t("What to do:") + "\n" + todo.joinToString("\n") { "- $it" })
             return sb.toString()
         }
         @JavascriptInterface fun info(): String {

@@ -239,6 +239,16 @@ window.GUIDE = [
     lead: 'For control panels and your own software. Most users never need this page.',
     shots: [{ img: 'api', cap: 'The command console and ready examples. (The API key is hidden in this picture.)', pins: [] }],
     tips: [['🔑', 'Keep your API key private: it gives full control. Webhooks tell other systems (your ERP, help desk, Teams, Slack) when something happens.']] },
+  { id: 'simulator', title: 'Try everything with the Simulator', minutes: 3,
+    lead: 'See every product work with no screens, players, cameras or door panels: virtual ones run inside the console. Good for a demo, for training, and for trying a change before it goes to real screens.',
+    shots: [{ img: 'simulator', cap: 'The Simulator: virtual screens on the left, the console beside them.', pins: [] }],
+    body: `<p>Administrators open it from the account menu: <b>🧪 Simulator</b>. It opens in a new tab and has a tab for each product:</p>
+      <ul><li><b>🧱 Wall Pro</b>: the page becomes the video wall. <b>＋ Demo cameras, laptop and layouts</b> adds simulated cameras, a laptop and two layouts; change layouts and windows in the console and they show at once.</li>
+      <li><b>🖥 Sign Pro</b>: add virtual screens (a TV, a portrait totem, a touch kiosk, a menu board). They pair at once and play everything you send: schedules, Play now, alerts, kiosks and groups. Use the mouse as a finger on touch kiosks; <b>↻ Turn</b> switches portrait and landscape.</li>
+      <li><b>🎥 Meet Pro</b>: the meeting room on the virtual wall, the room code, the share page and the room control page.</li>
+      <li><b>📅 Book Pro</b>: a virtual door panel on a demo room with today's meetings. Book now, end a meeting early, see the busy and free colours.</li></ul>
+      <p><b>⇆ Console beside</b> shows the console next to the virtual devices, so you see each change happen.</p>`,
+    tips: [['🧪', 'Everything the Simulator makes is marked 🧪, does not use your licence and never reaches your real screens. <b>Remove everything the simulator made</b> removes only those things.'], ['🔌', 'A real wall engine always comes first: when one connects, the virtual wall steps aside by itself.']] },
   { id: 'help', title: 'Help, search and your account', minutes: 1,
     lead: 'Three helpers that are always at the top of the page.',
     shots: [{ img: 'help', cap: '? Help: ask in your own words.', pins: [] }, { img: 'search', cap: 'Search (Ctrl K): type what you want to do, press Enter.', pins: [] }, { img: 'account', cap: 'Your account menu.', pins: [] }] }

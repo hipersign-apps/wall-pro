@@ -168,7 +168,18 @@ const T = {
     pairP1: 'لإقران لوحة الباب: افتح حجز الغرف في Wall Pro، اختر الغرفة ثم إقران لوحة باب، واكتب هذا الرمز:', pairP2: 'يتغير الرمز كل 15 دقيقة.',
     noServer: 'تعذر الوصول إلى الخادم. تحقق من العنوان والشبكة.', removed: 'أزيلت هذه اللوحة من غرفتها.',
     pin: 'إعدادات اللوحة', pinP: 'اكتب الرقم السري للوحة المحدد في Wall Pro.', ok: 'موافق', reload: 'إعادة التحميل', unpair: 'إلغاء إقران اللوحة', server: 'تغيير الخادم', ledTest: 'اختبار شريط الإضاءة', close: 'إغلاق', tapBook: 'المس للحجز أو لعرض اليوم', orient: 'طريقة التركيب', oSrv: 'كما في Wall Pro', oAuto: 'تلقائي', oLand: 'أفقي', oPort: 'عمودي', oLand180: 'أفقي مقلوب', oPort180: 'عمودي مقلوب', wrongPin: 'رقم سري خاطئ.',
-    eq: { screen: 'شاشة', video: 'مكالمة فيديو', whiteboard: 'سبورة', phone: 'هاتف', projector: 'جهاز عرض', accessible: 'مناسبة لذوي الإعاقة', ac: 'تكييف' } }
+    eq: { screen: 'شاشة', video: 'مكالمة فيديو', whiteboard: 'سبورة', phone: 'هاتف', projector: 'جهاز عرض', accessible: 'مناسبة لذوي الإعاقة', ac: 'تكييف' } },
+  zh: { free: '空闲', busy: '使用中', soon: '即将开始', checkin: '立即签到', off: '不可预订',
+    freeAllDay: '今天剩余时间空闲', freeUntil: '空闲至 {t}', until: '至 {t}', next: '下一场：{n}，{t}', nextAt: '下一场会议 {t}',
+    checkBy: '请在 {t} 前签到，否则会议室将被释放', book: '立即预订', bookFor: '预订此会议室', bookHow: '需要使用多长时间？',
+    confirm: '预订', cancel: '取消', checkIn: '签到', extend: '+{m} 分钟', end: '立即结束', endSure: '再次点击以结束', today: '今天',
+    nothing: '今天没有更多会议', lockedMsg: '此处预订已暂停：许可证已到期。请联系您的管理员。', offline: '离线', offlineSince: '自 {t} 起离线', booked: '已预订至 {t}', ended: '会议室已空闲',
+    extended: '已延长', checkedIn: '已签到', people: '{n} 人', hm: '{h} 小时 {m} 分钟', mins: '{m} 分钟', hours: '{h} 小时',
+    pairServer: '输入 Book Pro 服务器的地址（显示在 Wall Pro 的“会议室预订”中）。', connect: '连接',
+    pairP1: '配对此门牌：在 Wall Pro 中打开“会议室预订”，选择会议室并点击“配对门牌”，然后输入此代码：', pairP2: '代码每 15 分钟更换一次。',
+    noServer: '无法连接服务器。请检查地址和网络。', removed: '此门牌已从其会议室中移除。',
+    pin: '门牌设置', pinP: '输入在 Wall Pro 中设置的门牌 PIN。', ok: '确定', reload: '重新加载', unpair: '取消配对此门牌', server: '更换服务器', ledTest: '测试 LED 灯条', close: '关闭', tapBook: '触摸以预订或查看当天安排', orient: '安装方向', oSrv: '按 Wall Pro 中的设置', oAuto: '自动', oLand: '横向', oPort: '竖向', oLand180: '横向，倒置', oPort180: '竖向，倒置', wrongPin: 'PIN 错误。',
+    eq: { screen: '屏幕', video: '视频通话', whiteboard: '白板', phone: '电话', projector: '投影仪', accessible: '无障碍', ac: '空调' } }
 };
 let L = T.en;
 const tr = (k, v = {}) => (L[k] || T.en[k] || k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
@@ -242,7 +253,7 @@ function render() {
   if (!S) return;
   const v = online ? S : offlineView(S);
   const b = v.booking;
-  const lang = /^ar|arab/i.test(v.lang || '') ? 'ar' : 'en';
+  const lang = /^ar|arab/i.test(v.lang || '') ? 'ar' : /^zh|chin/i.test(v.lang || '') ? 'zh' : 'en';   // 24 Dec 2026: Chinese too
   if (L !== T[lang]) { L = T[lang]; document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; }
   if (v.brand && v.brand.accent) document.documentElement.style.setProperty('--acc', v.brand.accent);
   led(v.state);

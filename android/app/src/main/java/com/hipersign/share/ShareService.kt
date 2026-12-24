@@ -85,7 +85,7 @@ class ShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { work.post { finish(ShareState.Phase.IDLE, "You stopped sharing.") }; return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) { work.post { finish(ShareState.Phase.IDLE, Tr.t("You stopped sharing.")) }; return START_NOT_STICKY }
         // Android 14: the foreground service must be running before the screen capture starts.
         startAsForeground()
         val result = intent?.getIntExtra(EXTRA_RESULT, 0) ?: 0
@@ -103,7 +103,7 @@ class ShareService : Service() {
     private fun start(data: Intent, port: Int, code: String, name: String) {
         teardown()
         ended = false
-        ShareState.set(ShareState.Phase.CONNECTING, "Connecting to the room…")
+        ShareState.set(ShareState.Phase.CONNECTING, Tr.t("Connecting to the room…"))
         try {
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext).createInitializationOptions())
             val e = EglBase.create(); egl = e
@@ -116,7 +116,7 @@ class ShareService : Service() {
                 .apply { if (pa != null) setAudioDeviceModule(pa.create()) }
                 .createPeerConnectionFactory()
             val cap = ScreenCapture(data,
-                onStopped = { work.post { if (!ended) finish(ShareState.Phase.IDLE, "Screen sharing was stopped on the phone.") } },
+                onStopped = { work.post { if (!ended) finish(ShareState.Phase.IDLE, Tr.t("Screen sharing was stopped on the phone.")) } },
                 onContentResized = { cw, ch -> work.post { resizeTo(scaled(cw, ch)) } })
             capturer = cap
             helper = SurfaceTextureHelper.create("capture", e.eglBaseContext)
@@ -135,7 +135,7 @@ class ShareService : Service() {
                 soundTrack = factory!!.createAudioTrack("sound", asrc)
             }
         } catch (t: Throwable) {
-            finish(ShareState.Phase.ERROR, "Could not capture the screen: ${t.message}")
+            finish(ShareState.Phase.ERROR, Tr.t("Could not capture the screen: {0}", t.message))
             return
         }
 
@@ -149,14 +149,14 @@ class ShareService : Service() {
                     if (webSocket !== ws || ended) return@post
                     val changed = generateSequence(t) { it.cause }.firstOrNull { it is PinnedTrust.Changed } as PinnedTrust.Changed?
                     when {
-                        changed != null -> finish(ShareState.Phase.ERROR, "This room's security certificate is not the one your phone saw before. If the room's controller was reinstalled, trust the new certificate and try again.", changed.host)
-                        t is SSLHandshakeException -> finish(ShareState.Phase.ERROR, "Secure connection to the room failed: ${t.message}")
-                        else -> finish(ShareState.Phase.ERROR, "Cannot reach the room at $hp. Check the address and that your phone is on the room's Wi-Fi.")
+                        changed != null -> finish(ShareState.Phase.ERROR, Tr.t("This room's security certificate is not the one your phone saw before. If the room's controller was reinstalled, trust the new certificate and try again."), changed.host)
+                        t is SSLHandshakeException -> finish(ShareState.Phase.ERROR, Tr.t("Secure connection to the room failed: {0}", t.message))
+                        else -> finish(ShareState.Phase.ERROR, Tr.t("Cannot reach the room at {0}. Check the address and that your phone is on the room's Wi-Fi.", hp))
                     }
                 }
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                work.post { if (webSocket === ws && !ended) finish(ShareState.Phase.ERROR, "The connection to the room was lost.") }
+                work.post { if (webSocket === ws && !ended) finish(ShareState.Phase.ERROR, Tr.t("The connection to the room was lost.")) }
             }
         })
     }
@@ -164,14 +164,14 @@ class ShareService : Service() {
     private fun onSignal(text: String) {
         val m = try { JSONObject(text) } catch (_: Exception) { return }
         when (m.optString("type")) {
-            "pending" -> ShareState.set(ShareState.Phase.WAITING, "Waiting for the host to let you in…")
-            "slot" -> ShareState.set(ShareState.Phase.WAITING, "Waiting for screen ${m.optInt("slot")}…")
+            "pending" -> ShareState.set(ShareState.Phase.WAITING, Tr.t("Waiting for the host to let you in…"))
+            "slot" -> ShareState.set(ShareState.Phase.WAITING, Tr.t("Waiting for screen {0}…", m.optInt("slot")))
             "ready" -> offer()
             "answer" -> pc?.setRemoteDescription(Sdp(), SessionDescription(SessionDescription.Type.ANSWER, m.getString("sdp")))
             "ice" -> m.optJSONObject("candidate")?.let { c ->
                 pc?.addIceCandidate(IceCandidate(c.optString("sdpMid", "0"), c.optInt("sdpMLineIndex", 0), c.optString("candidate")))
             }
-            "ended" -> finish(ShareState.Phase.IDLE, m.optString("reason", "Sharing ended."))
+            "ended" -> finish(ShareState.Phase.IDLE, Tr.t(m.optString("reason", "Sharing ended.")))
         }
     }
 
@@ -190,10 +190,10 @@ class ShareService : Service() {
                 work.post {
                     when (s) {
                         PeerConnection.PeerConnectionState.CONNECTED -> {
-                            ShareState.set(ShareState.Phase.SHARING, "Your screen is on the room display.")
-                            work.postDelayed({ if (!ended) ShareState.set(ShareState.Phase.SHARING, "Your screen is on the room display. " + soundText()) }, 4000)
+                            ShareState.set(ShareState.Phase.SHARING, Tr.t("Your screen is on the room display."))
+                            work.postDelayed({ if (!ended) ShareState.set(ShareState.Phase.SHARING, Tr.t("Your screen is on the room display.") + " " + soundText()) }, 4000)
                         }
-                        PeerConnection.PeerConnectionState.FAILED -> ShareState.set(ShareState.Phase.ERROR, "The connection to the room screen failed. Check that your phone is on the same network as the room.")
+                        PeerConnection.PeerConnectionState.FAILED -> ShareState.set(ShareState.Phase.ERROR, Tr.t("The connection to the room screen failed. Check that your phone is on the same network as the room."))
                         else -> {}
                     }
                 }
@@ -299,16 +299,16 @@ class ShareService : Service() {
 
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Screen sharing", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, Tr.t("Screen sharing"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, ShareService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_cast)
-            .setContentTitle("Sharing your screen")
-            .setContentText("Everything on your screen shows on the room display.")
+            .setContentTitle(Tr.t("Sharing your screen"))
+            .setContentText(Tr.t("Everything on your screen shows on the room display."))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
+            .addAction(Notification.Action.Builder(null, Tr.t("Stop sharing"), stop).build())
             .build()
         // With the sound permission the service also records (the phone's playback): Android 14 wants it declared.
         val mic = Build.VERSION.SDK_INT >= 30 && PlaybackAudio.possible(this)
@@ -320,11 +320,11 @@ class ShareService : Service() {
     private fun soundText(): String {
         val pa = sound
         return when {
-            Build.VERSION.SDK_INT < 29 -> "Sound stays on the phone (sending it needs Android 10 or later)."
-            pa == null -> "Sound stays on the phone: allow Hipersign Share to record audio (Android Settings > Apps > Hipersign Share > Permissions > Microphone), then share again."
-            pa.sending -> "Your phone's sound plays in the room. Apps that block recording (some streaming apps) stay silent."
-            pa.problem != null -> "Sound is not sent: ${pa.problem}"
-            else -> "Sound starts when something plays."
+            Build.VERSION.SDK_INT < 29 -> Tr.t("Sound stays on the phone (sending it needs Android 10 or later).")
+            pa == null -> Tr.t("Sound stays on the phone: allow Hipersign Share to record audio (Android Settings > Apps > Hipersign Share > Permissions > Microphone), then share again.")
+            pa.sending -> Tr.t("Your phone's sound plays in the room. Apps that block recording (some streaming apps) stay silent.")
+            pa.problem != null -> Tr.t("Sound is not sent: {0}", pa.problem)
+            else -> Tr.t("Sound starts when something plays.")
         }
     }
 
@@ -333,8 +333,8 @@ class ShareService : Service() {
     private open class Sdp : SdpObserver {
         override fun onCreateSuccess(d: SessionDescription) {}
         override fun onSetSuccess() {}
-        override fun onCreateFailure(e: String?) { ShareState.set(ShareState.Phase.ERROR, "Could not start the video: $e") }
-        override fun onSetFailure(e: String?) { ShareState.set(ShareState.Phase.ERROR, "Could not start the video: $e") }
+        override fun onCreateFailure(e: String?) { ShareState.set(ShareState.Phase.ERROR, Tr.t("Could not start the video: {0}", e)) }
+        override fun onSetFailure(e: String?) { ShareState.set(ShareState.Phase.ERROR, Tr.t("Could not start the video: {0}", e)) }
     }
 
     private open class PcObserver : PeerConnection.Observer {

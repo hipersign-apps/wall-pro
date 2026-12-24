@@ -1,0 +1,13 @@
+<resources>
+    <string name="title">共享您的屏幕</string>
+    <string name="intro">将手机的整个屏幕投到会议室显示屏上。用相机扫描会议室屏幕上的二维码，或输入其显示的地址和代码。</string>
+    <string name="scan">扫描会议室屏幕上的二维码</string>
+    <string name="room_address">会议室地址</string>
+    <string name="room_code">会议室屏幕上的代码</string>
+    <string name="your_name">您的姓名</string>
+    <string name="name_hint">向主持人显示的名称</string>
+    <string name="share">共享我的屏幕</string>
+    <string name="stop">停止共享</string>
+    <string name="trust">信任此会议室的新证书</string>
+    <string name="help">手机和会议室必须在同一 Wi-Fi 网络中。Android 会询问要共享的内容：选择整个屏幕或一个应用。在 Android 10 及更高版本上，手机的声音也会在会议室播放。</string>
+</resources>

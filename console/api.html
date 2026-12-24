@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hipersign Pro Suite · API reference</title>
 <link rel="icon" href="favicon.ico">
@@ -113,6 +114,14 @@ function example(m, p, o) {
 }
 (async () => {
   spec = await (await fetch('/api/openapi.json')).json();
+  // 24 Dec 2026: the reference in Arabic and Chinese: every summary and description from /i18n/api.<lang>.json (the
+  // paths, field names, code and examples stay as they are).
+  try { if (window.I18N) await I18N.ready; } catch (e) { }
+  if (window.I18N && I18N.lang !== 'en') try {
+    const T = await (await fetch('/i18n/api.' + I18N.lang + '.json', { cache: 'no-cache' })).json();
+    const tr = o => { if (Array.isArray(o)) o.forEach(tr); else if (o && typeof o === 'object') for (const k of Object.keys(o)) { if ((k === 'description' || k === 'summary' || k === 'title') && typeof o[k] === 'string') o[k] = T[o[k]] ?? o[k]; else tr(o[k]); } };
+    const tags = spec.tags.map(t => t.name); tr(spec.paths); tr(spec.components); tr(spec.info); spec.tags.forEach((t, i) => t.name = tags[i]);
+  } catch (e) { }
   const byTag = {};
   for (const [p, ops] of Object.entries(spec.paths)) for (const [m, o] of Object.entries(ops)) (byTag[o.tags[0]] ||= []).push([m.toUpperCase(), p, o]);
   const order = spec.tags.map(t => t.name);

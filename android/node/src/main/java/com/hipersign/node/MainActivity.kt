@@ -148,17 +148,17 @@ class MainActivity : Activity() {
         if (dialog?.isShowing == true) return
         val e = EditText(this).apply {
             setText(controller()); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            hint = "192.168.1.20 or 192.168.1.20:8080"; setSingleLine()
+            hint = Tr.t("192.168.1.20 or 192.168.1.20:8080"); setSingleLine()
         }
         dialog = AlertDialog.Builder(this)
-            .setTitle("Wall Pro controller")
-            .setMessage("Address of the Wall Pro controller that feeds this display:")
+            .setTitle(Tr.t("Wall Pro controller"))
+            .setMessage(Tr.t("Address of the Wall Pro controller that feeds this display:"))
             .setView(e)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(Tr.t("Save")) { _, _ ->
                 val v = e.text.toString().trim()
                 if (v.isNotEmpty()) { prefs.edit().putString("controller", v).apply(); reconnect() }
             }
-            .setNegativeButton("Cancel") { _, _ -> if (controller().isEmpty()) say(getString(R.string.app_name), "", "Press Menu (or hold OK) and type the address of the Wall Pro controller.") }
+            .setNegativeButton(Tr.t("Cancel")) { _, _ -> if (controller().isEmpty()) say(getString(R.string.app_name), "", Tr.t("Press Menu (or hold OK) and type the address of the Wall Pro controller.")) }
             .create()
         dialog!!.show()
     }
@@ -190,10 +190,10 @@ class MainActivity : Activity() {
     private fun connect() {
         if (stopped) return
         val c = controller()
-        if (c.isEmpty()) { say(getString(R.string.app_name), "", "Press Menu (or hold OK) and type the address of the Wall Pro controller."); return }
-        val url = try { wsUrl(c) } catch (e: Exception) { say("Hipersign Display Node", "", "\"$c\" is not an address. Press Menu to correct it."); return }
+        if (c.isEmpty()) { say(getString(R.string.app_name), "", Tr.t("Press Menu (or hold OK) and type the address of the Wall Pro controller.")); return }
+        val url = try { wsUrl(c) } catch (e: Exception) { say("Hipersign Display Node", "", Tr.t("\"{0}\" is not an address. Press Menu to correct it.", c)); return }
         val host = Uri.parse(url).host ?: ""
-        if (play == null) say(getString(R.string.app_name), "", "Connecting to $host…")
+        if (play == null) say(getString(R.string.app_name), "", Tr.t("Connecting to {0}…", host))
         val gen = ++wsGen
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -215,7 +215,7 @@ class MainActivity : Activity() {
 
     private fun lost(gen: Int, host: String, why: String) = ui.post {
         if (gen != wsGen || stopped) return@post
-        if (play == null) say(getString(R.string.app_name), "", "Cannot reach the controller at $host ($why). Trying again…")
+        if (play == null) say(getString(R.string.app_name), "", Tr.t("Cannot reach the controller at {0} ({1}). Trying again…", host, why))
         val w = wait; wait = minOf(wait * 2, 15)
         ui.postDelayed({ if (gen == wsGen) connect() }, w * 1000)
     }
@@ -233,11 +233,11 @@ class MainActivity : Activity() {
             "pair" -> {
                 stopPlay()
                 val c = m.optString("code")
-                say("Approve this display", if (c.length == 6) c.substring(0, 3) + " " + c.substring(3) else c,
-                    "In the Wall Pro console on ${m.optString("controller", host)}, open Displays → Display nodes, check this code and approve ${Build.MODEL}.")
+                say(Tr.t("Approve this display"), if (c.length == 6) c.substring(0, 3) + " " + c.substring(3) else c,
+                    Tr.t("In the Wall Pro console on {0}, open Displays → Display nodes, check this code and approve {1}.", m.optString("controller", host), Build.MODEL))
             }
-            "idle" -> { stopPlay(); say(m.optString("name", "Display"), "", m.optString("text")) }
-            "denied" -> { stopPlay(); say("Not connected", "", m.optString("text", "The controller refused this display.")) }
+            "idle" -> { stopPlay(); say(m.optString("name", Tr.t("Display")), "", m.optString("text")) }
+            "denied" -> { stopPlay(); say(Tr.t("Not connected"), "", Tr.t(m.optString("text", "The controller refused this display."))) }
             "play" -> startPlay(Play(host, m.optInt("port"), m.optString("pass"), m.optInt("latency", 120), m.optString("label")), m.optString("name"))
             "identify" -> identify(m.optString("name", Build.MODEL))
         }
@@ -257,7 +257,7 @@ class MainActivity : Activity() {
     private fun startPlay(p: Play, name: String) {
         if (p == play && player != null) return   // the same picture: nothing to do
         play = p
-        say(name.ifEmpty { "Display" }, "", "Starting the picture…")
+        say(name.ifEmpty { Tr.t("Display") }, "", Tr.t("Starting the picture…"))
         val pl = player ?: ExoPlayer.Builder(this)
             // Live: start at once and keep very little buffered, so the picture stays close to the wall.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(200, 2000, 60, 120).setPrioritizeTimeOverSizeThresholds(true).build())
@@ -276,7 +276,7 @@ class MainActivity : Activity() {
         override fun onPlayerError(error: PlaybackException) {
             lastError = (error.cause?.message ?: error.message ?: "error").take(180)
             val p = play ?: return
-            if (overlay.visibility == View.VISIBLE) say(title.text.toString(), "", "Waiting for the picture… ($lastError)")
+            if (overlay.visibility == View.VISIBLE) say(title.text.toString(), "", Tr.t("Waiting for the picture… ({0})", lastError))
             ui.postDelayed({ if (play == p) player?.let { it.prepare(); it.playWhenReady = true } }, 1000)   // try again
         }
     }

@@ -148,6 +148,7 @@ setInterval(() => { document.body.classList.toggle('sgon', $('sg').classList.con
   const L = window.I18N?.lang === 'ar' ? 'ar-u-nu-latn' : [], d = new Date();
   $('sgtime').textContent = d.toLocaleTimeString(L, { hour: '2-digit', minute: '2-digit' }) + ' · ' + d.toLocaleDateString(L, { weekday: 'short', day: 'numeric', month: 'short' }); }, 1000);
 
-tick(); setInterval(tick, 1000);
+// 24 Dec 2026: the first clock waits for the language (up to 3 s), so the date is never drawn in English first
+Promise.race([window.I18N ? I18N.ready : null, new Promise(r => setTimeout(r, 3000))]).catch(() => { }).then(() => { tick(); setInterval(tick, 1000); });
 load(); setInterval(load, 3000);
 </script></body></html>

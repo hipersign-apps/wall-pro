@@ -183,23 +183,23 @@ sealed class PlayerForm : Form
     void BuildAsk()
     {
         var box = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
-        var title = new Label { Text = "Hipersign Sign Pro player", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 26f) };
+        var title = new Label { Text = Lx.T("Hipersign Sign Pro player"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 26f) };
         var help = new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Color.FromArgb(200, 208, 222), Font = new Font("Segoe UI", 12f),
-            Text = "Type the address of the Hipersign controller (it is shown in the console under Sign Pro → Screens → Add screen), for example 192.168.20.8:8080, or for Sign Pro Cloud yourname.signpro.hipersign.com." };
+            Text = Lx.T("Type the address of the Hipersign controller (it is shown in the console under Sign Pro → Screens → Add screen), for example 192.168.20.8:8080, or for Sign Pro Cloud yourname.signpro.hipersign.com.") };
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 16, 0, 6) };
-        var start = new Button { Text = "Start", AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(61, 99, 241), ForeColor = Color.White, Padding = new Padding(14, 2, 14, 2), Margin = new Padding(10, 0, 0, 0) };
+        var start = new Button { Text = Lx.T("Start"), AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(61, 99, 241), ForeColor = Color.White, Padding = new Padding(14, 2, 14, 2), Margin = new Padding(10, 0, 0, 0) };
         start.FlatAppearance.BorderSize = 0;
         start.Click += (_, _) => UseTyped();
         _addr.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; UseTyped(); } };
         // 16 Dec 2026: the same choices as the Android player's settings page, for a mouse or a touch screen.
         Button Btn(string t, Action a) { var x = new Button { Text = t, AutoSize = true, Font = new Font("Segoe UI", 12f), FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(40, 48, 66), Padding = new Padding(10, 2, 10, 2), Margin = new Padding(0, 0, 10, 0) }; x.FlatAppearance.BorderColor = Color.FromArgb(90, 100, 120); x.Click += (_, _) => a(); return x; }
         var more = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 14, 0, 0) };
-        _backBtn = Btn("◀ Back to the player", () => { if (_base != null) { _ask.Visible = false; Go(); } });
-        more.Controls.AddRange(new Control[] { _backBtn, Btn("🩺 Diagnose file", () => { _ = Diagnose(); }), Btn("Close the player", () => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q))) });
-        _ver.Text = $"Player {(Application.ProductVersion ?? "").Split('+')[0]} · {Environment.MachineName}";
+        _backBtn = Btn(Lx.T("◀ Back to the player"), () => { if (_base != null) { _ask.Visible = false; Go(); } });
+        more.Controls.AddRange(new Control[] { _backBtn, Btn(Lx.T("🩺 Diagnose file"), () => { _ = Diagnose(); }), Btn(Lx.T("Close the player"), () => OnKey(this, new KeyEventArgs(Keys.Control | Keys.Shift | Keys.Q))) });
+        _ver.Text = Lx.T("Player {0} · {1}", (Application.ProductVersion ?? "").Split('+')[0], Environment.MachineName);
         row.Controls.AddRange(new Control[] { _addr, start });
         var keys = new Label { AutoSize = true, ForeColor = Color.FromArgb(140, 150, 170), Font = new Font("Segoe UI", 10f), Margin = new Padding(0, 18, 0, 0),
-            Text = "While playing: five quick right-clicks (or five taps in the top-left corner) or Ctrl+Shift+S open this page, Ctrl+Shift+D saves a diagnose file on the Desktop, Ctrl+Shift+Q closes the player." };
+            Text = Lx.T("While playing: five quick right-clicks (or five taps in the top-left corner) or Ctrl+Shift+S open this page, Ctrl+Shift+D saves a diagnose file on the Desktop, Ctrl+Shift+Q closes the player.") };
         box.Controls.AddRange(new Control[] { title, help, row, _askMsg, more, keys, _ver });
         _ask.Controls.Add(box);
         _ask.Resize += (_, _) => box.Location = new Point(Math.Max(20, (_ask.Width - box.Width) / 2), Math.Max(20, (_ask.Height - box.Height) / 2 - 40));
@@ -208,15 +208,15 @@ sealed class PlayerForm : Form
     async void UseTyped()
     {
         var list = Settings.Candidates(_addr.Text);
-        if (list.Count == 0) { _askMsg.Text = "That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com"; return; }
+        if (list.Count == 0) { _askMsg.Text = Lx.T("That is not an address. Examples: 192.168.20.8:8080, or yourname.signpro.hipersign.com"); return; }
         // 16 Dec 2026: try the likely address, then the other scheme; say which one answered (or which were tried).
         string? found = null;
         foreach (var c in list)
         {
-            _askMsg.Text = "Checking " + c + " …"; Application.DoEvents();
+            _askMsg.Text = Lx.T("Checking {0} …", c); Application.DoEvents();
             if (await Answers(c)) { found = c; break; }
         }
-        if (found == null) { _askMsg.Text = "Cannot reach " + string.Join(" or ", list) + ". Check the address and the network, then try again."; return; }
+        if (found == null) { _askMsg.Text = Lx.T("Cannot reach {0}. Check the address and the network, then try again.", string.Join(Lx.T(" or "), list)); return; }
         _base = found; _set.Server = found; _set.Mode = ""; _set.Save(); _ask.Visible = false; Go();
     }
 
@@ -278,7 +278,7 @@ sealed class PlayerForm : Form
         }
         catch (Exception e)
         {
-            MessageBox.Show(this, "The Microsoft WebView2 Runtime is needed (it comes with Windows 11 and Microsoft Edge). Install it from Microsoft, then start the player again.\n\n" + e.Message,
+            MessageBox.Show(this, Lx.T("The Microsoft WebView2 Runtime is needed (it comes with Windows 11 and Microsoft Edge). Install it from Microsoft, then start the player again.") + "\n\n" + e.Message,
                 "Hipersign Sign Pro Player", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             Close(); return;
         }
@@ -331,7 +331,7 @@ sealed class PlayerForm : Form
                 if (lines.Count > 0) _ = _web.CoreWebView2.ExecuteScriptAsync("(function(a){var t=setInterval(function(){if(window.plog){clearInterval(t);a.forEach(function(l){plog(l)})}},500)})(" + JsonSerializer.Serialize(lines) + ")");
                 return;
             }
-            Waiting($"Cannot reach the Hipersign controller at {_base?.Replace("http://", "")}.\nTrying again in a few seconds…\n\nCtrl+Shift+S to change the address");
+            Waiting(Lx.T("Cannot reach the Hipersign controller at {0}.\nTrying again in a few seconds…\n\nCtrl+Shift+S to change the address", _base?.Replace("http://", "")));
         };
         cw.ProcessFailed += (_, e) =>
         {
@@ -343,7 +343,7 @@ sealed class PlayerForm : Form
                 try { System.Diagnostics.Process.Start(Application.ExecutablePath, "--restart"); } catch { }
                 Close(); return;
             }
-            Waiting("The player page stopped. Starting it again…");
+            Waiting(Lx.T("The player page stopped. Starting it again…"));
         };
         _mouse.Start();
         // 18 Dec 2026: the heartbeat (how long the screen was without the player, after a crash or power cut).
@@ -401,7 +401,7 @@ sealed class PlayerForm : Form
         if (_base == null || _web.CoreWebView2 == null) { Ask(); return; }
         // 15 Dec 2026: the version goes with the page address, so the console can show it and offer updates.
         var ver = (Application.ProductVersion ?? "").Split('+')[0];
-        try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win&ver=" + Uri.EscapeDataString(ver)); } catch { Waiting("Starting…"); }
+        try { _web.CoreWebView2.Navigate(_base + "/signage?platform=Windows-PC&app=win&ver=" + Uri.EscapeDataString(ver)); } catch { Waiting(Lx.T("Starting…")); }
     }
 
     readonly System.Windows.Forms.Timer _beat = new() { Interval = 30000 };
@@ -427,14 +427,14 @@ sealed class PlayerForm : Form
                 if (!File.Exists(b)) continue;
                 string v; try { using var j = JsonDocument.Parse(await File.ReadAllTextAsync(b)); v = j.RootElement.TryGetProperty("v", out var vv) ? vv.GetString() ?? "" : ""; } catch { continue; }
                 if (v.Length == 0 || (v == _set.UsbV && _set.Mode == "usb")) return;
-                await Log("USB stick found: copying its content…");
+                await Log(Lx.T("USB stick found: copying its content…"));
                 var tmp = Path.Combine(Settings.DataDir, "usb", "incoming");
                 var why = await Task.Run(() =>
                 {
                     try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Copy(dir, tmp); return UsbCheck(tmp, _set.UsbKey); }
-                    catch (Exception ex) { return "The USB stick could not be read: " + ex.Message; }
+                    catch (Exception ex) { return Lx.T("The USB stick could not be read: {0}", ex.Message); }
                 });
-                if (why != null) { try { Directory.Delete(tmp, true); } catch { } await Log(why); Waiting(why + "\n\nThe screen keeps its last content."); return; }
+                if (why != null) { try { Directory.Delete(tmp, true); } catch { } await Log(why); Waiting(why + "\n\n" + Lx.T("The screen keeps its last content.")); return; }
                 var key = ManifestKey(tmp);
                 if (Directory.Exists(UsbDir)) Directory.Delete(UsbDir, true);
                 Directory.Move(tmp, UsbDir);
@@ -457,17 +457,17 @@ sealed class PlayerForm : Form
     static string? UsbCheck(string dir, string pinned)
     {
         var mp = Path.Combine(dir, "manifest.json"); var sp = Path.Combine(dir, "manifest.sig");
-        if (!File.Exists(mp) || !File.Exists(sp)) return pinned.Length == 0 ? null : "This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console.";
+        if (!File.Exists(mp) || !File.Exists(sp)) return pinned.Length == 0 ? null : Lx.T("This USB stick is not signed by your Sign Pro: not played. Make a new stick from your console.");
         var m = File.ReadAllBytes(mp);
         using var doc = JsonDocument.Parse(m);
         var key = doc.RootElement.GetProperty("key").GetString() ?? "";
-        if (pinned.Length > 0 && key != pinned) return "This USB stick was made by another Sign Pro: not played.";
+        if (pinned.Length > 0 && key != pinned) return Lx.T("This USB stick was made by another Sign Pro: not played.");
         using var pub = System.Security.Cryptography.ECDsa.Create(); pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
         if (!pub.VerifyData(m, Convert.FromBase64String(File.ReadAllText(sp).Trim()), System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence))
-            return "This USB stick's signature is wrong: not played.";
+            return Lx.T("This USB stick's signature is wrong: not played.");
         var files = doc.RootElement.GetProperty("files").EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetString());
         var have = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dir, f).Replace('\\', '/')).Where(f => f is not ("manifest.json" or "manifest.sig")).ToList();
-        if (have.Count != files.Count || have.Any(f => !files.ContainsKey(f))) return "Files on this USB stick were added or removed after it was made: not played.";
+        if (have.Count != files.Count || have.Any(f => !files.ContainsKey(f))) return Lx.T("Files on this USB stick were added or removed after it was made: not played.");
         foreach (var f in have)
         {
             using var fs = File.OpenRead(Path.Combine(dir, f));

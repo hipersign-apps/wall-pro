@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">Hipersign Share</string>
+    <!-- 24 Dec 2026: the app in English, Arabic (values-ar) and Simplified Chinese (values-zh-rCN), following the phone's language. -->
+    <string name="title">Share your screen</string>
+    <string name="intro">Put your whole phone screen on the meeting room display. Scan the QR code on the room screen with your camera, or type the address and code it shows.</string>
+    <string name="scan">Scan the QR code on the room screen</string>
+    <string name="room_address">Room address</string>
+    <string name="room_code">Code on the room screen</string>
+    <string name="your_name">Your name</string>
+    <string name="name_hint">Name shown to the host</string>
+    <string name="share">Share my screen</string>
+    <string name="stop">Stop sharing</string>
+    <string name="trust">Trust this room\'s new certificate</string>
+    <string name="help">Your phone and the room must be on the same Wi-Fi network. Android asks what to share: pick the entire screen, or one app. On Android 10 and later the phone\'s sound plays in the room too.</string>
 </resources>

@@ -11,7 +11,7 @@ import json, re, sys, os, html
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JS = ['console/app.js', 'console/design.js', 'console/sim-rooms.js']
-PAGES = ['console/simulator.html', 'console/index.html', 'console/share.html', 'console/connect.html', 'console/room.html', 'console/room-welcome.html',
+PAGES = ['cloud-portal/wwwroot/index.html', 'console/signage.html', 'console/m.html', 'console/api.html', 'console/simulator.html', 'console/index.html', 'console/share.html', 'console/connect.html', 'console/room.html', 'console/room-welcome.html',
          'console/room-receiver.html', 'console/panel.html', 'console/byom-room.html', 'console/draw.html', 'console/trust.html']
 CS = 'server'
 HOLE = '\u0000'
@@ -148,11 +148,42 @@ def from_cs(found):
                 s = re.sub(r'\{[^}]+\}', HOLE, m.group(1)).replace('\\"', '"')
                 add(norm(s), found, True)
 
+def from_logs(found):
+    # 24 Dec 2026: the event log is written by the server (store.Log(actor, category, text)) and shown in the console in
+    # the reader's language; the support-files list (server/support/versions.json) explains each installer.
+    for root, _, files in os.walk(os.path.join(ROOT, CS)):
+        if '/bin' in root or '/obj' in root: continue
+        for f in files:
+            if not f.endswith('.cs'): continue
+            src = open(os.path.join(root, f), encoding='utf8').read()
+            for m in re.finditer(r'\.Log\([^;]*?,\s*"[^"]*",\s*\$?"((?:[^"\\]|\\.)*)"', src):
+                s = re.sub(r'\{[^}]+\}', HOLE, m.group(1)).replace('\\"', '"')
+                add(norm(s), found, True)
+    # the checks the console shows (System → Diagnose, the hardware check, the clock): every sentence in these files
+    for f in ('Diagnostics.cs', 'HwCheck.cs', 'Clock.cs'):
+        src = open(os.path.join(ROOT, CS, f), encoding='utf8').read()
+        for m in re.finditer(r'\$?"((?:[^"\\]|\\.)*)"', src):
+            s = m.group(1)
+            if ' ' not in s or not re.search('[A-Za-z]{3}', s): continue
+            s = re.sub(r'\{[^}]+\}', HOLE, s).replace('\\"', '"')
+            add(norm(s), found, True)
+    vj = os.path.join(ROOT, CS, 'support', 'versions.json')
+    if os.path.exists(vj):
+        def walk(o):
+            if isinstance(o, dict):
+                for k, x in o.items():
+                    if k in ('why', 'also', 'for') and isinstance(x, str): add(norm(x), found, True)
+                    else: walk(x)
+            elif isinstance(o, list):
+                for i in o: walk(i)
+        walk(json.load(open(vj, encoding='utf8')))
+
 def collect():
     found = set()
     for f in JS: from_js(open(os.path.join(ROOT, f), encoding='utf8').read(), found)
     for f in PAGES: from_html(open(os.path.join(ROOT, f), encoding='utf8').read(), found)
     from_cs(found)
+    from_logs(found)
     exact = sorted(x for x in found if HOLE not in x)
     pats = sorted(set(re.sub(HOLE + '+', '{x}', x) for x in found if HOLE in x))
     return exact, pats

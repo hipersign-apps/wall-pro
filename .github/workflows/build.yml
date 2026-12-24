@@ -168,6 +168,7 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/live-ask-test.py || rc=$?
           python3 tools/i18n-check.py || rc=$?   # 19 Dec 2026: every English phrase has Arabic and Chinese
+          python3 tools/i18n-portal.py --check || rc=$?   # 24 Dec 2026: the cloud portal's Arabic and Chinese are up to date
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 19 Dec 2026: drag and drop in Sign Pro (mouse, touch, Arabic).
           mkdir -p /tmp/drag-data
@@ -236,6 +237,12 @@ jobs:
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/sim-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-simserver.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/simulator-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 24 Dec 2026: every page of the software opened in Arabic and in Chinese: no English left on screen but names and data.
+          mkdir -p /tmp/rt-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/rt-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-rtserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          python3 tools/i18n-runtime-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 21 Dec 2026: the new look's Screens page, and a new Play now replacing the earlier one.
           mkdir -p /tmp/calm-data

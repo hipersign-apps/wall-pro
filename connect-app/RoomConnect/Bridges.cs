@@ -124,7 +124,7 @@ public sealed class SoundBridge : IDisposable
             if (muteLaptop) { _wasMuted = _dev.AudioEndpointVolume.Mute; _dev.AudioEndpointVolume.Mute = true; }
             Problem = null;
         }
-        catch (Exception e) { Problem = "Could not capture this laptop's sound: " + e.Message; Stop(); }
+        catch (Exception e) { Problem = Lx.T("Could not capture this laptop's sound: {0}", e.Message); Stop(); }
     }
     public void Stop()
     {
