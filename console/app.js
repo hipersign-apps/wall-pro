@@ -5430,7 +5430,7 @@ function dgScreens() {
   return dgStart() + dgCounters() + (CALM() ? pnBar : pnHTML) + (can(2) && DG.players.length ? dgTray() : '') + `<div class="panel card row dgsum" data-dt="group" data-id="" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
       <div class="dgonl${on === DG.players.length ? ' ok' : on ? ' warn' : ' bad'}"><b>${on} of ${DG.players.length}</b> screen${DG.players.length === 1 ? '' : 's'} online${DG.allowed >= 0 ? ` · licence for ${DG.allowed}` : ''}</div>
       <label class="row small" style="align-items:center;gap:8px">When nothing is scheduled, every screen plays <select data-dgdef${can(2) ? '' : ' disabled'}>${dgContentOpts(DG.def, 'nothing (a waiting screen)')}</select></label></div>
-    ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="" data-dt="group">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}" data-dt="group">${esc(g)}</button>`).join('')}` : ''}${can(2) ? '<span class="chip dknew" data-dt="newgrp">+ New group</span>' : ''}
+    ${DG.players.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin:4px 0 10px;align-items:center"><input type="search" data-dgq placeholder="Search screens" value="${esc(dgQ)}" style="width:200px">${groups.length ? `<button class="chip${dgGroup ? '' : ' on'}" data-dg="grp" data-id="" data-dt="group">All</button>${groups.map(g => `<button class="chip${dgGroup === g ? ' on' : ''}" data-dg="grp" data-id="${esc(g)}" data-dt="group">${esc(g)}</button>`).join('')}` : ''}${can(2) && !DG.myGroups ? `<button type="button" class="chip dknew dkall" data-dt="newgrp" data-dg="newgroup" data-id="" title="Make a display group and choose its screens (or drag screens here)">＋ New group</button>${dgGroup ? `<button type="button" class="btn sm" data-dg="mangroup" data-id="${esc(dgGroup)}" title="Rename this group, choose its screens or delete it">⚙ Group ${esc(dgGroup)}…</button>` : ''}` : can(2) ? '<span class="chip dknew" data-dt="newgrp">+ New group</span>' : ''}
       <select data-dgstat title="Show" style="width:auto"><option value="">All screens</option><option value="on"${dgStat === 'on' ? ' selected' : ''}>Online</option><option value="off"${dgStat === 'off' ? ' selected' : ''}>Offline</option><option value="prob"${dgStat === 'prob' ? ' selected' : ''}>Needing attention</option><option value="pn"${dgStat === 'pn' ? ' selected' : ''}>On Play now</option></select>
       ${can(2) && DG.players.some(p => p.online && dgAppOld(p)) ? `<button class="btn sm pri" data-dg="updall" title="Android boxes and Windows players with an older app">⬆ Update players (${DG.players.filter(p => p.online && dgAppOld(p)).length})</button>` : ''}
       <span class="dgvt" role="group" aria-label="View"><button class="chip${dgView === 'cards' ? ' on' : ''}" data-dg="view" data-id="cards" title="Cards with pictures">▦ Cards</button><button class="chip${dgView === 'list' ? ' on' : ''}" data-dg="view" data-id="list" title="A list, for many screens">☰ List</button></span>
@@ -5537,8 +5537,63 @@ async function dgAddToGroup(ids, g) {
   undoToast(`${ps.length === 1 ? ps[0].name : ps.length + ' screens'} added to group ${g}`, async () => { for (const [id, gs] of old) await api('PUT', '/api/ds/players/' + id, { groups: gs }); dgLoad(); }); dgLoad();
 }
 HSDrag.rule('group', 'screen', (s, t) => dgAddToGroup(s.ids, t.dataset.id), { ok: (s, t) => !!t.dataset.id && s.ids.some(id => !((DG.players.find(p => p.id === id) || {}).groups || []).includes(t.dataset.id)), label: (s, t) => `+ Add to group ${t.dataset.id}` });
-HSDrag.rule('newgrp', 'screen', s => modal('New group', `<label class="f"><span>Group name</span><input type="text" id="ngN" maxlength="60" placeholder="Lobby"></label><p class="muted small" style="margin:0">${esc(s.ids.length === 1 ? dgName(s.ids[0]) : s.ids.length + ' screens')} go into it.</p>`,
-  async () => { const g = $('#ngN').value.trim(); if (!g) throw new Error('Type a name for the group.'); await dgAddToGroup(s.ids, g); }, 'Create'), { label: () => '+ Make a new group' });
+HSDrag.rule('newgrp', 'screen', s => DG.myGroups ? modal('New group', `<label class="f"><span>Group name</span><input type="text" id="ngN" maxlength="60" placeholder="Lobby"></label><p class="muted small" style="margin:0">${esc(s.ids.length === 1 ? dgName(s.ids[0]) : s.ids.length + ' screens')} go into it.</p>`,
+  async () => { const g = $('#ngN').value.trim(); if (!g) throw new Error('Type a name for the group.'); await dgAddToGroup(s.ids, g); }, 'Create') : dgNewGroup(s.ids), { label: () => '+ Make a new group' });
+// 24 Dec 2026: "+ New group" (click it, or drag screens onto it): a display group with a name, its screens ticked from a
+// list, and optionally what they play when nothing is scheduled. A group is kept even while it has no screens.
+function dgPick(id, on) {
+  return `<div class="f"><span>Screens in it <span class="muted small" id="${id}n"></span></span><input type="search" id="${id}q" placeholder="Search screens" style="margin-bottom:6px">
+    <div class="dgpicklist dggrppick" id="${id}">${DG.players.slice().sort((a, b) => a.name.localeCompare(b.name)).map(p => `<label class="ck small" data-n="${esc((p.name + ' ' + p.groups.join(' ')).toLowerCase())}"><input type="checkbox" value="${esc(p.id)}"${on.includes(p.id) ? ' checked' : ''}> ${esc(p.name)}${p.groups.length ? ` <span class="muted">· ${esc(p.groups.join(', '))}</span>` : ''}${p.online ? '' : ' <span class="muted">(offline)</span>'}</label>`).join('') || '<span class="muted small">No screens yet: add the group now and put screens in it when you pair them.</span>'}</div>
+    <div class="row small" style="gap:10px;margin-top:4px"><button type="button" class="btn sm" data-pickall="${id}">Tick all shown</button><button type="button" class="btn sm" data-picknone="${id}">Untick all</button></div></div>`;
+}
+function dgPickWire(id) {
+  const box = $('#' + id), cnt = () => { const n = box.querySelectorAll('input:checked').length; $('#' + id + 'n').textContent = n ? `(${n} ticked)` : ''; };
+  $('#' + id + 'q').oninput = e => { const q = e.target.value.toLowerCase(); box.querySelectorAll('label[data-n]').forEach(l => l.hidden = !!q && !l.dataset.n.includes(q)); };
+  box.onchange = cnt; cnt();
+  $('[data-pickall="' + id + '"]').onclick = () => { box.querySelectorAll('label[data-n]:not([hidden]) input').forEach(i => i.checked = true); cnt(); };
+  $('[data-picknone="' + id + '"]').onclick = () => { box.querySelectorAll('input').forEach(i => i.checked = false); cnt(); };
+  return () => [...box.querySelectorAll('input:checked')].map(i => i.value);
+}
+function dgNewGroup(pre = []) {
+  modal('New display group', `<label class="f"><span>Group name</span><input type="text" id="ngN" maxlength="60" placeholder="Kochi branch, Menu boards, Lobby…" autocomplete="off"></label>
+    ${dgPick('ngP', pre)}
+    <label class="f"><span>What these screens play when nothing is scheduled (optional)</span><select id="ngD"><option value="-">Leave as each screen has it</option>${dgContentOpts('', 'the default for every screen')}</select></label>
+    <p class="muted small" style="margin:0">Then pick the group for a schedule, an alert or Play now, or drag content onto its name to play it on all its screens.</p>`,
+    async () => { const g = $('#ngN').value.trim(); if (!g) throw new Error('Type a name for the group.');
+      const ids = pick(), d = $('#ngD').value;
+      if (DG.groups.some(x => x.toLowerCase() === g.toLowerCase())) throw new Error(`There is already a group called ${g}. Choose it above and use ⚙ to add screens.`);
+      const old = DG.players.filter(p => ids.includes(p.id)).map(p => [p.id, p.default]);
+      const r = await api('POST', '/api/ds/groups', { name: g, players: ids });
+      if (d !== '-') for (const id of ids) await api('PUT', '/api/ds/players/' + id, { default: d });
+      dgGroup = r.name;
+      undoToast(ids.length ? `Group ${r.name} made with ${ids.length} screen${ids.length === 1 ? '' : 's'}` : `Group ${r.name} made: add screens to it with ⚙`, async () => {
+        await api('DELETE', '/api/ds/groups/' + encodeURIComponent(r.name)); if (d !== '-') for (const [id, v] of old) await api('PUT', '/api/ds/players/' + id, { default: v }); if (dgGroup === r.name) dgGroup = ''; dgLoad(); });
+      dgLoad(); }, 'Make group');
+  $('#mform').classList.add('wide'); const pick = dgPickWire('ngP');
+}
+// ⚙ on the chosen group: rename it (everywhere it is used), choose its screens, or delete it (the screens stay).
+function dgManageGroup(g) {
+  const was = DG.players.filter(p => p.groups.includes(g)).map(p => p.id);
+  modal('Group ' + g, `<label class="f"><span>Name</span><input type="text" id="mgN" maxlength="60" value="${esc(g)}" autocomplete="off"></label>
+    <p class="muted small" style="margin:-4px 0 0">A new name is used everywhere the group is: its screens, schedules, alerts, ads and the people who look after it.</p>
+    ${dgPick('mgP', was)}
+    <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="muted small">Deleting the group keeps its screens; they just leave the group.</span><button type="button" class="btn sm dan" id="mgDel">Delete group</button></div>`,
+    async () => { const to = $('#mgN').value.trim(); if (!to) throw new Error('Type a name for the group.'); const ids = pick();
+      let name = g; if (to !== g) { await api('POST', '/api/ds/groups/rename', { from: g, to }); name = to; if (dgGroup === g) dgGroup = to; }
+      const same = ids.length === was.length && ids.every(x => was.includes(x));
+      if (!same) await api('PUT', '/api/ds/groups/' + encodeURIComponent(name) + '/screens', { players: ids });
+      if (to !== g || !same) undoToast(to !== g ? `Group ${g} is now ${to}` : `Group ${name}: ${ids.length} screen${ids.length === 1 ? '' : 's'}`, async () => {
+        if (!same) await api('PUT', '/api/ds/groups/' + encodeURIComponent(name) + '/screens', { players: was });
+        if (to !== g) { await api('POST', '/api/ds/groups/rename', { from: to, to: g }); if (dgGroup === to) dgGroup = g; } dgLoad(); });
+      dgLoad(); }, 'Save');
+  $('#mform').classList.add('wide'); const pick = dgPickWire('mgP');
+  $('#mgDel').onclick = async () => {
+    if (!(await askBox(`Delete group ${g}?`, was.length ? `Its ${was.length} screen${was.length === 1 ? '' : 's'} stay and keep playing; they just leave the group.` : 'It has no screens.', 'Delete', 'Cancel', true))) return;
+    try { const r = await api('DELETE', '/api/ds/groups/' + encodeURIComponent(g)); $('#modalRoot').innerHTML = ''; if (dgGroup === g) dgGroup = '';
+      undoToast(`Group ${g} deleted`, async () => { await api('POST', '/api/ds/groups', { name: g, players: r.players || [], merge: true }); dgLoad(); }); dgLoad(); }
+    catch (e) { $('#merr').textContent = e.message; }
+  };
+}
 function dgList(list) {
   const key = { name: p => p.name.toLowerCase(), status: p => (p.online ? 0 : 1) + (dgProb(p) ? 0 : 2), playing: p => dgContent((p.why || {}).content || p.content || '').toLowerCase(), why: p => (p.why || {}).source || '', seen: p => p.lastSeen || '' }[dgSort] || (p => p.name);
   const rows = list.slice().sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * (dgSortUp ? 1 : -1); });
@@ -6629,6 +6684,8 @@ async function dgClick(ev) {
       const r = await api('POST', '/api/ds/counter', v == null ? { name: id, step: b.dataset.v } : { name: id, value: v }); DG.counters = { ...(DG.counters || {}), [id]: r.value }; toast(`${id}: ${r.value}`); return dgDraw(); }
     if (a === 'clear') { await api('DELETE', '/api/ds/alerts/' + id); toast('Alert cleared'); return dgLoad(); }
     if (a === 'grp') { dgGroup = id; return dgDraw(); }
+    if (a === 'newgroup') return dgNewGroup([...dgSel]);
+    if (a === 'mangroup') return dgManageGroup(id);
     if (a === 'view') { dgView = id; try { localStorage.setItem('dg.view', id); } catch (e) { } return dgDraw(); }
     if (a === 'sort') { if (dgSort === id) dgSortUp = !dgSortUp; else { dgSort = id; dgSortUp = true; } return dgDraw(); }
     if (a === 'plan') return dgPlan(id);

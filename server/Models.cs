@@ -632,6 +632,8 @@ public class Settings
     public bool AiGuardOn { get; set; } = true;
     /// <summary>12 Dec 2026, Sign Pro: what every player plays when nothing is scheduled ("layout:ID", "playlist:ID" or "").</summary>
     public string DsDefault { get; set; } = "";
+    /// <summary>24 Dec 2026: Sign Pro screen (display) groups made with "+ New group"; kept even while no screen is in them.</summary>
+    public List<string> DsGroupNames { get; set; } = new();
     public DsBrand DsBrand { get; set; } = new();
     /// <summary>12 Dec 2026: "now serving" counters shown by counter widgets.</summary>
     public Dictionary<string, string> DsCounters { get; set; } = new();

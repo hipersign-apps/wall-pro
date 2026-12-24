@@ -4947,7 +4947,25 @@
 "has no layout on it: open it and recall one first": "لا يوجد عليه تخطيط: افتحه واستدعِ تخطيطًا أولًا",
 "that wall": "ذلك الجدار",
 "windows, each showing its part (grouped, so they move together)": "نوافذ، كل منها يعرض جزءه (مجمّعة، فتتحرك معًا)",
-"＋ Put it on": "＋ ضعه على"
+"＋ Put it on": "＋ ضعه على",
+"A new name is used everywhere the group is: its screens, schedules, alerts, ads and the people who look after it.": "يُستخدم الاسم الجديد في كل مكان توجد فيه المجموعة: شاشاتها والجداول والتنبيهات والإعلانات والأشخاص المسؤولين عنها.",
+"Delete group": "حذف المجموعة",
+"It has no screens.": "لا توجد فيها شاشات.",
+"Kochi branch, Menu boards, Lobby…": "فرع كوتشي، لوحات القوائم، الردهة…",
+"Leave as each screen has it": "اتركه كما هو لكل شاشة",
+"Make a display group and choose its screens (or drag screens here)": "أنشئ مجموعة شاشات واختر شاشاتها (أو اسحب الشاشات إلى هنا)",
+"Make group": "إنشاء المجموعة",
+"Name the group.": "اكتب اسمًا للمجموعة.",
+"New display group": "مجموعة شاشات جديدة",
+"No screens yet: add the group now and put screens in it when you pair them.": "لا توجد شاشات بعد: أضف المجموعة الآن وضع الشاشات فيها عند إقرانها.",
+"Only someone who looks after every screen can make, rename or delete groups.": "لا يمكن إنشاء المجموعات أو إعادة تسميتها أو حذفها إلا لمن يتولى كل الشاشات.",
+"Rename this group, choose its screens or delete it": "أعد تسمية هذه المجموعة أو اختر شاشاتها أو احذفها",
+"Screens in it": "الشاشات فيها",
+"Then pick the group for a schedule, an alert or Play now, or drag content onto its name to play it on all its screens.": "ثم اختر المجموعة لجدول أو تنبيه أو \"شغّل الآن\"، أو اسحب محتوى إلى اسمها لتشغيله على كل شاشاتها.",
+"Tick all shown": "تحديد كل المعروض",
+"Untick all": "إلغاء تحديد الكل",
+"What these screens play when nothing is scheduled (optional)": "ما تعرضه هذه الشاشات عندما لا يوجد شيء مجدول (اختياري)",
+"＋ New group": "＋ مجموعة جديدة"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
@@ -5514,6 +5532,19 @@
 "{x} windows moved to {x}": "نُقلت {1} نوافذ إلى {2}",
 "{x} windows": "{1} نوافذ",
 "{x} %": "{1} %",
-"{x} carousel": "عرض {1} الدوّار"
+"{x} carousel": "عرض {1} الدوّار",
+"({x} ticked)": "({1} محددة)",
+"Delete group {x}?": "حذف المجموعة {1}؟",
+"Group {x} deleted": "حُذفت المجموعة {1}",
+"Group {x} is now {x}": "المجموعة {1} أصبحت {2}",
+"Group {x} made with {x} screen{x}": "أُنشئت المجموعة {1} مع {2} شاشة",
+"Group {x} made: add screens to it with ⚙": "أُنشئت المجموعة {1}: أضف إليها الشاشات عبر ⚙",
+"Group {x}: {x} screen{x}": "المجموعة {1}: {2} شاشة",
+"There is already a group called {x}.": "توجد مجموعة باسم {1} بالفعل.",
+"There is already a group called {x}. Choose it above and use ⚙ to add screens.": "توجد مجموعة باسم {1} بالفعل. اخترها في الأعلى واستخدم ⚙ لإضافة شاشات.",
+"⚙ Group {x}…": "⚙ المجموعة {1}…",
+"Group {x}": "المجموعة {1}",
+"{x} is still used by {x}. Change those first, so nothing falls back to every screen.": "{1} ما زالت مستخدمة في {2}. غيّر هذه أولًا حتى لا يعود شيء إلى كل الشاشات.",
+"Its {x} screen{x} stay and keep playing; they just leave the group.": "تبقى شاشاتها ({1}) وتواصل العرض؛ إنها تغادر المجموعة فقط."
 }
 }

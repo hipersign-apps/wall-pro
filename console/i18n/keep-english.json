@@ -240,7 +240,8 @@
 "Remove the folder “",
 "s stay",
 "srcchips row tight",
-"btn sm swapoffer"
+"btn sm swapoffer",
+"label[data-n]:not([hidden]) input"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",

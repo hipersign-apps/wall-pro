@@ -696,3 +696,7 @@ a.applink{display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-al
 .wthumb2 .wtname{display:grid;text-align:start;min-width:0}.wthumb2 .wtname b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wthumb2 .wtname small{font-size:11px;color:var(--muted,#667085);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wthumb2.dkok{outline:2px dashed var(--accent,#2563eb)}.wthumb2.dkover{outline:3px solid var(--accent,#2563eb)}
 .livepip .lpoff{aspect-ratio:16/9;background:#0b0d11;color:#9aa4b2;border-radius:6px;display:grid;place-items:center;font-size:12px;text-align:center;padding:8px}
+/* 24 Dec 2026: + New group / ⚙ Group: the screens list to tick */
+.dggrppick{flex-direction:column;flex-wrap:nowrap;gap:2px;max-height:min(42vh,320px);overflow:auto;border:1px solid var(--line,#d5dae1);border-radius:8px;padding:6px 10px;margin-top:0}
+.dggrppick label[hidden]{display:none}
+.dknew.dkall{display:inline-flex;border-style:dashed;font-weight:600}

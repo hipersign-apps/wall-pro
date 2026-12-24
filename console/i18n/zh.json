@@ -5017,7 +5017,25 @@
 "has no layout on it: open it and recall one first": "上面没有布局：请先打开它并调出一个布局",
 "that wall": "那面大屏",
 "windows, each showing its part (grouped, so they move together)": "个窗口，各显示自己的部分（已编组，会一起移动）",
-"＋ Put it on": "＋ 放到"
+"＋ Put it on": "＋ 放到",
+"A new name is used everywhere the group is: its screens, schedules, alerts, ads and the people who look after it.": "新名称会用在这个分组出现的所有地方：它的屏幕、排程、警报、广告以及负责它的人员。",
+"Delete group": "删除分组",
+"It has no screens.": "它没有屏幕。",
+"Kochi branch, Menu boards, Lobby…": "科钦分店、菜单屏、大堂…",
+"Leave as each screen has it": "保持每块屏幕现有设置",
+"Make a display group and choose its screens (or drag screens here)": "新建显示分组并选择其屏幕（或把屏幕拖到这里）",
+"Make group": "创建分组",
+"Name the group.": "请为分组命名。",
+"New display group": "新建显示分组",
+"No screens yet: add the group now and put screens in it when you pair them.": "还没有屏幕：现在先建分组，配对屏幕时再把它们加进去。",
+"Only someone who looks after every screen can make, rename or delete groups.": "只有负责所有屏幕的人才能创建、重命名或删除分组。",
+"Rename this group, choose its screens or delete it": "重命名此分组、选择其屏幕或删除它",
+"Screens in it": "其中的屏幕",
+"Then pick the group for a schedule, an alert or Play now, or drag content onto its name to play it on all its screens.": "然后可在排程、警报或\"立即播放\"中选择该分组，或把内容拖到分组名上，在其所有屏幕上播放。",
+"Tick all shown": "勾选所有显示的",
+"Untick all": "全部取消勾选",
+"What these screens play when nothing is scheduled (optional)": "没有排程时这些屏幕播放的内容（可选）",
+"＋ New group": "＋ 新建分组"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -5588,6 +5606,19 @@
 "{x} windows moved to {x}": "{1} 个窗口已移到 {2}",
 "{x} windows": "{1} 个窗口",
 "{x} %": "{1} %",
-"{x} carousel": "{1} 轮播"
+"{x} carousel": "{1} 轮播",
+"({x} ticked)": "（已勾选 {1} 个）",
+"Delete group {x}?": "删除分组 {1}？",
+"Group {x} deleted": "分组 {1} 已删除",
+"Group {x} is now {x}": "分组 {1} 已改名为 {2}",
+"Group {x} made with {x} screen{x}": "已创建分组 {1}，含 {2} 块屏幕",
+"Group {x} made: add screens to it with ⚙": "已创建分组 {1}：用 ⚙ 给它添加屏幕",
+"Group {x}: {x} screen{x}": "分组 {1}：{2} 块屏幕",
+"There is already a group called {x}.": "已有名为 {1} 的分组。",
+"There is already a group called {x}. Choose it above and use ⚙ to add screens.": "已有名为 {1} 的分组。请在上方选中它，用 ⚙ 添加屏幕。",
+"⚙ Group {x}…": "⚙ 分组 {1}…",
+"Group {x}": "分组 {1}",
+"{x} is still used by {x}. Change those first, so nothing falls back to every screen.": "{1} 仍被 {2} 使用。请先修改它们，以免内容退回到所有屏幕。",
+"Its {x} screen{x} stay and keep playing; they just leave the group.": "它的 {1} 块屏幕会保留并继续播放，只是离开这个分组。"
 }
 }

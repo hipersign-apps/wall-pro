@@ -186,6 +186,12 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/wallgrid3-test.py || rc=$?   # 23 Dec 2026: Wall Pro grid round 3 (zoom, live beside, split, carousel, several walls)
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 24 Dec 2026: Sign Pro display groups (+ New group, rename everywhere, choose screens, delete, Undo, rights).
+          mkdir -p /tmp/dsgroups-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/dsgroups-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-dsgroupsserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          python3 tools/dsgroups-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 19 Dec 2026: the player keeps itself right (no reload loop, no request waits for ever, a stuck page starts again).
           mkdir -p /tmp/health-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/health-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-healthserver.log 2>&1 &)

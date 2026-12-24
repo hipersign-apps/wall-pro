@@ -3511,7 +3511,7 @@ object DsView(Actor a) => new
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
     playerWin = File.Exists(signWin) ? "0.9." + DigitalSignage.AppsBuild : null,
-    groups = store.DsPlayers.SelectMany(p => p.Groups).Concat(store.DsEvents.SelectMany(e => e.Groups)).Distinct(StringComparer.OrdinalIgnoreCase).Where(g => rights.Groups(a)?.Contains(g) ?? true).OrderBy(g => g),
+    groups = DsAllGroups().Where(g => rights.Groups(a)?.Contains(g) ?? true),
     playlists = store.DsPlaylists.OrderBy(p => p.Name),
     layouts = store.DsLayouts.OrderBy(l => l.Name),
     kiosks = store.DsKiosks.OrderBy(k => k.Name),
@@ -3723,6 +3723,89 @@ app.MapDelete("/api/ds/players/{id}", (HttpContext c, string id) =>
     var p = store.DsPlayers.FirstOrDefault(x => x.Id == id); if (p == null) return Results.NotFound();
     store.DeleteDs("dsplayer", id); store.Log(a, "Signage", $"Removed screen {p.Name}");
     return Results.Ok(new { ok = true });
+});
+// 24 Dec 2026: screen (display) groups as a list of their own: "+ New group" with its screens, kept while empty,
+// renamed everywhere they are used, and deleted (the screens stay). Branch managers (limited to some groups) can't.
+List<string> DsAllGroups() => store.Settings.DsGroupNames.Concat(store.DsPlayers.SelectMany(p => p.Groups)).Concat(store.DsEvents.SelectMany(e => e.Groups))
+    .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList();
+IResult? DsGroupDeny(Actor? a) => a is not { Level: >= 2 } ? Deny(a) : rights.Groups(a) != null ? Results.Json(new { error = "Only someone who looks after every screen can make, rename or delete groups." }, statusCode: 403) : null;
+static bool DsRen(List<string>? l, string from, string to)
+{
+    if (l == null) return false; var i = l.FindIndex(x => string.Equals(x, from, StringComparison.OrdinalIgnoreCase)); if (i < 0) return false;
+    l.RemoveAt(i); if (!l.Contains(to, StringComparer.OrdinalIgnoreCase)) l.Insert(i, to); return true;
+}
+void DsGroupSetScreens(string name, IEnumerable<string>? add, IEnumerable<string>? only)
+{
+    var set = only?.ToHashSet();
+    foreach (var p in store.DsPlayers.ToList())
+    {
+        var has = p.Groups.Contains(name, StringComparer.OrdinalIgnoreCase);
+        var want = set != null ? set.Contains(p.Id) : has || (add?.Contains(p.Id) ?? false);
+        if (want && !has) { p.Groups.Add(name); store.SaveDs(p); }
+        else if (!want && has) { p.Groups.RemoveAll(x => string.Equals(x, name, StringComparison.OrdinalIgnoreCase)); store.SaveDs(p); }
+    }
+}
+app.MapPost("/api/ds/groups", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (DsGroupDeny(a) is { } no) return no;
+    var name = Clean((string?)b["name"], 60).Trim(); if (name.Length == 0) return Bad("Name the group.");
+    var ids = DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)).ToList();
+    var exists = DsAllGroups().FirstOrDefault(g => string.Equals(g, name, StringComparison.OrdinalIgnoreCase));
+    if (exists != null && b["merge"]?.GetValue<bool>() != true) return Bad($"There is already a group called {exists}.");
+    name = exists ?? name;
+    var st = store.Settings; if (!st.DsGroupNames.Contains(name, StringComparer.OrdinalIgnoreCase)) { st.DsGroupNames.Add(name); store.SaveSettings(st); }
+    DsGroupSetScreens(name, ids, null);
+    return Results.Json(new { name, screens = store.DsPlayers.Count(p => p.Groups.Contains(name, StringComparer.OrdinalIgnoreCase)) });
+});
+app.MapPut("/api/ds/groups/{name}/screens", (HttpContext c, string name, JsonObject b) =>
+{
+    var a = Who(c); if (DsGroupDeny(a) is { } no) return no;
+    var g = DsAllGroups().FirstOrDefault(x => string.Equals(x, name, StringComparison.OrdinalIgnoreCase)); if (g == null) return Results.NotFound();
+    DsGroupSetScreens(g, null, DsIds(b["players"]).Where(id => store.DsPlayers.Any(p => p.Id == id)));
+    var st = store.Settings; if (!st.DsGroupNames.Contains(g, StringComparer.OrdinalIgnoreCase)) { st.DsGroupNames.Add(g); store.SaveSettings(st); }
+    return Results.Json(new { name = g, screens = store.DsPlayers.Count(p => p.Groups.Contains(g, StringComparer.OrdinalIgnoreCase)) });
+});
+app.MapPost("/api/ds/groups/rename", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (DsGroupDeny(a) is { } no) return no;
+    var from = DsAllGroups().FirstOrDefault(x => string.Equals(x, (string?)b["from"] ?? "", StringComparison.OrdinalIgnoreCase)); if (from == null) return Results.NotFound();
+    var to = Clean((string?)b["to"], 60).Trim(); if (to.Length == 0) return Bad("Name the group.");
+    if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && DsAllGroups().Any(x => string.Equals(x, to, StringComparison.OrdinalIgnoreCase))) return Bad($"There is already a group called {to}.");
+    // Everywhere a group name is kept: screens, schedules and Play now, alerts, alert feeds, ad campaigns and rates,
+    // report mails, contacts, and the screens of branch managers.
+    foreach (var p in store.DsPlayers.ToList()) if (DsRen(p.Groups, from, to)) store.SaveDs(p);
+    foreach (var e in store.DsEvents.ToList()) if (DsRen(e.Groups, from, to)) store.SaveDs(e);
+    foreach (var x in store.DsAlerts.ToList()) if (DsRen(x.Groups, from, to)) store.SaveDs(x);
+    var st = store.Settings;
+    DsRen(st.DsGroupNames, from, to); if (!st.DsGroupNames.Contains(to, StringComparer.OrdinalIgnoreCase)) st.DsGroupNames.Add(to);
+    foreach (var f in st.DsAlertFeeds) DsRen(f.Groups, from, to);
+    foreach (var k in st.DsCampaigns) DsRen(k.Groups, from, to);
+    foreach (var r in st.DsAds.Rates) if (string.Equals(r.Group, from, StringComparison.OrdinalIgnoreCase)) r.Group = to;
+    DsRen(st.DsReportMail.Groups, from, to);
+    foreach (var ct in st.DsNotify.Contacts) DsRen(ct.Groups, from, to);
+    store.SaveSettings(st);
+    foreach (var u in store.Users.ToList()) if (DsRen(u.SignGroups, from, to)) store.SaveUser(u);
+    return Results.Json(new { name = to });
+});
+app.MapDelete("/api/ds/groups/{name}", (HttpContext c, string name) =>
+{
+    var a = Who(c); if (DsGroupDeny(a) is { } no) return no;
+    var g = DsAllGroups().FirstOrDefault(x => string.Equals(x, name, StringComparison.OrdinalIgnoreCase)); if (g == null) return Results.NotFound();
+    bool In(List<string>? l) => l?.Contains(g, StringComparer.OrdinalIgnoreCase) ?? false;
+    var st = store.Settings;
+    // Something aimed at only this group would fall back to every screen, so those are changed first, by the person.
+    var used = store.DsEvents.Where(e => In(e.Groups)).Select(e => "schedule " + e.Name)
+        .Concat(store.DsAlerts.Where(x => (x.Until == null || x.Until > DateTime.UtcNow) && In(x.Groups)).Select(x => "alert " + x.Text))
+        .Concat(st.DsAlertFeeds.Where(f => In(f.Groups)).Select(f => "alert feed " + f.Name))
+        .Concat(st.DsCampaigns.Where(k => In(k.Groups)).Select(k => "ad campaign " + k.Name))
+        .Concat(In(st.DsReportMail.Groups) ? new[] { "the weekly report mail" } : Array.Empty<string>())
+        .Concat(st.DsNotify.Contacts.Where(ct => In(ct.Groups)).Select(ct => "contact " + ct.Name))
+        .Concat(store.Users.Where(u => In(u.SignGroups)).Select(u => "user " + u.Name)).ToList();
+    if (used.Count > 0) return Bad($"{g} is still used by {string.Join(", ", used.Take(3))}{(used.Count > 3 ? $" and {used.Count - 3} more" : "")}. Change those first, so nothing falls back to every screen.");
+    var ids = store.DsPlayers.Where(p => In(p.Groups)).Select(p => p.Id).ToList();
+    DsGroupSetScreens(g, null, Array.Empty<string>());
+    st.DsGroupNames.RemoveAll(x => string.Equals(x, g, StringComparison.OrdinalIgnoreCase)); store.SaveSettings(st);
+    return Results.Json(new { name = g, players = ids });
 });
 app.MapPost("/api/ds/players/{id}/cmd", (HttpContext c, string id, JsonObject b) =>
 {
