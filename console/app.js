@@ -3104,7 +3104,7 @@ function aiDraw() {
     `<option value="${m.id}"${(kind === 'speech' ? AI.speechModel : AI.textModel) === m.id ? ' selected' : ''}>${esc(m.name)}${m.installed ? '' : ' (download it below)'}${AI.recommended[kind] === m.id ? ' · recommended' : ''}</option>`).join('');
   $('#aiBody').innerHTML = `<p class="muted" style="margin:0">Live captions on the wall and meeting notes (summary, decisions, action items), worked out on this PC. Sound and text never leave it. English, Hindi, Arabic, Chinese (Mandarin and Cantonese), Spanish, German, Italian and French.</p>
     <div class="note${L.allowed ? '' : ' warn'}">${esc(L.message)}</div>
-    <div class="muted small">This PC: graphics <b>${esc(H.graphics)}</b>${H.kind === 'card' ? ` (${H.gpuMemGb} GB of its own)` : H.kind === 'built-in' ? ' (built in, uses the PC\'s memory)' : ''}, memory <b>${H.memGb} GB</b>${AI.freeGb != null ? `, ${AI.freeGb} GB free on the data drive` : ''}. ${esc(H.advice)}</div>
+    <div class="muted small">This PC: graphics <b>${esc(H.graphics)}</b>${H.kind === 'card' ? ` (${H.gpuMemGb} GB of its own)` : H.kind === 'built-in' ? ' (built in, uses the PC\'s memory)' : ''}, memory <b>${H.memGb} GB</b>${AI.freeGb != null ? `, ${AI.freeGb} GB free on the data drive` : ''}. <span>${esc(H.advice)}</span></div>
     <form id="aiForm" style="display:grid;gap:10px">
       <label class="ck"><input type="checkbox" id="aiOn"${AI.on ? ' checked' : ''}${L.allowed || AI.on ? '' : ' disabled'}>Switch the meeting-room AI on</label>
       <div class="g2"><label class="f"><span>Speech model (captions)</span><select id="aiSp">${opt('speech')}</select></label><label class="f"><span>Text model (meeting notes)</span><select id="aiTx">${opt('text')}</select></label></div>

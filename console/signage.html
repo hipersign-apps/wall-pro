@@ -1470,6 +1470,10 @@ function kioskView(st, k, content, opts = {}) {
     while (over() && i++ < 14 && fs > 13) { fs = Math.max(13, fs * .9); g.style.fontSize = fs + 'px'; }
     if (over()) g.querySelectorAll('.kbtn small').forEach(x => { x.style.display = 'none'; });
     g.querySelectorAll('.kbtn b').forEach(x => { x.style.overflowWrap = 'anywhere'; });
+    // 24 Dec 2026: a screen whose fonts draw larger (other fonts on the box) may still not fit: smaller again, down to 10 px
+    while (over() && i++ < 26 && fs > 10) { fs = Math.max(10, fs * .92); g.style.fontSize = fs + 'px'; }
+    // and once more when the fonts have loaded (a late font can make the labels taller)
+    if (!g._fitFonts && document.fonts && document.fonts.ready) { g._fitFonts = 1; document.fonts.ready.then(() => { if (g.isConnected && over()) fitText(g); }); }
   }
   // 24 Dec 2026: an information card: a picture, the price, where it is, the text and a QR code to take on a phone.
   function showInfo(b) {

@@ -160,7 +160,7 @@ def from_logs(found):
                 s = re.sub(r'\{[^}]+\}', HOLE, m.group(1)).replace('\\"', '"')
                 add(norm(s), found, True)
     # the checks the console shows (System → Diagnose, the hardware check, the clock): every sentence in these files
-    for f in ('Diagnostics.cs', 'HwCheck.cs', 'Clock.cs'):
+    for f in ('Diagnostics.cs', 'HwCheck.cs', 'Clock.cs', 'AiFeatures.cs', 'Ai.cs'):
         src = open(os.path.join(ROOT, CS, f), encoding='utf8').read()
         for m in re.finditer(r'\$?"((?:[^"\\]|\\.)*)"', src):
             s = m.group(1)
