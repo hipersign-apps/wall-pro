@@ -1297,10 +1297,29 @@ public class DsKiosk
     public List<DsKButton> Buttons { get; set; } = new();
     /// <summary>19 Dec 2026 (Adipoly: more design options, and portrait): how the home page looks.</summary>
     public DsKDesign Design { get; set; } = new();
+    /// <summary>24 Dec 2026 (Adipoly: improve the kiosks): more pages of buttons, opened by a button with the target
+    /// page:{id} (Menu → Starters, Mains, Drinks; Directory → Floor 1, Floor 2). Up to 12 pages, each up to 24 buttons.</summary>
+    public List<DsKPage> Pages { get; set; } = new();
     public DateTime Updated { get; set; } = DateTime.UtcNow;
+    /// <summary>The buttons of the home page and of every other page.</summary>
+    public IEnumerable<DsKButton> AllButtons() => Buttons.Concat((Pages ?? new()).SelectMany(p => p.Buttons ?? new()));
 }
-/// <summary>Target: playlist:{id}, media:{id} or web:{url}. 19 Dec 2026: Image, a picture from the library on the button.</summary>
-public class DsKButton { public string Id { get; set; } = ""; public string Label { get; set; } = ""; public string Sub { get; set; } = ""; public string Icon { get; set; } = ""; public string Color { get; set; } = ""; public string Target { get; set; } = ""; public string Image { get; set; } = ""; }
+/// <summary>Target: playlist:{id}, media:{id} or web:{url}. 19 Dec 2026: Image, a picture from the library on the button.
+/// 24 Dec 2026: page:{id} (another page of buttons of this kiosk) and info: (an information card made in the kiosk
+/// itself, from Info: text, a picture, a price and a QR code to take on a phone).</summary>
+public class DsKButton { public string Id { get; set; } = ""; public string Label { get; set; } = ""; public string Sub { get; set; } = ""; public string Icon { get; set; } = ""; public string Color { get; set; } = ""; public string Target { get; set; } = ""; public string Image { get; set; } = ""; public DsKInfo? Info { get; set; } }
+/// <summary>24 Dec 2026: an information card on a kiosk (a dish, a shop, a doctor, a room, a product).</summary>
+public class DsKInfo
+{
+    public string Text { get; set; } = "";       // up to 1500 characters; new lines kept
+    public string Price { get; set; } = "";      // shown large, e.g. "AED 24" or "From ₹ 1,499"
+    public string Picture { get; set; } = "";    // a picture from the media library
+    public string Where { get; set; } = "";      // a short line with a pin: "Level 1 · next to the lifts"
+    public string Qr { get; set; } = "";         // a link or text, shown as a QR code to scan with a phone
+    public string QrLabel { get; set; } = "";    // the words under it: "Scan to book"
+}
+/// <summary>24 Dec 2026: another page of buttons of a kiosk, with its own title.</summary>
+public class DsKPage { public string Id { get; set; } = ""; public string Title { get; set; } = ""; public string Subtitle { get; set; } = ""; public List<DsKButton> Buttons { get; set; } = new(); }
 /// <summary>19 Dec 2026: a touch kiosk's design. Shape: any (fits the screen), landscape or portrait (the page keeps that
 /// shape, centred on a screen of the other shape). Style: tile, glass, outline, card, list or picture. Columns: 0 = fitted
 /// to the screen. Hero: the first button large across the top.</summary>
@@ -1326,6 +1345,12 @@ public class DsKDesign
     public string HomeLabel { get; set; } = "";
     public string Hint { get; set; } = "";
     public string Motion { get; set; } = "rise";     // none, fade, rise, pop
+    /// <summary>24 Dec 2026: a few seconds before going back, ask "Still there?" with a countdown (on by default).</summary>
+    public bool IdleWarn { get; set; } = true;
+    /// <summary>24 Dec 2026: on a tall screen, the buttons sit in the lower part, within reach of children and people in a wheelchair.</summary>
+    public bool Reach { get; set; }
+    public string BackLabel { get; set; } = "";      // the Back button's words (default "Back")
+    public string WarnText { get; set; } = "";       // the "Still there?" words, in the kiosk's own language if wished
 }
 public class DsLayout
 {

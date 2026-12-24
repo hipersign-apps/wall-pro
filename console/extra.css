@@ -583,7 +583,7 @@ body.dking .dknew{display:inline-flex}
 @media (max-width:900px){.kied{grid-template-columns:1fr}}
 .kipvw{position:sticky;top:0}
 .kipv{position:relative;overflow:hidden;border-radius:10px;background:#000;box-shadow:0 10px 30px -10px #0008;margin:6px auto 0;outline:6px solid #111827;outline-offset:0}
-.kipv iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.kipv iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}   /* 24 Dec 2026: touchable: opens pages and information cards */ 
 .ktabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:10px}
 .ktabs button{border:0;background:none;color:var(--muted);padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
 .ktabs button.on{color:var(--text,inherit);border-bottom-color:var(--acc)}
@@ -709,3 +709,10 @@ h2 .guidelnk{font-size:12px}
 .helpguide>a{display:flex;flex-direction:column;text-decoration:none;color:inherit}.helpguide>a span{font-size:12.5px;opacity:.75}.helpguide .hgpdf{font-size:13px}
 .navguide{display:block;margin-top:6px;font-size:inherit}
 .guidemi{display:block;padding:8px 12px;text-decoration:none;color:inherit}.guidemi:hover{background:var(--soft,rgba(0,0,0,.05))}
+/* 24 Dec 2026: kiosks: the start window's demos, an information card's fields, the pages chips */
+.dgkdemos{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.dgkdemo{display:flex;flex-direction:column;gap:6px;text-align:start;padding:10px;border:1px solid var(--line,#dfe3ee);border-radius:14px;background:var(--panel,#fff);color:inherit;font:inherit;cursor:pointer}
+.dgkdemo:hover{border-color:var(--acc,#3d6bff);box-shadow:0 6px 20px rgba(30,50,120,.12)}.dgkdemo .dgki{width:100%}.dgkdemo .dgki.por{height:150px;width:84px}
+.dgkdi{display:grid;place-items:center;aspect-ratio:16/9;border-radius:8px;border:2px dashed var(--line,#dfe3ee);font-size:34px;color:var(--mut,#6a7190)}
+.dgkinfo{flex-basis:100%;display:flex;flex-direction:column;gap:6px;margin:4px 0 6px 28px;padding:8px;border-radius:10px;background:var(--soft,#eef0fb)}.dgkinfo textarea{width:100%;font:inherit}
+[dir=rtl] .dgkinfo{margin:4px 28px 6px 0}

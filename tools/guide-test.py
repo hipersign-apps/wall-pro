@@ -14,6 +14,10 @@ def get(p):
 s, ct, body = get('/guide/'); ok(s == 200 and 'text/html' in ct and b'GUIDE' in body or b'content.js' in body, '/guide/ opens without signing in', (s, ct))
 for f in ('/guide/pdf/Sign-Pro-User-Guide-A4.pdf', '/guide/pdf/Sign-Pro-User-Guide-Letter.pdf'):
     s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 500_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+for l in ('ar', 'zh'):
+    for z in ('A4', 'Letter'):
+        f = f'/guide/pdf/Sign-Pro-User-Guide-{z}-{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 500_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+r = subprocess.run([sys.executable, 'tools/guide/make-content.py', '--check'], capture_output=True, text=True); ok(r.returncode == 0, 'the Arabic and Chinese guide use the console\'s own labels, all translated', r.stdout + r.stderr)
 r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check'], capture_output=True, text=True); ok(r.returncode == 0, 'the PDFs were made from the current guide', r.stdout + r.stderr)
 
 with sync_playwright() as p:
@@ -41,6 +45,31 @@ with sync_playwright() as p:
     ok(bp.locator('#pdfA4').get_attribute('href') == 'print.html?size=A4', 'a partner\'s PDF comes from the print view, in its name')
     bp.goto(B + '/guide/print.html?size=A4'); bp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
     ok('Acme Vision' in bp.locator('.cover').inner_text() and 'Hipersign' not in bp.locator('#doc').inner_text(), 'the partner\'s print view: its name on the cover, no Hipersign')
+    # In Arabic and Chinese: the guide's own words, its chapters, pictures of the console in that language, right to left for Arabic, the PDFs.
+    import re as _re
+    for l, word in (('ar', 'الشاشات'), ('zh', '屏幕')):
+        lp = b.new_context().new_page(); lerr = []; lp.on('pageerror', lambda e: lerr.append(str(e)))
+        lp.goto(B + '/guide/?lang=' + l + '#screens'); lp.wait_for_timeout(1500)
+        d = lp.evaluate("() => [document.documentElement.lang, document.documentElement.dir]")
+        ok(d == [l, 'rtl' if l == 'ar' else 'ltr'], f'{l}: the guide opens in that language' + (', right to left' if l == 'ar' else ''), d)
+        txt = lp.locator('body').inner_text(); eng = [w for w in ('Home', 'Search the guide', 'Back to Sign Pro', 'Step by step', 'Mark this page as read', 'Previous', 'Next →', 'most countries') if w in txt]
+        ok(word in lp.locator('main h1').inner_text() and not eng, f'{l}: chapter text and the guide\'s own words are in that language', (lp.locator('main h1').inner_text(), eng))
+        lat = [x for x in _re.findall(r'[A-Za-z][A-Za-z ]{12,}', lp.locator('main').inner_text()) if not _re.search(r'Sign Pro|Hipersign|Lumen|Downtown|Marina|Window|Menu board|Airport|Winter offers|Summer drinks|PowerPoint|Google|Raspberry|BrightSign|Fire TV', x)]
+        ok(not lat, f'{l}: no English sentences left in the chapter', lat[:5])
+        srcs = lp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+        ok(srcs and all(f'img/{l}/' in x for x in srcs), f'{l}: the pictures show the console in that language', srcs[:3])
+        broken = []
+        for i in ids:
+            lp.goto(B + f'/guide/?lang={l}#' + i); lp.wait_for_timeout(120); lp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); lp.wait_for_timeout(250)
+            broken += lp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+        ok(not broken, f'{l}: every chapter and picture opens', broken[:5])
+        ok(lp.locator('#pdfA4').get_attribute('href').endswith(f'A4-{l}.pdf') and lp.locator('#pdfLt').get_attribute('href').endswith(f'Letter-{l}.pdf'), f'{l}: Download PDF gives the {l} PDFs')
+        ok(lp.locator('#lng option').count() == 3, f'{l}: a language switch with English, Arabic and Chinese')
+        lp.goto(B + f'/guide/print.html?size=A4&lang={l}'); lp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(lp.locator('section.tp').count() == len(ids) and lp.evaluate("() => document.documentElement.dir") == ('rtl' if l == 'ar' else 'ltr') and 'Contents' not in lp.locator('.toc').inner_text(), f'{l}: the print view (the PDF) has every chapter, in that language')
+        ok(not lerr, f'{l}: no script errors', lerr[:3]); lp.context.close()
+    sw = b.new_context().new_page(); sw.goto(B + '/guide/'); sw.wait_for_timeout(1000); sw.select_option('#lng', 'zh'); sw.wait_for_timeout(1500)
+    ok(sw.evaluate("() => [document.documentElement.lang, localStorage.getItem('wp-lang')]") == ['zh', 'zh'], 'the language switch changes the guide (and the console\'s language with it)'); sw.context.close()
     # The console links to it.
     pg.goto(B + '/'); pg.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
     pg.evaluate("() => { localStorage.setItem('wp.look','calm'); localStorage.setItem('wp.product','signage'); }"); pg.reload(); pg.wait_for_timeout(1500)
@@ -57,6 +86,10 @@ with sync_playwright() as p:
     ok(pg.locator('.navguide').get_attribute('href') == '/guide/', 'the menu has User guide')
     ok(pg.locator('#guideMi').get_attribute('href') == '/guide/' and not pg.locator('#guideMi').get_attribute('hidden'), 'the account menu has User guide')
     pg.click('#helpBtn'); pg.wait_for_timeout(400); ok(pg.locator('.helpguide a').count() == 3, 'Help has the guide and both PDFs'); pg.click('#mcancel')
+    zc = b.new_context().new_page(); zc.goto(B + '/'); zc.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
+    zc.evaluate("() => { localStorage.setItem('wp.look','calm'); localStorage.setItem('wp.product','signage'); localStorage.setItem('wp-lang','ar'); }"); zc.reload(); zc.wait_for_timeout(1800)
+    zc.click('#helpBtn'); zc.wait_for_timeout(400); hr = zc.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))")
+    ok(any(x.endswith('A4-ar.pdf') for x in hr) and any(x.endswith('Letter-ar.pdf') for x in hr), 'an Arabic console\'s Help gives the Arabic PDFs', hr); zc.context.close()
     pg.keyboard.press('Control+k'); pg.keyboard.type('display groups', delay=20); pg.wait_for_timeout(1500)
     ok('Display groups' in pg.locator('#gsList').inner_text() and 'Guide' in pg.locator('#gsList').inner_text().title(), 'the console search lists guide chapters', pg.locator('#gsList').inner_text()[:200])
     pg.keyboard.press('Escape')

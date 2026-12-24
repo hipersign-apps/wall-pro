@@ -6,7 +6,7 @@
 <title>Hipersign Sign Pro · User Guide</title>
 <meta name="description" content="An interactive user guide for the Hipersign Sign Pro digital signage console. It walks a first-time user through every page with real console screenshots, numbered call-outs to point at, step-by-step checklists, search, a glossary and troubleshooting answers. Like an online help centre or product manual.">
 <link rel="icon" href="img/mark.png">
-<style>@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}</style>
+<style>@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}</style>
 <style>
 :root{--g1:#7b4dff;--g2:#3d6bff;--g3:#16c2e0;--grad:linear-gradient(120deg,var(--g1),var(--g2) 55%,var(--g3));
   --bg:#f5f6fb;--panel:#ffffff;--ink:#0f1430;--mut:#5b6280;--line:#e5e8f2;--soft:#eef0fb;--sh:0 1px 2px rgba(16,24,64,.06),0 8px 30px rgba(16,24,64,.07);--r:18px}
@@ -91,6 +91,14 @@ details.q{background:var(--panel);border:1px solid var(--line);border-radius:16p
 .sres{max-height:56vh;overflow:auto;padding:8px}.sr{display:block;padding:11px 14px;border-radius:12px;color:var(--ink)}.sr:hover,.sr.on{background:var(--soft);text-decoration:none}.sr b{display:block}.sr span{font-size:13.5px;color:var(--mut)}.sr mark{background:color-mix(in srgb,var(--g3) 35%,transparent);color:inherit;border-radius:3px}
 .foot{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}
 @media (max-width:1100px){.viewer{grid-template-columns:1fr}.legend{position:static}}
+/* Languages: Arabic font and right to left; Chinese system fonts */
+#dk{font-family:system-ui,"Segoe UI Symbol",sans-serif}
+.langs{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;cursor:pointer}
+html[lang=ar] body{font-family:'HS Arabic','HS Manrope',Tahoma,sans-serif;line-height:1.75}html[lang=zh] body{font-family:'HS Manrope','PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC',sans-serif}
+html[lang=zh] h1,html[lang=zh] h2,html[lang=zh] h3{letter-spacing:0}
+[dir=rtl] .stage,[dir=rtl] .shot .bar{direction:ltr}[dir=rtl] .nl.on{box-shadow:inset -3px 0 0 var(--g2)}[dir=rtl] .nl .d{margin-left:0;margin-right:auto}[dir=rtl] .pager a.n{text-align:left}
+[dir=rtl] ul.feat,[dir=rtl] ol.order{padding-left:0;padding-right:22px}[dir=rtl] .hero .hv{right:auto;left:-40px;transform:translateY(-50%) perspective(1400px) rotateY(16deg) rotateX(6deg)}
+@media (max-width:860px){[dir=rtl] nav.side{left:auto;right:0;transform:translateX(102%)}[dir=rtl] body.nav nav.side{transform:none}}
 @media (max-width:860px){.sbtn kbd{display:none}.back{display:none}.top{gap:8px;padding:10px 14px}.wrap{grid-template-columns:1fr}nav.side{position:fixed;left:0;top:65px;width:300px;z-index:30;background:var(--bg);transform:translateX(-102%);transition:.25s;box-shadow:var(--sh)}body.nav nav.side{transform:none}.menu-t{display:block}.sbtn{min-width:0}.sbtn span.t{display:none}.arr{display:none}.flow{gap:10px}main{padding-top:22px}.hero{padding:38px 24px}.pin{width:22px;height:22px;font-size:11px}}
 @media print{.top,nav.side,.pager,.done-btn,.st .tick{display:none}.wrap{display:block}.shot,.card,.st,.more{box-shadow:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -99,24 +107,33 @@ details.q{background:var(--panel);border:1px solid var(--line);border-radius:16p
 <body>
 <header class="top">
   <button class="ibtn menu-t" id="mt" aria-label="Menu">☰</button>
-  <a class="logo" href="#"><img src="img/mark.png" alt=""><span>Sign Pro <small>User Guide</small></span></a>
+  <a class="logo" href="#"><img src="img/mark.png" alt=""><span>Sign Pro <small data-u="title">User Guide</small></span></a>
   <span class="sp"></span>
-  <a class="back" id="back" href="/" title="Back to the console">← Back to Sign Pro</a>
-  <button class="sbtn" id="sb"><span>🔍</span><span class="t">Search the guide</span><span class="sp"></span><kbd>Ctrl K</kbd></button>
-  <details class="pdfm" id="pdfm"><summary class="pdfb" title="Download this guide as a PDF">⬇ PDF</summary><div><a id="pdfA4" href="pdf/Sign-Pro-User-Guide-A4.pdf" download>A4 <small>most countries</small></a><a id="pdfLt" href="pdf/Sign-Pro-User-Guide-Letter.pdf" download>Letter <small>USA and Canada</small></a></div></details>
-  <button class="ibtn" id="dk" title="Light or dark" aria-label="Light or dark">◐</button>
+  <a class="back" id="back" href="/" data-u="back">← Back to Sign Pro</a>
+  <button class="sbtn" id="sb"><span>🔍</span><span class="t" data-u="search">Search the guide</span><span class="sp"></span><kbd>Ctrl K</kbd></button>
+  <details class="pdfm" id="pdfm"><summary class="pdfb" data-ut="pdfTitle" title="Download this guide as a PDF">⬇ PDF</summary><div><a id="pdfA4" href="pdf/Sign-Pro-User-Guide-A4.pdf" download>A4 <small data-u="a4">most countries</small></a><a id="pdfLt" href="pdf/Sign-Pro-User-Guide-Letter.pdf" download>Letter <small data-u="letter">USA and Canada</small></a></div></details>
+  <select class="langs" id="lng" aria-label="Language"></select>
+  <button class="ibtn" id="dk" data-ut="theme" title="Light or dark" aria-label="Light or dark">◐</button>
   
 </header>
 <div class="wrap"><nav class="side" id="nav"></nav><main id="main"></main></div>
 <div class="lb" id="lb"><img alt=""></div>
 <div class="so" id="so"><div class="sbox"><input id="si" placeholder="What do you want to do? e.g. add a screen, schedule, group" autocomplete="off"><div class="sres" id="sr"></div></div></div>
-<script src="content.js"></script>
-<script src="meta.js"></script>
+<script src="ui.js"></script>
 <script>
+const LANG = guideLang(), U = GUIDE_UI[LANG], IMG = n => guideImg(LANG, n);
+document.documentElement.lang = LANG; document.documentElement.dir = GUIDE_LANGS[LANG].dir;
+guideLoad(LANG, function () {
+document.querySelectorAll('[data-u]').forEach(e => e.textContent = U[e.dataset.u]); document.querySelectorAll('[data-ut]').forEach(e => { e.title = U[e.dataset.ut]; e.setAttribute('aria-label', U[e.dataset.ut]); });
+document.getElementById('si').placeholder = U.sph;
+if (LANG !== 'en') { document.getElementById('pdfA4').href = 'pdf/Sign-Pro-User-Guide-A4-' + LANG + '.pdf'; document.getElementById('pdfLt').href = 'pdf/Sign-Pro-User-Guide-Letter-' + LANG + '.pdf'; }
+// The language switch: the same setting as the console's language
+const lng = document.getElementById('lng'); lng.innerHTML = Object.entries(GUIDE_LANGS).map(([k, v]) => `<option value="${k}"${k === LANG ? ' selected' : ''}>${v.name}</option>`).join('');
+lng.onchange = () => { try { localStorage.setItem('wp-lang', lng.value); } catch (e) { } const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString(); };
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ST = { get(k, d) { try { const v = localStorage.getItem('spg.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('spg.' + k, JSON.stringify(v)); } catch (e) { } } };
 let META = {}, read = new Set(ST.get('read', [])), qs = new Set(ST.get('qs', []));
-const ALL = GUIDE.flatMap(g => g.topics.map(t => ({ ...t, group: g.group, gicon: g.icon })));
+const ALL = GUIDE.flatMap(g => g.topics.map(t => ({ ...t, group: g.group, gicon: g.icon }))); window.ALL = ALL;
 const strip = h => h.replace(/<[^>]+>/g, '');
 const mq = matchMedia('(prefers-color-scheme: dark)'), theme = () => document.documentElement.classList.toggle('dark', ST.get('dark', mq.matches));
 theme(); mq.addEventListener('change', theme); $('#dk').onclick = () => { ST.set('dark', !document.documentElement.classList.contains('dark')); theme(); };
@@ -124,15 +141,15 @@ $('#mt').onclick = () => document.body.classList.toggle('nav');
 
 function nav(cur) {
   const n = ALL.length, r = ALL.filter(t => read.has(t.id)).length, p = Math.round(r / n * 100);
-  $('#nav').innerHTML = `<div class="prog"><div class="ring" style="--p:${p}"><b>${p}%</b></div><div class="t"><b>${r} of ${n} read</b>Your progress is kept in this browser</div></div>
-    <a class="nl${!cur ? ' on' : ''}" href="#">🏠 Home</a>` +
+  $('#nav').innerHTML = `<div class="prog"><div class="ring" style="--p:${p}"><b>${p}%</b></div><div class="t"><b>${U.read(r, n)}</b>${U.kept}</div></div>
+    <a class="nl${!cur ? ' on' : ''}" href="#">🏠 ${U.home}</a>` +
     GUIDE.map(g => `<div class="ng">${g.icon} ${esc(g.group)}</div>` + g.topics.map(t => `<a class="nl${cur === t.id ? ' on' : ''}" href="#${t.id}">${esc(t.title)}<span class="d${read.has(t.id) ? ' ok' : ''}"></span></a>`).join('')).join('');
 }
 function shotHTML(s, k) {
   const m = META[s.img] || { marks: [] }, pins = (m.marks || []).filter((x, i) => s.pins && s.pins[i]);
   const ph = pins.map((x, i) => `<div class="box" data-b="${k}-${i}" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" data-p="${k}-${i}" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%;animation-delay:${.25 + i * .07}s">${i + 1}</div>`).join('');
   const lg = pins.map((x, i) => `<div class="lg" data-l="${k}-${i}"><span class="n">${i + 1}</span><span>${s.pins[i]}</span></div>`).join('');
-  return `<div class="viewer${lg ? '' : ' nopins'}"><div><div class="shot" data-z="img/${s.img}.webp"><div class="bar"><i></i><i></i><i></i></div><div class="stage"><img src="img/${s.img}.webp" alt="${esc(s.cap || '')}" loading="lazy" width="${m.w || 1440}" height="${m.h || 900}">${ph}</div></div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}</div>${lg ? `<div class="legend">${lg}</div>` : ''}</div>`;
+  return `<div class="viewer${lg ? '' : ' nopins'}"><div><div class="shot" data-z="${IMG(s.img)}"><div class="bar"><i></i><i></i><i></i></div><div class="stage"><img src="${IMG(s.img)}" alt="${esc(s.cap || '')}" loading="lazy" width="${m.w || 1440}" height="${m.h || 900}">${ph}</div></div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}</div>${lg ? `<div class="legend">${lg}</div>` : ''}</div>`;
 }
 function wire() {
   const on = (k, v) => { document.querySelectorAll(`[data-b="${k}"],[data-p="${k}"],[data-l="${k}"]`).forEach(e => e.classList.toggle('on', v)); };
@@ -143,39 +160,39 @@ function wire() {
 $('#lb').onclick = () => $('#lb').classList.remove('on');
 
 function home() {
-  const flow = [['📁', 'Media', 'Your pictures, videos, PDFs'], ['▶️', 'Playlists', 'What to show, in order'], ['🧩', 'Layouts', 'Split a screen (optional)'], ['📅', 'Schedule', 'When and where'], ['🖥', 'Screens', 'They play it']];
-  return `<section class="hero"><img class="hv" src="img/screens.webp" alt=""><div class="hx"><h1>Run every screen<br>from one place.</h1><p>The complete, step-by-step guide to Hipersign Sign Pro, with real screens from the console. Made for your first day, useful every day after.</p>
-    <div class="cta"><a class="b1" href="#quickstart">🚀 Start in 10 minutes</a><a class="b2" href="#console">Tour the console</a><button class="b2" onclick="openS()">🔍 Search</button></div></div></section>
-    <h2 class="sec">How Sign Pro works</h2><p class="sub">Five building blocks. A picture and a screen are enough to start.</p>
-    <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">→</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
+  const flow = U.flowHome;
+  return `<section class="hero"><img class="hv" src="${IMG('screens')}" alt=""><div class="hx"><h1>${U.heroH}</h1><p>${U.heroP}</p>
+    <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button></div></div></section>
+    <h2 class="sec">${U.how}</h2><p class="sub">${U.howSub}</p>
+    <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">' + (LANG === 'ar' ? '←' : '→') + '</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
     ${GUIDE.map(g => `<h2 class="sec">${g.icon} ${esc(g.group)}</h2><div class="cards">${g.topics.map(t => `<a class="card" href="#${t.id}"><div class="i">${read.has(t.id) ? '✅' : g.icon}</div><h3>${esc(t.title)}</h3><p>${esc(strip(t.lead).slice(0, 110))}${strip(t.lead).length > 110 ? '…' : ''}</p></a>`).join('')}</div>`).join('')}
-    <div class="foot">Hipersign Sign Pro user guide · version 0.9.256 · December 2026. Pictures show an invented demo company (“Lumen Coffee”); your names and content will differ.</div>`;
+    <div class="foot">${U.foot}</div>`;
 }
 function topic(t) {
   const i = ALL.indexOf(t), prev = ALL[i - 1], next = ALL[i + 1];
-  let h = `<div class="crumb"><a href="#">Home</a> · ${esc(t.group)}</div><div class="th"><div><h1>${esc(t.title)}</h1></div></div>
-    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><span class="pill">⏱ ${t.minutes} min</span>${t.shots ? `<span class="pill">🖼 ${t.shots.length} real screen${t.shots.length > 1 ? 's' : ''}</span>` : ''}${t.shots && t.shots.some(s => s.pins && s.pins.length) ? '<span class="pill">👆 Point at a number</span>' : ''}</div>
+  let h = `<div class="crumb"><a href="#">${U.home}</a> · ${esc(t.group)}</div><div class="th"><div><h1>${esc(t.title)}</h1></div></div>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><span class="pill">${U.min(t.minutes)}</span>${t.shots ? `<span class="pill">${U.shots(t.shots.length)}</span>` : ''}${t.shots && t.shots.some(s => s.pins && s.pins.length) ? `<span class="pill">${U.point}</span>` : ''}</div>
     <p class="lead">${t.lead}</p>`;
   if (t.body) h += `<div class="more">${t.body}</div>`;
-  if (t.flow) h += `<div class="flow">${[['📁', 'Media library', 'Upload pictures, videos, PDFs, PowerPoint'], ['▶️', 'Playlists', 'Put them in order, set the seconds'], ['🧩', 'Layouts', 'Optional: split the screen into parts'], ['📅', 'Schedule', 'Optional: days and hours'], ['🖥', 'Screens', 'Each screen plays its content']].map((f, k) => `${k ? '<div class="arr">→</div>' : ''}<div class="fl"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>`;
+  if (t.flow) h += `<div class="flow">${U.flow.map((f, k) => `${k ? '<div class="arr">' + (LANG === 'ar' ? '←' : '→') + '</div>' : ''}<div class="fl"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>`;
   (t.shots || []).forEach((s, k) => h += shotHTML(s, k));
   if (t.steps) {
     const done = t.steps.map((_, k) => qs.has(t.id + k)), n = done.filter(Boolean).length;
-    h += `<h2 class="sec" style="margin-top:20px">Step by step</h2>${t.quick ? `<p class="sub">${n} of ${t.steps.length} done</p><div class="qbar"><i style="width:${n / t.steps.length * 100}%"></i></div>` : ''}<div class="steps">` +
-      t.steps.map((s, k) => `<div class="st${done[k] ? ' done' : ''}"><div class="k">${done[k] ? '✓' : k + 1}</div><div><h4>${s[0]}</h4>${s[1] ? `<p>${s[1]}</p>` : ''}${s[3] ? `<p style="margin-top:6px"><a href="${s[3]}">More about this →</a></p>` : ''}</div><button class="tick" data-q="${t.id + k}">${done[k] ? '✓ Done' : 'Mark done'}</button>${s[2] ? `<div class="mini" data-z="img/${s[2]}.webp"><img src="img/${s[2]}.webp" alt="" loading="lazy"></div>` : ''}</div>`).join('') + '</div>';
+    h += `<h2 class="sec" style="margin-top:20px">${U.steps}</h2>${t.quick ? `<p class="sub">${U.done(n, t.steps.length)}</p><div class="qbar"><i style="width:${n / t.steps.length * 100}%"></i></div>` : ''}<div class="steps">` +
+      t.steps.map((s, k) => `<div class="st${done[k] ? ' done' : ''}"><div class="k">${done[k] ? '✓' : k + 1}</div><div><h4>${s[0]}</h4>${s[1] ? `<p>${s[1]}</p>` : ''}${s[3] ? `<p style="margin-top:6px"><a href="${s[3]}">${U.more}</a></p>` : ''}</div><button class="tick" data-q="${t.id + k}">${done[k] ? U.marked : U.mark}</button>${s[2] ? `<div class="mini" data-z="${IMG(s[2])}"><img src="${IMG(s[2])}" alt="" loading="lazy"></div>` : ''}</div>`).join('') + '</div>';
   }
   if (t.more) h += `<div class="more">${t.more}</div>`;
   (t.tips || []).forEach(x => h += `<div class="tip"><span class="e">${x[0]}</span><div>${x[1]}</div></div>`);
   if (t.faq) h += t.faq.map((q, k) => `<details class="q"${k ? '' : ' open'}><summary>${q[0]}</summary><div>${q[1]}</div></details>`).join('');
-  if (t.glossary) h += `<input class="glf" id="glf" placeholder="Filter the words…"><div class="gl" id="gl">${t.glossary.map(g => `<div data-g="${esc((g[0] + ' ' + g[1]).toLowerCase())}"><b>${g[0]}</b><span>${g[1]}</span></div>`).join('')}</div>`;
-  h += `<button class="done-btn${read.has(t.id) ? ' ok' : ''}" id="rd">${read.has(t.id) ? '✓ Read' : 'Mark this page as read'}</button>`;
-  h += `<div class="pager">${prev ? `<a href="#${prev.id}"><small>← Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="n" href="#${next.id}"><small>Next →</small>${esc(next.title)}</a>` : ''}</div>`;
+  if (t.glossary) h += `<input class="glf" id="glf" placeholder="${U.filter}"><div class="gl" id="gl">${t.glossary.map(g => `<div data-g="${esc((g[0] + ' ' + g[1]).toLowerCase())}"><b>${g[0]}</b><span>${g[1]}</span></div>`).join('')}</div>`;
+  h += `<button class="done-btn${read.has(t.id) ? ' ok' : ''}" id="rd">${read.has(t.id) ? U.readOk : U.readBtn}</button>`;
+  h += `<div class="pager">${prev ? `<a href="#${prev.id}"><small>${U.prev}</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="n" href="#${next.id}"><small>${U.next}</small>${esc(next.title)}</a>` : ''}</div>`;
   return h;
 }
 var route = function () {
   const id = (location.hash.match(/^#([\w-]*)/) || [])[1] || '', t = ALL.find(x => x.id === id);
   $('#main').innerHTML = t ? topic(t) : home(); nav(t && t.id); document.body.classList.remove('nav'); window.scrollTo(0, 0); wire();
-  document.title = (t ? t.title + ' · ' : '') + 'Hipersign Sign Pro · User Guide';
+  document.title = (t ? t.title + ' · ' : '') + 'Hipersign Sign Pro · ' + U.title;
   if (t) { $('#rd').onclick = () => { read.has(t.id) ? read.delete(t.id) : read.add(t.id); ST.set('read', [...read]); const y = scrollY; route(); scrollTo(0, y); };
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; qs.has(k) ? qs.delete(k) : qs.add(k); ST.set('qs', [...qs]); const y = scrollY; route(); scrollTo(0, y); });
     const gf = $('#glf'); if (gf) gf.oninput = () => document.querySelectorAll('#gl [data-g]').forEach(d => d.hidden = !d.dataset.g.includes(gf.value.toLowerCase())); }
@@ -189,7 +206,7 @@ function srch() {
   const res = (words.length ? IDX.map(x => ({ ...x, s: words.reduce((a, w) => a + (x.t.title.toLowerCase().includes(w) ? 5 : 0) + (x.text.includes(w) ? 1 : -9), 0) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s) : IDX).slice(0, 10);
   sel = 0; const hl = s => { let o = esc(s); words.forEach(w => o = o.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>')); return o; };
   $('#sr').innerHTML = res.map((x, i) => { let snip = strip(x.t.lead); if (words[0]) { const p = x.text.indexOf(words[0]); if (p > 0 && !x.t.lead.toLowerCase().includes(words[0])) snip = '…' + x.raw.slice(Math.max(0, p - 50), p + 90) + '…'; }
-    return `<a class="sr${i ? '' : ' on'}" href="#${x.t.id}"><b>${x.t.gicon} ${hl(x.t.title)}</b><span>${hl(snip.slice(0, 150))}</span></a>`; }).join('') || '<p class="small" style="padding:12px 14px">Nothing found. Try another word, for example “screen”, “playlist” or “schedule”.</p>';
+    return `<a class="sr${i ? '' : ' on'}" href="#${x.t.id}"><b>${x.t.gicon} ${hl(x.t.title)}</b><span>${hl(snip.slice(0, 150))}</span></a>`; }).join('') || `<p class="small" style="padding:12px 14px">${U.none}</p>`;
 }
 $('#si').oninput = srch; $('#sb').onclick = openS; $('#so').onclick = e => { if (e.target.id === 'so') $('#so').classList.remove('on'); };
 $('#sr').onclick = () => $('#so').classList.remove('on');
@@ -205,8 +222,10 @@ META = window.META || {};
 // White-label: a partner's console shows the partner's name and logo. The PDF is then made in the partner's name from the print view.
 let BR = null; const brandify = h => BR ? h.replace(/Hipersign/g, BR.company || BR.product) : h;
 const _route = route; route = function () { _route(); if (BR) { $('#main').innerHTML = brandify($('#main').innerHTML); wire(); } };
-fetch('/api/brand').then(r => r.ok ? r.json() : null).then(b => { if (b && b.active) { BR = b; document.querySelectorAll('.logo img').forEach(i => { if (b.logo) i.src = b.logo; }); document.title = brandify(document.title); $('#pdfA4').href = 'print.html?size=A4'; $('#pdfLt').href = 'print.html?size=Letter'; $('#pdfA4').removeAttribute('download'); $('#pdfLt').removeAttribute('download'); $('#pdfA4').target = $('#pdfLt').target = '_blank'; } route(); }).catch(() => route());
+fetch('/api/brand').then(r => r.ok ? r.json() : null).then(b => { if (b && b.active) { BR = b; document.querySelectorAll('.logo img').forEach(i => { if (b.logo) i.src = b.logo; }); document.title = brandify(document.title); const lq = LANG === 'en' ? '' : '&lang=' + LANG; $('#pdfA4').href = 'print.html?size=A4' + lq; $('#pdfLt').href = 'print.html?size=Letter' + lq; $('#pdfA4').removeAttribute('download'); $('#pdfLt').removeAttribute('download'); $('#pdfA4').target = $('#pdfLt').target = '_blank'; } route(); }).catch(() => route());
 if (location.protocol === 'file:') route();
+window.openS = openS;
+});
 </script>
 </body>
 </html>

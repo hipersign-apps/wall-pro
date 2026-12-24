@@ -38,6 +38,27 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-
 @keyframes krise{from{opacity:0;transform:translateY(calc(var(--u)*4))}}@keyframes kfade{from{opacity:0}}@keyframes kpop{from{opacity:0;transform:scale(.7)}}
 .khome-btn{position:absolute;left:calc(var(--u)*2.5);bottom:calc(var(--u)*2.5);border:0;border-radius:999px;color:#fff;font:700 calc(var(--u)*3.4) system-ui,sans-serif;padding:.5em 1.1em;box-shadow:0 calc(var(--u)*.5) calc(var(--u)*1.6) rgba(0,0,0,.35);z-index:5}
 .kh-bottom-center .khome-btn{left:50%;transform:translateX(-50%)}.kh-bottom-right .khome-btn{left:auto;right:calc(var(--u)*2.5)}.kh-top-left .khome-btn{bottom:auto;top:calc(var(--u)*2.5)}.kh-top-right .khome-btn{bottom:auto;top:calc(var(--u)*2.5);left:auto;right:calc(var(--u)*2.5)}
+/* 24 Dec 2026 (Adipoly: improve the kiosks): Back next to Home, pages of buttons, information cards, "Still there?". */
+.knav{position:absolute;left:calc(var(--u)*2.5);bottom:calc(var(--u)*2.5);display:flex;gap:calc(var(--u)*1.5);z-index:5}.knav .khome-btn{position:static;transform:none}
+.knav .kback{background:rgba(0,0,0,.55)!important}
+.kh-bottom-center .knav{left:50%;transform:translateX(-50%)}.kh-bottom-right .knav{left:auto;right:calc(var(--u)*2.5)}.kh-top-left .knav{bottom:auto;top:calc(var(--u)*2.5)}.kh-top-right .knav{bottom:auto;top:calc(var(--u)*2.5);left:auto;right:calc(var(--u)*2.5)}
+.kpg .khome{padding-bottom:calc(var(--u)*12)}.kh-top-left .kpg .khome,.kh-top-right .kpg .khome{padding-bottom:calc(var(--u)*4);padding-top:calc(var(--u)*12)}
+.kcrumb{font-size:calc(var(--u)*2.6);opacity:.75;text-align:center;flex:none}.ka-left .kcrumb{text-align:start}
+.kreach .kspace{flex:1 1 auto}.kreach .kgrid{flex:0 0 auto}
+.kinfo{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;gap:calc(var(--u)*2.5);padding:calc(var(--u)*4) calc(var(--u)*5) calc(var(--u)*12);box-sizing:border-box;font-family:inherit}
+.kh-top-left .kinfo,.kh-top-right .kinfo{padding-top:calc(var(--u)*12);padding-bottom:calc(var(--u)*4)}
+.kinfo h1{margin:0;font-size:calc(var(--u)*6);line-height:1.1;display:flex;align-items:center;gap:.35em}.kinfo h1 i{font-style:normal}.kinfo .ksub{font-size:calc(var(--u)*3);opacity:.85;margin:calc(var(--u)*-1.6) 0 0}
+.kf-rounded .kinfo{font-family:"Nunito","Varela Round","SF Pro Rounded",ui-rounded,system-ui,sans-serif}.kf-serif .kinfo{font-family:Georgia,"Times New Roman",serif}.kf-condensed .kinfo{font-family:"Roboto Condensed","Arial Narrow",sans-serif;font-stretch:condensed}.kf-system .kinfo{font-family:system-ui,sans-serif}
+.kland.knopic.kqrside .kibody{grid-template-columns:minmax(0,1fr) auto}.kqrside .kibody>.kiqr{flex-direction:column;justify-content:center;margin:0;text-align:center}.kqrside .kibody>.kiqr .kqb{width:calc(var(--u)*34);height:calc(var(--u)*34)}
+.kibody{flex:1;min-height:0;display:grid;gap:calc(var(--u)*3.5)}.kland .kibody{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}.kport .kibody{grid-template-rows:minmax(0,.9fr) minmax(0,1fr)}.knopic .kibody{grid-template-columns:1fr;grid-template-rows:1fr}
+.kipic{min-height:0;border-radius:calc(var(--u)*2.2);background-size:cover;background-position:center;box-shadow:0 calc(var(--u)*.8) calc(var(--u)*2.4) rgba(0,0,0,.3)}
+.kitx{min-height:0;overflow:auto;touch-action:pan-y;display:flex;flex-direction:column;gap:calc(var(--u)*2)}
+.kiprice{font-size:calc(var(--u)*6.4);font-weight:800;color:var(--ac)}.kiwhere{font-size:calc(var(--u)*3.2);font-weight:600}
+.kitxt{font-size:calc(var(--u)*3.2*var(--ts,1));line-height:1.45;white-space:pre-line;opacity:.95}
+.kiqr{display:flex;align-items:center;gap:calc(var(--u)*2.4);margin-top:auto}.kiqr .kqb{background:#fff;padding:calc(var(--u)*1);border-radius:calc(var(--u)*1.4);width:calc(var(--u)*20);height:calc(var(--u)*20);flex:none}.kiqr .kqb svg{width:100%;height:100%;display:block}.kiqr b{font-size:calc(var(--u)*3.2)}
+.kwarn{position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:20;animation:kfade .3s ease both}
+.kwarn div{background:#fff;color:#111827;border-radius:calc(var(--u)*3);padding:calc(var(--u)*5) calc(var(--u)*7);text-align:center;font:600 calc(var(--u)*3.6) system-ui,sans-serif;max-width:80%;box-shadow:0 calc(var(--u)*2) calc(var(--u)*6) rgba(0,0,0,.4)}
+.kwarn b{display:block;font-size:calc(var(--u)*12);line-height:1.1;margin-top:.2em;color:var(--ac)}
 .zone{position:absolute;overflow:hidden}
 .layer{position:absolute;top:0;right:0;bottom:0;left:0;opacity:0;transition:opacity .8s ease,transform .8s ease}
 .layer.on{opacity:1}
@@ -1262,66 +1283,101 @@ const showing = {}, showingIds = {}, showingItems = {};
 // the loop. Each touch of a button is counted with proof of play (kind "touch").
 // 19 Dec 2026 (Adipoly: more design options, and portrait): k.design. The page sits in a frame of the kiosk's shape
 // (any: the whole screen; portrait or landscape: that shape, centred, on a screen of the other shape).
-const KD0 = { shape: 'any', style: 'tile', columns: 0, hero: false, corners: 'soft', gap: 'normal', textPct: 100, iconPct: 100, font: 'system', align: 'center', clock: false, banner: '', bg2: '', dim: 0, footer: '', homePos: 'bottom-left', homeLabel: '', hint: '', motion: 'rise' };
+const KD0 = { shape: 'any', style: 'tile', columns: 0, hero: false, corners: 'soft', gap: 'normal', textPct: 100, iconPct: 100, font: 'system', align: 'center', clock: false, banner: '', bg2: '', dim: 0, footer: '', homePos: 'bottom-left', homeLabel: '', hint: '', motion: 'rise', idleWarn: true, reach: false, backLabel: '', warnText: '' };
 function kioskView(st, k, content) {
   const d = Object.assign({}, KD0, k.design || {});
+  const pages = {}; (k.pages || []).forEach(p => { pages[p.id] = p; });
   const outer = document.createElement('div'); outer.className = 'kiosk'; outer.style.background = k.bg; st.appendChild(outer);
   const root = document.createElement('div'); root.className = `kframe ks-${d.style} kc-${d.corners} kg-${d.gap} kf-${d.font} ka-${d.align} km-${d.motion} kh-${d.homePos}`; outer.appendChild(root);
+  root.style.setProperty('--ac', k.accent);
   const fit = () => { const W = st.clientWidth, H = st.clientHeight; let w = W, h = H;
     if (d.shape === 'portrait' && W > H * .75) { w = Math.round(H * 9 / 16); } else if (d.shape === 'landscape' && H > W * .75) { h = Math.round(W * 9 / 16); }
     Object.assign(root.style, { width: w + 'px', height: h + 'px', left: Math.round((W - w) / 2) + 'px', top: Math.round((H - h) / 2) + 'px' }); root.style.setProperty('--u', (Math.min(w, h) / 100) + 'px'); return { W: w, H: h }; };
   fit();
-  let mode = '', sub = null, idleT = null, stopped = false;
-  const clear = () => { if (sub) { try { sub.stop(); } catch (e) { } sub = null; } root.innerHTML = ''; };
-  const idle = (mult = 1) => { clearTimeout(idleT); if (stopped || k.__preview) return; if (mode !== 'attract' && (mode !== 'home' || k.attract)) idleT = setTimeout(() => k.attract ? attract() : home(), Math.max(10, k.idleSecs || 60) * 1000 * mult); };
+  // 24 Dec 2026: where the visitor is: the home page, then the pages and information cards they opened (Back goes up one).
+  let mode = '', sub = null, idleT = null, warnT = null, stopped = false, stack = [];
+  const clear = () => { if (sub) { try { sub.stop(); } catch (e) { } sub = null; } unwarn(); root.innerHTML = ''; };
+  // Nobody touching: back to the loop (or the home page). 24 Dec 2026: with "Still there?" and a countdown first.
+  const goIdle = () => k.attract ? attract() : home();
+  const idle = (mult = 1) => { clearTimeout(idleT); unwarn(); if (stopped || k.__preview) return;
+    if (mode === 'attract' || (mode === 'home' && !k.attract)) return;
+    const ms = Math.max(10, k.idleSecs || 60) * 1000 * mult, warn = d.idleWarn !== false && ms >= 20000 ? 10 : 0;
+    idleT = setTimeout(() => warn ? warnNow(warn) : goIdle(), ms - warn * 1000); };
+  function unwarn() { clearInterval(warnT); warnT = null; const w = root.querySelector('.kwarn'); if (w) w.remove(); }
+  function warnNow(n) {
+    const w = document.createElement('div'); w.className = 'kwarn'; w.innerHTML = '<div><span></span><b></b></div>';
+    w.querySelector('span').textContent = d.warnText || 'Still there? Touch the screen to keep going'; const nb = w.querySelector('b'); nb.textContent = n; root.appendChild(w);
+    warnT = setInterval(() => { n--; if (n <= 0) { unwarn(); goIdle(); } else nb.textContent = n; }, 1000);
+  }
   const touched = () => { if (mode === 'attract') home(); else idle(mode === 'web' ? 3 : 1); };
   outer.addEventListener('pointerdown', touched, true);
-  // 16 Dec 2026: boxes without a touch screen: the remote (or a keyboard) works too. Any key wakes the loop; on the
-  // home page the arrows move between buttons and OK opens one; Back/Esc returns to the home page.
+  // 16 Dec 2026: boxes without a touch screen: the remote (or a keyboard) works too. Any key wakes the loop; on a page
+  // of buttons the arrows move between buttons and OK opens one; Back/Esc goes back one step (24 Dec: was: home).
   const onKey = e => {
     if (stopped || !root.isConnected) return;
     const k2 = e.key;
     if (mode === 'attract') { home(); focusBtn(0); e.preventDefault(); return; }
     idle(mode === 'web' ? 3 : 1);
-    if (mode === 'home') {
-      const bs = [...root.querySelectorAll('.kbtn')], i = Math.max(0, bs.indexOf(document.activeElement)), cols = (root.querySelector('.kgrid').style.gridTemplateColumns.match(/repeat\((\d+)/) || [0, 1])[1] * 1;
+    if (mode === 'home' || mode === 'page') {
+      const bs = [...root.querySelectorAll('.kbtn')], i = Math.max(0, bs.indexOf(document.activeElement)), gr = root.querySelector('.kgrid'), cols = ((gr && gr.style.gridTemplateColumns.match(/repeat\((\d+)/)) || [0, 1])[1] * 1;
       const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols }[k2];
       if (to != null) { focusBtn(Math.min(bs.length - 1, Math.max(0, to))); e.preventDefault(); }
       else if ((k2 === 'Enter' || k2 === ' ') && document.activeElement && document.activeElement.classList.contains('kbtn')) { document.activeElement.click(); e.preventDefault(); }
+      else if (mode === 'page' && (k2 === 'Escape' || k2 === 'Backspace' || k2 === 'GoBack' || k2 === 'BrowserBack')) { back(); e.preventDefault(); }
       else if (!bs.includes(document.activeElement)) focusBtn(0);
-    } else if (k2 === 'Escape' || k2 === 'Backspace' || k2 === 'GoBack' || k2 === 'BrowserBack') { home(); focusBtn(0); e.preventDefault(); }
+    } else if (k2 === 'Escape' || k2 === 'Backspace' || k2 === 'GoBack' || k2 === 'BrowserBack') { back(); e.preventDefault(); }
     else if (k2 === 'Enter' && root.querySelector('.khome-btn')) { root.querySelector('.khome-btn').focus(); }
   };
   const focusBtn = i => { const b = root.querySelectorAll('.kbtn')[i]; if (b) b.focus(); };
-  // The Android app passes Back (a remote's Back key, a mouse's right click) here: back to the kiosk's home page.
-  window.hsBack = () => { if (!stopped && root.isConnected && mode !== 'home' && mode !== 'attract') { home(); focusBtn(0); } };
+  // The Android app passes Back (a remote's Back key, a mouse's right click) here: one step back (to the home page at most).
+  window.hsBack = () => { if (!stopped && root.isConnected && mode !== 'home' && mode !== 'attract') back(); };
   addEventListener('keydown', onKey, true);
   function attract() {
-    clear(); mode = 'attract'; clearTimeout(idleT);
+    clear(); mode = 'attract'; stack = []; clearTimeout(idleT);
     const z = document.createElement('div'); z.className = 'kfull'; root.appendChild(z);
     sub = playlistZone(z, { id: 'kiosk', name: 'Kiosk loop', playlist: k.attract }, content);
     const hint = document.createElement('div'); hint.className = 'khint'; hint.textContent = d.hint || '👆 Touch the screen or press OK'; root.appendChild(hint);
   }
-  function home() {
-    clear(); mode = 'home'; showing.kiosk = (k.title || k.name) + ' (home)'; idle();
-    const { W, H } = fit();
+  function home() { stack = []; showGrid(null); focusLater(); }
+  function back() { stack.pop(); const t = stack[stack.length - 1]; if (!t) home(); else if (t.page) showGrid(pages[t.page]); else if (t.info) showInfo(t.info); focusLater(); }
+  const focusLater = () => { if (document.activeElement && document.activeElement !== document.body && !root.contains(document.activeElement)) return; setTimeout(() => { if (mode === 'home' || mode === 'page') focusBtn(0); }, 0); };
+  // Back and Home on every page but the home page.
+  function nav() {
+    const n = document.createElement('div'); n.className = 'knav';
+    if (stack.length > 1) { const bk = document.createElement('button'); bk.className = 'khome-btn kback'; bk.innerHTML = '‹ <span></span>'; bk.querySelector('span').textContent = d.backLabel || 'Back'; bk.onclick = e => { e.stopPropagation(); back(); }; n.appendChild(bk); }
+    const bar = document.createElement('button'); bar.className = 'khome-btn'; bar.innerHTML = '⌂ <span></span>'; bar.querySelector('span').textContent = d.homeLabel || 'Home'; bar.style.background = k.accent; bar.onclick = e => { e.stopPropagation(); home(); };
+    if (d.homePos === 'bottom-right' || d.homePos === 'top-right') n.prepend(bar); else n.appendChild(bar);
+    root.appendChild(n);
+  }
+  function head(title, subtitle, withLogo) {
+    const hd = document.createElement('div'); hd.className = 'khead';
+    if (withLogo && k.logo && B.brand && B.brand.logo && B.media[B.brand.logo]) { const im = document.createElement('img'); mediaUrl(B.brand.logo).then(u => { if (u) im.src = u; }); hd.appendChild(im); }
+    const tt = document.createElement('div'); tt.innerHTML = `<h1></h1><p></p>`; tt.querySelector('h1').textContent = title || ''; tt.querySelector('p').textContent = subtitle || ''; if (!subtitle) tt.querySelector('p').remove(); hd.appendChild(tt);
+    if (d.clock) { const c = document.createElement('div'); c.className = 'kclock'; const hm = () => { const t = wLocal(); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }; c.textContent = hm(); const ci = setInterval(() => { if (!c.isConnected) return clearInterval(ci); c.textContent = hm(); }, 15000); hd.appendChild(c); }
+    return (title || subtitle || hd.children.length > 1 || (hd.firstChild && hd.firstChild.tagName === 'IMG')) ? hd : null;
+  }
+  // A page of buttons: the home page (p = null) or another page of the kiosk.
+  function showGrid(p) {
+    clear(); mode = p ? 'page' : 'home'; showing.kiosk = (k.title || k.name) + (p ? ': ' + (p.title || 'page') : ' (home)'); idle();
+    const { W, H } = fit(), reach = d.reach && H > W * 1.15;
+    root.classList.toggle('kpg', !!p); root.classList.toggle('kreach', reach);
     const pg = document.createElement('div'); pg.className = 'khome'; pg.style.color = k.fg;
     const bgCol = d.bg2 ? `linear-gradient(160deg,${k.bg},${d.bg2})` : k.bg, dim = d.dim > 0 ? `linear-gradient(rgba(0,0,0,${d.dim / 100}),rgba(0,0,0,${d.dim / 100})),` : '';
     pg.style.background = bgCol;
     if (k.bgSrc && B.media[k.bgSrc]) mediaUrl(k.bgSrc).then(u => { if (u) { pg.style.backgroundImage = `${dim}url("${u}")`; pg.style.backgroundSize = 'cover'; pg.style.backgroundPosition = 'center'; } });
-    if (d.banner && B.media[d.banner]) { const bn = document.createElement('div'); bn.className = 'kbanner'; mediaUrl(d.banner).then(u => { if (u) bn.style.backgroundImage = `url("${u}")`; }); pg.appendChild(bn); }
-    const head = document.createElement('div'); head.className = 'khead';
-    if (k.logo && B.brand && B.brand.logo && B.media[B.brand.logo]) { const im = document.createElement('img'); mediaUrl(B.brand.logo).then(u => { if (u) im.src = u; }); head.appendChild(im); }
-    const tt = document.createElement('div'); tt.innerHTML = `<h1></h1><p></p>`; tt.querySelector('h1').textContent = k.title || ''; tt.querySelector('p').textContent = k.subtitle || ''; if (!k.subtitle) tt.querySelector('p').remove(); head.appendChild(tt);
-    if (d.clock) { const c = document.createElement('div'); c.className = 'kclock'; const hm = () => { const t = wLocal(); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }; c.textContent = hm(); const ci = setInterval(() => { if (!c.isConnected) return clearInterval(ci); c.textContent = hm(); }, 15000); head.appendChild(c); }
-    if (k.title || k.subtitle || head.children.length > 1 || (head.firstChild && head.firstChild.tagName === 'IMG')) pg.appendChild(head);
-    const all = k.buttons, hero = d.hero && all.length > 1, n = all.length - (hero ? 1 : 0), list = d.style === 'list';
-    const avail = H * (d.banner ? .45 : .62) * (d.footer ? .92 : 1);
+    const banner = !p && d.banner && B.media[d.banner];
+    if (banner) { const bn = document.createElement('div'); bn.className = 'kbanner'; mediaUrl(d.banner).then(u => { if (u) bn.style.backgroundImage = `url("${u}")`; }); pg.appendChild(bn); }
+    if (p && stack.length > 1) { const cr = document.createElement('div'); cr.className = 'kcrumb'; cr.textContent = [k.title || k.name, ...stack.slice(0, -1).map(t => t.page ? (pages[t.page] || {}).title : t.info ? t.info.label : '')].filter(Boolean).join(' › '); pg.appendChild(cr); }
+    const hd = p ? head(p.title, p.subtitle, false) : head(k.title, k.subtitle, true); if (hd) pg.appendChild(hd);
+    const all = (p ? p.buttons : k.buttons) || [], hero = d.hero && all.length > 1, n = all.length - (hero ? 1 : 0), list = d.style === 'list';
+    const avail = H * (reach ? .5 : banner ? .45 : .62) * (d.footer ? .92 : 1) * (p ? .9 : 1);
     // The grid whose buttons come out biggest for this shape (or the columns chosen; a list: one column on a tall page).
     let best = d.columns > 0 ? Math.min(d.columns, Math.max(1, n)) : 1;
     if (!(d.columns > 0)) { if (list) best = W > H * 1.2 && n > 4 ? 2 : 1; else { let bs = 0; for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), sz = Math.min(W * .9 / c, avail / (r + (hero ? 1.4 : 0)) * 1.6); if (sz > bs) { bs = sz; best = c; } } } }
     const rows = Math.ceil(n / best) + (hero ? 1.4 : 0), cell = Math.min(W * .9 / best, avail / Math.max(1, rows) * (list ? 4 : 1.6));
+    if (reach) { const sp = document.createElement('div'); sp.className = 'kspace'; pg.appendChild(sp); }
     const g = document.createElement('div'); g.className = 'kgrid'; g.style.gridTemplateColumns = `repeat(${best},1fr)`;
+    if (reach) g.style.height = Math.round(H * .5) + 'px';
     if (hero) g.style.gridTemplateRows = `1.4fr repeat(${Math.ceil(n / best)},1fr)`;
     g.style.fontSize = Math.max(12, (list ? Math.min(cell * .07, avail / Math.max(1, rows) * .3) : cell * .085) * d.textPct / 100) + 'px';
     all.forEach((b, i) => { const e = document.createElement('button'); e.className = 'kbtn' + (hero && i === 0 ? ' khero' : ''); const col = b.color || k.accent;
@@ -1334,25 +1390,63 @@ function kioskView(st, k, content) {
       if (img && d.style !== 'picture') { const im = document.createElement('img'); im.className = 'kim'; im.alt = ''; mediaUrl(b.image).then(u => { if (u) im.src = u; }); ic.replaceWith(im); }
       else ic.textContent = b.icon || '';
       e.querySelector('b').textContent = b.label; e.querySelector('small').textContent = b.sub || ''; if (!b.sub) e.querySelector('small').remove();
-      e.onclick = () => { if (!k.__preview) open(b); }; g.appendChild(e); });
+      // The editor's preview opens pages and information cards too (the rest needs saving first).
+      e.onclick = () => { if (!k.__preview || (b.target || '').startsWith('page:') || b.target === 'info:') open(b); }; g.appendChild(e); });
     pg.appendChild(g);
     if (d.footer) { const f = document.createElement('div'); f.className = 'kfoot'; f.textContent = d.footer; pg.appendChild(f); }
     root.appendChild(pg);
+    if (p) nav();
+    fitText(g);
+  }
+  // 24 Dec 2026: every label must fit its button, whatever the shape: the lettering gets smaller until none is cut
+  // off (long words, a small line under the label, a narrow portrait page); the small lines go last if still needed.
+  function fitText(g) {
+    const over = () => [...g.querySelectorAll('.kbtn')].some(b => b.scrollHeight > b.clientHeight + 2 || [...b.querySelectorAll('b')].some(x => x.scrollWidth > x.clientWidth + 2 && !b.closest('.ks-list')));
+    let fs = parseFloat(g.style.fontSize) || 16, i = 0;
+    while (over() && i++ < 14 && fs > 13) { fs = Math.max(13, fs * .9); g.style.fontSize = fs + 'px'; }
+    if (over()) g.querySelectorAll('.kbtn small').forEach(x => { x.style.display = 'none'; });
+    g.querySelectorAll('.kbtn b').forEach(x => { x.style.overflowWrap = 'anywhere'; });
+  }
+  // 24 Dec 2026: an information card: a picture, the price, where it is, the text and a QR code to take on a phone.
+  function showInfo(b) {
+    clear(); mode = 'info'; showing.kiosk = (k.title || k.name) + ': ' + b.label; idle();
+    const { W, H } = fit(), inf = b.info || {}, land = W > H * 1.05;
+    root.classList.add('kpg'); root.classList.remove('kreach');
+    const c = document.createElement('div'); c.className = 'kinfo ' + (land ? 'kland' : 'kport') + (inf.picture && B.media[inf.picture] ? '' : ' knopic');
+    c.style.color = k.fg; c.style.background = d.bg2 ? `linear-gradient(160deg,${k.bg},${d.bg2})` : k.bg;
+    const h = document.createElement('h1'); h.innerHTML = '<i></i><span></span>'; h.querySelector('i').textContent = b.icon || ''; h.querySelector('span').textContent = b.label; c.appendChild(h);
+    if (b.sub) { const sb = document.createElement('p'); sb.className = 'ksub'; sb.textContent = b.sub; c.appendChild(sb); }
+    const body = document.createElement('div'); body.className = 'kibody';
+    if (inf.picture && B.media[inf.picture]) { const pic = document.createElement('div'); pic.className = 'kipic'; mediaUrl(inf.picture).then(u => { if (u) pic.style.backgroundImage = `url("${u}")`; }); body.appendChild(pic); }
+    const tx = document.createElement('div'); tx.className = 'kitx';
+    if (inf.price) { const pr = document.createElement('div'); pr.className = 'kiprice'; pr.textContent = inf.price; tx.appendChild(pr); }
+    if (inf.where) { const wh = document.createElement('div'); wh.className = 'kiwhere'; wh.textContent = '📍 ' + inf.where; tx.appendChild(wh); }
+    if (inf.text) { const t = document.createElement('div'); t.className = 'kitxt'; t.textContent = inf.text; t.style.setProperty('--ts', String(Math.max(.75, Math.min(1.25, (d.textPct || 100) / 100 * (inf.text.length > 600 ? .85 : 1))))); tx.appendChild(t); }
+    const side = land && !(inf.picture && B.media[inf.picture]) && inf.qr;   // a wide card with no picture: the QR code large on the right
+    if (side) c.classList.add('kqrside');
+    body.appendChild(tx);
+    if (inf.qr) { const q = document.createElement('div'); q.className = 'kiqr'; q.innerHTML = `<div class="kqb">${wQr(inf.qr)}</div><b></b>`; q.querySelector('b').textContent = inf.qrLabel || '📱 Scan with your phone'; (side ? body : tx).appendChild(q); } c.appendChild(body); root.appendChild(c); nav();
   }
   function open(b) {
-    clear(); mode = b.target.startsWith('web:') ? 'web' : 'open'; idle(mode === 'web' ? 3 : 1);
-    plays.push({ t: serverNow().toISOString(), item: 'kb:' + b.id, name: 'Touch: ' + b.label, kind: 'touch', zone: 'kiosk', content, secs: 0 });
+    const t = b.target || '';
+    if (t.startsWith('page:')) { if (!pages[t.slice(5)]) return; touch(b); stack.push({ page: t.slice(5) }); showGrid(pages[t.slice(5)]); focusLater(); return; }
+    if (t === 'info:') { touch(b); stack.push({ info: b }); showInfo(b); return; }
+    clear(); mode = t.startsWith('web:') ? 'web' : 'open'; idle(mode === 'web' ? 3 : 1); touch(b); stack.push({ open: b.id });
     showing.kiosk = (k.title || k.name) + ': ' + b.label;
     const z = document.createElement('div'); z.className = 'kfull'; root.appendChild(z);
-    if (b.target.startsWith('playlist:')) sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: b.target.slice(9) }, content);
-    else if (b.target.startsWith('media:')) { const id = '__k' + b.id; B.playlists[id] = { id, name: b.label, items: [{ id: b.id, kind: 'media', src: b.target.slice(6), secs: 0, fit: 'auto' }] }; sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: id }, content); }
-    else if (b.target.startsWith('web:')) { const f = document.createElement('iframe'); webFrame(f, b.target.slice(4)); f.style.cssText = 'width:100%;height:100%;border:0;background:#fff'; z.appendChild(f);
+    if (t.startsWith('playlist:')) sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: t.slice(9) }, content);
+    else if (t.startsWith('media:')) { const id = '__k' + b.id; B.playlists[id] = { id, name: b.label, items: [{ id: b.id, kind: 'media', src: t.slice(6), secs: 0, fit: 'auto' }] }; sub = playlistZone(z, { id: 'kiosk', name: b.label, playlist: id }, content); }
+    else if (t.startsWith('web:')) { const f = document.createElement('iframe'); webFrame(f, t.slice(4)); f.style.cssText = 'width:100%;height:100%;border:0;background:#fff'; z.appendChild(f);
       // Touches inside a web page do not reach the kiosk: the page taking the focus counts as a touch.
       const onBlur = () => setTimeout(() => { if (document.activeElement === f) idle(3); }, 0); addEventListener('blur', onBlur); sub = { stop() { removeEventListener('blur', onBlur); } }; }
-    const bar = document.createElement('button'); bar.className = 'khome-btn'; bar.innerHTML = '⌂ <span></span>'; bar.querySelector('span').textContent = d.homeLabel || 'Home'; bar.style.background = k.accent; bar.onclick = e => { e.stopPropagation(); home(); }; root.appendChild(bar);
+    nav();
   }
+  // Each touch of a button is counted with proof of play (kind "touch").
+  function touch(b) { if (!k.__preview) plays.push({ t: serverNow().toISOString(), item: 'kb:' + b.id, name: 'Touch: ' + b.label, kind: 'touch', zone: 'kiosk', content, secs: 0 }); }
   k.attract && !k.__preview ? attract() : home();
-  return { stop() { stopped = true; clearTimeout(idleT); removeEventListener('keydown', onKey, true); clear(); outer.remove(); delete showing.kiosk; }, resize() { fit(); if (mode === 'home') home(); }, draw(g, r) { g.fillStyle = k.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, showing.kiosk || k.name, r, k.fg, .08); } };
+  return { stop() { stopped = true; clearTimeout(idleT); removeEventListener('keydown', onKey, true); clear(); outer.remove(); delete showing.kiosk; },
+    resize() { fit(); const t = stack[stack.length - 1]; if (mode === 'home') showGrid(null); else if (mode === 'page' && t && t.page) showGrid(pages[t.page]); else if (mode === 'info' && t && t.info) showInfo(t.info); },
+    draw(g, r) { g.fillStyle = k.bg; g.fillRect(r.x, r.y, r.w, r.h); drawText(g, showing.kiosk || k.name, r, k.fg, .08); } };
 }
 
 // ---------- alerts, licence mark, identify ----------

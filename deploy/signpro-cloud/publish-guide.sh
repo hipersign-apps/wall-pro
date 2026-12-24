@@ -9,7 +9,7 @@ src="${1:-../..}"; dir="${GUIDE_DIR:-/srv/signpro-guide}"
 [ -s "$src/console/guide/index.html" ] || { echo "no guide in $src/console/guide"; exit 0; }
 tmp="$(mktemp -d "${dir%/}.new.XXXX")"
 cp -r "$src/console/guide" "$tmp/guide"
-mkdir -p "$tmp/guide/vendor/fonts"; cp "$src"/console/vendor/fonts/manrope-latin-*.woff2 "$tmp/guide/vendor/fonts/" 2>/dev/null || true
+mkdir -p "$tmp/guide/vendor/fonts"; cp "$src"/console/vendor/fonts/manrope-latin-*.woff2 "$src"/console/vendor/fonts/noto-sans-arabic-*.woff2 "$tmp/guide/vendor/fonts/" 2>/dev/null || true   # Arabic too, for the Arabic guide
 chmod -R a+rX "$tmp"
 # Swap in one step, so a visitor never sees half a guide.
 mkdir -p "$dir"; rm -rf "$dir.old"; [ -d "$dir/guide" ] && mv "$dir/guide" "$dir.old"; mv "$tmp/guide" "$dir/guide"; rm -rf "$tmp" "$dir.old"

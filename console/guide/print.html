@@ -38,15 +38,22 @@ table.gl{width:100%;border-collapse:collapse;font-size:9.5pt}table.gl td{padding
 .small{font-size:9pt;color:var(--mut)}kbd{font:600 8pt monospace;border:1px solid var(--line);border-radius:1mm;padding:0 1mm}
 @media screen{body{background:#e9ecf4}.sheet{max-width:200mm;margin:0 auto;background:#fff;padding:12mm;box-shadow:0 4px 30px rgba(0,0,0,.1)}.cover{min-height:auto;height:auto;padding:20mm}.bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;justify-content:center;padding:10px;background:#0f1430;color:#fff;font-size:14px}.bar button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:9px 16px;background:var(--grad);color:#fff;cursor:pointer}}
 @media print{.bar{display:none}.sheet{padding:0}}
+@font-face{font-family:'HS Arabic';font-weight:400;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:700;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}
+html[lang=ar] body{font-family:'HS Arabic','HS Manrope',sans-serif;line-height:1.7}html[lang=zh] body{font-family:'HS Manrope','Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif}
+html[lang=ar] .cover h1,html[lang=zh] .cover h1,html[lang=ar] .tp h1,html[lang=zh] .tp h1{letter-spacing:0;line-height:1.25}html[lang=ar] .grp .k,html[lang=ar] .toc .g{letter-spacing:0}
+[dir=rtl] .st{direction:ltr}[dir=rtl] .cover .shot{right:auto;left:-24mm;transform:rotate(4deg)}[dir=rtl] .more ul,[dir=rtl] .more ol{padding-left:0;padding-right:5mm}
+html[lang=ar]{--fface:'HS Arabic'}
+@page{@bottom-left{font-family:'HS Arabic','HS Manrope','Noto Sans CJK SC',sans-serif}}
 </style>
 </head>
 <body>
-<div class="bar" id="bar"><span id="barT">This is the print version of the guide.</span><button onclick="print()">Save as PDF</button></div>
+<div class="bar" id="bar"><span id="barT">This is the print version of the guide.</span><button id="barB" onclick="print()">Save as PDF</button></div>
 <div class="sheet" id="doc"></div>
-<script src="content.js"></script>
-<script src="meta.js"></script>
+<script src="ui.js"></script>
 <script>
-{
+guideLoad(guideLang(), function () {
+const LANG = guideLang(), U = GUIDE_UI[LANG], IMG = n => guideImg(LANG, n);
+document.documentElement.lang = LANG; document.documentElement.dir = GUIDE_LANGS[LANG].dir;
 const Q = new URLSearchParams(location.search), size = Q.get('size') === 'Letter' ? 'Letter' : 'A4';
 const PAGES = window.GUIDE_PAGES || {}, VER = window.GUIDE_VERSION || '';
 const st = document.createElement('style'); st.textContent = `@page{size:${size}}`; document.head.appendChild(st);
@@ -54,42 +61,42 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const M = window.META || {}, G = window.GUIDE;
 const fig = s => {
   const m = M[s.img] || { marks: [] }, n = (s.pins || []).length, marks = (m.marks || []).slice(0, n);
-  return `<div class="fig"><div class="st"><img src="img/${s.img}.webp" alt="">${marks.map((x, i) => `<div class="box" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%">${i + 1}</div>`).join('')}</div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}${n ? `<ol class="lg">${s.pins.map((p, i) => `<li><i>${i + 1}</i><span>${p}</span></li>`).join('')}</ol>` : ''}</div>`;
+  return `<div class="fig"><div class="st"><img src="${IMG(s.img)}" alt="">${marks.map((x, i) => `<div class="box" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%">${i + 1}</div>`).join('')}</div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}${n ? `<ol class="lg">${s.pins.map((p, i) => `<li><i>${i + 1}</i><span>${p}</span></li>`).join('')}</ol>` : ''}</div>`;
 };
-const flow = `<div class="flow">${[['Media library', 'Upload pictures, videos, PDFs, PowerPoint'], ['Playlists', 'Put them in order, set the seconds'], ['Layouts', 'Optional: split the screen into parts'], ['Schedule', 'Optional: days and hours'], ['Screens', 'Each screen plays its content']].map(f => `<div><b>${f[0]}</b><span>${f[1]}</span></div>`).join('')}</div>`;
+const flow = `<div class="flow">${U.flow.map(f => `<div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>`;
 const topic = t => {
   let h = `<section class="tp" id="t-${t.id}"><h1>${esc(t.title)}</h1><p class="lead">${t.lead}</p>`;
   if (t.body) h += `<div class="more">${t.body}</div>`;
   if (t.flow) h += flow;
   (t.shots || []).forEach(s => h += fig(s));
-  if (t.steps) h += `<h3>Step by step</h3><ol class="steps">${t.steps.map(s => `<li><div><b>${s[0]}</b>${s[1] ? `<p>${s[1]}</p>` : ''}</div>${s[2] ? `<div class="mini"><img src="img/${s[2]}.webp" alt=""></div>` : ''}</li>`).join('')}</ol>`;
+  if (t.steps) h += `<h3>${U.steps}</h3><ol class="steps">${t.steps.map(s => `<li><div><b>${s[0]}</b>${s[1] ? `<p>${s[1]}</p>` : ''}</div>${s[2] ? `<div class="mini"><img src="${IMG(s[2])}" alt=""></div>` : ''}</li>`).join('')}</ol>`;
   if (t.more) h += `<div class="more">${t.more}</div>`;
   (t.tips || []).forEach(x => h += `<div class="tip"><span>${x[0]}</span><div>${x[1]}</div></div>`);
   if (t.faq) h += t.faq.map(q => `<div class="faq"><b>${q[0]}</b><div>${q[1]}</div></div>`).join('');
   if (t.glossary) h += `<table class="gl">${t.glossary.map(g => `<tr><td>${g[0]}</td><td>${g[1]}</td></tr>`).join('')}</table>`;
   return h + '</section>';
 };
-const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const today = new Date().toLocaleDateString(LANG === 'en' ? 'en-GB' : LANG === 'zh' ? 'zh-CN' : 'ar-AE-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 let html = `<section class="cover"><div class="lg"><img id="clogo" src="img/mark.png" alt=""><span id="cname">Hipersign</span></div>
-  <div><h1>Sign Pro<br>User Guide</h1><p>Everything a new user needs, step by step, with real screens from the console.</p></div>
-  <div class="meta">${VER ? 'Version ' + esc(VER) + ' · ' : ''}${esc(today)} · ${size}</div><img class="shot" src="img/screens.webp" alt=""></section>
-  <section class="toc"><h2>Contents</h2>${G.map(g => `<div class="g">${esc(g.group)}</div>` + g.topics.map(t => `<a href="#t-${t.id}"><span>${esc(t.title)}</span><b>${PAGES[t.id] || ''}</b></a>`).join('')).join('')}</section>`;
+  <div><h1>${U.pTitle}</h1><p>${U.pSub}</p></div>
+  <div class="meta">${VER ? U.version + ' ' + esc(VER) + ' · ' : ''}${esc(today)} · ${size}</div><img class="shot" src="${IMG('screens')}" alt=""></section>
+  <section class="toc"><h2>${U.contents}</h2>${G.map(g => `<div class="g">${esc(g.group)}</div>` + g.topics.map(t => `<a href="#t-${t.id}"><span>${esc(t.title)}</span><b>${PAGES[t.id] || ''}</b></a>`).join('')).join('')}</section>`;
 G.forEach(g => { html += `<div class="grp"><span class="k">${esc(g.group)}</span></div>`; g.topics.forEach(t => html += topic(t)); });
-html += `<p class="small" style="margin-top:10mm">Pictures show an invented demo company (“Lumen Coffee”); your names and content will differ.</p>`;
+html += `<p class="small" style="margin-top:10mm">${U.foot}</p>`;
 const doc = document.getElementById('doc');
 const done = b => {
   let h = html; const name = b && b.active ? (b.company || b.product) : 'Hipersign';
   if (b && b.active) h = h.replace(/Hipersign/g, name);
   doc.innerHTML = h;
   if (b && b.active && b.logo) document.getElementById('clogo').src = b.logo;
-  document.documentElement.style.setProperty('--foot', `"${name} Sign Pro · User Guide"`);
-  document.title = `${name} Sign Pro · User Guide (${size})`;
-  document.getElementById('barT').textContent = `The guide, ready to save as a PDF (${size}). Choose “Save as PDF” in the print window.`;
+  document.documentElement.style.setProperty('--foot', `"${name} ${U.foot2}"`);
+  document.title = `${name} ${U.foot2} (${size})`;
+  document.getElementById('barT').textContent = U.bar(size); document.getElementById('barB').textContent = U.save;
   Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => { window.GUIDE_READY = true; });
 };
 if (window.GUIDE_NOBRAND) done(null);
 else fetch('/api/brand').then(r => r.ok ? r.json() : null).then(done).catch(() => done(null));
-}
+});
 </script>
 </body>
 </html>

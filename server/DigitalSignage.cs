@@ -337,8 +337,9 @@ public class DigitalSignage
             kiosks[k.Id] = k;
             if (k.Attract.Length > 0) AddPlaylist(k.Attract, playlists, media, key);
             AddMedia(k.BgSrc, media, key); AddMedia(k.Design?.Banner ?? "", media, key);   // 19 Dec 2026: the banner and button pictures
-            foreach (var b in k.Buttons.Where(b => b.Image.Length > 0)) AddMedia(b.Image, media, key);
-            foreach (var b in k.Buttons)
+            foreach (var b in k.AllButtons().Where(b => b.Image.Length > 0)) AddMedia(b.Image, media, key);
+            foreach (var b in k.AllButtons().Where(b => b.Info is { Picture.Length: > 0 })) AddMedia(b.Info!.Picture, media, key);   // 24 Dec 2026: information cards
+            foreach (var b in k.AllButtons())
                 if (b.Target.StartsWith("playlist:")) AddPlaylist(b.Target[9..], playlists, media, key);
                 else if (b.Target.StartsWith("media:")) AddMedia(b.Target[6..], media, key);
         }

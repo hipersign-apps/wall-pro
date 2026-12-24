@@ -1,0 +1,43 @@
+# 24 Dec 2026: makes console/guide/content.ar.js and content.zh.js from tools/guide/src/content.<lang>.js.
+# In the source, a console label is written in English between ⟦ and ⟧, for example ⟦Add screen⟧. It is replaced by the
+# console's own translation of that label (console/i18n/<lang>.json, the same exact words and patterns the console
+# uses), so the guide always says what the screen says. Labels with no translation stop the build and are listed.
+# Usage: python3 tools/guide/make-content.py [--check]   (--check: fails if a made file is out of date)
+import json, os, re, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC = os.path.join(ROOT, 'tools', 'guide', 'src'); G = os.path.join(ROOT, 'console', 'guide'); I = os.path.join(ROOT, 'console', 'i18n')
+
+def translator(lang):
+    d = json.load(open(os.path.join(I, lang + '.json'), encoding='utf-8')); exact = d.get('exact', {}); pats = []
+    for k, v in d.get('patterns', {}).items():   # the same matching as console/i18n.js
+        parts = re.split(r'(\{n\}|\{x\})', k)
+        rx = ''.join(r'([-+]?\d+(?:[.,:]\d+)*)' if p == '{n}' else '(.+?)' if p == '{x}' else re.escape(p) for p in parts)
+        pats.append((re.compile('^' + rx + '$'), v, len(''.join(p for p in parts if p and p[0] != '{'))))
+    pats.sort(key=lambda x: -x[2])
+    def tr(s):
+        if s in exact: return exact[s]
+        for rx, out, _ in pats:
+            m = rx.match(s)
+            if m: return re.sub(r'\{(\d)\}', lambda g: exact.get(m.group(int(g.group(1))), m.group(int(g.group(1)))), out)
+        return None
+    return tr
+
+check = '--check' in sys.argv; bad = []; stale = []
+for lang in ('ar', 'zh'):
+    src = os.path.join(SRC, f'content.{lang}.js')
+    if not os.path.exists(src): continue
+    s = open(src, encoding='utf-8').read(); tr = translator(lang); miss = []
+    def rep(m):
+        k = m.group(1).replace("\\'", "'"); t = tr(k)
+        if t is None: miss.append(k); return k
+        return t.replace("'", "\\'")
+    out = re.sub(r'⟦([^⟧]+)⟧', rep, s)
+    out = '// Made by tools/guide/make-content.py from tools/guide/src/content.' + lang + '.js: do not edit here.\n' + out
+    if miss: bad += [f'{lang}: no console translation for “{x}”' for x in sorted(set(miss))]
+    dst = os.path.join(G, f'content.{lang}.js')
+    if check:
+        if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != out: stale.append(f'{lang}: console/guide/content.{lang}.js is out of date (run tools/guide/make-content.py)')
+    elif not miss:
+        open(dst, 'w', encoding='utf-8').write(out); print(f'{lang}: content.{lang}.js made')
+print('\n'.join(bad + stale) or 'guide texts match the console labels')
+sys.exit(1 if bad or stale else 0)

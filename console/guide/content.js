@@ -176,11 +176,13 @@ window.GUIDE = [
       { img: 'layout-new', cap: 'New layout: choose a starting point.', pins: [] },
       { img: 'layout-editor', cap: 'Editing a layout: each part plays a playlist, a scrolling text, a clock or a text.', pins: [] }],
     steps: [['Layouts → New layout', 'Pick a shape: Full screen, Main with a ticker, L-bar, Four quarters, Menu board in three columns, portrait shapes…'], ['Click a part', 'Choose what it plays: a playlist, a scrolling text, a clock or a text. Or drag a playlist onto a part.'], ['Adjust if you like', 'Drag a part to move it, drag its corner to resize. Positions are in percent, so the layout fits any screen of that shape.'], ['Save', 'Then choose the layout as a screen\'s default, in a schedule entry, or with Play now.']] },
-  { id: 'kiosks', title: 'Touch kiosks', minutes: 3,
-    lead: 'Touch screens with big buttons: menus, offers, directories. They go back to the home page when nobody touches them.',
-    shots: [{ img: 'kiosks', pins: ['<b>New kiosk.</b>', '<b>A kiosk card.</b> Its buttons, and where it is used.', '<b>Try it.</b> Opens the kiosk to test it with your mouse.'] },
-      { img: 'kiosk-editor', cap: 'Editing a kiosk: design on the left, live preview on the right.', pins: [] }],
-    steps: [['Touch kiosks → New kiosk', ''], ['Add buttons', 'Each opens a playlist, a layout or a web page.'], ['Choose a look', 'Ready-made looks, button style and shape, columns, colours, your logo.'], ['Set when it goes back home', 'After a number of seconds without a touch.'], ['Save, then put it on a touch screen', 'As the screen\'s default, in a schedule, or with Play now.']] }
+  { id: 'kiosks', title: 'Touch kiosks', minutes: 4,
+    lead: 'Touch screens with big buttons: menus, directories, product catalogues. A button opens another page of buttons, an information card, a playlist, a picture or a web page. The kiosk goes back to the start when nobody touches it.',
+    shots: [{ img: 'kiosks', pins: ['<b>New kiosk.</b> Start blank or from a ready-made kiosk.', '<b>A kiosk card.</b> Its buttons, its other pages, and where it is used.', '<b>Try it.</b> Opens the kiosk to test it with your mouse.'] },
+      { img: 'kiosk-new', cap: 'New kiosk: start blank, or from a ready-made kiosk for a real place (restaurant, mall, hotel, hospital, showroom).', pins: [] },
+      { img: 'kiosk-editor', cap: 'Editing a kiosk: design on the left, live preview on the right. Touch a button in the preview to open its page or card.', pins: [] }],
+    steps: [['Touch kiosks → New kiosk', 'Pick a ready-made kiosk to have a complete demo at once, then change the names, prices and links to your own. Or start blank.'], ['Add buttons', 'Each opens another page of buttons, an information card (text, picture, price, where it is, a QR code to scan with a phone), a playlist, a picture, a video or a web page.'], ['Add more pages', 'In the Buttons tab press <b>＋ New page</b>, or choose <b>＋ A new page of buttons</b> in a button’s “Opens…”. Visitors move with <b>Back</b> and <b>Home</b>.'], ['Choose a look', 'Ready-made looks, button style and shape, columns, colours, your logo, landscape or portrait.'], ['Set when it goes back to the start', 'After a number of seconds without a touch. It first asks “Still there?” with a 10-second countdown.'], ['Save, then put it on a touch screen', 'As the screen\'s default, in a schedule, or with Play now.']],
+    tips: [['♿', 'On a tall (portrait) screen, tick <b>buttons in the lower half</b> so children and wheelchair users can reach them.'], ['📊', 'Every touch of a button is counted in Reports, so you can see what visitors look for most.']] }
 ]},
 { group: 'Scheduling', icon: '📅', topics: [
   { id: 'schedule', title: 'Schedule', minutes: 4,

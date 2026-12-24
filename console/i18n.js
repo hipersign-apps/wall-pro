@@ -50,7 +50,7 @@
     const t = tr(v); if (t !== v) n.nodeValue = t; done.set(n, n.nodeValue);
   }
   function attrs(e) {
-    if (e.closest(SKIP)) return;
+    if (e.closest(SKIP) && !(e.tagName === 'TEXTAREA' && !(e.parentElement && e.parentElement.closest(SKIP)))) return;   // 24 Dec 2026: a text box's hint is translated (not what is typed in it)
     for (const a of ATTRS) {
       const v = e.getAttribute(a), k = 'i18n' + a.replace('-', '');   // (a data-* name may not contain "-l")
       if (v && e.dataset[k] !== v) { const t = tr(v); if (t !== v) e.setAttribute(a, t); e.dataset[k] = e.getAttribute(a); }

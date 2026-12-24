@@ -3978,7 +3978,49 @@ DsKDesign DsKDesignClean(DsKDesign? d)
         Banner = store.Sources.Any(s => s.Id == d.Banner && s.Type == SourceTypes.Image) ? d.Banner : "", Bg2 = d.Bg2 is { Length: > 0 } ? DsColor(d.Bg2, "") : "",
         Dim = Math.Clamp(d.Dim, 0, 80), Footer = Clean(d.Footer ?? "", 160), HomePos = One(d.HomePos, "bottom-left", "bottom-left", "bottom-center", "bottom-right", "top-left", "top-right"),
         HomeLabel = Clean(d.HomeLabel ?? "", 30), Hint = Clean(d.Hint ?? "", 80), Motion = One(d.Motion, "rise", "none", "fade", "rise", "pop"),
+        IdleWarn = d.IdleWarn, Reach = d.Reach, BackLabel = Clean(d.BackLabel ?? "", 30), WarnText = Clean(d.WarnText ?? "", 80),
     };
+}
+// 24 Dec 2026: a kiosk's buttons and its other pages, checked. draft (the editor's live preview): nothing is refused,
+// and only pages and information cards open (the rest needs saving first).
+string? DsKioskButtons(DsKiosk b, bool draft, out List<DsKButton> buttons, out List<DsKPage> pages)
+{
+    pages = new(); buttons = new();
+    var src = (b.Pages ?? new()).Where(p => p != null).Take(12).ToList();
+    var ids = src.Select(p => string.IsNullOrEmpty(p.Id) ? "" : Clean(p.Id, 20)).ToList();
+    for (int i = 0; i < ids.Count; i++) if (ids[i].Length == 0 || ids.IndexOf(ids[i]) != i) ids[i] = Store.NewId("kp");
+    DsKInfo? Info(DsKInfo? x) => x == null ? null : new DsKInfo { Text = Clean((x.Text ?? "").Replace("\r", ""), 1500), Price = Clean(x.Price ?? "", 40), Where = Clean(x.Where ?? "", 120),
+        Picture = store.Sources.Any(s => s.Id == x.Picture && s.Type == SourceTypes.Image) ? x.Picture : "", Qr = Clean(x.Qr ?? "", 500), QrLabel = Clean(x.QrLabel ?? "", 60) };
+    string? One(List<DsKButton>? list, List<DsKButton> into, string where)
+    {
+        int n = 0;
+        foreach (var x in (list ?? new()).Where(x => x != null).Take(24))
+        {
+            var label = Clean(x.Label ?? "", 40); n++;
+            if (label.Length == 0) { if (draft) continue; return $"Every button needs a label{where}."; }
+            var t = (x.Target ?? "").Trim(); var info = Info(x.Info);
+            bool bad = t.StartsWith("page:") ? !ids.Contains(t[5..]) : t == "info:" ? info == null || (info.Text.Length == 0 && info.Picture.Length == 0 && info.Qr.Length == 0) :
+                t.StartsWith("playlist:") ? !store.DsPlaylists.Any(p => p.Id == t[9..]) : t.StartsWith("media:") ? !store.Sources.Any(s => s.Id == t[6..]) :
+                t.StartsWith("web:") ? !Uri.TryCreate(t[4..], UriKind.Absolute, out var wu) || (wu.Scheme != "http" && wu.Scheme != "https") : true;
+            if (bad && !draft) return t == "info:" ? $"Write the information card of the button {label}{where}." : $"Choose what the button {label}{where} opens.";
+            if (draft && !(t.StartsWith("page:") && !bad) && !(t == "info:" && !bad)) t = "";
+            into.Add(new DsKButton { Id = string.IsNullOrEmpty(x.Id) ? Store.NewId("kb") : Clean(x.Id, 20), Label = label, Sub = Clean(x.Sub ?? "", 80), Icon = Clean(x.Icon ?? "", 8),
+                Image = store.Sources.Any(s => s.Id == x.Image && s.Type == SourceTypes.Image) ? x.Image : "", Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "",
+                Target = t.Length > 600 ? t[..600] : t, Info = t == "info:" ? info : null });
+        }
+        return null;
+    }
+    if (One(b.Buttons, buttons, "") is string e1) return e1;
+    if (buttons.Count == 0 && !draft) return "Add at least one button.";
+    for (int i = 0; i < src.Count; i++)
+    {
+        var p = new DsKPage { Id = ids[i], Title = Clean(src[i].Title ?? "", 80), Subtitle = Clean(src[i].Subtitle ?? "", 160) };
+        var where = $" on the page {(p.Title.Length > 0 ? p.Title : (i + 1).ToString())}";
+        if (One(src[i].Buttons, p.Buttons, where) is string e2) return e2;
+        if (p.Buttons.Count == 0 && !draft) return $"Add at least one button{where}.";
+        pages.Add(p);
+    }
+    return null;
 }
 static string DsColor(string? s, string d) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$") ? s! : d;
 static string DsDate(string? s) => DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _) ? s! : "";
@@ -4059,20 +4101,10 @@ app.MapPut("/api/ds/kiosks", (HttpContext c, DsKiosk b) =>
     var old = string.IsNullOrEmpty(b.Id) ? null : store.DsKiosks.FirstOrDefault(x => x.Id == b.Id);
     if (!string.IsNullOrEmpty(b.Id) && old == null) return Results.NotFound();
     if (b.Attract.Length > 0 && !store.DsPlaylists.Any(p => p.Id == b.Attract)) return Bad("The attract playlist no longer exists.");
-    var btns = new List<DsKButton>();
-    foreach (var x in (b.Buttons ?? new()).Take(24))
-    {
-        var label = Clean(x.Label, 40); if (label.Length == 0) return Bad("Every button needs a label.");
-        var t = (x.Target ?? "").Trim();
-        if (t.StartsWith("playlist:") ? !store.DsPlaylists.Any(p => p.Id == t[9..]) : t.StartsWith("media:") ? !store.Sources.Any(s => s.Id == t[6..]) :
-            t.StartsWith("web:") ? !Uri.TryCreate(t[4..], UriKind.Absolute, out var wu) || (wu.Scheme != "http" && wu.Scheme != "https") : true)
-            return Bad($"Choose what the button {label} opens.");
-        btns.Add(new DsKButton { Id = string.IsNullOrEmpty(x.Id) ? Store.NewId("kb") : Clean(x.Id, 20), Label = label, Sub = Clean(x.Sub, 80), Icon = Clean(x.Icon, 8), Image = store.Sources.Any(s => s.Id == x.Image && s.Type == SourceTypes.Image) ? x.Image : "", Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "", Target = t.Length > 600 ? t[..600] : t });
-    }
-    if (btns.Count == 0) return Bad("Add at least one button.");
+    if (DsKioskButtons(b, false, out var btns, out var kpages) is string kerr) return Bad(kerr);
     var k = old ?? new DsKiosk { Id = Store.NewId("ki") };
     k.Name = name; k.Title = Clean(b.Title, 80); k.Subtitle = Clean(b.Subtitle, 160); k.Bg = DsColor(b.Bg, "#0f172a"); k.Fg = DsColor(b.Fg, "#ffffff"); k.Accent = DsColor(b.Accent, "#125aa7");
-    k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Design = DsKDesignClean(b.Design); k.Updated = DateTime.UtcNow;
+    k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Pages = kpages; k.Design = DsKDesignClean(b.Design); k.Updated = DateTime.UtcNow;
     store.SaveDs(k); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} kiosk {k.Name}");
     return Results.Json(k, Json.Opts);
 });
@@ -4105,7 +4137,7 @@ app.MapDelete("/api/ds/{kind}/{id}", (HttpContext c, string kind, string id) =>
         var users = store.DsLayouts.Where(l => l.Zones.Any(z => z.Playlist == id)).Select(l => "layout " + l.Name)
             .Concat(store.DsPlaylists.Where(p => p.Items.Any(i => i.Kind == "playlist" && i.Src == id)).Select(p => "playlist " + p.Name))
             .Concat(store.DsEvents.Where(e => e.Content == "playlist:" + id).Select(e => "the schedule entry " + e.Name))
-            .Concat(store.DsKiosks.Where(x => x.Attract == id || x.Buttons.Any(b => b.Target == "playlist:" + id)).Select(x => "kiosk " + x.Name)).ToList();
+            .Concat(store.DsKiosks.Where(x => x.Attract == id || x.AllButtons().Any(b => b.Target == "playlist:" + id)).Select(x => "kiosk " + x.Name)).ToList();
         if (users.Count > 0) return Bad("It is still used by " + string.Join(", ", users.Take(4)) + ".");
     }
     if (k == "dskiosk" && store.DsEvents.Where(e => e.Content == "kiosk:" + id).Select(e => e.Name).ToList() is { Count: > 0 } kev) return Bad("It is still scheduled: " + string.Join(", ", kev.Take(4)) + ".");
@@ -4457,8 +4489,8 @@ app.MapPost("/api/ds/preview/kiosk", (HttpContext c, DsKiosk b) =>
     var a = Who(c); if (a is not { Level: >= 0 }) return Deny(a);
     var k = new DsKiosk { Id = "draft", Name = Clean(b.Name ?? "", 80), Title = Clean(b.Title ?? "", 80), Subtitle = Clean(b.Subtitle ?? "", 160), Bg = DsColor(b.Bg, "#0f172a"), Fg = DsColor(b.Fg, "#ffffff"), Accent = DsColor(b.Accent, "#125aa7"),
         BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : "", Logo = b.Logo, IdleSecs = 60, Design = DsKDesignClean(b.Design),
-        Buttons = (b.Buttons ?? new()).Take(24).Select((x, i) => new DsKButton { Id = "kb" + i, Label = Clean(x.Label ?? "", 40), Sub = Clean(x.Sub ?? "", 80), Icon = Clean(x.Icon ?? "", 8), Color = x.Color is { Length: > 0 } ? DsColor(x.Color, "") : "",
-            Image = store.Sources.Any(s => s.Id == x.Image && s.Type == SourceTypes.Image) ? x.Image : "", Target = "" }).ToList() };
+        Buttons = new() };
+    DsKioskButtons(b, true, out var dbtns, out var dpages); k.Buttons = dbtns; k.Pages = dpages;
     var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape", Default = "kiosk:draft" };
     var json = JsonNode.Parse(JsonSerializer.Serialize(ds.PreviewKiosk(fake, k), Json.Opts))!.AsObject();
     json["entries"] = new JsonArray(); json["def"] = "kiosk:draft"; json["alerts"] = new JsonArray(); json["mark"] = null;

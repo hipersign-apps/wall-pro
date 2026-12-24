@@ -60,7 +60,7 @@ public class SignageRights
     }
     public bool Live(string cref) => _store.Settings.DsDefault == cref || _store.DsPlayers.Any(p => p.Default == cref) || _store.DsEvents.Any(e => e.On && e.Content == cref)
         || (cref.StartsWith("playlist:") && _store.DsLayouts.Any(l => l.Zones.Any(z => z.Playlist == cref[9..]) && Live("layout:" + l.Id)))
-        || (cref.StartsWith("playlist:") && _store.DsKiosks.Any(k => (k.Attract == cref[9..] || k.Buttons.Any(b => b.Target == cref)) && Live("kiosk:" + k.Id)));
+        || (cref.StartsWith("playlist:") && _store.DsKiosks.Any(k => (k.Attract == cref[9..] || k.AllButtons().Any(b => b.Target == cref)) && Live("kiosk:" + k.Id)));
 
     public record Verdict(int Status, string? Error, string? Summary, string? Content);
 
