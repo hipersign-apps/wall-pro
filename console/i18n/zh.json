@@ -5165,7 +5165,23 @@
 "TV + L-bar (live input)": "电视 + L 形栏（实时输入）",
 "Screens (empty = every screen; or only these groups)": "屏幕（留空 = 每块屏幕；或仅这些分组）",
 "Signage": "数字标牌",
-"pixels": "像素"
+"pixels": "像素",
+"Deutsch German": "Deutsch 德语",
+"English (standard)": "English（默认）",
+"English and العربية, with a language button": "English 和 العربية，带语言按钮",
+"Español Spanish": "Español 西班牙语",
+"Français French": "Français 法语",
+"Türkçe Turkish": "Türkçe 土耳其语",
+"Русский Russian": "Русский 俄语",
+"اردو Urdu": "اردو 乌尔都语",
+"简体中文 Chinese": "简体中文",
+"Language buttons on the home page: each opens another kiosk": "主页上的语言按钮：每个按钮打开另一个自助终端",
+"Language of this kiosk (its Back, Home and search words; Arabic reads right to left)": "此自助终端的语言（返回、主页和搜索的文字；阿拉伯语从右到左）",
+"Language of the demo": "演示的语言",
+"Make a picture for every information card (added to the media library, folder “Demo pictures”)": "为每张信息卡生成一张图片（添加到媒体库的“Demo pictures”文件夹）",
+"Make the kiosk in the other language first, then link it here.": "请先创建另一种语言的自助终端，再在这里关联。",
+"opens the kiosk…": "打开自助终端…",
+"🔍 Search on the home page, with a keyboard on the screen": "🔍 主页上的搜索，带屏幕键盘"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -5792,6 +5808,7 @@
 "Used by default on {n} screen": "{1} 块屏幕的默认内容",
 "Used by default on {n} screens": "{1} 块屏幕的默认内容",
 "the loop: {x}": "循环：{1}",
-"{n}% ({x})": "{1}%（{2}）"
+"{n}% ({x})": "{1}%（{2}）",
+"Made “{x}” and “{x}”, linked by a language button": "已创建“{1}”和“{2}”，并用语言按钮关联"
 }
 }

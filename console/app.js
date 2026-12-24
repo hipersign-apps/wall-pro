@@ -5940,7 +5940,8 @@ function dgKiosks() {
 }
 let dgKiCur = null;
 // 19 Dec 2026 (Adipoly: more kiosk designs, and portrait): the design's defaults and the ready-made looks.
-const DG_KD0 = { shape: 'any', theme: '', style: 'tile', columns: 0, hero: false, corners: 'soft', gap: 'normal', textPct: 100, iconPct: 100, font: 'system', align: 'center', clock: false, banner: '', bg2: '', dim: 0, footer: '', homePos: 'bottom-left', homeLabel: '', hint: '', motion: 'rise', idleWarn: true, reach: false, backLabel: '', warnText: '' };
+const DG_KLANGS = [['', 'English (standard)'], ['ar', 'العربية Arabic'], ['zh', '简体中文 Chinese'], ['hi', 'हिन्दी Hindi'], ['ml', 'മലയാളം Malayalam'], ['ta', 'தமிழ் Tamil'], ['fr', 'Français French'], ['es', 'Español Spanish'], ['de', 'Deutsch German'], ['ru', 'Русский Russian'], ['tr', 'Türkçe Turkish'], ['ur', 'اردو Urdu']];
+const DG_KD0 = { shape: 'any', theme: '', style: 'tile', columns: 0, hero: false, corners: 'soft', gap: 'normal', textPct: 100, iconPct: 100, font: 'system', align: 'center', clock: false, banner: '', bg2: '', dim: 0, footer: '', homePos: 'bottom-left', homeLabel: '', hint: '', motion: 'rise', idleWarn: true, reach: false, backLabel: '', warnText: '', search: false };
 const DG_KTHEMES = [
   { id: 'midnight', name: 'Midnight', bg: '#0f172a', bg2: '#1e3a8a', fg: '#ffffff', accent: '#2563eb', style: 'tile', corners: 'soft', font: 'system' },
   { id: 'glass', name: 'Glass', bg: '#0b1020', bg2: '#4c1d95', fg: '#ffffff', accent: '#7c3aed', style: 'glass', corners: 'round', font: 'rounded' },
@@ -5952,15 +5953,53 @@ const DG_KTHEMES = [
   { id: 'menu', name: 'Menu list', bg: '#18181b', bg2: '#3f1d0b', fg: '#ffffff', accent: '#ea580c', style: 'list', corners: 'soft', font: 'condensed' },
   { id: 'photo', name: 'Photo tiles', bg: '#000000', bg2: '', fg: '#ffffff', accent: '#334155', style: 'picture', corners: 'soft', font: 'system', gap: 'tight' }];
 HSDrag.rule('kibtn', ['content', 'media'], (s, t) => dgKiCur && dgKiCur(+t.dataset.i, s.id), { ok: s => s.kind === 'media' ? ['image', 'video', 'pdf'].includes((DG.media.find(x => x.id === s.id) || {}).type) : s.id.startsWith('playlist:'), label: (s, t) => `👆 “${(t.querySelector('[data-kb=label]') || {}).value || 'This button'}” opens it` });
-// 24 Dec 2026 (Adipoly: actual scenario demos): a new kiosk starts blank or from a ready-made kiosk for a real place.
+// 24 Dec 2026 (Adipoly: actual scenario demos): a new kiosk starts blank or from a ready-made kiosk for a real place,
+// in English, in Arabic, or both linked by a language button; optionally with a picture for every information card.
 async function dgKiStart() {
   if (!window.HS_KIOSK_DEMOS) await new Promise(res => { const sc = document.createElement('script'); sc.src = '/kiosk-demos.js'; sc.onload = sc.onerror = res; document.head.appendChild(sc); });
   const D = window.HS_KIOSK_DEMOS || [];
   modal('New kiosk: choose a starting point', `<p class="muted" style="margin:0 0 10px">Start from a ready-made kiosk for a real place, with its pages and information cards filled in: it works at once for a demo, and you change the names, prices, pictures and links to your own.</p>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="f" style="margin:0"><span>Language of the demo</span><select id="kdmL"><option value="en">English</option><option value="ar">العربية Arabic</option><option value="both">English and العربية, with a language button</option></select></label>
+      <label class="ck"><input type="checkbox" id="kdmP" checked> Make a picture for every information card (added to the media library, folder “Demo pictures”)</label></div>
     <div class="dgkdemos"><button type="button" class="dgkdemo" data-kdemo=""><span class="dgkdi">＋</span><b>Blank kiosk</b><span class="muted small">Three buttons to start with</span></button>
-    ${D.map(d => { const k = d.make(); return `<button type="button" class="dgkdemo" data-kdemo="${esc(d.key)}">${dgKiThumb(k)}<b>${esc(d.icon)} <span>${esc(d.label)}</span></b><span class="muted small">${esc(d.blurb)}</span><span class="pill off">${d.shape === 'portrait' ? '▯ Portrait screen' : '▭ Landscape screen'} · ${k.buttons.length} buttons · ${k.pages.length} more pages</span></button>`; }).join('')}</div>`, null);
+    ${D.map(d => { const k = d.make('en'); return `<button type="button" class="dgkdemo" data-kdemo="${esc(d.key)}">${dgKiThumb(k)}<b>${esc(d.icon)} <span>${esc(d.label)}</span></b><span class="muted small">${esc(d.blurb)}</span><span class="pill off">${d.shape === 'portrait' ? '▯ Portrait screen' : '▭ Landscape screen'} · ${k.buttons.length} buttons · ${k.pages.length} more pages</span></button>`; }).join('')}</div>`, null);
   $('#mform').classList.add('wide');
-  $$('[data-kdemo]').forEach(b => b.onclick = () => { const d = D.find(x => x.key === b.dataset.kdemo); dgKiEditor(d ? d.make() : null); });
+  $$('[data-kdemo]').forEach(b => b.onclick = async () => {
+    const d = D.find(x => x.key === b.dataset.kdemo); if (!d) return dgKiEditor(null);
+    const lang = $('#kdmL').value, pics = $('#kdmP').checked;
+    $$('[data-kdemo]').forEach(x => x.disabled = true); b.querySelector('b').insertAdjacentHTML('beforeend', ' <span class="muted small" id="kdmW">…</span>');
+    try {
+      const ks = lang === 'both' ? [d.make('en'), d.make('ar')] : [d.make(lang)];
+      if (pics) await dgKiDemoPics(ks, d, n => { const w = $('#kdmW'); if (w) w.textContent = n; });
+      if (lang !== 'both') return dgKiEditor(ks[0]);
+      // Both: the Arabic kiosk saved first, then the English one with a button to it, then the Arabic one linked back.
+      const ar = await api('PUT', '/api/ds/kiosks', ks[1]);
+      const en = await api('PUT', '/api/ds/kiosks', Object.assign(ks[0], { langs: [{ label: 'العربية', kiosk: ar.id }] }));
+      await api('PUT', '/api/ds/kiosks', Object.assign(ar, { langs: [{ label: 'English', kiosk: en.id }] }));
+      toast(`Made “${en.name}” and “${ar.name}”, linked by a language button`); await dgLoad(); dgKiEditor((DG.kiosks || []).find(x => x.id === en.id) || en);
+    } catch (e) { fail(e); $$('[data-kdemo]').forEach(x => x.disabled = false); }
+  });
+}
+// A picture for each information card of a demo, drawn here (its colours and its emoji, no words, so every language
+// shares it) and uploaded to the media library. ks: the same demo in one or two languages (same buttons, same order).
+async function dgKiDemoPics(ks, d, step) {
+  const lists = ks.map(k => k.buttons.concat(...k.pages.map(p => p.buttons))), first = lists[0], k = ks[0];
+  const cards = first.map((b, i) => [b, i]).filter(([b]) => b.target === 'info:' && b.info && !b.info.picture);
+  const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 800; const g = cv.getContext('2d');
+  const hue = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(Math.min(255, v * f))); return `rgb(${c})`; };
+  let done = 0;
+  for (const [b, i] of cards) {
+    const col = b.color || k.accent, gr = g.createLinearGradient(0, 0, 1200, 800);
+    gr.addColorStop(0, hue(col, 1.15)); gr.addColorStop(1, hue(col, .45)); g.fillStyle = gr; g.fillRect(0, 0, 1200, 800);
+    g.globalAlpha = .13; g.fillStyle = '#fff'; for (let c = 0; c < 7; c++) { g.beginPath(); g.arc((i * 211 + c * 347) % 1200, (i * 137 + c * 229) % 800, 90 + (c * 53) % 160, 0, 7); g.fill(); } g.globalAlpha = 1;
+    g.font = '380px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 40; g.fillText(b.icon || '★', 600, 420); g.shadowBlur = 0;
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', .86));
+    const name = `${d.key}-${(b.label || 'card').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'card'}.jpg`;
+    const fd = new FormData(); fd.append('file', new File([blob], name, { type: 'image/jpeg' })); fd.append('name', name); fd.append('folder', 'Demo pictures');
+    const m = await api('POST', '/api/media', fd); DG.media.push({ id: m.id, name: m.name || name, type: 'image', folder: 'Demo pictures' });
+    lists.forEach(l => { if (l[i] && l[i].info) l[i].info.picture = m.id; });
+    step(`${++done} / ${cards.length}`);
+  }
 }
 function dgKiEditor(k0) {
   const k = JSON.parse(JSON.stringify(k0 || { name: '', title: 'Welcome', subtitle: 'Touch to explore', bg: '#0f172a', fg: '#ffffff', accent: (DG.brand && DG.brand.colors && DG.brand.colors[0]) || '#125aa7', bgSrc: '', logo: true, attract: '', idleSecs: 60,
@@ -5982,6 +6021,8 @@ function dgKiEditor(k0) {
   modal(k0 && k0.id ? 'Edit kiosk' : 'New touch kiosk', `<div class="g2"><label class="f"><span>Name</span><input type="text" id="kiN" maxlength="80" value="${esc(k.name)}" placeholder="Lobby kiosk"></label>
       <label class="f"><span>When nobody touches it for <input type="number" id="kiI" min="10" max="3600" value="${k.idleSecs}" style="width:80px;display:inline-block"> s, go back to</span><div class="row" style="gap:6px;align-items:center"><select id="kiA" style="flex:1"><option value="">the home page</option>${DG.playlists.map(p => `<option value="${esc(p.id)}"${k.attract === p.id ? ' selected' : ''}>the loop: ${esc(p.name)}</option>`).join('')}</select></div></label></div>
     <div class="g2"><label class="f"><span>Title on the home page</span><input type="text" id="kiT" maxlength="80" value="${esc(k.title)}"></label><label class="f"><span>Line under it</span><input type="text" id="kiS" maxlength="160" value="${esc(k.subtitle)}"></label></div>
+    <div class="g2"><label class="f"><span>Language of this kiosk (its Back, Home and search words; Arabic reads right to left)</span><select id="kiLg">${DG_KLANGS.map(([v, l]) => `<option value="${v}"${(k.lang || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="f"><span>Language buttons on the home page: each opens another kiosk</span><div id="kiLs"></div></div></div>
     <div class="kied"><div class="kiset">
     <div class="ktabs" role="tablist"><button type="button" class="on" data-kt="design">🎨 Design</button><button type="button" data-kt="btns">👆 Buttons</button></div>
     <div data-kp="design">
@@ -6003,7 +6044,7 @@ function dgKiEditor(k0) {
         <label class="f"><span>Its label</span><input type="text" id="kdHomeL" maxlength="30" value="${esc(D_.homeLabel)}" placeholder="Home"></label></div>
       <div class="g2"><div class="f"><span>Buttons appear</span>${seg('kdMotion', D_.motion, [['none', 'At once'], ['fade', 'Fade in'], ['rise', 'Rise up'], ['pop', 'Pop']])}</div>
         <label class="f"><span>Words on the loop</span><input type="text" id="kdHint" maxlength="80" value="${esc(D_.hint)}" placeholder="👆 Touch the screen or press OK"></label></div>
-      <div class="row" style="gap:14px;flex-wrap:wrap"><label class="ck"><input type="checkbox" id="kdWarn"${D_.idleWarn !== false ? ' checked' : ''}> Ask “Still there?” with a 10-second countdown before going back</label><label class="ck"><input type="checkbox" id="kdReach"${D_.reach ? ' checked' : ''}> On a tall screen, buttons in the lower half (within reach of children and wheelchair users)</label></div>
+      <div class="row" style="gap:14px;flex-wrap:wrap"><label class="ck"><input type="checkbox" id="kdWarn"${D_.idleWarn !== false ? ' checked' : ''}> Ask “Still there?” with a 10-second countdown before going back</label><label class="ck"><input type="checkbox" id="kdSearch"${D_.search ? ' checked' : ''}> 🔍 Search on the home page, with a keyboard on the screen</label><label class="ck"><input type="checkbox" id="kdReach"${D_.reach ? ' checked' : ''}> On a tall screen, buttons in the lower half (within reach of children and wheelchair users)</label></div>
       <div class="g2"><label class="f"><span>The Back button's words</span><input type="text" id="kdBackL" maxlength="30" value="${esc(D_.backLabel || '')}" placeholder="Back"></label><label class="f"><span>The “Still there?” words</span><input type="text" id="kdWarnT" maxlength="80" value="${esc(D_.warnText || '')}" placeholder="Still there? Touch the screen to keep going"></label></div>
     </div>
     <div data-kp="btns" hidden><div id="kiPg"></div><div class="f"><span>Buttons (up to 24 on each page)</span><div id="kiB"></div><button type="button" class="btn sm" id="kiAdd">+ Add a button</button></div>
@@ -6023,12 +6064,13 @@ function dgKiEditor(k0) {
       await api('PUT', '/api/ds/kiosks', Object.assign(k, { id: k0 && k0.id ? k0.id : '' })); toast('Saved'); dgLoad();
     }, 'Save');
   const sync = () => {
+    k.lang = $('#kiLg').value; k.langs = $$('#kiLs [data-kl]').map(r => ({ label: r.querySelector('input').value.trim(), kiosk: r.querySelector('select').value })).filter(x => x.label && x.kiosk);
     Object.assign(k, { name: $('#kiN').value.trim(), title: $('#kiT').value, subtitle: $('#kiS').value, bg: $('#kiBg').value, fg: $('#kiFg').value, accent: $('#kiAc').value, bgSrc: $('#kiBs').value, logo: $('#kiL').checked, attract: $('#kiA').value, idleSecs: +$('#kiI').value || 60 });
     const sv = id => { const o = $('#' + id + ' .on'); return o ? o.dataset.v : ''; };
     Object.assign(k.design, { shape: sv('kdShape'), style: sv('kdStyle'), columns: +sv('kdCols') || 0, corners: sv('kdCorners'), gap: sv('kdGap'), font: sv('kdFont'), align: sv('kdAlign'), homePos: sv('kdHome'), motion: sv('kdMotion'),
       textPct: +$('#kdText').value, iconPct: +$('#kdIcon').value, hero: $('#kdHero').checked, clock: $('#kdClock').checked, bg2: $('#kdGrad').checked ? $('#kdBg2').value : '', dim: +$('#kdDim').value,
       banner: $('#kdBanner').value, footer: $('#kdFoot').value, homeLabel: $('#kdHomeL').value, hint: $('#kdHint').value,
-      idleWarn: $('#kdWarn').checked, reach: $('#kdReach').checked, backLabel: $('#kdBackL').value, warnText: $('#kdWarnT').value });
+      idleWarn: $('#kdWarn').checked, reach: $('#kdReach').checked, search: $('#kdSearch').checked, backLabel: $('#kdBackL').value, warnText: $('#kdWarnT').value });
     if (curPg >= 0 && k.pages[curPg] && $('#kpT')) { k.pages[curPg].title = $('#kpT').value; k.pages[curPg].subtitle = $('#kpS').value; }
     $$('#kiB [data-ki]').forEach(f => { const b = cb()[+f.dataset.i]; if (!b) return; b.info = b.info || {}; b.info[f.dataset.ki] = f.value; });
     $('#kdTextV').textContent = k.design.textPct + '%'; $('#kdIconV').textContent = k.design.iconPct + '%'; $('#kdDimV').textContent = k.design.dim + '%';
@@ -6076,7 +6118,13 @@ function dgKiEditor(k0) {
   const pv = () => { $('#kiPv').innerHTML = dgKiThumb(k); clearTimeout(pvT); pvT = setTimeout(() => { const f = $('#kiPvF'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'hsKiosk', kiosk: JSON.parse(JSON.stringify(k)) }, location.origin); }, 200); };
   $('#kiAdd').onclick = () => { sync(); if (cb().length >= 24) return; cb().push({ label: '', icon: '', target: '' }); draw(); };
   ['#kiT', '#kiS', '#kiBg', '#kiFg', '#kiAc', '#kdText', '#kdIcon', '#kdDim', '#kdBg2', '#kdFoot', '#kdHomeL', '#kdHint', '#kdBackL', '#kdWarnT'].forEach(x => $(x).oninput = () => { sync(); pv(); });
-  ['#kiBs', '#kdBanner', '#kdHero', '#kdClock', '#kdGrad', '#kiL', '#kdWarn', '#kdReach'].forEach(x => $(x).onchange = () => { sync(); pv(); });
+  // 24 Dec 2026: language buttons: a label and the kiosk it opens (another kiosk saved before).
+  const others = (DG.kiosks || []).filter(x => !k0 || x.id !== k0.id);
+  const drawLs = () => { const L_ = (k.langs || []).concat([{ label: '', kiosk: '' }]).slice(0, 4);
+    $('#kiLs').innerHTML = others.length ? L_.map((l, i) => `<div class="row" data-kl="${i}" style="gap:6px;margin-bottom:4px"><input type="text" maxlength="30" value="${esc(l.label)}" placeholder="العربية" style="width:120px"><select style="flex:1"><option value="">opens the kiosk…</option>${others.map(o => `<option value="${esc(o.id)}"${o.id === l.kiosk ? ' selected' : ''} data-noi18n>${esc(o.name)}</option>`).join('')}</select></div>`).join('') : '<span class="muted small">Make the kiosk in the other language first, then link it here.</span>';
+    $$('#kiLs input, #kiLs select').forEach(f => { f.oninput = () => { sync(); pv(); }; f.onchange = () => { sync(); if (f.tagName === 'SELECT' || !$$('#kiLs [data-kl]').some(r => !r.querySelector('input').value)) drawLs(); pv(); }; }); };
+  drawLs(); $('#kiLg').onchange = () => { sync(); pv(); };
+  ['#kiBs', '#kdBanner', '#kdHero', '#kdClock', '#kdGrad', '#kiL', '#kdWarn', '#kdReach', '#kdSearch'].forEach(x => $(x).onchange = () => { sync(); pv(); });
   $$('.kseg').forEach(g => g.onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     if (g.id === 'kdPvOn') { pvOn = b.dataset.v; pvSize(); return; }
     if (g.id === 'kdShape' && b.dataset.v !== 'any') { pvOn = b.dataset.v; $$('#kdPvOn button').forEach(x => x.classList.toggle('on', x.dataset.v === pvOn)); pvSize(); }

@@ -3978,7 +3978,7 @@ DsKDesign DsKDesignClean(DsKDesign? d)
         Banner = store.Sources.Any(s => s.Id == d.Banner && s.Type == SourceTypes.Image) ? d.Banner : "", Bg2 = d.Bg2 is { Length: > 0 } ? DsColor(d.Bg2, "") : "",
         Dim = Math.Clamp(d.Dim, 0, 80), Footer = Clean(d.Footer ?? "", 160), HomePos = One(d.HomePos, "bottom-left", "bottom-left", "bottom-center", "bottom-right", "top-left", "top-right"),
         HomeLabel = Clean(d.HomeLabel ?? "", 30), Hint = Clean(d.Hint ?? "", 80), Motion = One(d.Motion, "rise", "none", "fade", "rise", "pop"),
-        IdleWarn = d.IdleWarn, Reach = d.Reach, BackLabel = Clean(d.BackLabel ?? "", 30), WarnText = Clean(d.WarnText ?? "", 80),
+        IdleWarn = d.IdleWarn, Reach = d.Reach, BackLabel = Clean(d.BackLabel ?? "", 30), WarnText = Clean(d.WarnText ?? "", 80), Search = d.Search,
     };
 }
 // 24 Dec 2026: a kiosk's buttons and its other pages, checked. draft (the editor's live preview): nothing is refused,
@@ -4105,6 +4105,10 @@ app.MapPut("/api/ds/kiosks", (HttpContext c, DsKiosk b) =>
     var k = old ?? new DsKiosk { Id = Store.NewId("ki") };
     k.Name = name; k.Title = Clean(b.Title, 80); k.Subtitle = Clean(b.Subtitle, 160); k.Bg = DsColor(b.Bg, "#0f172a"); k.Fg = DsColor(b.Fg, "#ffffff"); k.Accent = DsColor(b.Accent, "#125aa7");
     k.BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : ""; k.Logo = b.Logo; k.Attract = b.Attract; k.IdleSecs = Math.Clamp(b.IdleSecs <= 0 ? 60 : b.IdleSecs, 10, 3600); k.Buttons = btns; k.Pages = kpages; k.Design = DsKDesignClean(b.Design); k.Updated = DateTime.UtcNow;
+    var kLangs = new[] { "", "en", "ar", "zh", "hi", "ml", "ta", "fr", "es", "de", "ru", "tr", "ur" };
+    k.Lang = kLangs.Contains(b.Lang ?? "") ? b.Lang ?? "" : "";
+    k.Langs = (b.Langs ?? new()).Where(x => x != null && Clean(x.Label ?? "", 30).Length > 0 && x.Kiosk != k.Id && store.DsKiosks.Any(o => o.Id == x.Kiosk)).Take(4)
+        .Select(x => new DsKLang { Label = Clean(x.Label, 30), Kiosk = x.Kiosk }).ToList();
     store.SaveDs(k); store.Log(a, "Signage", $"{(old == null ? "Created" : "Saved")} kiosk {k.Name}");
     return Results.Json(k, Json.Opts);
 });
@@ -4491,6 +4495,8 @@ app.MapPost("/api/ds/preview/kiosk", (HttpContext c, DsKiosk b) =>
         BgSrc = store.Sources.Any(s => s.Id == b.BgSrc) ? b.BgSrc : "", Logo = b.Logo, IdleSecs = 60, Design = DsKDesignClean(b.Design),
         Buttons = new() };
     DsKioskButtons(b, true, out var dbtns, out var dpages); k.Buttons = dbtns; k.Pages = dpages;
+    k.Lang = new[] { "en", "ar", "zh", "hi", "ml", "ta", "fr", "es", "de", "ru", "tr", "ur" }.Contains(b.Lang ?? "") ? b.Lang! : "";
+    k.Langs = (b.Langs ?? new()).Where(x => x != null && Clean(x.Label ?? "", 30).Length > 0).Take(4).Select(x => new DsKLang { Label = Clean(x.Label, 30), Kiosk = "" }).ToList();   // shown, not followed
     var fake = new DsPlayer { Id = "preview", Name = "Preview", Orientation = "landscape", Default = "kiosk:draft" };
     var json = JsonNode.Parse(JsonSerializer.Serialize(ds.PreviewKiosk(fake, k), Json.Opts))!.AsObject();
     json["entries"] = new JsonArray(); json["def"] = "kiosk:draft"; json["alerts"] = new JsonArray(); json["mark"] = null;

@@ -5103,7 +5103,23 @@
 "TV + L-bar (live input)": "تلفاز + شريط L (مدخل حي)",
 "Screens (empty = every screen; or only these groups)": "الشاشات (فارغ = كل شاشة؛ أو هذه المجموعات فقط)",
 "Signage": "اللافتات الرقمية",
-"pixels": "بكسل"
+"pixels": "بكسل",
+"Deutsch German": "Deutsch الألمانية",
+"English (standard)": "English (القياسية)",
+"English and العربية, with a language button": "English والعربية، مع زر لتبديل اللغة",
+"Español Spanish": "Español الإسبانية",
+"Français French": "Français الفرنسية",
+"Türkçe Turkish": "Türkçe التركية",
+"Русский Russian": "Русский الروسية",
+"اردو Urdu": "اردو الأردية",
+"简体中文 Chinese": "简体中文 الصينية",
+"Language buttons on the home page: each opens another kiosk": "أزرار اللغة في الصفحة الرئيسية: كل زر يفتح كشكاً آخر",
+"Language of this kiosk (its Back, Home and search words; Arabic reads right to left)": "لغة هذا الكشك (كلمات الرجوع والرئيسية والبحث؛ العربية من اليمين إلى اليسار)",
+"Language of the demo": "لغة العرض التوضيحي",
+"Make a picture for every information card (added to the media library, folder “Demo pictures”)": "أنشئ صورة لكل بطاقة معلومات (تُضاف إلى مكتبة الوسائط، مجلد «Demo pictures»)",
+"Make the kiosk in the other language first, then link it here.": "أنشئ الكشك باللغة الأخرى أولاً، ثم اربطه هنا.",
+"opens the kiosk…": "يفتح الكشك…",
+"🔍 Search on the home page, with a keyboard on the screen": "🔍 بحث في الصفحة الرئيسية، مع لوحة مفاتيح على الشاشة"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",
@@ -5726,6 +5742,7 @@
 "Used by default on {n} screen": "افتراضي على {1} شاشة",
 "Used by default on {n} screens": "افتراضي على {1} شاشات",
 "the loop: {x}": "الحلقة: {1}",
-"{n}% ({x})": "{1}% ({2})"
+"{n}% ({x})": "{1}% ({2})",
+"Made “{x}” and “{x}”, linked by a language button": "أُنشئ «{1}» و«{2}»، مرتبطين بزر اللغة"
 }
 }

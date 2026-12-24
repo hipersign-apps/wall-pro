@@ -334,7 +334,9 @@ public class DigitalSignage
         // 13 Dec 2026: a touch kiosk, with what its buttons open and its attract loop.
         else if (c.StartsWith("kiosk:") && (c == "kiosk:draft" && _draft != null ? _draft : _store.DsKiosks.FirstOrDefault(k => k.Id == c[6..])) is DsKiosk k)
         {
+            if (kiosks.ContainsKey(k.Id)) return;   // 24 Dec 2026: kiosks linked by language buttons link back
             kiosks[k.Id] = k;
+            foreach (var kl in k.Langs ?? new()) if (kl.Kiosk.Length > 0) AddContent("kiosk:" + kl.Kiosk, layouts, playlists, media, key);
             if (k.Attract.Length > 0) AddPlaylist(k.Attract, playlists, media, key);
             AddMedia(k.BgSrc, media, key); AddMedia(k.Design?.Banner ?? "", media, key);   // 19 Dec 2026: the banner and button pictures
             foreach (var b in k.AllButtons().Where(b => b.Image.Length > 0)) AddMedia(b.Image, media, key);

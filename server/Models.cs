@@ -1300,6 +1300,12 @@ public class DsKiosk
     /// <summary>24 Dec 2026 (Adipoly: improve the kiosks): more pages of buttons, opened by a button with the target
     /// page:{id} (Menu → Starters, Mains, Drinks; Directory → Floor 1, Floor 2). Up to 12 pages, each up to 24 buttons.</summary>
     public List<DsKPage> Pages { get; set; } = new();
+    /// <summary>24 Dec 2026: the kiosk's own language (en, ar, zh, hi, ml, ta, fr, es, de, ru, tr, ur): its built-in words
+    /// (Back, Home, Still there?, search) in that language, and right to left for Arabic and Urdu.</summary>
+    public string Lang { get; set; } = "";
+    /// <summary>24 Dec 2026: language buttons on the home page, each opening another kiosk on the same screen (for example
+    /// "العربية" opening the Arabic copy). Nobody touching it: back to this kiosk.</summary>
+    public List<DsKLang> Langs { get; set; } = new();
     public DateTime Updated { get; set; } = DateTime.UtcNow;
     /// <summary>The buttons of the home page and of every other page.</summary>
     public IEnumerable<DsKButton> AllButtons() => Buttons.Concat((Pages ?? new()).SelectMany(p => p.Buttons ?? new()));
@@ -1318,6 +1324,7 @@ public class DsKInfo
     public string Qr { get; set; } = "";         // a link or text, shown as a QR code to scan with a phone
     public string QrLabel { get; set; } = "";    // the words under it: "Scan to book"
 }
+public class DsKLang { public string Label { get; set; } = ""; public string Kiosk { get; set; } = ""; }
 /// <summary>24 Dec 2026: another page of buttons of a kiosk, with its own title.</summary>
 public class DsKPage { public string Id { get; set; } = ""; public string Title { get; set; } = ""; public string Subtitle { get; set; } = ""; public List<DsKButton> Buttons { get; set; } = new(); }
 /// <summary>19 Dec 2026: a touch kiosk's design. Shape: any (fits the screen), landscape or portrait (the page keeps that
@@ -1351,6 +1358,8 @@ public class DsKDesign
     public bool Reach { get; set; }
     public string BackLabel { get; set; } = "";      // the Back button's words (default "Back")
     public string WarnText { get; set; } = "";       // the "Still there?" words, in the kiosk's own language if wished
+    /// <summary>24 Dec 2026: a 🔍 search on the home page, with a keyboard on the screen, over every button and card.</summary>
+    public bool Search { get; set; }
 }
 public class DsLayout
 {

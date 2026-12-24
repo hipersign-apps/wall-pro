@@ -242,7 +242,8 @@
 "srcchips row tight",
 "btn sm swapoffer",
 "label[data-n]:not([hidden]) input",
-"Window markup closes early:"
+"Window markup closes early:",
+"Demo pictures"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",
