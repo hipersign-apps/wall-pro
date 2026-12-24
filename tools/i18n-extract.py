@@ -10,8 +10,8 @@
 import json, re, sys, os, html
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JS = ['console/app.js', 'console/design.js']
-PAGES = ['console/index.html', 'console/share.html', 'console/connect.html', 'console/room.html', 'console/room-welcome.html',
+JS = ['console/app.js', 'console/design.js', 'console/sim-rooms.js']
+PAGES = ['console/simulator.html', 'console/index.html', 'console/share.html', 'console/connect.html', 'console/room.html', 'console/room-welcome.html',
          'console/room-receiver.html', 'console/panel.html', 'console/byom-room.html', 'console/draw.html', 'console/trust.html']
 CS = 'server'
 HOLE = '\u0000'

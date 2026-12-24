@@ -57,6 +57,14 @@ public class DigitalSignage
         _store.Log(who, "Signage", $"Paired screen {pl.Name} ({kv.Value.Ip})");
         return pl;
     }
+    /// <summary>24 Dec 2026 (Simulator): a virtual screen, paired at once (no code to type).</summary>
+    public (DsPlayer player, string key) SimScreen(string name, string orientation, Actor who)
+    {
+        var key = Store.NewKey() + Store.NewKey();
+        var pl = new DsPlayer { Id = Store.NewId("dp"), Name = name, KeyHash = Hash(key), Ip = "simulator", Orientation = Orient(orientation), Sim = true, SimKey = key };
+        _store.SaveDs(pl); _store.Log(who, "Simulator", $"Made the virtual screen {pl.Name}");
+        return (pl, key);
+    }
     public static string Orient(string? o) => o is "portrait" or "portrait-left" ? o : "landscape";
 
     public DsPlayer? ByKey(string? key)
@@ -441,9 +449,9 @@ public class DigitalSignage
         var st = _lic.ProductState("signage");
         if (Licence.On(st))
         {
-            if (st.State == "licensed" && st.Qty > 0)
+            if (st.State == "licensed" && st.Qty > 0 && !p.Sim)   // 24 Dec 2026: virtual screens (Simulator) use no licence
             {
-                var rank = _store.DsPlayers.OrderBy(x => x.Paired).ThenBy(x => x.Id).ToList().FindIndex(x => x.Id == p.Id);
+                var rank = _store.DsPlayers.Where(x => !x.Sim).OrderBy(x => x.Paired).ThenBy(x => x.Id).ToList().FindIndex(x => x.Id == p.Id);
                 if (rank >= st.Qty) return ($"Not licensed: this licence covers {st.Qty} screen{(st.Qty == 1 ? "" : "s")}", false);
             }
             // 16 Dec 2026 (R1): the free plan shows a small mark in a corner.

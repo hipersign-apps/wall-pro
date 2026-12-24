@@ -469,6 +469,7 @@ function renderTop() {
       $('#wallSel').onchange = e => setWall(e.target.value);
     } else if (document.activeElement !== sel && sel.value !== U.wallId) sel.value = U.wallId;
   } else $('#machine').textContent = D.server.machine;
+  { const sm = $('#simMi'); if (sm) sm.hidden = !(D.me.level >= 3); }   // 24 Dec 2026: the Simulator, for administrators
   $('#whoName').textContent = D.me.name; $('#whoRole').textContent = D.me.role === D.me.name ? '' : D.me.role; $('#whoAv').textContent = String(D.me.name || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   mtBanner();

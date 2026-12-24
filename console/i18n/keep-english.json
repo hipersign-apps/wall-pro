@@ -243,7 +243,33 @@
 "btn sm swapoffer",
 "label[data-n]:not([hidden]) input",
 "Window markup closes early:",
-"Demo pictures"
+"Demo pictures",
+"Build",
+"Design",
+"Fleet map · 9 vehicles",
+"GOLD 2,345.10 ▲ · OIL 78.20 ▼ · USD/INR 83.12 · USD/AED 3.67 ·",
+"Go live",
+"Guest laptop (simulator)",
+"Lobby TV",
+"Markets open higher as tech stocks rally",
+"New metro line opens next month",
+"Next steps",
+"On time",
+"Orders today",
+"Project timeline",
+"Quarterly results",
+"Shared from a laptop · simulated HDMI input",
+"Simulated PC screen",
+"Sports: local team wins the cup",
+"Trucks on road",
+"Weather: clear skies all week",
+"• Install the video wall in March",
+"• Review in April",
+"• Sign the contract by Friday",
+"• Train the operators",
+"Entrance totem",
+"Touch kiosk",
+"Virtual screen"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",
@@ -256,6 +282,7 @@
 "{x} “{x}” for {x}?",
 "{x}://{x}/ws/ink?{x}",
 "· {x} · {x}×{x}, {x} fps{x}",
-"linear-gradient(160deg,{x},{x})"
+"linear-gradient(160deg,{x},{x})",
+"hsl({x},80%,55%)"
 ]
 }

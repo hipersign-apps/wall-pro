@@ -230,6 +230,13 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/kiosk-lang-search-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 24 Dec 2026: the Simulator: the virtual wall engine (and a real engine taking over), virtual screens, a virtual
+          # door panel, the meeting room, no passwords to the browser, and "Remove everything" removing only its own things.
+          mkdir -p /tmp/sim-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/sim-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-simserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          python3 tools/simulator-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 21 Dec 2026: the new look's Screens page, and a new Play now replacing the earlier one.
           mkdir -p /tmp/calm-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/calm-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-calmserver.log 2>&1 &)

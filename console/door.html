@@ -185,7 +185,9 @@ const IC = {
 const svg = (k, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24">${IC[k] || ''}</svg>`;
 
 // ---------- where the server is, and the panel's key ----------
-const store = {
+// 24 Dec 2026 (Simulator): ?simkey= is a virtual door panel: its own key, its storage in memory (several in one browser).
+const SIMKEY = new URLSearchParams(location.search).get('simkey'), SIMMEM = {};
+const store = SIMKEY ? { get(k) { return k === 'key' ? SIMKEY : SIMMEM[k] || ''; }, set(k, v) { if (k !== 'key') SIMMEM[k] = v; } } : {
   get(k) { try { return NATIVE ? NATIVE.get(k) || '' : localStorage.getItem('rb.' + k) || ''; } catch { return ''; } },
   set(k, v) { try { NATIVE ? NATIVE.set(k, v) : localStorage.setItem('rb.' + k, v); } catch { } }
 };
@@ -199,7 +201,7 @@ function call(method, path, body) {
   if (NATIVE) return new Promise(res => { const id = ++seq; waits[id] = res; NATIVE.request(id, method, server + path, JSON.stringify(headers), body ? JSON.stringify(body) : '');
     setTimeout(() => { if (waits[id]) { delete waits[id]; res({ status: 0, text: '' }); } }, 20000); });
   const ctl = new AbortController(); setTimeout(() => ctl.abort(), 15000);
-  return fetch(server + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: ctl.signal })
+  return fetch(server + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: ctl.signal, credentials: SIMKEY ? 'omit' : 'same-origin' })   // a virtual panel: its key only, as on a real tablet
     .then(async r => ({ status: r.status, text: await r.text() })).catch(() => ({ status: 0, text: '' }));
 }
 async function api(method, path, body) {

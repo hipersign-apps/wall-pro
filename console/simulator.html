@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Simulator · Hipersign</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
+<script src="/i18n.js"></script>
+<style>
+@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}
+/* 24 Dec 2026 (Adipoly): the Simulator: every Hipersign product tried in the browser, with no hardware. */
+:root{--bg:#0b1020;--panel:#121a2e;--line:#243150;--ink:#e8edf8;--mut:#9aa6c2;--acc:#4f7cff;--g:linear-gradient(120deg,#7b4dff,#3d6bff 55%,#16c2e0);--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 'HS Manrope',system-ui,'Segoe UI',sans-serif}
+button{font:inherit;cursor:pointer}a{color:#8fb0ff}
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);background:#0e1528;position:sticky;top:0;z-index:20;flex-wrap:wrap}
+.brand{font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px;margin-right:8px}.brand i{font-style:normal;background:var(--g);border-radius:9px;padding:2px 7px}
+.tabs{display:flex;gap:4px;background:#0a1020;border:1px solid var(--line);border-radius:12px;padding:3px}
+.tabs button{border:0;background:transparent;color:var(--mut);padding:6px 12px;border-radius:9px;font-weight:600}.tabs button.on{background:var(--g);color:#fff}
+.sp{flex:1}.hb{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:6px 12px;font-weight:600}.hb:hover{border-color:var(--acc)}.hb.dan{color:#fca5a5}
+.hb.pri{background:var(--g);border:0;color:#fff}
+.wrap{display:grid;grid-template-columns:1fr;height:calc(100% - 53px)}.wrap.con{grid-template-columns:minmax(0,1fr) minmax(420px,44%)}
+#con{border:0;border-left:1px solid var(--line);width:100%;height:100%;background:#fff;display:none}.wrap.con #con{display:block}
+main{overflow:auto;padding:14px 16px 30px}
+.pane{display:none}.pane.on{display:block}
+h2{margin:0 0 4px;font-size:20px}.sub{color:var(--mut);margin:0 0 12px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700;background:#1b2540;color:var(--mut)}.pill i{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.pill.ok i{background:var(--ok)}.pill.warn i{background:var(--warn)}.pill.bad i{background:var(--bad)}
+.note{background:#121a2e;border:1px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--mut);margin:10px 0}
+/* the virtual wall */
+.wallbox{position:relative;background:#000;border-radius:10px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.5);margin:6px auto;outline:8px solid #1a1f2c}
+.wallbox canvas{display:block;width:100%;height:100%}
+.wallbox .ifr{position:absolute;border:0;background:#fff;pointer-events:auto}
+.wallbox:fullscreen{outline:0;border-radius:0}
+.lays{display:flex;gap:6px;flex-wrap:wrap}.lays button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px}.lays button.on{border-color:var(--acc);background:#1b2a55}
+/* virtual screens */
+.devs{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.dev{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.dev .fr{position:relative;background:#000;border-radius:8px;overflow:hidden;outline:7px solid #1a1f2c;margin:7px}
+.dev.totem .fr{outline-width:10px;border-radius:14px}.dev.kiosk .fr{outline:12px solid #2a2f3c;border-radius:16px}
+.dev iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#000}
+.dev .off{position:absolute;inset:0;background:#05070d;display:grid;place-items:center;color:#4b5563;font-weight:700;letter-spacing:.1em}
+.dev .nm{display:flex;align-items:center;gap:8px;justify-content:space-between}.dev .nm b{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev .acts{display:flex;gap:6px;flex-wrap:wrap}.dev .acts button{border:1px solid var(--line);background:#0e1528;color:var(--ink);border-radius:8px;padding:3px 9px;font-size:12px}
+.stand{width:40%;height:10px;margin:-2px auto 0;background:#1a1f2c;border-radius:0 0 8px 8px}
+.add{display:flex;gap:8px;flex-wrap:wrap}.add button{border:1px dashed #3a4a75;background:transparent;color:var(--ink);border-radius:12px;padding:10px 14px;text-align:start;min-width:170px}.add button b{display:block}.add button span{color:var(--mut);font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 8px;color:var(--mut);font-size:13px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:8px 16px;border-radius:10px;z-index:50;display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><i>🧪</i><span>Simulator</span></div>
+  <div class="tabs" id="tabs"><button data-t="wall" class="on">🧱 Wall Pro</button><button data-t="sign">🖥 Sign Pro</button><button data-t="meet">🎥 Meet Pro</button><button data-t="book">📅 Book Pro</button></div>
+  <span class="sp"></span>
+  <button class="hb" id="conB" title="Use the console here, beside the virtual devices">⇆ Console beside</button>
+  <a class="hb" href="/" target="_blank" rel="noopener" style="text-decoration:none">Open the console ↗</a>
+  <button class="hb dan" id="rmAll" title="Virtual screens, demo sources and demo layouts made here">Remove everything the simulator made</button>
+</header>
+<div class="wrap" id="wrap"><main id="main">
+  <section class="pane on" id="p-wall">
+    <h2>Virtual video wall</h2>
+    <p class="sub">This page draws the wall as the wall engine would on the real displays. Change layouts and windows in the console (button above, or another tab): they show here at once. Cameras, HDMI inputs and PCs show simulated pictures.</p>
+    <div class="bar"><span class="pill" id="wSt"><i></i><span>Connecting…</span></span><span class="pill" id="wSz"></span><span class="sp"></span>
+      <button class="hb" id="wDemo">＋ Demo cameras, laptop and layouts</button><button class="hb" id="wFull">⛶ Full screen</button><label class="pill"><input type="checkbox" id="wGrid" checked> display edges</label></div>
+    <div class="bar"><span class="sub" style="margin:0">Put on the wall:</span><div class="lays" id="wLays"></div></div>
+    <div class="wallbox" id="wBox"><canvas id="wCv"></canvas></div>
+    <div class="note" id="wNote" hidden></div>
+  </section>
+  <section class="pane" id="p-sign">
+    <h2>Virtual screens</h2>
+    <p class="sub">The real Sign Pro player, paired at once. Everything you do in Sign Pro (schedules, Play now, alerts, kiosks, groups) shows on them. Use the mouse as a finger on touch kiosks.</p>
+    <div class="add" id="sAdd"></div>
+    <div class="bar"><span class="pill" id="sCount"></span><span class="sp"></span><label class="pill"><input type="range" id="sZoom" min="20" max="60" value="34" style="width:110px"> size</label></div>
+    <div class="devs" id="sDevs"></div>
+  </section>
+  <section class="pane" id="p-meet">
+    <h2>Virtual meeting room</h2>
+    <p class="sub">The room's screen is the virtual wall. Share this computer's screen to it as a guest's laptop would, show the room's welcome screen, and use the room control page.</p>
+    <div class="cards" id="mCards"></div>
+    <div class="wallbox" id="mBox" style="margin-top:14px"></div>
+  </section>
+  <section class="pane" id="p-book">
+    <h2>Virtual door panel</h2>
+    <p class="sub">The real Book Pro door panel, paired to a room. Book now, end a meeting early, see the next meeting and the busy and free colours.</p>
+    <div class="cards" id="bCards"></div>
+    <div class="devs" id="bDevs" style="margin-top:14px"></div>
+  </section>
+</main><iframe id="con" title="Console"></iframe></div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const toast = (t, ms = 2600) => { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', ms); };
+async function api(m, p, b) { const r = await fetch(p, { method: m, credentials: 'same-origin', headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { } if (!r.ok) throw new Error((j && (j.error || j.title)) || t || r.statusText); return j; }
+let SIM = null;
+async function load() { SIM = await api('GET', '/api/sim'); return SIM; }
+
+// ---------- tabs, the console beside ----------
+let tab = (location.hash || '#wall').slice(1); if (!['wall', 'sign', 'meet', 'book'].includes(tab)) tab = 'wall';
+function show(t) { tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t)); history.replaceState(null, '', '#' + t);
+  if (t === 'meet') moveWall('#mBox'); else if (t === 'wall') moveWall('#wBox'); if (t === 'sign') drawScreens(); if (t === 'meet') drawMeet(); if (t === 'book') drawBook(); sizeWall(); }
+$$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.t));
+const CONPAGE = { wall: '#wall', sign: '#signage', meet: '#room', book: '#booking' };
+$('#conB').onclick = () => { const w = $('#wrap'), on = !w.classList.contains('con'); w.classList.toggle('con', on); if (on && !$('#con').src) $('#con').src = '/' + CONPAGE[tab]; setTimeout(sizeWall, 50); };
+$('#rmAll').onclick = async () => { if (!confirm('Remove the virtual screens, demo sources and demo layouts the simulator made? Nothing else is touched.')) return;
+  await api('DELETE', '/api/sim'); await load(); toast('Removed everything the simulator made'); drawScreens(); layList(); };
+
+// =====================================================================================================================
+// The virtual wall engine: the server sends this page what it would send the wall engine (docs/ENGINE-PROTOCOL.md);
+// this page draws it on a canvas and answers with status and pictures, so every Wall Pro feature works.
+// =====================================================================================================================
+const cv = $('#wCv'), g = cv.getContext('2d');
+let scene = null, ws = null, busy = '', fps = 0, frames = 0, lastF = performance.now();
+const cache = {};   // media elements by address
+function mediaEl(src) {
+  const k = src.type + ':' + src.uri; if (cache[k]) return cache[k];
+  let e; if (src.type === 'image') { e = new Image(); e.src = src.uri; }
+  else { e = document.createElement('video'); e.src = src.uri; e.muted = true; e.loop = src.loop !== false; e.playsInline = true; e.autoplay = true; e.play().catch(() => { }); }
+  return cache[k] = e;
+}
+function engine() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/sim/engine');
+  ws.onopen = () => { busy = ''; send({ type: 'hello', version: 'simulator-1', gpu: 'Browser (simulator)', gstreamer: 'simulated', rdp: false });
+    send({ type: 'devices', list: [], audioIn: [], audioOut: [{ id: '', name: 'Browser' }], windows: [] }); wState(); };
+  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (er) { return; }
+    if (m.type === 'scene') { scene = m; sizeWall(); syncFrames(); wState(); layList(); }
+    else if (m.type === 'busy') { busy = m.reason; wState(); }
+    else if (m.type === 'snapshot') { const w = Math.min(3840, m.width || 960); const c = shot(w, null); send({ type: 'snapshot', wall: m.wall || '', noink: !!m.noink, png: !!m.png, jpeg: c.toDataURL(m.png ? 'image/png' : 'image/jpeg', .82).split(',')[1] }); }
+    else if (m.type === 'srcsnap') { const w = Math.min(1920, m.width || 640); const c = shot(w, m.src); send({ type: 'srcsnap', id: m.id, png: !!m.png, jpeg: c.toDataURL(m.png ? 'image/png' : 'image/jpeg', .8).split(',')[1], state: 'playing', detail: simDetail(m.src), controllable: false, w: 1920, h: 1080 }); }
+  };
+  ws.onclose = () => { ws = null; wState(); setTimeout(engine, busy ? 15000 : 3000); };
+}
+const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+// Every second, as the engine does: what it draws, its outputs (one per display) and each source's state.
+setInterval(() => { if (!scene) return; const W = scene.wall;
+  const outs = []; for (let r = 0; r < W.rows; r++) for (let c = 0; c < W.cols; c++) outs.push({ name: `SIMULATOR-${r * W.cols + c + 1}`, x: c * W.dw, y: r * W.dh, w: W.dw, h: W.dh, primary: !r && !c });
+  const seen = new Map(); for (const w of scene.windows || []) { seen.set(w.src.id, { id: w.src.id, state: 'playing', fmt: simDetail(w.src) }); (w.src.items || []).forEach(i => seen.set(i.id, { id: i.id, state: 'playing', fmt: simDetail(i) })); }
+  send({ type: 'status', fps, mode: 'window', gpu: 'Browser (simulator)', video: true, web: 'simulated', layout: scene.layout, outputs: outs, sources: [...seen.values()] }); }, 1000);
+const simDetail = s => ({ stream: 'Simulated · 1920×1080 25 fps', hdmi: 'Simulated input · 1920×1080 60 Hz', desktop: 'Simulated PC · 1920×1080', vnc: 'Simulated PC', rdp: 'Simulated PC', image: 'Picture', media: 'Video', web: 'Web page', pattern: 'Test picture', clock: 'Clock', ticker: 'Scrolling text' }[s.type] || 'Simulated');
+function wState() { const p = $('#wSt');
+  const [cls, t] = busy ? ['warn', busy] : ws && ws.readyState === 1 ? ['ok', 'This page is drawing the wall (virtual wall engine)'] : ['bad', 'Not connected: trying again…'];
+  p.className = 'pill ' + cls; p.querySelector('span').textContent = t;
+  if (scene) $('#wSz').textContent = `${scene.wall.name} · ${scene.wall.cols}×${scene.wall.rows} displays · ${scene.wall.dw}×${scene.wall.dh} each` + (scene.layout ? ` · ${scene.layout}` : '');
+  $('#wNote').hidden = !busy; $('#wNote').textContent = busy ? busy + ' The simulator does not take over a working wall; open this page on a controller without one, or try Sign Pro and Book Pro here.' : ''; }
+
+// The wall's size on this page.
+let box = $('#wBox');
+function moveWall(sel) { const to = $(sel); if (!to || cv.parentElement === to) return; to.appendChild(cv); $$('.ifr').forEach(f => to.appendChild(f)); box.style.display = ''; box = to; box.classList.add('wallbox'); sizeWall(); }
+function sizeWall() { if (!scene) return; const W = scene.wall, ww = W.cols * W.dw, wh = W.rows * W.dh;
+  const avail = box.parentElement.clientWidth - 20, h = Math.min(avail * wh / ww, innerHeight - 230), w = h * ww / wh;
+  if (!document.fullscreenElement) { box.style.width = Math.round(w) + 'px'; box.style.height = Math.round(h) + 'px'; }
+  const r = box.getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); syncFrames(); }
+addEventListener('resize', sizeWall); document.addEventListener('fullscreenchange', () => setTimeout(sizeWall, 80));
+$('#wFull').onclick = () => box.requestFullscreen && box.requestFullscreen();
+
+// ---- drawing ----
+function draw() {
+  requestAnimationFrame(draw); frames++; const now = performance.now(); if (now - lastF > 1000) { fps = frames; frames = 0; lastF = now; }
+  if (!scene || !cv.width) return; paint(g, cv.width, cv.height, null, true);
+}
+// Draws the scene (or one source) on a 2D context of w×h. live: the page's own view (web pages are frames over it).
+function paint(c, w, h, only, live) {
+  const t = performance.now() / 1000;
+  if (only) { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); drawSrc(c, only, 0, 0, w, h, t, 'fit', live); return; }
+  const W = scene.wall, k = w / (W.cols * W.dw);
+  c.fillStyle = W.bg || '#000'; c.fillRect(0, 0, w, h);
+  if (scene.background) { const im = mediaEl({ type: 'image', uri: scene.background }); if (im.complete && im.naturalWidth) c.drawImage(im, 0, 0, w, h); }
+  for (const win of [...(scene.windows || [])].sort((a, b) => a.z - b.z)) {
+    const x = win.x * k, y = win.y * k, ww = win.w * k, hh = win.h * k;
+    c.save(); c.globalAlpha = (win.opacity || 100) / 100; c.beginPath(); c.rect(x, y, ww, hh); c.clip();
+    drawSrc(c, win.src, x, y, ww, hh, t, win.fit || 'stretch', live);
+    c.restore();
+    if (win.border && !(win.blink && Math.floor(t * 2) % 2)) { c.strokeStyle = win.border; c.lineWidth = Math.max(2, (win.borderW || 4) * k * 2); c.strokeRect(x + c.lineWidth / 2, y + c.lineWidth / 2, ww - c.lineWidth, hh - c.lineWidth); }
+    if (win.caption) label(c, win.caption, x, y, ww, hh, k);
+  }
+  if ($('#wGrid').checked && live) { c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = Math.max(1, 6 * k); for (let i = 1; i < W.cols; i++) { c.beginPath(); c.moveTo(i * W.dw * k, 0); c.lineTo(i * W.dw * k, h); c.stroke(); } for (let i = 1; i < W.rows; i++) { c.beginPath(); c.moveTo(0, i * W.dh * k); c.lineTo(w, i * W.dh * k); c.stroke(); } }
+  if (scene.message && !(scene.message.blink && Math.floor(t * 1.4) % 2)) banner(c, scene.message, w, h);
+  if (scene.watermark) { c.font = `600 ${Math.round(h * .025)}px system-ui`; c.fillStyle = 'rgba(255,255,255,.55)'; c.textAlign = 'right'; c.textBaseline = 'bottom'; c.fillText(scene.watermark, w - h * .02, h - h * .02); c.textAlign = 'left'; }
+}
+function label(c, text, x, y, w, h, k) { const L = scene.labels || {}, fs = Math.max(10, (L.size || 28) * k * 1.6);
+  c.font = `700 ${fs}px system-ui`; const tw = c.measureText(text).width, pad = fs * .4;
+  c.globalAlpha = (L.bgOpacity ?? 60) / 100; c.fillStyle = L.bg || '#000'; c.fillRect(x + pad, y + pad, tw + pad * 2, fs * 1.5); c.globalAlpha = 1;
+  c.fillStyle = L.color || '#fff'; c.textBaseline = 'middle'; c.fillText(text, x + pad * 2, y + pad + fs * .78); }
+function banner(c, m, w, h) { const col = { emergency: '#dc2626', warning: '#d97706', info: '#1d4ed8' }[m.style] || '#1d4ed8';
+  const full = m.pos === 'full', bh = full ? h : h * .14, by = m.pos === 'top' ? 0 : full ? 0 : h - bh;
+  c.fillStyle = col; c.globalAlpha = full ? .94 : .92; c.fillRect(0, by, w, bh); c.globalAlpha = 1;
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${Math.round((full ? h * .08 : bh * .38))}px system-ui`; wrapText(c, m.text || '', w / 2, by + bh / 2, w * .9, (full ? h * .1 : bh * .42)); c.textAlign = 'left'; }
+function wrapText(c, s, cx, cy, maxW, lh) { const words = s.split(/\s+/), lines = []; let l = '';
+  for (const wd of words) { const tl = l ? l + ' ' + wd : wd; if (c.measureText(tl).width > maxW && l) { lines.push(l); l = wd; } else l = tl; } if (l) lines.push(l);
+  lines.forEach((ln, i) => c.fillText(ln, cx, cy + (i - (lines.length - 1) / 2) * lh)); }
+// Fit a picture of iw×ih into a window.
+function fitDraw(c, el, iw, ih, x, y, w, h, fit) { if (!iw || !ih) return;
+  if (fit === 'stretch') return c.drawImage(el, x, y, w, h);
+  const s = fit === 'fill' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih), dw = iw * s, dh = ih * s; c.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
+function drawSrc(c, s, x, y, w, h, t, fit, live) {
+  switch (s.type) {
+    case 'image': { const im = mediaEl(s); if (im.complete && im.naturalWidth) fitDraw(c, im, im.naturalWidth, im.naturalHeight, x, y, w, h, fit); else wait(c, x, y, w, h, s.name); return; }
+    case 'media': { const v = mediaEl(s); if (v.readyState >= 2) fitDraw(c, v, v.videoWidth, v.videoHeight, x, y, w, h, fit); else wait(c, x, y, w, h, s.name); return; }
+    case 'pattern': return pattern(c, s.uri, x, y, w, h, t);
+    case 'clock': { c.fillStyle = s.bg || '#101522'; c.fillRect(x, y, w, h); const d = new Date(); c.fillStyle = s.color || '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = `700 ${Math.min(h * .45, w * .16)}px system-ui`; c.fillText(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), x + w / 2, y + h * .45);
+      c.font = `500 ${Math.min(h * .12, w * .05)}px system-ui`; c.fillText(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }), x + w / 2, y + h * .75); c.textAlign = 'left'; return; }
+    case 'ticker': { c.fillStyle = s.bg || '#0f2a5c'; c.fillRect(x, y, w, h); c.fillStyle = s.color || '#fff'; c.font = `700 ${h * .5}px system-ui`; c.textBaseline = 'middle';
+      const txt = (s.uri || s.name || '') + '     •     ', tw = c.measureText(txt).width || 1, off = (t * (s.speed || 160) * (h / 90)) % tw; for (let px = x - off; px < x + w; px += tw) c.fillText(txt, px, y + h / 2); return; }
+    case 'cycle': { const it = s.items || []; if (!it.length) return wait(c, x, y, w, h, s.name); return drawSrc(c, it[Math.floor(t / Math.max(3, s.interval || 10)) % it.length], x, y, w, h, t, fit, live); }
+    case 'web': case 'document': case 'share': case 'welcome': return webCard(c, s, x, y, w, h, live);
+    default: return simSignal(c, s, x, y, w, h, t);
+  }
+}
+function wait(c, x, y, w, h, name) { c.fillStyle = '#111'; c.fillRect(x, y, w, h); c.fillStyle = '#666'; c.font = `600 ${Math.max(10, h * .06)}px system-ui`; c.textBaseline = 'middle'; c.fillText('Loading ' + (name || ''), x + w * .05, y + h / 2); }
+function webCard(c, s, x, y, w, h, live) { c.fillStyle = '#f1f5f9'; c.fillRect(x, y, w, h); c.fillStyle = '#334155'; c.font = `700 ${Math.max(10, Math.min(h * .08, w * .05))}px system-ui`; c.textBaseline = 'middle';
+  c.fillText('🌐 ' + (s.name || 'Web page'), x + w * .05, y + h * .4); c.font = `500 ${Math.max(9, Math.min(h * .05, w * .03))}px system-ui`; c.fillStyle = '#64748b'; c.fillText(String(s.uri || '').slice(0, 80), x + w * .05, y + h * .55); }
+// Test pictures, as the engine draws them.
+function pattern(c, kind, x, y, w, h, t) {
+  if (kind === 'grid' || kind === 'cabinets') { c.fillStyle = '#000'; c.fillRect(x, y, w, h); c.strokeStyle = kind === 'grid' ? '#fff' : '#22d3ee'; c.lineWidth = 1; const n = kind === 'grid' ? 16 : 8; for (let i = 0; i <= n; i++) { c.beginPath(); c.moveTo(x + i * w / n, y); c.lineTo(x + i * w / n, y + h); c.stroke(); c.beginPath(); c.moveTo(x, y + i * h / n * (w / h) * (h / w)); c.stroke(); } for (let i = 0; i <= 9; i++) { c.beginPath(); c.moveTo(x, y + i * h / 9); c.lineTo(x + w, y + i * h / 9); c.stroke(); } c.beginPath(); c.arc(x + w / 2, y + h / 2, Math.min(w, h) * .4, 0, 7); c.stroke(); return; }
+  if (kind === 'motion') { c.fillStyle = '#0b1220'; c.fillRect(x, y, w, h); for (let i = 0; i < 6; i++) { c.fillStyle = `hsl(${i * 60},80%,55%)`; c.fillRect(x + ((t * 220 + i * w / 6) % w), y + i * h / 6, w * .08, h / 6); } return; }
+  if (kind === 'ident') { const n = 8, cols = ['#fff', '#ff0', '#0ff', '#0f0', '#f0f', '#f00', '#00f', '#000']; for (let i = 0; i < n; i++) { c.fillStyle = cols[i]; c.fillRect(x + i * w / n, y, w / n + 1, h); } c.fillStyle = 'rgba(0,0,0,.7)'; c.fillRect(x + w * .3, y + h * .4, w * .4, h * .2); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 ${h * .08}px system-ui`; c.fillText('HIPERSIGN', x + w / 2, y + h / 2); c.textAlign = 'left'; return; }
+  const cols = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0']; cols.forEach((col, i) => { c.fillStyle = col; c.fillRect(x + i * w / 7, y, w / 7 + 1, h * .75); });
+  c.fillStyle = '#111'; c.fillRect(x, y + h * .75, w, h * .25);
+}
+// ---- simulated signals: cameras, a laptop, PCs, a TV channel; any other camera or input gets a camera picture ----
+function hash(s) { let n = 0; for (const ch of String(s)) n = (n * 31 + ch.charCodeAt(0)) | 0; return Math.abs(n); }
+function simSignal(c, s, x, y, w, h, t) {
+  const u = String(s.uri || ''), kind = u.startsWith('sim:') ? u.slice(4) : (s.type === 'hdmi' ? 'laptop' : s.type === 'desktop' || s.type === 'vnc' || s.type === 'rdp' || s.type === 'sender' ? 'dashboard' : 'camera/' + (hash(s.id) % 4 ? 'lobby' : 'parking'));
+  if (kind.startsWith('camera')) return camera(c, kind.split('/')[1] || 'lobby', s, x, y, w, h, t);
+  if (kind === 'laptop') return laptop(c, x, y, w, h, t);
+  if (kind === 'news') return news(c, x, y, w, h, t);
+  if (kind === 'map') return mapPc(c, x, y, w, h, t);
+  return dashboard(c, x, y, w, h, t);
+}
+function camera(c, place, s, x, y, w, h, t) {
+  const pal = { lobby: ['#3b3a36', '#57534e', '#a8a29e'], parking: ['#1f2933', '#3e4c59', '#9aa5b1'], warehouse: ['#2d2a24', '#5c4b33', '#c9a66b'], gate: ['#1c2a1f', '#365c3d', '#9fc5a2'] }[place] || ['#222', '#444', '#999'];
+  const gr = c.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, pal[0]); gr.addColorStop(1, pal[1]); c.fillStyle = gr; c.fillRect(x, y, w, h);
+  // floor and perspective lines
+  c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = Math.max(1, w / 400); const hz = y + h * .42;
+  for (let i = -6; i <= 6; i++) { c.beginPath(); c.moveTo(x + w / 2 + i * w * .02, hz); c.lineTo(x + w / 2 + i * w * .3, y + h); c.stroke(); }
+  for (let i = 1; i < 7; i++) { const yy = hz + (y + h - hz) * Math.pow(i / 7, 1.6); c.beginPath(); c.moveTo(x, yy); c.lineTo(x + w, yy); c.stroke(); }
+  // things in the scene: people walking, cars, forklifts
+  const n = place === 'parking' ? 5 : place === 'warehouse' ? 4 : 6, seed = hash(s.id + place);
+  for (let i = 0; i < n; i++) {
+    const sp = .03 + ((seed >> i) % 7) / 120, ph = ((seed * (i + 3)) % 100) / 100, p = (t * sp + ph) % 1, lane = .25 + ((seed >> (i * 2)) % 5) / 8;
+    const px = x + w * (i % 2 ? p : 1 - p), py = hz + (y + h - hz) * lane, sc = .35 + lane;
+    if (place === 'parking' || (place === 'gate' && i % 2)) { c.fillStyle = ['#b91c1c', '#e5e7eb', '#1d4ed8', '#111827', '#a16207'][i % 5]; c.fillRect(px - w * .06 * sc, py - h * .07 * sc, w * .12 * sc, h * .07 * sc); c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(px - w * .04 * sc, py - h * .1 * sc, w * .08 * sc, h * .035 * sc); }
+    else if (place === 'warehouse' && i % 2) { c.fillStyle = '#eab308'; c.fillRect(px - w * .04 * sc, py - h * .09 * sc, w * .08 * sc, h * .09 * sc); c.fillStyle = '#222'; c.fillRect(px + w * .04 * sc, py - h * .12 * sc, w * .01 * sc, h * .12 * sc); }
+    else { c.fillStyle = ['#1e3a8a', '#7f1d1d', '#14532d', '#78350f', '#334155', '#581c87'][i % 6]; const bh = h * .2 * sc; c.fillRect(px - bh * .15, py - bh, bh * .3, bh * .75); c.beginPath(); c.arc(px, py - bh * 1.08, bh * .12, 0, 7); c.fillStyle = '#e7c9a9'; c.fill(); }
+  }
+  // grain, vignette, the camera's own labels
+  c.fillStyle = 'rgba(255,255,255,.025)'; for (let i = 0; i < 60; i++) c.fillRect(x + Math.random() * w, y + Math.random() * h, 2, 2);
+  const vg = c.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * .3, x + w / 2, y + h / 2, Math.max(w, h) * .75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); c.fillStyle = vg; c.fillRect(x, y, w, h);
+  const fs = Math.max(9, h * .045); c.font = `600 ${fs}px ui-monospace,Consolas,monospace`; c.fillStyle = '#fff'; c.textBaseline = 'top';
+  const d = new Date(); c.fillText(d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB'), x + fs * .6, y + h - fs * 1.8);
+  c.fillText('CAM ' + (hash(s.id) % 90 + 10) + '  ' + (s.name || '').replace(/^🧪 /, '').toUpperCase(), x + fs * .6, y + h - fs * 3.1);   // above the time (the window's caption is at the top)
+  if (Math.floor(t) % 2) { c.fillStyle = '#ef4444'; c.beginPath(); c.arc(x + w - fs * 2.6, y + fs * 1.05, fs * .35, 0, 7); c.fill(); c.fillStyle = '#fff'; c.fillText('REC', x + w - fs * 2.1, y + fs * .5); }
+}
+function laptop(c, x, y, w, h, t) {
+  const slide = Math.floor(t / 8) % 3; c.fillStyle = '#ffffff'; c.fillRect(x, y, w, h); c.fillStyle = '#1d4ed8'; c.fillRect(x, y, w, h * .14);
+  c.fillStyle = '#fff'; c.font = `700 ${h * .07}px system-ui`; c.textBaseline = 'middle'; c.fillText(['Quarterly results', 'Project timeline', 'Next steps'][slide], x + w * .05, y + h * .07);
+  c.fillStyle = '#0f172a'; c.font = `500 ${h * .045}px system-ui`;
+  if (slide === 0) { const v = [42, 55, 61, 73]; v.forEach((n, i) => { const bh = h * .55 * n / 80; c.fillStyle = ['#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8'][i]; c.fillRect(x + w * (.12 + i * .2), y + h * .88 - bh, w * .12, bh); c.fillStyle = '#334155'; c.fillText('Q' + (i + 1), x + w * (.155 + i * .2), y + h * .93); }); }
+  else if (slide === 1) { ['Design', 'Build', 'Test', 'Go live'].forEach((s, i) => { c.fillStyle = ['#22c55e', '#22c55e', '#f59e0b', '#cbd5e1'][i]; c.fillRect(x + w * (.1 + i * .2), y + h * (.3 + i * .14), w * .3, h * .08); c.fillStyle = '#0f172a'; c.fillText(s, x + w * .06, y + h * (.34 + i * .14)); }); }
+  else ['• Sign the contract by Friday', '• Install the video wall in March', '• Train the operators', '• Review in April'].forEach((s, i) => c.fillText(s, x + w * .08, y + h * (.3 + i * .13)));
+  c.fillStyle = '#64748b'; c.font = `500 ${h * .03}px system-ui`; c.fillText('Shared from a laptop · simulated HDMI input', x + w * .05, y + h * .97);
+  const mx = x + w * (.5 + .3 * Math.sin(t * .7)), my = y + h * (.55 + .25 * Math.sin(t * 1.1)); c.fillStyle = '#111'; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx + h * .02, my + h * .05); c.lineTo(mx + h * .008, my + h * .045); c.fill();
+}
+function dashboard(c, x, y, w, h, t) {
+  c.fillStyle = '#0b1220'; c.fillRect(x, y, w, h); c.fillStyle = '#e2e8f0'; c.font = `700 ${h * .055}px system-ui`; c.textBaseline = 'middle'; c.textAlign = 'right'; c.fillText('Operations', x + w * .97, y + h * .07); c.textAlign = 'left';
+  const k = [['Orders today', 1240 + Math.floor(t * 3) % 400, '#22c55e'], ['Trucks on road', 38 + Math.floor(t / 5) % 6, '#3b82f6'], ['Alarms', Math.floor(t / 13) % 3, '#ef4444'], ['On time', (96 + (Math.floor(t / 7) % 30) / 10).toFixed(1) + '%', '#eab308']];
+  k.forEach(([n, v, col], i) => { const bx = x + w * (.03 + i * .24), by = y + h * .15; c.fillStyle = '#131c31'; c.fillRect(bx, by, w * .22, h * .22); c.fillStyle = '#94a3b8'; c.font = `500 ${h * .035}px system-ui`; c.fillText(n, bx + w * .015, by + h * .05); c.fillStyle = col; c.font = `800 ${h * .08}px system-ui`; c.fillText(String(v), bx + w * .015, by + h * .14); });
+  c.strokeStyle = '#38bdf8'; c.lineWidth = Math.max(1.5, h / 200); c.beginPath(); for (let i = 0; i <= 60; i++) { const px = x + w * (.03 + .94 * i / 60), py = y + h * (.75 - .18 * Math.sin(i / 6 + t * .6) - .06 * Math.sin(i / 2.3 + t)); i ? c.lineTo(px, py) : c.moveTo(px, py); } c.stroke();
+  c.fillStyle = '#475569'; c.font = `500 ${h * .03}px system-ui`; c.fillText('Simulated PC screen', x + w * .03, y + h * .95);
+}
+function news(c, x, y, w, h, t) {
+  const gr = c.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, '#0c4a6e'); gr.addColorStop(1, '#1e1b4b'); c.fillStyle = gr; c.fillRect(x, y, w, h);
+  c.fillStyle = 'rgba(255,255,255,.07)'; for (let i = 0; i < 8; i++) { c.beginPath(); c.arc(x + w * ((i * .17 + t * .01) % 1), y + h * ((i * .29) % 1), h * .2, 0, 7); c.fill(); }
+  c.fillStyle = '#b91c1c'; c.fillRect(x, y + h * .72, w * .22, h * .1); c.fillStyle = '#fff'; c.font = `800 ${h * .055}px system-ui`; c.textBaseline = 'middle'; c.fillText('LIVE', x + w * .04, y + h * .77);
+  c.fillStyle = 'rgba(15,23,42,.92)'; c.fillRect(x + w * .22, y + h * .72, w * .78, h * .1); c.fillStyle = '#fff'; c.font = `700 ${h * .05}px system-ui`;
+  const heads = ['Markets open higher as tech stocks rally', 'New metro line opens next month', 'Weather: clear skies all week', 'Sports: local team wins the cup']; c.fillText(heads[Math.floor(t / 6) % heads.length], x + w * .25, y + h * .77);
+  c.fillStyle = '#0f172a'; c.fillRect(x, y + h * .82, w, h * .08); c.fillStyle = '#facc15'; c.font = `600 ${h * .04}px system-ui`;
+  const tk = 'GOLD 2,345.10 ▲  ·  OIL 78.20 ▼  ·  USD/INR 83.12  ·  USD/AED 3.67  ·  ', tw = c.measureText(tk).width; for (let px = x - (t * h * .2) % tw; px < x + w; px += tw) c.fillText(tk, px, y + h * .86);
+}
+function mapPc(c, x, y, w, h, t) {
+  c.fillStyle = '#e5e7eb'; c.fillRect(x, y, w, h); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, h / 60);
+  for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(x + w * i / 6, y); c.lineTo(x + w * i / 6 + w * .05, y + h); c.stroke(); c.beginPath(); c.moveTo(x, y + h * i / 5); c.lineTo(x + w, y + h * i / 5 - h * .04); c.stroke(); }
+  c.fillStyle = '#bfdbfe'; c.beginPath(); c.ellipse(x + w * .8, y + h * .25, w * .12, h * .14, .3, 0, 7); c.fill(); c.fillStyle = '#bbf7d0'; c.fillRect(x + w * .1, y + h * .62, w * .14, h * .18);
+  for (let i = 0; i < 9; i++) { const p = (t * (.02 + i * .004) + i * .13) % 1, horiz = i % 2; const px = horiz ? x + w * p : x + w * ((i + 1) / 10), py = horiz ? y + h * ((i % 5) + 1) / 5 - h * .04 * p : y + h * p; c.fillStyle = i % 3 ? '#2563eb' : '#dc2626'; c.beginPath(); c.arc(px, py, Math.max(3, h * .018), 0, 7); c.fill(); }
+  c.fillStyle = '#111827'; c.font = `700 ${h * .05}px system-ui`; c.textBaseline = 'bottom'; c.fillText('Fleet map · 9 vehicles', x + w * .03, y + h * .97);
+}
+// A picture of the whole wall (or one source) at width w, for the console's previews.
+function shot(w, src) { const W = scene ? scene.wall : { cols: 1, rows: 1, dw: 1920, dh: 1080 }, h = src ? Math.round(w * 9 / 16) : Math.round(w * W.rows * W.dh / (W.cols * W.dw));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); if (scene || src) paint(x, w, h, src, false); return c; }
+// Web pages, documents, the room's welcome and share screens: real pages placed over the wall in this view.
+function syncFrames() {
+  if (!scene || !cv.width) return; const W = scene.wall, r = cv.getBoundingClientRect(), k = r.width / (W.cols * W.dw), want = new Set();
+  for (const win of scene.windows || []) { if (!['web', 'document', 'share', 'welcome'].includes(win.src.type)) continue; want.add(win.id);
+    let f = box.querySelector(`.ifr[data-w="${win.id}"]`); if (!f) { f = document.createElement('iframe'); f.className = 'ifr'; f.dataset.w = win.id; f.setAttribute('allow', 'autoplay; display-capture'); box.appendChild(f); }
+    if (f.dataset.src !== win.src.uri) { f.dataset.src = win.src.uri; f.src = win.src.uri; }
+    const pw = win.src.width || 1920; Object.assign(f.style, { left: win.x * k + 'px', top: win.y * k + 'px', width: pw + 'px', height: (pw * win.h / win.w) + 'px', transform: `scale(${win.w * k / pw})`, transformOrigin: '0 0', zIndex: win.z, opacity: (win.opacity || 100) / 100 }); }
+  box.querySelectorAll('.ifr').forEach(f => { if (!want.has(f.dataset.w)) f.remove(); });
+}
+// The layouts to put on the wall from here.
+async function layList() {
+  let st; try { st = await api('GET', '/api/state'); } catch (e) { return; }
+  const L = (st.layouts || []).filter(l => !l.wallId || l.wallId === 'main');
+  $('#wLays').innerHTML = L.map(l => `<button data-l="${esc(l.id)}" class="${scene && scene.layout === l.name ? 'on' : ''}">${esc(l.name)}</button>`).join('') || '<span class="sub" style="margin:0">No layouts yet: add the demo ones.</span>';
+  $$('#wLays [data-l]').forEach(b => b.onclick = async () => { try { await api('POST', '/api/recall', { id: b.dataset.l }); } catch (e) { toast(e.message); } });
+}
+$('#wDemo').onclick = async () => { try { await api('POST', '/api/sim/sources'); await load(); await layList(); const l = (SIM.layouts || [])[0]; if (l) await api('POST', '/api/recall', { id: l.id }); toast('Demo cameras, a laptop, PCs and two demo layouts added'); } catch (e) { toast(e.message); } };
+$('#wGrid').onchange = () => { };
+
+// =====================================================================================================================
+// Sign Pro: virtual screens
+// =====================================================================================================================
+const KINDS = [['tv', 'Lobby TV', 'landscape', '▭ TV, landscape', 'A 16:9 screen on the wall'], ['totem', 'Entrance totem', 'portrait', '▯ Totem, portrait', 'A tall floor-standing screen'],
+  ['kiosk', 'Touch kiosk', 'portrait', '👆 Touch kiosk', 'Portrait, use the mouse as a finger'], ['menu', 'Menu board', 'landscape', '🍽 Menu board', 'Above a counter, landscape']];
+$('#sAdd').innerHTML = KINDS.map(k => `<button data-k="${k[0]}"><b>＋ ${esc(k[3])}</b><span>${esc(k[4])}</span></button>`).join('');
+$$('#sAdd [data-k]').forEach(b => b.onclick = async () => { const k = KINDS.find(x => x[0] === b.dataset.k); const n = (SIM.screens || []).filter(s => s.name.includes(k[1])).length;
+  try { await api('POST', '/api/sim/screens', { name: k[1] + (n ? ' ' + (n + 1) : ''), orientation: k[2], groups: ['Simulator'] }); await load(); drawScreens(); toast(`Added “${k[1]}”: it shows on the Screens page as a normal screen`); } catch (e) { toast(e.message); } });
+const off = new Set(); $('#sZoom').oninput = () => drawScreens(true);
+function drawScreens(resizeOnly) {
+  if (!SIM) return; const S = SIM.screens || [], z = +$('#sZoom').value / 100;
+  $('#sCount').textContent = S.length ? `${S.length} virtual screen${S.length === 1 ? '' : 's'} · group “Simulator”` : 'No virtual screens yet: add one above';
+  const box = $('#sDevs'); const have = new Set();
+  for (const s of S) { have.add(s.id); const por = s.orientation !== 'landscape', w = por ? 1080 : 1920, h = por ? 1920 : 1080, kind = /kiosk/i.test(s.name) ? 'kiosk' : por ? 'totem' : 'tv';
+    let d = box.querySelector(`[data-id="${s.id}"]`);
+    if (!d) { d = document.createElement('div'); d.className = 'dev ' + kind; d.dataset.id = s.id;
+      d.innerHTML = `<div class="nm"><b></b><span class="pill"><i></i><span></span></span></div><div class="fr"><iframe allow="autoplay; fullscreen" title="Virtual screen"></iframe></div>${kind === 'tv' ? '<div class="stand"></div>' : ''}
+        <div class="acts"><button data-a="power" title="Switch the screen off and on (off: after 90 s it shows Offline in Sign Pro)">⏻ Off</button><button data-a="turn" title="Turn the screen">↻ Turn</button><button data-a="open" title="Open this screen full size in a new tab">⛶ Full size</button><button data-a="rm" title="Remove this virtual screen">✕</button></div>`;
+      box.appendChild(d);
+      d.querySelector('[data-a=power]').onclick = () => { const f = d.querySelector('.fr'); if (off.has(s.id)) { off.delete(s.id); f.querySelector('.off')?.remove(); f.querySelector('iframe').src = '/signage?simkey=' + encodeURIComponent(d._key); d.querySelector('[data-a=power]').textContent = '⏻ Off'; }
+        else { off.add(s.id); f.querySelector('iframe').src = 'about:blank'; f.insertAdjacentHTML('beforeend', '<div class="off">OFF</div>'); d.querySelector('[data-a=power]').textContent = '⏻ On'; } drawScreens(true); };
+      d.querySelector('[data-a=turn]').onclick = async () => { const cur = (SIM.screens.find(x => x.id === s.id) || s).orientation; await api('PUT', '/api/ds/players/' + s.id, { orientation: cur === 'landscape' ? 'portrait' : 'landscape' }); await load(); box.querySelector(`[data-id="${s.id}"]`)?.remove(); drawScreens(); };
+      d.querySelector('[data-a=open]').onclick = () => open('/signage?simkey=' + encodeURIComponent(d._key), '_blank');
+      d.querySelector('[data-a=rm]').onclick = async () => { await api('DELETE', '/api/sim/screens/' + s.id); d.remove(); await load(); drawScreens(); };
+    }
+    d._key = s.key; d.querySelector('.nm b').textContent = s.name.replace(/^🧪 /, ''); const pl = d.querySelector('.pill');
+    const on = off.has(s.id) ? false : s.online; pl.className = 'pill ' + (off.has(s.id) ? 'bad' : on ? 'ok' : 'warn'); pl.querySelector('span').textContent = off.has(s.id) ? 'Switched off' : on ? 'Online' : 'Starting…';
+    const fr = d.querySelector('.fr'), f = fr.querySelector('iframe'), sc = z * (por ? .55 : .3) * 1.7;
+    fr.style.width = Math.round(w * sc / 1.7 * (por ? 1 : 1)) + 'px'; fr.style.height = Math.round(h * sc / 1.7) + 'px';
+    Object.assign(f.style, { width: w + 'px', height: h + 'px', transform: `scale(${sc / 1.7})` });
+    if (!resizeOnly && !off.has(s.id) && !f.src.includes('simkey')) f.src = '/signage?simkey=' + encodeURIComponent(s.key);
+  }
+  box.querySelectorAll('.dev').forEach(d => { if (!have.has(d.dataset.id)) d.remove(); });
+}
+setInterval(async () => { if (tab === 'sign') { try { await load(); drawScreens(true); } catch (e) { } } }, 5000);
+
+// Meet Pro and Book Pro: filled in by the next part (sim-rooms.js).
+function drawMeet() { if (window.SIMROOM) window.SIMROOM.meet(); }
+function drawBook() { if (window.SIMROOM) window.SIMROOM.book(); }
+
+// ---------- start ----------
+(async () => {
+  try { await load(); } catch (e) { document.body.innerHTML = `<p style="padding:30px">The simulator is for administrators. <a href="/">Sign in to the console</a> first.</p>`; return; }
+  // A server that runs one product (Sign Pro or Book Pro only) shows only that part, and draws no wall.
+  if (SIM.only) { const keep = SIM.only === 'signage' ? 'sign' : 'book'; $$('#tabs button').forEach(b => { if (b.dataset.t !== keep) b.remove(); }); show(keep); return; }
+  engine(); requestAnimationFrame(draw); layList(); show(tab);
+})();
+</script>
+<script src="/sim-rooms.js" defer></script>
+</body>
+</html>

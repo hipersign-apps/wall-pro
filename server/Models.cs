@@ -101,7 +101,9 @@ public static class SourceTypes
 }
 
 public class Source
-{    /// <summary>0.8: crop (left, top, right, bottom % of the picture) given to new windows of this source.</summary>
+{
+    /// <summary>24 Dec 2026 (Simulator): a demo source made by the simulator (simulated cameras, a laptop, test pictures).</summary>
+    public bool Sim { get; set; }    /// <summary>0.8: crop (left, top, right, bottom % of the picture) given to new windows of this source.</summary>
     public double[]? DefaultCrop { get; set; }
 
     public string Id { get; set; } = "";
@@ -234,6 +236,9 @@ public class Layout
 /// <summary>0.9: a touch panel (tablet or touch screen) paired to this room; it signs in with its own key.</summary>
 public class Panel
 {
+    /// <summary>24 Dec 2026 (Simulator): a virtual door panel drawn in the browser; SimKey is its key. Uses no licence.</summary>
+    public bool Sim { get; set; }
+    public string SimKey { get; set; } = "";
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     /// <summary>SHA-256 of the panel's key (the key itself lives only on the panel).</summary>
@@ -267,6 +272,8 @@ public class Panel
 /// <summary>1.9 RoomBook: a bookable room without its own Wall Pro PC (or on another controller), shown on door panels.</summary>
 public class Space
 {
+    /// <summary>24 Dec 2026 (Simulator): the simulator's demo room.</summary>
+    public bool Sim { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Site { get; set; } = "";
@@ -1015,6 +1022,10 @@ public class AiBenchResult
 /// <summary>A signage screen: a player (Android, Windows or a browser) paired with a code. Its key is shown once at pairing.</summary>
 public class DsPlayer
 {
+    /// <summary>24 Dec 2026 (Simulator): a virtual screen made by the simulator, drawn in the browser. SimKey is its key
+    /// (kept so the simulator page can open it again); it sends no alert emails and is removed with the simulator.</summary>
+    public bool Sim { get; set; }
+    public string SimKey { get; set; } = "";
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string KeyHash { get; set; } = "";

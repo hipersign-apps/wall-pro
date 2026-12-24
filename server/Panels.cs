@@ -58,6 +58,15 @@ public class Panels
         return panel;
     }
 
+    /// <summary>24 Dec 2026 (Simulator): a virtual door panel, paired at once.</summary>
+    public (Panel panel, string key) SimPanel(string name, string? space, Actor who)
+    {
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var panel = new Panel { Id = Store.NewId("tp"), Name = name, KeyHash = Hash(key), Ip = "simulator", LastSeen = DateTime.UtcNow, Mode = "door", Space = space, Sim = true, SimKey = key };
+        _store.SavePanel(panel); _store.Log(who, "Simulator", $"Made the virtual door panel {name}");
+        return (panel, key);
+    }
+
     // PIN for the panel's settings: a few tries a minute per panel.
     readonly ConcurrentDictionary<string, (int n, DateTime t)> _tries = new();
     public bool CheckPin(string panelId, string pin)

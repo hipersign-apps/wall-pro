@@ -2619,7 +2619,7 @@ app.MapGet("/api/spaces", (HttpContext c, Spaces spaces, Licence lic) =>
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
     var d = lic.Doors();
     return Results.Ok(new { spaces = spaces.List(true), accounts = a.Level >= 3 ? BookAccounts() : null,
-        licence = new { ok = d.Ok, allowed = d.Allowed == int.MaxValue ? -1 : d.Allowed, message = d.Message, used = store.Panels.Count(p => !string.IsNullOrEmpty(p.Space)) },
+        licence = new { ok = d.Ok, allowed = d.Allowed == int.MaxValue ? -1 : d.Allowed, message = d.Message, used = store.Panels.Count(p => !string.IsNullOrEmpty(p.Space) && !p.Sim) },
         app = RoomBookApp() });
 });
 IResult? ReadSpace(JsonElement b, Space sp)
@@ -2856,8 +2856,8 @@ object DoorState(Panel p, Booking bk, Licence lic, Brand brand)
     if (sp != null)
     {
         var d = lic.Doors();
-        var mine = store.Panels.Where(x => !string.IsNullOrEmpty(x.Space)).OrderBy(x => x.Created).ToList().FindIndex(x => x.Id == p.Id);
-        licensed = d.Ok && mine < d.Allowed;
+        var mine = store.Panels.Where(x => !string.IsNullOrEmpty(x.Space) && !x.Sim).OrderBy(x => x.Created).ToList().FindIndex(x => x.Id == p.Id);
+        licensed = p.Sim || d.Ok && mine < d.Allowed;   // 24 Dec 2026: virtual door panels (Simulator) use no licence
         if (!licensed) mark = "Unlicensed · Hipersign Book Pro";
     }
     var now = DateTime.UtcNow;
@@ -3509,7 +3509,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz };
+            p.Hours, p.Volume, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz, p.Sim };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
@@ -4486,6 +4486,162 @@ app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content,
     store.Log(a, "Signage", $"Content for a USB stick: {(string.IsNullOrEmpty(player) ? content : "screen " + p.Name)} ({files.Count} files)");
     var outFs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
     return Results.File(outFs, "application/zip", "hipersign-signage-usb.zip");
+});
+// ---------- 24 Dec 2026 (Adipoly): the Simulator: every product tried in the browser, with no hardware ----------
+// Virtual screens (the real Sign Pro player in the browser), demo sources with simulated signals, and a virtual wall
+// (the browser drawing the wall in place of the wall engine, only while no real engine is connected). Everything the
+// simulator makes is marked (Sim, the "🧪 Simulator" layout folder) and goes with "Remove everything".
+const string SimFolder = "🧪 Simulator";
+object SimState() => new
+{
+    realEngine = link.RealEngine, virtualEngine = link.VirtualEngine, only = ServerRole.Only,
+    wall = new { store.Wall.Name, store.Wall.Cols, store.Wall.Rows, store.Wall.Dw, store.Wall.Dh },
+    screens = store.DsPlayers.Where(p => p.Sim).OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, p.Orientation, key = p.SimKey, online = ds.LiveOf(p.Id)?.Online ?? false, p.Default }),
+    sources = store.Sources.Where(x => x.Sim).Select(x => new { x.Id, x.Name, x.Type }),
+    layouts = store.Layouts.Where(l => l.Folder == SimFolder).Select(l => new { l.Id, l.Name }),
+    panels = store.Panels.Where(p => p.Sim).Select(p => new { p.Id, p.Name, key = p.SimKey, p.Space, spaceName = store.Spaces.FirstOrDefault(s => s.Id == p.Space)?.Name }),
+    spaces = store.Spaces.Where(s => s.Sim).Select(s => new { s.Id, s.Name }),
+    room = new { name = store.Settings.RoomName, code = store.Settings.RoomCode, onWall = store.Settings.OnWall },
+};
+app.MapGet("/api/sim", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Json(SimState(), Json.Opts) : Deny(Who(c)));
+app.MapPost("/api/sim/screens", (HttpContext c, JsonObject b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (store.DsPlayers.Count(p => p.Sim) >= 12) return Bad("The simulator has 12 virtual screens already.");
+    var name = Clean((string?)b["name"], 50); if (name.Length == 0) name = "Virtual screen";
+    var (pl, key) = ds.SimScreen("🧪 " + name, (string?)b["orientation"] ?? "landscape", a);
+    var groups = DsGroups(b["groups"]); if (groups.Count > 0) { pl.Groups = groups; store.SaveDs(pl); }
+    return Results.Json(new { pl.Id, pl.Name, pl.Orientation, key }, Json.Opts);
+});
+app.MapDelete("/api/sim/screens/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var p = store.DsPlayers.FirstOrDefault(x => x.Id == id && x.Sim); if (p == null) return Results.NotFound();
+    store.DeleteDs("dsplayer", id); store.Log(a, "Simulator", $"Removed the virtual screen {p.Name}");
+    return Results.Ok(new { ok = true });
+});
+// Demo sources with simulated signals (the virtual wall draws them; a real engine would show "no signal") and a
+// control-room layout with them, for Wall Pro and Meet Pro.
+app.MapPost("/api/sim/sources", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var made = new List<Source>();
+    void Add(string id, string name, string type, string addr, string fmt)
+    {
+        if (store.Sources.Any(x => x.Id == id)) return;
+        var src = new Source { Id = id, Name = "🧪 " + name, Type = type, Addr = addr, Fmt = fmt, Sim = true, Width = 1920, Height = 1080 };
+        store.SaveSource(src); made.Add(src);
+    }
+    Add("sim-cam1", "Lobby camera", SourceTypes.Stream, "sim:camera/lobby", "Simulated camera");
+    Add("sim-cam2", "Car park camera", SourceTypes.Stream, "sim:camera/parking", "Simulated camera");
+    Add("sim-cam3", "Warehouse camera", SourceTypes.Stream, "sim:camera/warehouse", "Simulated camera");
+    Add("sim-cam4", "Main gate camera", SourceTypes.Stream, "sim:camera/gate", "Simulated camera");
+    Add("sim-laptop", "Meeting room laptop (HDMI)", SourceTypes.Hdmi, "sim:laptop", "Simulated input");
+    Add("sim-dash", "Operations dashboard (PC)", SourceTypes.Desktop, "sim:dashboard", "Simulated PC");
+    Add("sim-news", "News channel", SourceTypes.Stream, "sim:news", "Simulated TV channel");
+    Add("sim-map", "Live map (PC)", SourceTypes.Desktop, "sim:map", "Simulated PC");
+    if (!store.Layouts.Any(l => l.Folder == SimFolder))
+    {
+        double W = store.Wall.Width, H = store.Wall.Height;
+        var wins = new List<Win>();
+        void Win(string src, double x, double y, double w, double h, int z) => wins.Add(new Win { Id = Store.NewId("w"), Src = src, X = Math.Round(x * W), Y = Math.Round(y * H), W = Math.Round(w * W), H = Math.Round(h * H), Z = z, Cap = true });
+        Win("sim-dash", 0, 0, .5, .5, 1); Win("sim-cam1", .5, 0, .25, .25, 2); Win("sim-cam2", .75, 0, .25, .25, 3); Win("sim-cam3", .5, .25, .25, .25, 4); Win("sim-cam4", .75, .25, .25, .25, 5);
+        Win("sim-map", 0, .5, .5, .5, 6); Win("sim-news", .5, .5, .5, .5, 7);
+        store.SaveLayout(new Layout { Id = Store.NewId("L"), Name = "🧪 Control room demo", Folder = SimFolder, Wins = wins });
+        var wins2 = new List<Win>(); var keep = wins; wins = wins2;
+        Win("sim-laptop", 0, 0, .75, 1, 1); Win("sim-cam1", .75, 0, .25, .5, 2); Win("sim-news", .75, .5, .25, .5, 3);
+        store.SaveLayout(new Layout { Id = Store.NewId("L"), Name = "🧪 Meeting room demo", Folder = SimFolder, Wins = wins2 });
+    }
+    store.Log(a, "Simulator", $"Added {made.Count} demo sources with simulated signals");
+    return Results.Json(SimState(), Json.Opts);
+});
+// A virtual door panel, on the simulator's demo room (made with a few meetings today) or on a room named.
+app.MapPost("/api/sim/doorpanel", async (HttpContext c, JsonObject b, Spaces spaces) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (store.Panels.Count(p => p.Sim) >= 6) return Bad("The simulator has 6 virtual door panels already.");
+    var spid = (string?)b["space"] ?? "";
+    if (spid == "room") spid = "";   // this controller's own meeting room
+    else if (spid.Length > 0 && !store.Spaces.Any(s => s.Id == spid)) return Bad("That room no longer exists.");
+    else if (spid.Length == 0)
+    {
+        var sp = store.Spaces.FirstOrDefault(s => s.Sim);
+        if (sp == null)
+        {
+            sp = new Space { Id = Store.NewId("sp"), Name = "🧪 Boardroom", Site = "Simulator", Floor = "Level 2", Capacity = 10, Equipment = new() { "screen", "video", "whiteboard" }, Sim = true };
+            store.SaveSpace(sp);
+            // Meetings today: one soon, two later, so the panel shows free, then busy, and the day's list.
+            var now = DateTime.UtcNow; DateTime R5(DateTime t) => new(t.Ticks - t.Ticks % TimeSpan.FromMinutes(5).Ticks, DateTimeKind.Utc);
+            foreach (var (from, mins, title, who) in new[] { (20, 45, "Weekly sales review", "Nadia Rahman"), (90, 60, "Customer demo: video wall", "Omar Haddad"), (200, 30, "Project stand-up", "Priya Nair") })
+                store.SaveBooking(new LocalBooking { Id = Store.NewId("bk"), Title = title, Organizer = who, Start = R5(now.AddMinutes(from)), End = R5(now.AddMinutes(from + mins)), Space = sp.Id });
+            if (spaces.Of(sp.Id) is Booking bo0) await bo0.Refresh();
+        }
+        spid = sp.Id;
+    }
+    var name = "🧪 Door panel · " + (spid.Length == 0 ? (store.Settings.RoomName ?? "Meeting room") : store.Spaces.First(s => s.Id == spid).Name.Replace("🧪 ", ""));
+    var (pn, key) = app.Services.GetRequiredService<Panels>().SimPanel(name, spid.Length == 0 ? null : spid, a);
+    return Results.Json(new { pn.Id, pn.Name, key }, Json.Opts);
+});
+app.MapDelete("/api/sim/panels/{id}", (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var p = store.Panels.FirstOrDefault(x => x.Id == id && x.Sim); if (p == null) return Results.NotFound();
+    store.DeletePanel(id); store.Log(a, "Simulator", $"Removed the virtual door panel {p.Name}");
+    return Results.Ok(new { ok = true });
+});
+// Everything the simulator made goes; nothing else is touched.
+app.MapDelete("/api/sim", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    int n = 0;
+    foreach (var p in store.DsPlayers.Where(p => p.Sim).ToList()) { store.DeleteDs("dsplayer", p.Id); n++; }
+    foreach (var l in store.Layouts.Where(l => l.Folder == SimFolder).ToList())
+    {
+        if (store.Settings.OnWall == l.Id) { var st0 = store.Settings; st0.OnWall = null; store.SaveSettings(st0); }
+        store.DeleteLayout(l.Id); n++;
+    }
+    foreach (var src in store.Sources.Where(x => x.Sim).ToList()) { store.DeleteSource(src.Id); n++; }
+    foreach (var pn in store.Panels.Where(x => x.Sim).ToList()) { store.DeletePanel(pn.Id); n++; }
+    foreach (var sp in store.Spaces.Where(x => x.Sim).ToList())
+    {
+        foreach (var bk in store.Bookings.Where(x => x.Space == sp.Id).ToList()) store.DeleteBooking(bk.Id);
+        store.DeleteSpace(sp.Id); n++;
+    }
+    store.Log(a, "Simulator", $"Removed everything the simulator made ({n})");
+    return Results.Json(SimState(), Json.Opts);
+});
+// The virtual wall: the Simulator page draws the wall, as the wall engine would. Only while no real engine is
+// connected; the messages lose passwords and user names, and media files become the console's own addresses.
+string? SimClean(string line)
+{
+    JsonNode? n; try { n = JsonNode.Parse(line); } catch { return null; }
+    var pre = $"http://127.0.0.1:{EngineLink.HttpPort}";
+    void Walk(JsonNode? x)
+    {
+        if (x is JsonObject o)
+        {
+            o.Remove("secret"); o.Remove("user");
+            var t = (string?)(o["type"] as JsonValue); var id = (string?)(o["id"] as JsonValue);
+            if (t is "media" or "image" or "document" && id != null && o.ContainsKey("uri")) o["uri"] = t == "document" && ((string?)o["uri"] ?? "").StartsWith(pre) ? ((string?)o["uri"])![pre.Length..] : $"/api/media/{id}/file";
+            if (o["backgroundId"] is JsonValue bid && (string?)bid is string bs && bs.Length > 0) o["background"] = $"/api/media/{bs}/file"; else if (o.ContainsKey("background")) o["background"] = null;
+            foreach (var kv in o.ToList())
+                if (kv.Value is JsonValue v && v.TryGetValue<string>(out var str) && str.StartsWith(pre)) o[kv.Key] = str[pre.Length..];
+                else Walk(kv.Value);
+        }
+        else if (x is JsonArray arr) foreach (var y in arr) Walk(y);
+    }
+    Walk(n); return n?.ToJsonString();
+}
+app.Map("/api/sim/engine", async (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) { c.Response.StatusCode = 403; return; }
+    if (!c.WebSockets.IsWebSocketRequest) { c.Response.StatusCode = 400; return; }
+    using var ws = await c.WebSockets.AcceptWebSocketAsync();
+    if (!await link.ServeVirtual(ws, SimClean, c.RequestAborted))
+    {
+        await ws.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"busy\",\"reason\":\"A real wall engine is connected: the wall shows on the real displays.\"}"), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+        try { await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "real engine", CancellationToken.None); } catch { }
+    }
 });
 // 19 Dec 2026: the kiosk editor's live preview, with the kiosk as it is being edited (nothing is saved).
 app.MapPost("/api/ds/preview/kiosk", (HttpContext c, DsKiosk b) =>

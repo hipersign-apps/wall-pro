@@ -223,7 +223,11 @@ if (PREVIEW === 'kiosk-draft') addEventListener('message', async e => { if (e.or
 // 13 Dec 2026 (Sign Pro 3): content from a USB stick (the Android app serves the copied folder): no server at all.
 const USB = !!Q.get('usb');           // the console's preview of a layout or playlist (signed-in session)
 const PLATFORM = Q.get('platform') || (/Android/i.test(navigator.userAgent) ? 'Android browser' : /Tizen/i.test(navigator.userAgent) ? 'Samsung Tizen' : /Web0S|webOS/i.test(navigator.userAgent) ? 'LG webOS' : /Windows/i.test(navigator.userAgent) ? 'Windows browser' : 'Browser');
-const LS = { get: k => { try { return localStorage.getItem('hsds.' + k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('hsds.' + k) : localStorage.setItem('hsds.' + k, v); } catch (e) { } } };
+// 24 Dec 2026 (Simulator): ?simkey= is a virtual screen in the Simulator: its own key, and its storage in memory, so
+// several virtual screens in one browser never mix (nor touch a real player's settings in this browser).
+const SIMKEY = new URLSearchParams(location.search).get('simkey'), SIMMEM = {};
+const LS = SIMKEY ? { get: k => k === 'key' ? SIMKEY : (SIMMEM[k] ?? null), set: (k, v) => { if (k !== 'key') { if (v == null) delete SIMMEM[k]; else SIMMEM[k] = v; } } }
+  : { get: k => { try { return localStorage.getItem('hsds.' + k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('hsds.' + k) : localStorage.setItem('hsds.' + k, v); } catch (e) { } } };
 if (Q.get('k')) LS.set('key', Q.get('k'));   // a player app hands over its key
 let KEY = LS.get('key');
 let B = null;          // the bundle

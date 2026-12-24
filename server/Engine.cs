@@ -18,7 +18,7 @@ public class EngineLink : BackgroundService
     readonly Store _store;
     readonly ILogger<EngineLink> _log;
     readonly object _wlock = new();
-    StreamWriter? _writer;
+    TextWriter? _writer;   // the real engine's socket, or (24 Dec 2026) the simulator's virtual engine
     TcpClient? _client;
     static readonly object _detectLock = new();   // 22 Dec 2026: capture detection is one step
     // Wall snapshots, per wall: the request waiting, and the last picture with its time.
@@ -96,7 +96,7 @@ public class EngineLink : BackgroundService
         // 22 Dec 2026: one engine at a time. A second connection (an engine left over from a server that crashed, or a
         // copy started by hand) replaces the first; the first is closed so the two never both get scenes.
         TcpClient? old;
-        lock (_wlock) { _writer = writer; old = _client; _client = client; }
+        lock (_wlock) { _writer = writer; old = _client; _client = client; if (VirtualEngine) { VirtualEngine = false; _virtualStop?.Cancel(); } }   // a real engine wins over the simulator
         if (old != null) { _store.Log(Actor.System, "Engine", "A second wall engine connected; the earlier connection was closed", "Warning"); try { old.Close(); } catch { } }
         ConnectedAt = DateTime.UtcNow;
         SendScene();
@@ -239,6 +239,59 @@ public class EngineLink : BackgroundService
         }
     }
 
+    // ---------- 24 Dec 2026: the Simulator's virtual wall engine ----------
+    /// <summary>A browser page (the Simulator) drawing the wall instead of the engine, when no real engine is connected.</summary>
+    public bool VirtualEngine { get; private set; }
+    public bool RealEngine { get { lock (_wlock) return _client != null; } }
+    CancellationTokenSource? _virtualStop;
+    sealed class LineWriter : TextWriter
+    {
+        readonly Action<string> _on; public LineWriter(Action<string> on) { _on = on; }
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+        public override void WriteLine(string? value) { if (value != null) _on(value); }
+        public override void Write(char value) { }
+    }
+    /// <summary>Serves a virtual engine over a WebSocket until it closes or a real engine connects. clean turns each
+    /// message into what a browser may see (no passwords, media as console addresses). False when a real engine is on.</summary>
+    public async Task<bool> ServeVirtual(System.Net.WebSockets.WebSocket ws, Func<string, string?> clean, CancellationToken ct)
+    {
+        var ch = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        var vw = new LineWriter(line => { var c = clean(line); if (c != null) ch.Writer.TryWrite(c); });
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lock (_wlock)
+        {
+            if (_client != null) return false;
+            _virtualStop?.Cancel(); _virtualStop = stop; _writer = vw; VirtualEngine = true;
+        }
+        ConnectedAt = DateTime.UtcNow; _store.Log(Actor.System, "Simulator", "The simulator's virtual wall is drawing the wall");
+        SendScene();
+        var sender = Task.Run(async () =>
+        {
+            try { await foreach (var line in ch.Reader.ReadAllAsync(stop.Token)) await ws.SendAsync(Encoding.UTF8.GetBytes(line), System.Net.WebSockets.WebSocketMessageType.Text, true, stop.Token); }
+            catch { }
+        });
+        var buf = new byte[1 << 16]; var sb = new MemoryStream();
+        try
+        {
+            while (!stop.IsCancellationRequested && ws.State == System.Net.WebSockets.WebSocketState.Open)
+            {
+                var r = await ws.ReceiveAsync(buf, stop.Token);
+                if (r.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) break;
+                sb.Write(buf, 0, r.Count);
+                if (sb.Length > 16 << 20) break;   // a picture larger than 16 MB: not from our page
+                if (r.EndOfMessage) { var line = Encoding.UTF8.GetString(sb.ToArray()); sb.SetLength(0); if (line.Length > 0) Handle(line); }
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or System.Net.WebSockets.WebSocketException or IOException) { }
+        bool current;
+        lock (_wlock) { current = _writer == vw; if (current) { _writer = null; VirtualEngine = false; } }
+        stop.Cancel(); ch.Writer.TryComplete();
+        try { await sender; } catch { }
+        if (current) { Status = null; ConnectedAt = null; StatusChanged?.Invoke(); _store.Log(Actor.System, "Simulator", "The simulator's virtual wall closed"); }
+        try { if (ws.State == System.Net.WebSockets.WebSocketState.Open) await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch { }
+        return true;
+    }
+
     public bool Send(object msg)
     {
         var line = JsonSerializer.Serialize(msg, Json.Opts);
@@ -301,6 +354,7 @@ public class EngineLink : BackgroundService
             ["mode"] = _store.Settings.EngineMode,
             ["wall"] = new { wall.Name, wall.Cols, wall.Rows, wall.Dw, wall.Dh, Bg = mt.On ? "#000000" : string.IsNullOrEmpty(lay?.Bg) ? wall.Bg : lay!.Bg, wall.Bezel, wall.Led, wall.OutW, wall.OutH, wall.LedX, wall.LedY, wall.CabW, wall.CabH },
             ["background"] = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
+            ["backgroundId"] = lay?.BgImage,   // 24 Dec 2026: for the simulator's virtual wall (it shows the picture by its id)
             ["transition"] = _store.Settings.TransitionMs,
             ["watermark"] = Watermark?.Invoke(),
             ["message"] = mt.On ? (mt.Show == "black" ? null : new { text = mt.Text, style = "info", pos = "full", blink = false, span = true }) : _store.Settings.Messages.FirstOrDefault(m => Store.SameWall(m.Wall, wall.Id) && (m.Until == null || m.Until > DateTime.UtcNow)) is WallMessage wm

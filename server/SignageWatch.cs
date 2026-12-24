@@ -91,7 +91,7 @@ public class SignageWatch : BackgroundService
         }
         var n = _store.Settings.DsNotify; if (!n.On) return;
         var now = DateTime.UtcNow; var local = DateTime.Now;
-        foreach (var p in _store.DsPlayers.ToList())
+        foreach (var p in _store.DsPlayers.Where(x => !x.Sim).ToList())   // 24 Dec 2026: virtual screens send no alerts
         {
             var st = _st.GetOrAdd(p.Id, _ => new St());
             var l = _ds.LiveOf(p.Id); var seen = l?.Seen > p.LastSeen ? l.Seen : p.LastSeen;
