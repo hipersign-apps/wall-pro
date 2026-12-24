@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hipersign Sign Pro · User Guide</title>
+<meta name="description" content="An interactive user guide for the Hipersign Sign Pro digital signage console. It walks a first-time user through every page with real console screenshots, numbered call-outs to point at, step-by-step checklists, search, a glossary and troubleshooting answers. Like an online help centre or product manual.">
+<link rel="icon" href="img/mark.png">
+<style>@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}</style>
+<style>
+:root{--g1:#7b4dff;--g2:#3d6bff;--g3:#16c2e0;--grad:linear-gradient(120deg,var(--g1),var(--g2) 55%,var(--g3));
+  --bg:#f5f6fb;--panel:#ffffff;--ink:#0f1430;--mut:#5b6280;--line:#e5e8f2;--soft:#eef0fb;--sh:0 1px 2px rgba(16,24,64,.06),0 8px 30px rgba(16,24,64,.07);--r:18px}
+html.dark{--bg:#0b0e1d;--panel:#121732;--ink:#eef0ff;--mut:#9aa1c4;--line:#232a4d;--soft:#1a2045;--sh:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'HS Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--g2);text-decoration:none}a:hover{text-decoration:underline}
+kbd{font:600 12px/1 ui-monospace,monospace;background:var(--soft);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:3px 6px}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 22px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top .logo{display:flex;align-items:center;gap:10px;font-weight:750;letter-spacing:-.01em;color:var(--ink)}.top .logo img{width:30px;height:30px}.top .logo small{font-weight:500;color:var(--mut)}
+.top .sp{flex:1}.sbtn{display:flex;align-items:center;gap:10px;min-width:260px;border:1px solid var(--line);background:var(--panel);color:var(--mut);border-radius:12px;padding:9px 12px;cursor:pointer;font:inherit;font-size:14px}
+.ibtn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;width:40px;height:40px;cursor:pointer;font-size:17px}
+.menu-t{display:none}
+.back{font-size:14px;font-weight:600;color:var(--mut);padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}.back:hover{text-decoration:none;color:var(--ink)}
+.pdfm{position:relative}.pdfm summary{list-style:none;cursor:pointer}.pdfb{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:12px;background:var(--grad);color:#fff;font-weight:700;font-size:14px}.pdfm>div{position:absolute;right:0;top:46px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);padding:6px;min-width:220px;z-index:40}.pdfm>div a{display:block;padding:10px 12px;border-radius:10px;color:var(--ink);font-weight:600}.pdfm>div a:hover{background:var(--soft);text-decoration:none}.pdfm>div small{color:var(--mut);font-weight:500;margin-left:6px}
+.wrap{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:calc(100vh - 65px)}
+nav.side{position:sticky;top:65px;height:calc(100vh - 65px);overflow:auto;padding:18px 14px 40px;border-right:1px solid var(--line)}
+.prog{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;gap:12px;align-items:center;margin-bottom:16px;box-shadow:var(--sh)}
+.ring{--p:0;width:46px;height:46px;border-radius:50%;background:conic-gradient(var(--g2) calc(var(--p)*1%),var(--soft) 0);display:grid;place-items:center;flex:none}.ring b{width:36px;height:36px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-size:12px}
+.prog .t{font-size:13px;color:var(--mut)}.prog .t b{display:block;color:var(--ink);font-size:14px}
+.ng{margin:14px 6px 6px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.nl{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;color:var(--ink);font-size:14.5px}.nl:hover{background:var(--soft);text-decoration:none}
+.nl.on{background:var(--soft);font-weight:650;box-shadow:inset 3px 0 0 var(--g2)}.nl .d{margin-left:auto;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line);flex:none}.nl .d.ok{background:var(--grad);border:0;position:relative}.nl .d.ok::after{content:'✓';color:#fff;font-size:11px;position:absolute;inset:0;display:grid;place-items:center}
+main{padding:34px clamp(18px,4vw,56px) 80px;max-width:1180px;width:100%}
+.hero{position:relative;overflow:hidden;border-radius:28px;padding:56px clamp(24px,5vw,60px);color:#fff;background:var(--grad);box-shadow:0 20px 60px rgba(61,107,255,.35)}
+.hero::before,.hero::after{content:'';position:absolute;border-radius:50%;filter:blur(10px);opacity:.35;background:#fff}.hero::before{width:420px;height:420px;right:-120px;top:-160px;opacity:.14}.hero::after{width:260px;height:260px;right:160px;bottom:-170px;opacity:.12}
+.hero .hv{position:absolute;right:-40px;top:50%;width:46%;transform:translateY(-50%) perspective(1400px) rotateY(-16deg) rotateX(6deg);border-radius:16px;box-shadow:0 40px 80px rgba(10,20,80,.45);border:1px solid rgba(255,255,255,.4);animation:float 7s ease-in-out infinite}.hero .hx{position:relative;z-index:1;max-width:58%}@keyframes float{50%{transform:translateY(-53%) perspective(1400px) rotateY(-13deg) rotateX(5deg)}}@media (max-width:1000px){.hero .hv{display:none}.hero .hx{max-width:none}}
+.hero h1{font-size:clamp(34px,5vw,56px);line-height:1.04;margin:0 0 14px;letter-spacing:-.035em;font-weight:800}.hero p{font-size:19px;max-width:640px;opacity:.95;margin:0 0 26px}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap}.b1,.b2{display:inline-flex;align-items:center;gap:8px;border-radius:14px;padding:13px 20px;font-weight:650;font-size:15.5px;cursor:pointer;border:0}
+.b1{background:#fff;color:#2a2f6d}.b2{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}.b1:hover,.b2:hover{text-decoration:none;transform:translateY(-1px)}
+.flow{display:flex;align-items:stretch;gap:0;margin:34px 0 8px;flex-wrap:wrap}
+.fl{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--sh);position:relative;animation:rise .6s both}
+.fl .e{font-size:28px}.fl b{display:block;margin:6px 0 2px}.fl span{font-size:13.5px;color:var(--mut)}
+.arr{display:grid;place-items:center;width:34px;color:var(--g2);font-size:22px}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:var(--sh);color:var(--ink);transition:.2s}.card:hover{transform:translateY(-3px);text-decoration:none;border-color:color-mix(in srgb,var(--g2) 40%,var(--line))}
+.card .i{font-size:26px;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--soft);margin-bottom:10px}.card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--mut);font-size:14px}
+h2.sec{font-size:24px;letter-spacing:-.02em;margin:46px 0 4px}.sub{color:var(--mut);margin:0}
+.crumb{font-size:13px;color:var(--mut);margin-bottom:8px}.crumb a{color:var(--mut)}
+.th{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}.th h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.03em;line-height:1.08;margin:0 0 10px;font-weight:800}
+.pill{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--soft);color:var(--mut)}
+.lead{font-size:19px;color:var(--mut);max-width:760px;margin:0 0 26px}
+.viewer{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;margin:22px 0 30px;align-items:start}
+.viewer.nopins{grid-template-columns:1fr}
+.shot{position:relative;border-radius:18px;overflow:hidden;background:var(--panel);border:1px solid var(--line);box-shadow:0 20px 50px rgba(16,24,64,.14);cursor:zoom-in}
+.shot img{display:block;width:100%;height:auto}.shot .bar{display:flex;gap:6px;padding:10px 12px;background:var(--soft);border-bottom:1px solid var(--line)}.shot .bar i{width:10px;height:10px;border-radius:50%;background:#ff5f57}.shot .bar i:nth-child(2){background:#febc2e}.shot .bar i:nth-child(3){background:#28c840}
+.stage{position:relative}
+.box{position:absolute;border:2.5px solid var(--g2);border-radius:10px;box-shadow:0 0 0 9999px rgba(10,14,40,.0);opacity:0;transition:.25s;pointer-events:none}
+.box.on{opacity:1;box-shadow:0 0 0 9999px rgba(10,14,40,.38),0 0 0 6px rgba(61,107,255,.25)}
+.pin{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:var(--grad);color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;border:2.5px solid #fff;box-shadow:0 4px 14px rgba(61,107,255,.5);cursor:pointer;animation:pop .5s both}
+.pin::after{content:'';position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--g2);opacity:0;animation:pulse 2.4s infinite}
+.pin.on{transform:translate(-50%,-50%) scale(1.18)}
+@keyframes pulse{0%{opacity:.7;transform:scale(.8)}80%,100%{opacity:0;transform:scale(1.5)}}@keyframes pop{from{transform:translate(-50%,-50%) scale(0)}}
+.cap{font-size:13.5px;color:var(--mut);margin:8px 4px 0}
+.legend{display:flex;flex-direction:column;gap:8px;position:sticky;top:90px}
+.lg{display:flex;gap:12px;padding:11px 13px;border-radius:14px;background:var(--panel);border:1px solid var(--line);font-size:14.2px;cursor:pointer;transition:.18s}
+.lg:hover,.lg.on{border-color:var(--g2);box-shadow:0 6px 20px rgba(61,107,255,.15)}.lg .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--grad);color:#fff;font-weight:800;font-size:12px;display:grid;place-items:center;margin-top:1px}
+.steps{counter-reset:s;display:grid;gap:12px;margin:10px 0 26px}
+.st{display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:start;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:var(--sh)}
+.st .k{width:40px;height:40px;border-radius:12px;background:var(--soft);display:grid;place-items:center;font-weight:800;color:var(--g2);font-size:16px}.st.done .k{background:var(--grad);color:#fff}
+.st h4{margin:2px 0 4px;font-size:16.5px}.st p{margin:0;color:var(--mut);font-size:14.6px}
+.st .tick{border:1px solid var(--line);background:var(--panel);color:var(--mut);border-radius:10px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}.st.done .tick{color:#0a8f5b;border-color:#bfe9d6;background:#effaf4}
+html.dark .st.done .tick{background:#0f2e24;border-color:#1f5c45}
+.st .mini{grid-column:2/4;margin-top:10px;border-radius:12px;overflow:hidden;border:1px solid var(--line);max-width:560px;cursor:zoom-in}.st .mini img{display:block;width:100%}
+.qbar{height:10px;border-radius:99px;background:var(--soft);overflow:hidden;margin:6px 0 22px}.qbar i{display:block;height:100%;background:var(--grad);border-radius:99px;transition:.4s}
+.tip{display:flex;gap:14px;padding:16px 18px;border-radius:16px;margin:12px 0;background:linear-gradient(120deg,color-mix(in srgb,var(--g1) 9%,var(--panel)),color-mix(in srgb,var(--g3) 9%,var(--panel)));border:1px solid color-mix(in srgb,var(--g2) 22%,var(--line))}.tip .e{font-size:22px;line-height:1}
+.more{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:6px 24px 18px;margin:18px 0;box-shadow:var(--sh)}.more h3{margin:16px 0 8px}
+ul.feat{padding-left:20px}ul.feat li{margin:6px 0}
+.plats,.roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:8px 0}.plats div,.roles div{background:var(--soft);border-radius:14px;padding:12px 14px}.plats b,.roles b{display:block;font-size:14.5px}.plats span,.roles span{font-size:13.5px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.chips span{background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13.5px}
+ol.order{padding-left:22px}ol.order li{margin:7px 0;padding-left:4px}
+.small{font-size:13.5px;color:var(--mut)}
+details.q{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:10px 0;box-shadow:var(--sh)}details.q summary{cursor:pointer;padding:16px 20px;font-weight:650;list-style:none;display:flex;justify-content:space-between;gap:10px}details.q summary::after{content:'+';color:var(--g2);font-size:20px;line-height:1}details.q[open] summary::after{content:'–'}details.q div{padding:0 20px 18px;color:var(--mut)}
+.gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}.gl div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 15px}.gl b{display:block}.gl span{font-size:14px;color:var(--mut)}
+.glf{width:100%;max-width:360px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;margin:4px 0 16px}
+.pager{display:flex;justify-content:space-between;gap:14px;margin-top:40px;flex-wrap:wrap}.pager a{flex:1;min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px;color:var(--ink);box-shadow:var(--sh)}.pager a small{display:block;color:var(--mut)}.pager a.n{text-align:right}.pager a:hover{text-decoration:none;border-color:var(--g2)}
+.done-btn{display:inline-flex;align-items:center;gap:8px;margin-top:24px;border:0;border-radius:14px;padding:12px 18px;font:inherit;font-weight:650;cursor:pointer;background:var(--grad);color:#fff;box-shadow:0 10px 30px rgba(61,107,255,.3)}.done-btn.ok{background:#effaf4;color:#0a8f5b;box-shadow:none;border:1px solid #bfe9d6}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(6,9,25,.86);display:none;place-items:center;padding:28px;cursor:zoom-out}.lb.on{display:grid}.lb img{max-width:96vw;max-height:92vh;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.so{position:fixed;inset:0;z-index:60;background:rgba(6,9,25,.5);display:none;align-items:flex-start;justify-content:center;padding-top:12vh}.so.on{display:flex}
+.sbox{width:min(640px,92vw);background:var(--panel);border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden;border:1px solid var(--line)}
+.sbox input{width:100%;border:0;border-bottom:1px solid var(--line);padding:18px 20px;font:inherit;font-size:18px;background:transparent;color:var(--ink);outline:none}
+.sres{max-height:56vh;overflow:auto;padding:8px}.sr{display:block;padding:11px 14px;border-radius:12px;color:var(--ink)}.sr:hover,.sr.on{background:var(--soft);text-decoration:none}.sr b{display:block}.sr span{font-size:13.5px;color:var(--mut)}.sr mark{background:color-mix(in srgb,var(--g3) 35%,transparent);color:inherit;border-radius:3px}
+.foot{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}
+@media (max-width:1100px){.viewer{grid-template-columns:1fr}.legend{position:static}}
+@media (max-width:860px){.sbtn kbd{display:none}.back{display:none}.top{gap:8px;padding:10px 14px}.wrap{grid-template-columns:1fr}nav.side{position:fixed;left:0;top:65px;width:300px;z-index:30;background:var(--bg);transform:translateX(-102%);transition:.25s;box-shadow:var(--sh)}body.nav nav.side{transform:none}.menu-t{display:block}.sbtn{min-width:0}.sbtn span.t{display:none}.arr{display:none}.flow{gap:10px}main{padding-top:22px}.hero{padding:38px 24px}.pin{width:22px;height:22px;font-size:11px}}
+@media print{.top,nav.side,.pager,.done-btn,.st .tick{display:none}.wrap{display:block}.shot,.card,.st,.more{box-shadow:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="ibtn menu-t" id="mt" aria-label="Menu">☰</button>
+  <a class="logo" href="#"><img src="img/mark.png" alt=""><span>Sign Pro <small>User Guide</small></span></a>
+  <span class="sp"></span>
+  <a class="back" id="back" href="/" title="Back to the console">← Back to Sign Pro</a>
+  <button class="sbtn" id="sb"><span>🔍</span><span class="t">Search the guide</span><span class="sp"></span><kbd>Ctrl K</kbd></button>
+  <details class="pdfm" id="pdfm"><summary class="pdfb" title="Download this guide as a PDF">⬇ PDF</summary><div><a id="pdfA4" href="pdf/Sign-Pro-User-Guide-A4.pdf" download>A4 <small>most countries</small></a><a id="pdfLt" href="pdf/Sign-Pro-User-Guide-Letter.pdf" download>Letter <small>USA and Canada</small></a></div></details>
+  <button class="ibtn" id="dk" title="Light or dark" aria-label="Light or dark">◐</button>
+  
+</header>
+<div class="wrap"><nav class="side" id="nav"></nav><main id="main"></main></div>
+<div class="lb" id="lb"><img alt=""></div>
+<div class="so" id="so"><div class="sbox"><input id="si" placeholder="What do you want to do? e.g. add a screen, schedule, group" autocomplete="off"><div class="sres" id="sr"></div></div></div>
+<script src="content.js"></script>
+<script src="meta.js"></script>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ST = { get(k, d) { try { const v = localStorage.getItem('spg.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('spg.' + k, JSON.stringify(v)); } catch (e) { } } };
+let META = {}, read = new Set(ST.get('read', [])), qs = new Set(ST.get('qs', []));
+const ALL = GUIDE.flatMap(g => g.topics.map(t => ({ ...t, group: g.group, gicon: g.icon })));
+const strip = h => h.replace(/<[^>]+>/g, '');
+const mq = matchMedia('(prefers-color-scheme: dark)'), theme = () => document.documentElement.classList.toggle('dark', ST.get('dark', mq.matches));
+theme(); mq.addEventListener('change', theme); $('#dk').onclick = () => { ST.set('dark', !document.documentElement.classList.contains('dark')); theme(); };
+$('#mt').onclick = () => document.body.classList.toggle('nav');
+
+function nav(cur) {
+  const n = ALL.length, r = ALL.filter(t => read.has(t.id)).length, p = Math.round(r / n * 100);
+  $('#nav').innerHTML = `<div class="prog"><div class="ring" style="--p:${p}"><b>${p}%</b></div><div class="t"><b>${r} of ${n} read</b>Your progress is kept in this browser</div></div>
+    <a class="nl${!cur ? ' on' : ''}" href="#">🏠 Home</a>` +
+    GUIDE.map(g => `<div class="ng">${g.icon} ${esc(g.group)}</div>` + g.topics.map(t => `<a class="nl${cur === t.id ? ' on' : ''}" href="#${t.id}">${esc(t.title)}<span class="d${read.has(t.id) ? ' ok' : ''}"></span></a>`).join('')).join('');
+}
+function shotHTML(s, k) {
+  const m = META[s.img] || { marks: [] }, pins = (m.marks || []).filter((x, i) => s.pins && s.pins[i]);
+  const ph = pins.map((x, i) => `<div class="box" data-b="${k}-${i}" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" data-p="${k}-${i}" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%;animation-delay:${.25 + i * .07}s">${i + 1}</div>`).join('');
+  const lg = pins.map((x, i) => `<div class="lg" data-l="${k}-${i}"><span class="n">${i + 1}</span><span>${s.pins[i]}</span></div>`).join('');
+  return `<div class="viewer${lg ? '' : ' nopins'}"><div><div class="shot" data-z="img/${s.img}.webp"><div class="bar"><i></i><i></i><i></i></div><div class="stage"><img src="img/${s.img}.webp" alt="${esc(s.cap || '')}" loading="lazy" width="${m.w || 1440}" height="${m.h || 900}">${ph}</div></div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}</div>${lg ? `<div class="legend">${lg}</div>` : ''}</div>`;
+}
+function wire() {
+  const on = (k, v) => { document.querySelectorAll(`[data-b="${k}"],[data-p="${k}"],[data-l="${k}"]`).forEach(e => e.classList.toggle('on', v)); };
+  document.querySelectorAll('[data-l],[data-p]').forEach(e => { const k = e.dataset.l || e.dataset.p; e.onmouseenter = () => on(k, true); e.onmouseleave = () => on(k, false);
+    e.onclick = ev => { ev.stopPropagation(); const lg = document.querySelector(`[data-l="${k}"]`); on(k, true); if (e.dataset.p && lg) lg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); else document.querySelector(`[data-p="${k}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => on(k, false), 1800); }; });
+  document.querySelectorAll('[data-z]').forEach(e => e.onclick = () => { $('#lb img').src = e.dataset.z; $('#lb').classList.add('on'); });
+}
+$('#lb').onclick = () => $('#lb').classList.remove('on');
+
+function home() {
+  const flow = [['📁', 'Media', 'Your pictures, videos, PDFs'], ['▶️', 'Playlists', 'What to show, in order'], ['🧩', 'Layouts', 'Split a screen (optional)'], ['📅', 'Schedule', 'When and where'], ['🖥', 'Screens', 'They play it']];
+  return `<section class="hero"><img class="hv" src="img/screens.webp" alt=""><div class="hx"><h1>Run every screen<br>from one place.</h1><p>The complete, step-by-step guide to Hipersign Sign Pro, with real screens from the console. Made for your first day, useful every day after.</p>
+    <div class="cta"><a class="b1" href="#quickstart">🚀 Start in 10 minutes</a><a class="b2" href="#console">Tour the console</a><button class="b2" onclick="openS()">🔍 Search</button></div></div></section>
+    <h2 class="sec">How Sign Pro works</h2><p class="sub">Five building blocks. A picture and a screen are enough to start.</p>
+    <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">→</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
+    ${GUIDE.map(g => `<h2 class="sec">${g.icon} ${esc(g.group)}</h2><div class="cards">${g.topics.map(t => `<a class="card" href="#${t.id}"><div class="i">${read.has(t.id) ? '✅' : g.icon}</div><h3>${esc(t.title)}</h3><p>${esc(strip(t.lead).slice(0, 110))}${strip(t.lead).length > 110 ? '…' : ''}</p></a>`).join('')}</div>`).join('')}
+    <div class="foot">Hipersign Sign Pro user guide · version 0.9.256 · December 2026. Pictures show an invented demo company (“Lumen Coffee”); your names and content will differ.</div>`;
+}
+function topic(t) {
+  const i = ALL.indexOf(t), prev = ALL[i - 1], next = ALL[i + 1];
+  let h = `<div class="crumb"><a href="#">Home</a> · ${esc(t.group)}</div><div class="th"><div><h1>${esc(t.title)}</h1></div></div>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><span class="pill">⏱ ${t.minutes} min</span>${t.shots ? `<span class="pill">🖼 ${t.shots.length} real screen${t.shots.length > 1 ? 's' : ''}</span>` : ''}${t.shots && t.shots.some(s => s.pins && s.pins.length) ? '<span class="pill">👆 Point at a number</span>' : ''}</div>
+    <p class="lead">${t.lead}</p>`;
+  if (t.body) h += `<div class="more">${t.body}</div>`;
+  if (t.flow) h += `<div class="flow">${[['📁', 'Media library', 'Upload pictures, videos, PDFs, PowerPoint'], ['▶️', 'Playlists', 'Put them in order, set the seconds'], ['🧩', 'Layouts', 'Optional: split the screen into parts'], ['📅', 'Schedule', 'Optional: days and hours'], ['🖥', 'Screens', 'Each screen plays its content']].map((f, k) => `${k ? '<div class="arr">→</div>' : ''}<div class="fl"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>`;
+  (t.shots || []).forEach((s, k) => h += shotHTML(s, k));
+  if (t.steps) {
+    const done = t.steps.map((_, k) => qs.has(t.id + k)), n = done.filter(Boolean).length;
+    h += `<h2 class="sec" style="margin-top:20px">Step by step</h2>${t.quick ? `<p class="sub">${n} of ${t.steps.length} done</p><div class="qbar"><i style="width:${n / t.steps.length * 100}%"></i></div>` : ''}<div class="steps">` +
+      t.steps.map((s, k) => `<div class="st${done[k] ? ' done' : ''}"><div class="k">${done[k] ? '✓' : k + 1}</div><div><h4>${s[0]}</h4>${s[1] ? `<p>${s[1]}</p>` : ''}${s[3] ? `<p style="margin-top:6px"><a href="${s[3]}">More about this →</a></p>` : ''}</div><button class="tick" data-q="${t.id + k}">${done[k] ? '✓ Done' : 'Mark done'}</button>${s[2] ? `<div class="mini" data-z="img/${s[2]}.webp"><img src="img/${s[2]}.webp" alt="" loading="lazy"></div>` : ''}</div>`).join('') + '</div>';
+  }
+  if (t.more) h += `<div class="more">${t.more}</div>`;
+  (t.tips || []).forEach(x => h += `<div class="tip"><span class="e">${x[0]}</span><div>${x[1]}</div></div>`);
+  if (t.faq) h += t.faq.map((q, k) => `<details class="q"${k ? '' : ' open'}><summary>${q[0]}</summary><div>${q[1]}</div></details>`).join('');
+  if (t.glossary) h += `<input class="glf" id="glf" placeholder="Filter the words…"><div class="gl" id="gl">${t.glossary.map(g => `<div data-g="${esc((g[0] + ' ' + g[1]).toLowerCase())}"><b>${g[0]}</b><span>${g[1]}</span></div>`).join('')}</div>`;
+  h += `<button class="done-btn${read.has(t.id) ? ' ok' : ''}" id="rd">${read.has(t.id) ? '✓ Read' : 'Mark this page as read'}</button>`;
+  h += `<div class="pager">${prev ? `<a href="#${prev.id}"><small>← Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="n" href="#${next.id}"><small>Next →</small>${esc(next.title)}</a>` : ''}</div>`;
+  return h;
+}
+var route = function () {
+  const id = (location.hash.match(/^#([\w-]*)/) || [])[1] || '', t = ALL.find(x => x.id === id);
+  $('#main').innerHTML = t ? topic(t) : home(); nav(t && t.id); document.body.classList.remove('nav'); window.scrollTo(0, 0); wire();
+  document.title = (t ? t.title + ' · ' : '') + 'Hipersign Sign Pro · User Guide';
+  if (t) { $('#rd').onclick = () => { read.has(t.id) ? read.delete(t.id) : read.add(t.id); ST.set('read', [...read]); const y = scrollY; route(); scrollTo(0, y); };
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; qs.has(k) ? qs.delete(k) : qs.add(k); ST.set('qs', [...qs]); const y = scrollY; route(); scrollTo(0, y); });
+    const gf = $('#glf'); if (gf) gf.oninput = () => document.querySelectorAll('#gl [data-g]').forEach(d => d.hidden = !d.dataset.g.includes(gf.value.toLowerCase())); }
+}
+// Search
+const IDX = ALL.map(t => ({ t, raw: '' })).map(o => { const t = o.t; const raw = strip([t.title, t.lead, t.body || '', (t.shots || []).flatMap(s => s.pins || []).join(' '), (t.steps || []).map(s => s[0] + ' ' + s[1]).join(' '), t.more || '', (t.tips || []).map(x => x[1]).join(' '), (t.faq || []).flat().join(' '), (t.glossary || []).flat().join(' ')].join(' ')).replace(/\s+/g, ' '); return { t, raw, text: raw.toLowerCase() }; });
+let sel = 0;
+function openS() { $('#so').classList.add('on'); $('#si').value = ''; $('#si').focus(); srch(); }
+function srch() {
+  const q = $('#si').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+  const res = (words.length ? IDX.map(x => ({ ...x, s: words.reduce((a, w) => a + (x.t.title.toLowerCase().includes(w) ? 5 : 0) + (x.text.includes(w) ? 1 : -9), 0) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s) : IDX).slice(0, 10);
+  sel = 0; const hl = s => { let o = esc(s); words.forEach(w => o = o.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>')); return o; };
+  $('#sr').innerHTML = res.map((x, i) => { let snip = strip(x.t.lead); if (words[0]) { const p = x.text.indexOf(words[0]); if (p > 0 && !x.t.lead.toLowerCase().includes(words[0])) snip = '…' + x.raw.slice(Math.max(0, p - 50), p + 90) + '…'; }
+    return `<a class="sr${i ? '' : ' on'}" href="#${x.t.id}"><b>${x.t.gicon} ${hl(x.t.title)}</b><span>${hl(snip.slice(0, 150))}</span></a>`; }).join('') || '<p class="small" style="padding:12px 14px">Nothing found. Try another word, for example “screen”, “playlist” or “schedule”.</p>';
+}
+$('#si').oninput = srch; $('#sb').onclick = openS; $('#so').onclick = e => { if (e.target.id === 'so') $('#so').classList.remove('on'); };
+$('#sr').onclick = () => $('#so').classList.remove('on');
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openS(); }
+  if (e.key === 'Escape') { $('#so').classList.remove('on'); $('#lb').classList.remove('on'); }
+  if ($('#so').classList.contains('on')) { const rs = [...document.querySelectorAll('.sr')]; if (!rs.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + rs.length) % rs.length; rs.forEach((r, i) => r.classList.toggle('on', i === sel)); rs[sel].scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'Enter') { location.hash = rs[sel].getAttribute('href').slice(1); $('#so').classList.remove('on'); } }
+});
+window.addEventListener('hashchange', () => route());
+META = window.META || {};
+// White-label: a partner's console shows the partner's name and logo. The PDF is then made in the partner's name from the print view.
+let BR = null; const brandify = h => BR ? h.replace(/Hipersign/g, BR.company || BR.product) : h;
+const _route = route; route = function () { _route(); if (BR) { $('#main').innerHTML = brandify($('#main').innerHTML); wire(); } };
+fetch('/api/brand').then(r => r.ok ? r.json() : null).then(b => { if (b && b.active) { BR = b; document.querySelectorAll('.logo img').forEach(i => { if (b.logo) i.src = b.logo; }); document.title = brandify(document.title); $('#pdfA4').href = 'print.html?size=A4'; $('#pdfLt').href = 'print.html?size=Letter'; $('#pdfA4').removeAttribute('download'); $('#pdfLt').removeAttribute('download'); $('#pdfA4').target = $('#pdfLt').target = '_blank'; } route(); }).catch(() => route());
+if (location.protocol === 'file:') route();
+</script>
+</body>
+</html>

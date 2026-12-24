@@ -2763,6 +2763,9 @@ object RoomBookApp()
 app.MapGet("/app/roombook-panel.apk", () => File.Exists(roombookApk) ? Results.File(roombookApk, "application/vnd.android.package-archive", "HipersignBookPro.apk") : Results.NotFound("Book Pro Panel is not installed with this server."));
 app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
 // 12 Dec 2026: the Sign Pro player page (any browser; also inside the Hipersign player apps).
+// 24 Dec 2026: the Sign Pro user guide (console/guide/), open without signing in. The console's catch-all route would
+// otherwise answer /guide/ with the console itself.
+app.MapGet("/guide", (HttpContext c) => { if (!c.Request.Path.Value!.EndsWith('/')) return Results.Redirect("/guide/", permanent: true); c.Response.Headers.CacheControl = "no-cache"; var f = Path.Combine(consoleDir, "guide", "index.html"); return File.Exists(f) ? Results.File(f, "text/html; charset=utf-8") : Results.NotFound(); });
 app.MapGet("/signage", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "signage.html"), "text/html"); });
 app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "door.html"), "text/html"); });
 

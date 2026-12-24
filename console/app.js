@@ -544,7 +544,7 @@ function renderNav() {
   const shared = AS.all.map(id => item(id, hs.has(id))).join('');
   $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + AP.all.map(id => item(id, hs.has(id))).join('') +
     (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
-    `<div class="navcust">${hidN ? `<button type="button" data-act="navall">${U.navAll ? 'Hide the hidden pages' : hidN + ' hidden'}</button> · ` : ''}<button type="button" data-act="menucust">Customise menu</button></div>` +
+    `<div class="navcust">${hidN ? `<button type="button" data-act="navall">${U.navAll ? 'Hide the hidden pages' : hidN + ' hidden'}</button> · ` : ''}<button type="button" data-act="menucust">Customise menu</button>${pr === 'signage' ? '<a href="/guide/" target="_blank" rel="noopener" class="navguide">📘 User guide</a>' : ''}</div>` +
     (pr === 'videowall' && D.wall ? `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>` : `<div class="foot">Hipersign ${esc(P.name)}</div>`);
   renderSwitch();
 }
@@ -842,6 +842,21 @@ function render() {
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
   ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, media: renderMedia, features: renderFeatures, led: renderLed }[U.page] || renderWall)(v);
 }
+// 24 Dec 2026: the Sign Pro user guide (/guide/): which chapter explains a page or a window.
+const GUIDE_PAGE = { signage: 'screens', 'signage/playlists': 'playlists', 'signage/layouts': 'layouts', 'signage/kiosks': 'kiosks', 'signage/schedule': 'schedule', media: 'media', 'signage:media': 'media',
+  'signage/reports': 'reports', 'signage/alerts': 'alerts', 'signage/approvals': 'approvals', 'signage/ads': 'ads', users: 'users', features: 'licence', logs: 'eventlog', system: 'system', api: 'api' };
+const GUIDE_WIN = { 'Add a screen': 'add-screen', 'New display group': 'groups', 'Play now': 'play-now', 'Alert on the screens': 'emergency', 'Edit playlist': 'playlist-editor', 'New playlist': 'playlist-editor',
+  'New slide: choose a starting point': 'designer', 'Add a widget': 'widgets', 'New layout: choose a starting point': 'layouts', 'Edit layout': 'layouts', 'Edit kiosk': 'kiosks', 'New kiosk': 'kiosks', 'Schedule content': 'schedule', 'Add user': 'users' };
+const guideLink = (id, txt = 'Guide') => `<a class="guidelnk" href="/guide/#${id}" target="_blank" rel="noopener" title="Open the user guide at this topic">📘 ${txt}</a>`;
+let guideMO = null;
+function guideWatch() { if (guideMO || !$('#view')) return; let t = 0; guideMO = new MutationObserver(() => { clearTimeout(t); t = setTimeout(guideMarks, 60); }); guideMO.observe($('#view'), { childList: true, subtree: true }); guideMarks(); }
+setTimeout(guideWatch, 0); document.addEventListener('DOMContentLoaded', guideWatch);
+function guideMarks() {
+  if (curProduct() !== 'signage') return;
+  const g = $('#guideMi'); if (g) g.hidden = false;
+  const h = document.querySelector('#view .pghead h1'), id = GUIDE_PAGE[U.nav || U.page];
+  if (h && id && !h.querySelector('.guidelnk')) h.insertAdjacentHTML('beforeend', ' ' + guideLink(id));
+}
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
   r.innerHTML = `<div class="mask"><form class="modal" id="mform" novalidate><h2>${esc(title)}</h2>${body}<p class="err" id="merr"></p><div class="acts"><button type="button" class="btn" id="mcancel">${ok ? 'Cancel' : 'Close'}</button>${ok ? `<button class="btn pri" id="mok">${esc(label)}</button>` : ''}</div></form></div>`;
@@ -849,6 +864,7 @@ function modal(title, body, ok, label = 'Save') {
   // "Add a screen" did from 18 Dec): put them back inside, so they are always seen and Save always works.
   const mf = $('#mform');
   if (mf && !mf.querySelector('#mcancel')) { for (const x of [...r.querySelectorAll('#merr, .acts')]) mf.appendChild(x); console.error('Window markup closes early: ' + title); }
+  if (GUIDE_WIN[title] && curProduct() === 'signage') { const h2 = mf && mf.querySelector('h2'); if (h2) h2.insertAdjacentHTML('beforeend', ' ' + guideLink(GUIDE_WIN[title], 'How this works')); }
   const close = () => r.innerHTML = '';
   $('#mcancel').onclick = close;
   $('#mform').onsubmit = async e => {
@@ -7958,6 +7974,10 @@ async function gsIndex() {
       for (const g of DG.groups || []) out.push({ k: 'Group', t: g, w: 'group', page: 'signage', dgq: g });
     }
   }
+  if (pr === 'signage') {
+    if (!window.GUIDE) await new Promise(res => { const sc = document.createElement('script'); sc.src = '/guide/content.js'; sc.onload = sc.onerror = res; document.head.appendChild(sc); });
+    for (const g of window.GUIDE || []) for (const t of g.topics) out.push({ k: 'Guide', t: t.title, w: String(t.lead || '').replace(/<[^>]+>/g, '') + ' ' + (t.steps || []).map(x => x[0]).join(' '), href: '/guide/#' + t.id });
+  }
   if (pr === 'booking') {
     if (!RB) { try { RB = await api('GET', '/api/spaces'); } catch (e) { } }
     for (const s of RB?.spaces || []) out.push({ k: 'Room', t: s.name, w: (s.site || '') + ' ' + (s.email || ''), page: 'booking', h: s.name });
@@ -7986,6 +8006,7 @@ function gsFlash(h) {
 }
 async function gsRun(it, quick) {
   gsClose();
+  if (it.href) { window.open(it.href, '_blank', 'noopener'); return; }
   if (quick && it.recall) { try { await api('POST', '/api/recall', { id: it.recall }); toast(it.t + ' is on the wall'); } catch (e) { fail(e); } return; }
   if (it.wall) { setWall(it.wall); go('wall'); return; }
   if (it.dgq != null) { dgQ = it.dgq; dgGroup = ''; }
@@ -8037,13 +8058,13 @@ function helpOpen() {
     l.innerHTML = HELP.msgs.map(m => `<div class="panel" style="margin:6px 0;padding:8px 10px;${m.role === 'user' ? 'background:var(--soft,rgba(76,141,255,.10))' : ''}"><div class="small muted">${m.role === 'user' ? 'You' : 'Hipersign assistant (AI)'}</div><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.req ? '<div class="small" style="margin-top:4px">✓ Sent to the Hipersign team as a request.</div>' : ''}</div>`).join('')
       || '<p class="muted small">Ask in any language how to do something in Sign Pro, Wall Pro, Meet Pro or Book Pro, or what to do about a problem. The assistant is an AI; it guides you and cannot change anything here. Problems it cannot solve go to the Hipersign team.</p>';
     l.scrollTop = l.scrollHeight; };
-  modal('Help', `<div id="hlog" style="max-height:50vh;overflow:auto;min-width:min(560px,80vw)"></div><div class="row" style="gap:6px;margin-top:8px"><textarea id="hq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea></div><div class="small muted" id="hw"></div>`, async () => {
+  modal('Help', `${curProduct() === 'signage' ? `<div class="helpguide"><a href="/guide/" target="_blank" rel="noopener"><b>📘 Sign Pro user guide</b><span>Every page explained, step by step, with pictures</span></a><span class="hgpdf">PDF: <a href="/guide/pdf/Sign-Pro-User-Guide-A4.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/pdf/Sign-Pro-User-Guide-Letter.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}<div id="hlog" style="max-height:50vh;overflow:auto;min-width:min(560px,80vw)"></div><div class="row" style="gap:6px;margin-top:8px"><textarea id="hq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea></div><div class="small muted" id="hw"></div>`, async () => {
     const q = $('#hq').value.trim(); if (!q) return false;
     HELP.msgs.push({ role: 'user', text: q }); $('#hq').value = ''; draw(); $('#hw').textContent = 'The assistant is thinking…';
     try { const r = await api('POST', '/api/support/ask', { messages: HELP.msgs.slice(-20).map(m => ({ role: m.role, text: m.text })) }); HELP.msgs.push({ role: 'assistant', text: r.reply, req: !!r.request }); $('#hw').textContent = ''; }
     catch (e) { HELP.msgs.pop(); $('#hw').textContent = e.message; $('#hq').value = q; }
     draw(); return false; }, 'Ask');
-  draw(); const t = $('#hq'); t && t.focus();
+  $('#mform').style.width = 'min(640px,100%)'; draw(); const t = $('#hq'); t && t.focus();
   t && t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#mok').click(); } });
 }
 document.addEventListener('click', e => { if (e.target.closest('#helpBtn')) helpOpen(); });

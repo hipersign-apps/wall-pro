@@ -36,6 +36,8 @@ else
   sed -i "s|^IMAGE=.*|IMAGE=$img|" host.env
   ./update-all.sh "$img"
 fi
+# 24 Dec 2026: the user guide on the portal's address (https://<CUSTOMER_DOMAIN>/guide/), from the same code.
+mkdir -p "${GUIDE_DIR:-/srv/signpro-guide}"; ./publish-guide.sh "$ctx" || echo "guide: not published"
 [ -n "$src" ] && rm -rf "$src"
 docker compose --env-file host.env up -d caddy >/dev/null 2>&1 && echo "caddy checked" || echo "caddy: check docker compose"
 [ -f portal/.env ] && docker compose --env-file host.env --profile portal up -d --build portal >/dev/null && echo "portal rebuilt"

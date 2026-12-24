@@ -5035,7 +5035,16 @@
 "Tick all shown": "勾选所有显示的",
 "Untick all": "全部取消勾选",
 "What these screens play when nothing is scheduled (optional)": "没有排程时这些屏幕播放的内容（可选）",
-"＋ New group": "＋ 新建分组"
+"＋ New group": "＋ 新建分组",
+"Alert on the screens": "屏幕警报",
+"Every page explained, step by step, with pictures": "逐页讲解，分步说明，配有图片",
+"Guide": "指南",
+"How this works": "使用说明",
+"Letter": "Letter",
+"Open the user guide at this topic": "在此主题打开用户指南",
+"PDF:": "PDF：",
+"📘 Sign Pro user guide": "📘 Sign Pro 用户指南",
+"📘 User guide": "📘 用户指南"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",

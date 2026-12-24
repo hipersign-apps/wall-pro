@@ -27,7 +27,9 @@ $dom {
 	header Strict-Transport-Security "max-age=31536000"
 }
 SITE
+mkdir -p "${GUIDE_DIR:-/srv/signpro-guide}"
 docker compose --env-file host.env --profile portal up -d --build portal caddy
+./publish-guide.sh || true   # 24 Dec 2026: the user guide at https://$dom/guide/
 docker exec signpro-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
 echo "Portal: https://$dom"
 grep '^PORTAL_SETUP_CODE=' portal/.env | sed 's/^PORTAL_SETUP_CODE=/Setup code (for the first owner account): /'

@@ -102,7 +102,7 @@ jobs:
           exit $rc
 
       - name: Playwright and Pillow for the Sign Pro page tests (18 Dec 2026, needed before the R1-R4 tests below)
-        run: pip install -q playwright pillow && python3 -m playwright install --with-deps chromium
+        run: pip install -q playwright pillow pypdf cairocffi && python3 -m playwright install --with-deps chromium
 
       - name: Sign Pro R1 and R2 test (32 newer widgets, CAP alert feeds, Sign Pro Cloud free plan, 17 Dec fixes)
         id: dsr1
@@ -199,6 +199,12 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8071/api/state >/dev/null && break; sleep 1; done
           python3 tools/portal-roles-test.py || rc=$?
           pkill -f HipersignCloudPortal.dll || true
+          # 24 Dec 2026: the Sign Pro user guide in the console (/guide/, no sign-in), its links, partner branding, PDFs up to date.
+          mkdir -p /tmp/guide-data
+          (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/guide-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-guideserver.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+          python3 tools/guide-test.py || rc=$?
+          pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 19 Dec 2026: the player keeps itself right (no reload loop, no request waits for ever, a stuck page starts again).
           mkdir -p /tmp/health-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/health-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-healthserver.log 2>&1 &)
@@ -348,6 +354,15 @@ jobs:
             e2e-*.log
             e2e-server.log
           if-no-files-found: ignore
+
+      - name: User guide pictures still match the console (every numbered call-out finds its button)
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          command -v google-chrome >/dev/null || { echo "::warning::no Google Chrome on this runner: guide pictures not checked"; exit 0; }
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+          bash tools/guide/capture.sh --check || { echo "::warning::The user guide's pictures are out of step with the console: run tools/guide/capture.sh and tools/guide/make-pdf.py"; exit 1; }
 
       - name: Mark the Android build failed when the display node or RoomBook tests failed (the APKs above are kept)
         if: always() && (steps.e2enode.outcome == 'failure' || steps.rbserver.outcome == 'failure' || steps.dsserver.outcome == 'failure' || steps.ledserver.outcome == 'failure' || steps.wdgserver.outcome == 'failure' || steps.dsaiserver.outcome == 'failure' || steps.diagserver.outcome == 'failure' || steps.e2eroombook.outcome == 'failure' || steps.dsr1.outcome == 'failure')

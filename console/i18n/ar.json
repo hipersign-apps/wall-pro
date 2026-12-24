@@ -4965,7 +4965,16 @@
 "Tick all shown": "تحديد كل المعروض",
 "Untick all": "إلغاء تحديد الكل",
 "What these screens play when nothing is scheduled (optional)": "ما تعرضه هذه الشاشات عندما لا يوجد شيء مجدول (اختياري)",
-"＋ New group": "＋ مجموعة جديدة"
+"＋ New group": "＋ مجموعة جديدة",
+"Alert on the screens": "تنبيه على الشاشات",
+"Every page explained, step by step, with pictures": "شرح كل صفحة خطوة بخطوة مع الصور",
+"Guide": "الدليل",
+"How this works": "كيف يعمل هذا",
+"Letter": "Letter",
+"Open the user guide at this topic": "افتح دليل المستخدم عند هذا الموضوع",
+"PDF:": "PDF:",
+"📘 Sign Pro user guide": "📘 دليل مستخدم Sign Pro",
+"📘 User guide": "📘 دليل المستخدم"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",

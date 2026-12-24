@@ -1,0 +1,68 @@
+# 24 Dec 2026: the Sign Pro user guide inside the console, on a fresh server (admin/admin) at http://127.0.0.1:8096.
+# /guide/ and its PDFs open without signing in; every chapter and picture loads; the print view (the PDF's layout) has
+# every chapter; a partner's console shows the partner's name and logo; the console links to it: Help, the account
+# menu, the menu, a Guide link on each Sign Pro page and in the windows it explains, and search; the PDFs are up to date.
+import json, subprocess, sys, urllib.request
+from playwright.sync_api import sync_playwright
+B = 'http://127.0.0.1:8096'; fails = []
+def ok(c, m, x=None):
+    print(('ok   ' if c else 'FAIL ') + m + ('' if c else f'  {x}')); c or fails.append(m)
+def get(p):
+    try:
+        with urllib.request.urlopen(B + p) as r: return r.status, r.headers.get('Content-Type', ''), r.read()
+    except urllib.error.HTTPError as e: return e.code, '', b''
+s, ct, body = get('/guide/'); ok(s == 200 and 'text/html' in ct and b'GUIDE' in body or b'content.js' in body, '/guide/ opens without signing in', (s, ct))
+for f in ('/guide/pdf/Sign-Pro-User-Guide-A4.pdf', '/guide/pdf/Sign-Pro-User-Guide-Letter.pdf'):
+    s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 500_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check'], capture_output=True, text=True); ok(r.returncode == 0, 'the PDFs were made from the current guide', r.stdout + r.stderr)
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+    pg = b.new_page(viewport={'width': 1440, 'height': 900}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.goto(B + '/guide/'); pg.wait_for_timeout(1200)
+    ids = pg.evaluate("() => ALL.map(t => t.id)"); ok(len(ids) >= 29, 'the guide has every chapter', len(ids))
+    broken = []
+    for i in ids:
+        pg.goto(B + '/guide/#' + i); pg.wait_for_timeout(150); pg.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); pg.wait_for_timeout(250)
+        broken += pg.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+        if pg.locator('main h1').count() != 1: broken.append('no title: ' + i)
+    ok(not broken, 'every chapter and picture opens', broken[:5])
+    ok(pg.locator('#pdfA4').get_attribute('href').endswith('A4.pdf') and pg.locator('#pdfLt').get_attribute('href').endswith('Letter.pdf'), 'Download PDF offers A4 and Letter')
+    ok(pg.locator('#back').get_attribute('href') == '/', 'a link back to the console')
+    pg.keyboard.press('Control+k'); pg.keyboard.type('group'); pg.wait_for_timeout(300); ok(pg.locator('.sr').count() >= 1 and 'group' in pg.locator('.sr').first.inner_text().lower(), 'the guide\'s own search finds a chapter')
+    pg.keyboard.press('Escape')
+    pv = b.new_page(); pv.goto(B + '/guide/print.html?size=Letter'); pv.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+    ok(pv.locator('section.tp').count() == len(ids) and pv.locator('.toc a').count() == len(ids), 'the print view (the PDF) has every chapter and the contents', (pv.locator('section.tp').count(), len(ids)))
+    # A partner's console: its name and logo, and the PDF made in its name from the print view.
+    bp = b.new_context().new_page()
+    bp.route('**/api/brand', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'active': True, 'company': 'Acme Vision', 'product': 'Acme Signage', 'logo': '/guide/img/mark.png?partner'})))
+    bp.goto(B + '/guide/#screens'); bp.wait_for_timeout(1200)
+    ok('Hipersign' not in bp.locator('main').inner_text() and bp.locator('.logo img').get_attribute('src').endswith('?partner'), 'a partner\'s console: its name and logo in the guide', bp.locator('main').inner_text()[:120])
+    ok(bp.locator('#pdfA4').get_attribute('href') == 'print.html?size=A4', 'a partner\'s PDF comes from the print view, in its name')
+    bp.goto(B + '/guide/print.html?size=A4'); bp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+    ok('Acme Vision' in bp.locator('.cover').inner_text() and 'Hipersign' not in bp.locator('#doc').inner_text(), 'the partner\'s print view: its name on the cover, no Hipersign')
+    # The console links to it.
+    pg.goto(B + '/'); pg.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
+    pg.evaluate("() => { localStorage.setItem('wp.look','calm'); localStorage.setItem('wp.product','signage'); }"); pg.reload(); pg.wait_for_timeout(1500)
+    want = {'signage': 'screens', 'signage/playlists': 'playlists', 'signage/schedule': 'schedule', 'signage/reports': 'reports', 'users': 'users', 'system': 'system'}
+    miss = []
+    for h, t in want.items():
+        pg.evaluate("h => location.hash = h", h); pg.wait_for_timeout(1300)
+        l = pg.locator('.pghead h1 .guidelnk'); href = l.first.get_attribute('href') if l.count() else None
+        if href != '/guide/#' + t: miss.append((h, href))
+    ok(not miss, 'each Sign Pro page has a Guide link to its chapter', miss)
+    pg.evaluate("() => location.hash = 'signage'"); pg.wait_for_timeout(1200)
+    pg.locator('button', has_text='Add screen').first.click(); pg.wait_for_timeout(500)
+    ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/#add-screen', 'the Add a screen window links to its chapter'); pg.click('#mcancel')
+    ok(pg.locator('.navguide').get_attribute('href') == '/guide/', 'the menu has User guide')
+    ok(pg.locator('#guideMi').get_attribute('href') == '/guide/' and not pg.locator('#guideMi').get_attribute('hidden'), 'the account menu has User guide')
+    pg.click('#helpBtn'); pg.wait_for_timeout(400); ok(pg.locator('.helpguide a').count() == 3, 'Help has the guide and both PDFs'); pg.click('#mcancel')
+    pg.keyboard.press('Control+k'); pg.keyboard.type('display groups', delay=20); pg.wait_for_timeout(1500)
+    ok('Display groups' in pg.locator('#gsList').inner_text() and 'Guide' in pg.locator('#gsList').inner_text().title(), 'the console search lists guide chapters', pg.locator('#gsList').inner_text()[:200])
+    pg.keyboard.press('Escape')
+    # Wall Pro has no Sign Pro guide links.
+    pg.evaluate("() => { localStorage.setItem('wp.product','videowall'); }"); pg.goto(B + '/#wall'); pg.reload(); pg.wait_for_timeout(1500); pg.evaluate("() => location.hash = 'system'"); pg.wait_for_timeout(1200)
+    ok(pg.locator('.guidelnk').count() == 0 and pg.locator('.navguide').count() == 0, 'Wall Pro pages have no Sign Pro guide links')
+    ok(not errs, 'no script errors', errs)
+    b.close()
+print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)
