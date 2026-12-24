@@ -11,10 +11,11 @@ The Hipersign website reads `sign-pro-guide/guide.json` from here once a day and
 - `tools/build-guide.mjs`: checks everything and makes `sign-pro-guide/`. Never edit `sign-pro-guide/` by hand.
 
 ## Monthly update
-1. Read `commit` in `source/info.json`. List what changed since then on `main`:
-   `git log <commit>..origin/main -- console server player-app`, and the texts of the console in `console/`.
-   The newest version number is in the console and server sources (the same place the build reads it).
-2. Nothing a customer sees has changed: stop, change nothing.
+1. Find the released version: file `VERSION` on branch `player-apps`. The message of its newest commit names the code of `main`
+   it was built from ("code 1234567"). Compare with `version` and `commit` in `source/info.json`. Same version: stop.
+   Otherwise list what changed for the customer: `git log <old commit>..<new commit> -- console server player-app` and the
+   difference of the console's own files in `console/`.
+2. Nothing a customer sees has changed: only set the new version, date and commit (step 5).
 3. Otherwise change the chapters concerned in `source/content.js`. Describe only what is in the released code, never plans.
    Keep chapter ids: they are web addresses. A new page of the console gets a new chapter.
 4. A picture that no longer looks like the console is taken again: run the control server and console from `main` in the Sign Pro
