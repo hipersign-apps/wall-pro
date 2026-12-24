@@ -19,7 +19,7 @@ r('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
 # What is data, not words of the software: names, addresses, numbers, file names, codes, sample data.
 DATA = re.compile(r'^[\d\s.,:;/+\-–×%°#()·|@_=<>*!?]+$|^https?://|^[\w.-]+\.(png|jpg|jpeg|mp4|pdf|svg|webm|json|csv|html)$|^[A-Z0-9]{3,}(-[A-Z0-9]+)*$|^\d|@|^[a-z0-9_.-]+$|^\w+://|^v?\d+\.\d+')
 KEEP = set(json.load(open(__file__.rsplit('/', 1)[0] + '/../console/i18n/keep-english.json'))['exact'])
-NAMES = {'admin', 'Administrator', 'Hipersign', 'Wall Pro', 'Meet Pro', 'Book Pro', 'Sign Pro', 'Private AI', 'Hipersign Pro Suite'}
+NAMES = {'admin', 'Administrator', 'Hipersign', 'Wall Pro', 'Meet Pro', 'Book Pro', 'Sign Pro', 'Way Pro', 'Private AI', 'Hipersign Pro Suite'}
 TECH = re.compile(r'^(GET|PUT|POST|DELETE|PATCH) /|^/|\|.*\||^array of \w+$|^[A-Z]:\\|^\{|^(DC|dc|cn)=|^[A-Z]{3} \d')
 OTHER = re.compile('[\u0600-\u06FF\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]')   # already in Arabic or Chinese, with a field name or code in it
 def real(m):

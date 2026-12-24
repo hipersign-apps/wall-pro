@@ -100,7 +100,7 @@ public class Licence
     }
 
     // ---------- 10 Dec 2026: licence key v2, one key for every Hipersign product, and 90-day product trials ----------
-    public static readonly string[] ProductIds = { "videowall", "rooms", "booking", "signage", "queue" };
+    public static readonly string[] ProductIds = { "videowall", "rooms", "booking", "signage", "queue", "wayfinding" };
     static Dictionary<string, Line>? ReadProducts(JsonElement r)
     {
         if (!r.TryGetProperty("products", out var p) || p.ValueKind != JsonValueKind.Object) return null;
@@ -199,7 +199,7 @@ public class Licence
         }
         return late.Count == 0 ? null : $"This update was released on {rel:d MMM yyyy}, after the support plan ended for {string.Join(", ", late)}. Renew the support plan to install it. Everything else keeps working, and updates released before that day can still be installed.";
     }
-    static readonly Dictionary<string, string> Names = new() { ["videowall"] = "Wall Pro", ["rooms"] = "Meet Pro", ["booking"] = "Book Pro", ["signage"] = "Sign Pro", ["queue"] = "Queue Pro" };
+    static readonly Dictionary<string, string> Names = new() { ["videowall"] = "Wall Pro", ["rooms"] = "Meet Pro", ["booking"] = "Book Pro", ["signage"] = "Sign Pro", ["queue"] = "Queue Pro", ["wayfinding"] = "Way Pro" };
 
     SuiteProduct? TrialLine(string id)
     {

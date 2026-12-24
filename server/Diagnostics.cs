@@ -39,7 +39,7 @@ public class Diagnostics
             li.State is "valid" ? (li.DaysLeft is < 30 ? $"Licence ends in {li.DaysLeft} days" : "Licence is valid") : li.State is "trial" ? $"Trial{(li.DaysLeft is int d ? $", {d} days left" : "")}" : "Licence problem",
             li.Message, page: "features");
         // 15 Dec 2026: the support and updates plan of each product (per product, from the licence key).
-        var pn = new Dictionary<string, (string Name, string Prod)> { ["videowall"] = ("Wall Pro", "wall"), ["rooms"] = ("Meet Pro", "meet"), ["booking"] = ("Book Pro", "book"), ["signage"] = ("Sign Pro", "sign") };
+        var pn = new Dictionary<string, (string Name, string Prod)> { ["videowall"] = ("Wall Pro", "wall"), ["rooms"] = ("Meet Pro", "meet"), ["booking"] = ("Book Pro", "book"), ["signage"] = ("Sign Pro", "sign"), ["wayfinding"] = ("Way Pro", "way") };
         foreach (var (pid, (pname, pprod)) in pn)
         {
             var sp = lic.Support(pid); if (sp.State is "none" or "trial") continue;

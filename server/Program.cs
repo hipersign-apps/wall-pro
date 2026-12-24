@@ -135,6 +135,7 @@ builder.Services.AddSingleton<AiNotes>();
 builder.Services.AddSingleton<AiAgent>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiAgent>());
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AiNotes>());
+builder.Services.AddSingleton<WayPro>(); if (!recovery) builder.Services.AddHostedService<WayProTicker>();   // 24 Dec 2026: Hipersign Way Pro, wayfinding
 builder.Services.AddSingleton<AirPlay>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<AirPlay>());
 builder.Services.AddSingleton<Miracast>();
@@ -389,7 +390,9 @@ string? LockedProduct(string path, string method)
     if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meet Pro" : null;
     if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Book Pro" : null;
     if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meet Pro and Book Pro" : null;
-    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") && L("queue") ? "Hipersign" : null;
+    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") && L("queue") && L("wayfinding") ? "Hipersign" : null;
+    // 24 Dec 2026: Way Pro; showing the way out on the kiosks always works.
+    if (Seg("/api/way") && !Seg("/api/way/evac", "/api/way/k", "/api/way/p")) return L("wayfinding") ? "Way Pro" : null;
     // 12 Dec 2026: Sign Pro; an emergency alert still goes out on a locked product (safety first).
     if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Sign Pro" : null;
     return null;
@@ -5993,14 +5996,16 @@ app.MapGet("/api/backup", (HttpContext c) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     store.Log(a, "System", "Downloaded a configuration backup");
-    var json = JsonSerializer.SerializeToUtf8Bytes(store.Export(), new JsonSerializerOptions(Json.Opts) { WriteIndented = true });
+    var bk = JsonSerializer.SerializeToNode(store.Export(), Json.Opts)!.AsObject(); bk["way"] = app.Services.GetRequiredService<WayPro>().Export();   // 24 Dec 2026: Way Pro's venues too
+    var json = JsonSerializer.SerializeToUtf8Bytes(bk, new JsonSerializerOptions(Json.Opts) { WriteIndented = true });
     return Results.File(json, "application/json", $"wallpro-backup-{DateTime.Now:yyyyMMdd-HHmm}.json");
 });
 app.MapPost("/api/restore", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     if (!b.TryGetProperty("layouts", out _) || !b.TryGetProperty("sources", out _)) return Bad("That is not a Wall Pro backup.");
-    store.Import(b); store.Log(a, "System", "Restored configuration from a backup");
+    store.Import(b); if (b.TryGetProperty("way", out var wayB) && wayB.ValueKind == JsonValueKind.Object) app.Services.GetRequiredService<WayPro>().Import(JsonNode.Parse(wayB.GetRawText())!.AsObject());
+    store.Log(a, "System", "Restored configuration from a backup");
     return Results.Ok(new { ok = true });
 });
 
@@ -6012,6 +6017,7 @@ app.Map("/ws", async (HttpContext c) =>
     using var ws = await c.WebSockets.AcceptWebSocketAsync();
     await hub.Serve(ws, c.RequestAborted);
 });
+var wayPro = app.Services.GetRequiredService<WayPro>(); wayPro.Map(app, consoleDir, Who);   // 24 Dec 2026
 app.MapFallback((HttpContext c) => c.Request.Path.StartsWithSegments("/api") ? Results.NotFound() :
     File.Exists(Path.Combine(consoleDir, "index.html")) ? Results.File(Path.Combine(consoleDir, "index.html"), "text/html") : Results.Text("Hipersign Wall Pro server is running. Console files not found."));
 

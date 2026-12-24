@@ -50,6 +50,7 @@ const ICON = {
   check: '<path d="M4 12l5 5L20 6"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   queue: '<path d="M4 8a2 2 0 0 0 0 4v5h16v-5a2 2 0 0 1 0-4V4H4z"/><path d="M9 8h6M9 12h4"/>',
+  way: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><path d="M12 13V7.5M9.5 9.8 12 7.3l2.5 2.5"/>',
   signage: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M10 7.5v5l4-2.5z"/><path d="M12 16v5M8 21h8"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
@@ -61,6 +62,7 @@ const NAV = [['wall', 'Wall control', 0], ['routing', 'Routing', 1], ['sources',
   ['booking', 'Rooms & door panels', 2], ['booking/calendars', 'Calendars', 3, 'calendar'], ['booking/signage', 'Signage on panels', 2, 'signage'], ['booking:media', 'Media library', 2, 'media'], ['booking/reports', 'Reports', 1, 'chart'],
   ['signage', 'Screens', 0, 'displays'], ['signage/playlists', 'Playlists', 1, 'layouts'], ['signage/layouts', 'Layouts', 1, 'wall'], ['signage/kiosks', 'Touch kiosks', 1, 'touch'], ['signage/schedule', 'Schedule', 1, 'calendar'], ['signage:media', 'Media library', 2, 'media'], ['signage/reports', 'Reports', 0, 'chart'], ['signage/alerts', 'Alerts', 2, 'bell'], ['signage/approvals', 'Approvals', 1, 'check'], ['signage/ads', 'Ad sales', 1, 'money'],
   ['queue', 'Overview', 0, 'home'], ['queue/counter', 'Counter', 1, 'queue'], ['queue/reception', 'Reception', 1, 'room'], ['queue/appointments', 'Appointments', 1, 'calendar'], ['queue/rules', 'Smart order', 1, 'sliders'], ['queue/journeys', 'Visit journeys', 1, 'routing'], ['queue/planner', 'Staff planner', 1, 'users'], ['queue/reports', 'Reports', 1, 'chart'], ['queue/branches', 'Branches', 0, 'sites'], ['queue/screens', 'Screens and devices', 2, 'displays'], ['queue/messages', 'Messages and staff', 3, 'bell'], ['queue/setup', 'Setup', 2, 'gear'],
+  ['way', 'Venues & kiosks', 0, 'way'],
   ['users', 'Users & access', 3], ['features', 'Licence & features', 0], ['logs', 'Event log', 0], ['system', 'System', 2], ['api', 'API & control', 0]];
 // 10 Dec 2026 (note 19): one console, four Hipersign products. The switcher (top left) picks the product; each has its
 // own menu, and users, the event log, system and API are shared settings below every menu. Products this server does
@@ -73,7 +75,9 @@ const PRODUCTS = [
   { id: 'booking', name: 'Book Pro', long: 'Room booking door panels with digital signage', nav: ['booking', 'booking/calendars', 'booking/signage', 'booking:media', 'booking/reports'] },
   { id: 'signage', name: 'Sign Pro', long: 'Digital signage for every screen, with private AI', nav: ['signage', 'signage/playlists', 'signage/layouts', 'signage/kiosks', 'signage/schedule', 'signage:media', 'signage/reports', 'signage/alerts', 'signage/approvals', 'signage/ads'] },
   // 25 Dec 2026: Queue Pro's pages are its own small app (console/queue), shown inside the console with the same sign-in.
-  { id: 'queue', name: 'Queue Pro', long: 'Tickets, counters and waiting-room screens', nav: ['queue', 'queue/counter', 'queue/reception', 'queue/appointments', 'queue/rules', 'queue/journeys', 'queue/planner', 'queue/reports', 'queue/branches', 'queue/screens', 'queue/messages', 'queue/setup'] }];
+  { id: 'queue', name: 'Queue Pro', long: 'Tickets, counters and waiting-room screens', nav: ['queue', 'queue/counter', 'queue/reception', 'queue/appointments', 'queue/rules', 'queue/journeys', 'queue/planner', 'queue/reports', 'queue/branches', 'queue/screens', 'queue/messages', 'queue/setup'] },
+  // 24 Dec 2026: Way Pro, the fifth product: 3D and 2D wayfinding. Its pages are its own (/way), shown inside the console.
+  { id: 'wayfinding', name: 'Way Pro', long: '3D and 2D wayfinding kiosks and phone maps', nav: ['way'] }];
 const SHARED = ['users', 'features', 'logs', 'system', 'api'];
 const prodState = id => ((D && D.products) || []).find(p => p.id === id)?.state || (id === 'signage' ? 'soon' : 'licensed');
 // An ended licence or trial keeps its menu (the product shows the Unlicensed mark rather than stopping).
@@ -92,7 +96,7 @@ const BOOKING_ONLY = ['booking', 'users', 'features', 'logs', 'system', 'api'];
 const bookingRole = () => D && D.server && D.server.role === 'booking';
 // 15 Dec 2026: a server that runs one product only: a RoomBook server ("booking") or a Sign Pro server, on-premise or one
 // customer's container in Hipersign's cloud ("signage"). D.server.cloud = hosted by Hipersign (updates are Hipersign's).
-const soleRole = () => D && D.server && ['booking', 'signage', 'queue'].includes(D.server.role) ? D.server.role : null;
+const soleRole = () => D && D.server && ['booking', 'signage', 'queue', 'wayfinding'].includes(D.server.role) ? D.server.role : null;
 const cloudMode = () => !!(D && D.server && D.server.cloud);
 const soleNav = id => { const r = soleRole(); if (!r) return true; if (r === 'booking') return BOOKING_ONLY.includes(id); return SHARED.includes(id) || (PRODUCTS.find(p => p.id === r) || { nav: [] }).nav.includes(id); };
 const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && soleNav(n[0]);
@@ -479,7 +483,7 @@ function renderTop() {
   const e = D.engine, st = e.status || {}, hd = D.sources.filter(s => s.type === 'hdmi'), ok = hd.filter(s => s.state === 'playing').length;
   mtBanner();
   { const g = $('#gsBtn'), lab = `Search ${gsProdName()}`; if (g && g.dataset.l !== lab) { g.dataset.l = lab; g.innerHTML = `${ic('search')}<span>${esc(lab)}</span><kbd>Ctrl K</kbd>`; g.title = lab + ' (Ctrl+K or /)'; } }
-  $('#stats').innerHTML = soleRole() ? `<span class="stat"><i></i>${bookingRole() ? 'Book Pro server' : soleRole() === 'queue' ? 'Queue Pro server' : cloudMode() ? 'Sign Pro Cloud' : 'Sign Pro server'}</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
+  $('#stats').innerHTML = soleRole() ? `<span class="stat"><i></i>${bookingRole() ? 'Book Pro server' : soleRole() === 'queue' ? 'Queue Pro server' : soleRole() === 'wayfinding' ? (cloudMode() ? 'Way Pro Cloud' : 'Way Pro server') : cloudMode() ? 'Sign Pro Cloud' : 'Sign Pro server'}</span>` : e.stopped ? `<span class="stat bad"><i></i>Engine stopped for maintenance</span>` : e.connected
     ? `<span class="stat"><i></i>Engine ${esc(st.fps ?? '–')} fps</span><span class="stat ${hd.length && ok < hd.length ? 'warn' : ''}"><i></i>Inputs ${ok}/${hd.length}</span><span class="stat ${st.video === false ? 'warn' : ''}"><i></i>${st.video === false ? 'Video runtime missing' : esc(st.mode === 'span' ? 'Wall output' : 'Preview window')}</span>`
     : `<span class="stat bad"><i></i>Engine offline</span>`;
   if ((D.missingOutputs || []).length) $('#stats').insertAdjacentHTML('afterbegin', `<a class="stat bad" href="#displays" title="${esc(D.missingOutputs.join(', '))}"><i></i>Display disconnected</a>`);
@@ -568,10 +572,10 @@ function prodMenu() {
   const pr = curProduct(), own = PRODUCTS.filter(p => prodOn(p.id) && !soleRole() || soleRole() === p.id), more = PRODUCTS.filter(p => !own.includes(p));
   // 14 Dec 2026: in the person's order; hidden products stay out (the one in use always shows).
   const PA = menuArrange(own.map(p => p.id), menuPref(), 'p:'), mine = PA.all.filter(id => id === pr || !PA.hidden.includes(id)).map(id => own.find(p => p.id === id));
-  const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : p.id === 'queue' ? 'queue' : 'signage')}<span><b data-noi18n>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · <span>trial</span>' : ''}</small></span></button>`;
+  const tile = p => `<button class="ptile${p.id === pr ? ' on' : ''}" data-prod="${p.id}">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : p.id === 'queue' ? 'queue' : p.id === 'wayfinding' ? 'way' : 'signage')}<span><b data-noi18n>${esc(p.name)}</b><small>${esc(p.long)}${prodState(p.id) === 'trial' ? ' · <span>trial</span>' : ''}</small></span></button>`;
   const pop = document.createElement('div'); pop.id = 'prodPop'; pop.className = 'prodpop panel';
   pop.innerHTML = `<div class="ph">Your Hipersign products</div>${mine.map(tile).join('')}${soleRole() ? '' : `<button type="button" class="pcust" data-act="menucust" data-tab="prods">Customise this list and the menu</button>`}
-    ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : p.id === 'queue' ? 'queue' : 'signage')}<span><b data-noi18n>${esc(p.name)}</b><small>${esc(p.long)}</small>
+    ${more.length && !D.server?.hideMore ? `<div class="ph">More Hipersign products</div>${more.map(p => `<div class="ptile off">${ic(p.id === 'videowall' ? 'wall' : p.id === 'rooms' ? 'room' : p.id === 'booking' ? 'booking' : p.id === 'queue' ? 'queue' : p.id === 'wayfinding' ? 'way' : 'signage')}<span><b data-noi18n>${esc(p.name)}</b><small>${esc(p.long)}</small>
       ${prodState(p.id) === 'soon' ? '<em class="pill off">Coming soon</em>' : `<span class="row" style="margin-top:6px">${(D.products || []).find(x => x.id === p.id)?.state === 'trial-ended' ? '<em class="pill bad">Trial ended</em>' : `<button class="btn sm pri" data-trial="${p.id}">Try free for 90 days</button>`}<button class="btn sm" data-buy="${p.id}">Buy / enter key</button></span>`}</span></div>`).join('')}` : ''}`;
   document.body.append(pop);
   const r = $('#prodSw').getBoundingClientRect(), pw = pop.offsetWidth, rtl = getComputedStyle(document.documentElement).direction === 'rtl'; pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, rtl ? r.right - pw : r.left)) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
@@ -763,7 +767,7 @@ function renderLocked(v, id) {
   v.innerHTML = `<div class="lockpg"><div class="panel card lockcard">
     <div class="lockic">🔒</div><h1>Hipersign ${esc(P.name)} is locked</h1>
     <p class="lockwhy"><b>${why}.</b> ${esc(ps.note || '')}</p>
-    <p class="muted" style="margin:0">${id === 'booking' ? 'The door panels keep showing the schedule, but nobody can book from them' : id === 'queue' ? 'No tickets can be given and nobody can be called' : id === 'rooms' ? 'The room keeps its screens as they are, but its controls and panels are locked' : 'The wall keeps showing its last layout with the licence mark, but nothing can be changed'} until the licence is renewed. Users, logs and System stay open.</p>
+    <p class="muted" style="margin:0">${id === 'booking' ? 'The door panels keep showing the schedule, but nobody can book from them' : id === 'queue' ? 'No tickets can be given and nobody can be called' : id === 'wayfinding' ? 'The kiosks keep showing the published maps with the licence mark, but nothing can be changed' : id === 'rooms' ? 'The room keeps its screens as they are, but its controls and panels are locked' : 'The wall keeps showing its last layout with the licence mark, but nothing can be changed'} until the licence is renewed. Users, logs and System stay open.</p>
     ${adm ? `<p class="small" style="margin:4px 0 0">Machine ID <code class="k" id="lockMid">${esc(LIC?.machine || '')}</code></p>
     <div class="lockacts">
       <button class="btn pri" data-act="renewreq" data-id="${id}">${ps.state === 'expired' ? 'Request renewal' : 'Request a licence'}</button>
@@ -852,8 +856,10 @@ function render() {
   clearInterval(snapTimer); snapTimer = null;
   const v = $('#view'); v.ondragover = v.ondragleave = v.ondrop = null; v.classList.remove('dropping');
   const lp = prodOf(U.nav || U.page || ''); if (lp && prodLocked(lp)) return renderLocked(v, lp);
-  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, queue: renderQueue, media: renderMedia, features: renderFeatures, led: renderLed }[U.page] || renderWall)(v);
+  ({ wall: renderWall, audio: renderAudio, room: renderRoom, sources: renderSources, layouts: renderLayouts, displays: renderDisplays, users: renderUsers, logs: renderLogs, system: renderSystem, api: renderApi, alarms: renderAlarms, wallai: renderWallAi, recordings: renderRecordings, sites: renderSites, routing: renderRouting, booking: renderBooking, signage: renderSignage, queue: renderQueue, media: renderMedia, features: renderFeatures, led: renderLed, way: renderWay }[U.page] || renderWall)(v);
 }
+// 24 Dec 2026: Way Pro's manager is a page of its own (/way), shown inside the console with the console's menu beside it.
+function renderWay(v) { v.innerHTML = '<iframe class="wayfr" src="/way?embed=1" title="Way Pro" allow="clipboard-write; microphone; fullscreen"></iframe>'; }
 // 24 Dec 2026: the Sign Pro user guide (/guide/): which chapter explains a page or a window.
 const GUIDE_PAGE = { signage: 'screens', 'signage/playlists': 'playlists', 'signage/layouts': 'layouts', 'signage/kiosks': 'kiosks', 'signage/schedule': 'schedule', media: 'media', 'signage:media': 'media',
   'signage/reports': 'reports', 'signage/alerts': 'alerts', 'signage/approvals': 'approvals', 'signage/ads': 'ads', users: 'users', features: 'licence', logs: 'eventlog', system: 'system', api: 'api' };
@@ -3781,7 +3787,7 @@ function licCard() {
   <p class="muted" style="margin:0;font-size:12.5px">Hipersign sends an activation code (HSWP-…) or a licence key. Licence server: <code class="k">${esc(LIC?.server || '')}</code> <a href="#" data-act="licsrv">change</a></p>`;
 }
 // 15 Dec 2026: support and updates plan, per product.
-const SUP_PN = { videowall: 'Wall Pro', rooms: 'Meet Pro', booking: 'Book Pro', signage: 'Sign Pro', queue: 'Queue Pro' };
+const SUP_PN = { videowall: 'Wall Pro', rooms: 'Meet Pro', booking: 'Book Pro', signage: 'Sign Pro', queue: 'Queue Pro', wayfinding: 'Way Pro' };
 const fDay = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 function supRow(x, adm) {
   const cls = x.state === 'ended' ? 'bad' : x.state === 'ending' ? (x.daysLeft <= 30 ? 'warn' : 'info') : 'ok';
@@ -3986,7 +3992,7 @@ function renderSystem(v) {
   // how many things Diagnose found and jumps down to it.
   v.innerHTML = `<div class="pghead"><div><h1>System</h1><p>${esc(D.server.machine)} · ${esc(D.server.os)}</p></div>${can(2) ? '<div class="row"><button type="button" class="diagchip" id="diagChip" title="Go to Diagnose at the end of this page">🩺 Checking…</button></div>' : ''}</div>
   <div class="cards">
-  ${soleRole() === 'signage' ? '' : `<div class="panel card" id="engineCard">${engineCard()}</div>`}
+  ${['signage', 'wayfinding'].includes(soleRole()) ? '' : `<div class="panel card" id="engineCard">${engineCard()}</div>`}
   ${cloudMode() ? '' : `<div class="panel card" id="hwCard">${hwCard()}</div>`}
   ${cloudMode() ? '<div class="panel card"><h3>Updates</h3><p class="muted" style="margin:0">Hipersign keeps this Sign Pro Cloud account up to date. New versions arrive by themselves; the screens get their new player app from here.</p></div>' : ''}
   ${adm && !cloudMode() ? '<div class="panel card" id="updCard"><h3>Updates</h3><span class="muted">Loading…</span></div>' : ''}
@@ -4033,7 +4039,7 @@ function renderSystem(v) {
   ${can(2) && !cloudMode() ? '<div class="panel card" id="supportCard" style="margin-bottom:14px"><h3>🧰 Support: this PC, its drivers and the support log</h3><span class="muted">Reading…</span></div>' : ''}
   ${soleRole() ? '' : `<div class="cards"><div class="panel card" id="mtCard">${mtCard()}</div></div>`}`;
   // 15 Dec 2026: a Sign Pro server has no wall to control; in Hipersign's cloud the server's own branding and SNMP are Hipersign's.
-  if (soleRole() === 'signage') ['#ctlf', '#crf'].forEach(x => { const el = $(x); if (el) el.remove(); });
+  if (['signage', 'wayfinding'].includes(soleRole())) ['#ctlf', '#crf'].forEach(x => { const el = $(x); if (el) el.remove(); });
   if (cloudMode()) ['#brandCard', '#snf'].forEach(x => { const el = $(x); if (el) el.remove(); });
   const chip = $('#diagChip'); if (chip) chip.onclick = () => { const c = $('#diagCard'); if (c) { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); c.classList.remove('gsflash'); void c.offsetWidth; c.classList.add('gsflash'); } };
   if (adm) { loadCentral(); loadLicence(); loadUpdates(); }
@@ -7994,6 +8000,8 @@ const GS_FEAT = [
   ['videowall', 'Schedules', 'schedule time day timer automatic layout', 'layouts'],
   ['videowall', 'Private AI', 'ai assistant vision detect shift report', 'wallai'],
   ['videowall rooms', 'Add a source', 'camera rtsp hdmi web page vnc rdp youtube stream input', 'sources'],
+  ['wayfinding', 'Venues and maps', 'wayfinding map floor plan 3d 2d route directions', 'way'],
+  ['wayfinding', 'Wayfinding kiosks', 'pair kiosk screen touch qr sticker phone evacuation closed lift', 'way'],
   ['rooms', 'Wireless sharing', 'share laptop phone airplay miracast cast code', 'room/settings'],
   ['rooms', 'Bring your own meeting', 'byom teams zoom usb camera', 'room/byom'],
   ['rooms', 'Touch panels', 'panel tablet control', 'room/devices'],

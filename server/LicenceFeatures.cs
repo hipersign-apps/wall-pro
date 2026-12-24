@@ -125,7 +125,22 @@ public static class LicenceFeatures
                             included.Add(new(fid, name, "not", "Not in the free plan: upgrade to Standard or higher.", true));
                     break;
             }
-            list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", "queue" => "Queue Pro", _ => "Sign Pro" },
+            // 24 Dec 2026: Way Pro. Standard has the 2D map, Plus adds 3D.
+            if (id == "wayfinding")
+            {
+                amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} kiosk{(p.Qty == 1 ? "" : "s")}" : "Any number of kiosks") : p.State == "trial" ? "Any number of kiosks during the trial" : null;
+                foreach (var (fid, name, det) in new[]
+                {
+                    ("map", "Map editor", "Draw floors, or start from a floor plan picture, PDF or DXF drawing"),
+                    ("directory", "Directory and search", "Places, people, opening hours and live lists, in several languages"),
+                    ("routes", "Routes", "The way across floors, step-free routes, closures and evacuation"),
+                    ("phonemap", "Phone map", "The route on the visitor's phone from a QR code"),
+                    ("insights", "Insights", "What visitors look for, and what they do not find"),
+                }) included.Add(new(fid, name, Inc(), det));
+                var flat = p.State == "licensed" && p.Tier == "standard";
+                proList.Add(new("map3d", "3D map", !on ? "locked" : flat ? "not" : p.State == "trial" ? "trial" : "included", flat ? "In the Plus tier" : "The building in 3D, stacked floors and the animated walk", flat));
+            }
+            list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", "queue" => "Queue Pro", "wayfinding" => "Way Pro", _ => "Sign Pro" },
                 p.State, stateText, on || p.State is "expired" ? TierName(p.Tier) : null, amount, p.Until, p.DaysLeft, included, proList, addons,
                 p.State is not ("licensed" or "soon")));
         }

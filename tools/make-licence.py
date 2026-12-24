@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 PUBLIC = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw=="
 
-TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro", "enterprise"], "queue": ["standard", "pro"]}
+TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro", "enterprise"], "queue": ["standard", "pro"], "wayfinding": ["standard", "pro", "enterprise"]}
 
 def b64u(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
 def unb64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
@@ -128,7 +128,7 @@ ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent
 ap.add_argument("--ai", help="last day of the yearly meeting-room AI add-on, yyyy-mm-dd")
 ap.add_argument("--doors", type=int, default=0, help="RoomBook door panels for other rooms (1.9)")
 ap.add_argument("--product", action="append", help="licence key v2: PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY], once per product")
-ap.add_argument("--trial", choices=["videowall", "rooms", "booking", "signage", "queue"], help="make a trial key of one product")
+ap.add_argument("--trial", choices=["videowall", "rooms", "booking", "signage", "queue", "wayfinding"], help="make a trial key of one product")
 ap.add_argument("--days", type=int, default=90, help="length of a --trial key (default 90)")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")
 a = ap.parse_args()
