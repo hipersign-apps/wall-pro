@@ -50,6 +50,7 @@ const CHECK = (d, company) => company.length < 2 ? 'Type the company name.' : !T
   : d.contact.length < 2 ? "Type the contact person's name." : !TEL(d.phone) ? "Type the contact person's mobile number with the country code, e.g. +91 98470 12345." : !MAIL(d.email) ? "Type the contact person's email address." : '';
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Riyadh', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Singapore', 'Europe/London', 'America/New_York'];
 let S = {}, view = 'clients';
+function MGR() { return S.me.role === 'owner' || S.me.role === 'manager'; }
 function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div>${html}</div>`; document.body.append(m); m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); }; return m; }
 function ago(t) { if (!t) return ''; const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; }
 function days(d) { if (!d) return null; return Math.ceil((new Date(d + 'T23:59:59') - Date.now()) / 86400000); }
@@ -88,7 +89,7 @@ async function clients() {
   let d; try { d = await api('GET', '/api/clients'); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
   const h = d.host || {}, memPct = h.memMb ? Math.round(100 * h.memUsedMb / h.memMb) : 0, diskPct = h.diskGb ? Math.round(100 * (h.diskGb - h.diskFreeGb) / h.diskGb) : 0;
   const run = d.clients.filter(c => c.state === 'running').length;
-  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Customers</h1><span class="sp"></span>${S.me.role === 'owner' ? '<button class="btn" id="upg" title="Install the newest Sign Pro release on this server, for every customer">⬆ Upgrade the cloud</button>' : ''}<button class="btn pri" id="new">+ New customer</button></div>
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Customers</h1><span class="sp"></span>${MGR() ? '<button class="btn" id="upg" title="Install the newest Sign Pro release on this server, for every customer">⬆ Upgrade the cloud</button>' : ''}<button class="btn pri" id="new">+ New customer</button></div>
   <div class="grid" style="margin-bottom:16px">
     <div class="card stat"><span class="muted small">Customers</span><b>${d.clients.length}</b><span class="small muted">${run} running${d.clients.length - run ? ` · ${d.clients.length - run} stopped` : ''}</span></div>
     <div class="card stat"><span class="muted small">Server memory</span><b>${memPct}%</b><div class="bar"><i style="width:${memPct}%;background:${memPct > 75 ? 'var(--warn)' : ''}"></i></div><span class="small muted">${(h.memUsedMb / 1024).toFixed(1)} of ${(h.memMb / 1024).toFixed(1)} GB</span></div>
@@ -253,7 +254,7 @@ function invTable(l, short) {
     <td style="white-space:nowrap"><b>${esc(i.no)}</b><div class="small muted">${esc((i.created || '').slice(0, 10))}${i.note ? ' · ' + esc(i.note) : ''}</div></td>${short ? '' : `<td>${esc(i.company || i.client)}</td>`}
     <td class="small" style="white-space:nowrap">${esc(i.from)} → ${esc(i.to)}<div class="muted">${i.screens} × ${esc(TIER_NAME(i.tier))}, ${i.cycle === 'month' ? 'monthly' : 'yearly'}</div></td><td style="white-space:nowrap">${esc(i.total)}</td>
     <td><span class="pill ${INV_PILL[i.status] || ''}">${esc(i.status)}</span>${i.status === 'paid' ? `<div class="small muted">${esc((i.paidAt || '').slice(0, 10))} · ${esc(i.paidRef)}</div>` : i.gateway ? `<div class="small muted">${esc(i.gateway)}</div>` : ''}</td>
-    <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-ia="print">Invoice</button>${i.status === 'open' ? (i.linkUrl ? ` <button class="btn sm" data-ia="copy" data-u="${esc(i.linkUrl)}">Copy pay link</button>` : ' <button class="btn sm" data-ia="link">Pay link</button>') + (S.me.role === 'owner' ? ' <button class="btn sm" data-ia="paid">Paid…</button>' : '') + ' <button class="btn sm dan" data-ia="void">Cancel</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
+    <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-ia="print">Invoice</button>${i.status === 'open' ? (i.linkUrl ? ` <button class="btn sm" data-ia="copy" data-u="${esc(i.linkUrl)}">Copy pay link</button>` : ' <button class="btn sm" data-ia="link">Pay link</button>') + (MGR() ? ' <button class="btn sm" data-ia="paid">Paid…</button>' : '') + ' <button class="btn sm dan" data-ia="void">Cancel</button>' : ''}</td></tr>`).join('')}</tbody></table>`;
 }
 function wireInv(root, again) {
   root.querySelectorAll('tr[data-i]').forEach(tr => { const id = tr.dataset.i;
@@ -269,7 +270,7 @@ function wireInv(root, again) {
 async function billing() {
   $('#main').innerHTML = '<p class="muted">Loading…</p>';
   let st, l; try { [st, l] = await Promise.all([api('GET', '/api/billing'), api('GET', '/api/invoices')]); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
-  const owner = S.me.role === 'owner', dis = owner ? '' : ' disabled', open = l.filter(i => i.status === 'open');
+  const owner = MGR(), dis = owner ? '' : ' disabled', open = l.filter(i => i.status === 'open');
   const priceRow = t => `<tr><td>${TIER_NAME(t)}</td>${CURS.map(k => `<td><input class="pr" data-t="${t}" data-k="${k}" type="number" min="0" step="0.01" style="width:90px" value="${(st.prices[t] || {})[k] ?? ''}"${dis}></td>`).join('')}</tr>`;
   $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Billing</h1><span class="sp"></span>${owner ? '<button class="btn" id="round" title="Make renewal invoices now (it also runs by itself every 6 hours)">Run renewals now</button>' : ''}</div>
   <div class="card"><h2>Invoices ${open.length ? `<span class="pill warn">${open.length} open</span>` : ''}</h2><div id="il">${l.length ? invTable(l) : '<p class="muted">No invoices yet. Make one from a customer\'s More… page.</p>'}</div></div>
@@ -309,7 +310,7 @@ async function reqBadge() { try { const s = await api('GET', '/api/support'); co
 const REQ_PILL = { new: 'warn', approved: '', planned: '', released: 'ok', rejected: 'dan' };
 async function support() {
   let st, reqs, cl; try { [st, reqs, cl] = await Promise.all([api('GET', '/api/support'), api('GET', '/api/requests'), api('GET', '/api/clients')]); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
-  const owner = S.me.role === 'owner', custOpts = `<option value="">No customer</option>${(cl.clients || []).map(c => `<option value="${esc(c.name)}"${SUP.customer === c.name ? ' selected' : ''}>${esc(c.company || c.name)}</option>`).join('')}`;
+  const owner = MGR(), custOpts = `<option value="">No customer</option>${(cl.clients || []).map(c => `<option value="${esc(c.name)}"${SUP.customer === c.name ? ' selected' : ''}>${esc(c.company || c.name)}</option>`).join('')}`;
   const tabs = `<div class="row" style="gap:6px;margin-bottom:12px"><button class="btn${SUP.tab === 'chat' ? ' pri' : ''}" data-tab="chat">Assistant</button><button class="btn${SUP.tab === 'req' ? ' pri' : ''}" data-tab="req">Update requests ${st.open ? `<span class="pill warn">${st.open} new</span>` : ''}</button>${owner ? `<button class="btn${SUP.tab === 'set' ? ' pri' : ''}" data-tab="set">Settings</button>` : ''}</div>`;
   let body = '';
   if (SUP.tab === 'chat') body = `${st.on ? '' : '<div class="card warn">The assistant is not set up yet: an owner adds the Anthropic API key under Settings.</div>'}
@@ -377,15 +378,30 @@ async function support() {
 }
 
 // ---------- staff and activity ----------
+// 24 Dec 2026: roles Owner, Manager and Staff; add (own password or a made one), change role, reset password,
+// switch off and delete. A manager can do all of it except for owners; the server checks the same rules.
+const ROLE = { owner: 'Owner', manager: 'Manager', staff: 'Staff' };
 async function staff() {
-  const u = await api('GET', '/api/users'), owner = S.me.role === 'owner';
-  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Staff</h1><span class="sp"></span>${owner ? '<button class="btn pri" id="add">+ Add a person</button>' : ''}</div>
-  <div class="card" style="padding:4px 10px"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th></th></tr></thead><tbody>${u.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.username)}</td><td>${x.role === 'owner' ? 'Owner' : 'Staff'}${x.on ? '' : ' <span class="pill dan">off</span>'}</td>
-  <td style="text-align:right">${owner && x.username !== S.me.username ? `<button class="btn sm" data-id="${esc(x.id)}" data-on="${x.on ? 0 : 1}">${x.on ? 'Switch off' : 'Switch on'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-  <p class="small muted">Staff create, open and look after customers. Owners also add people and remove customers.</p>`;
-  document.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { await api('POST', `/api/users/${b.dataset.id}/on`, { on: b.dataset.on === '1' }); staff(); });
-  if ($('#add')) $('#add').onclick = () => { const m = modal(`<h2>Add a person</h2><div class="grid" style="grid-template-columns:1fr 1fr"><label class="f">Name<input id="n" maxlength="60"></label><label class="f">Username<input id="u" maxlength="30"></label><label class="f">Role<select id="r"><option value="staff">Staff</option><option value="owner">Owner</option></select></label></div><div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">Add</button></div>`);
-    m.querySelector('#ok').onclick = async () => { try { const r = await api('POST', '/api/users', { name: m.querySelector('#n').value, username: m.querySelector('#u').value, role: m.querySelector('#r').value }); m.remove(); modal(`<h2>Added</h2><p>Their first password (shown only now; they can change it under Password):</p><pre class="copy">${esc(r.password)}</pre><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); staff(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
+  const u = await api('GET', '/api/users'), me = S.me, mgr = MGR(), own = me.role === 'owner';
+  const may = x => mgr && x.username !== me.username && (own || x.role !== 'owner');
+  const roleOpts = cur => ['staff', 'manager', ...(own ? ['owner'] : [])].map(r => `<option value="${r}"${cur === r ? ' selected' : ''}>${ROLE[r]}</option>`).join('');
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Staff</h1><span class="sp"></span>${mgr ? '<button class="btn pri" id="add">+ Add a person</button>' : ''}</div>
+  <div class="card" style="padding:4px 10px"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th></th></tr></thead><tbody>${u.map(x => `<tr><td>${esc(x.name)}${x.username === me.username ? ' <span class="small muted">(you)</span>' : ''}</td><td>${esc(x.username)}</td>
+  <td>${may(x) ? `<select data-role="${esc(x.id)}" style="width:auto">${roleOpts(x.role)}</select>` : esc(ROLE[x.role] || 'Staff')}${x.on ? '' : ' <span class="pill dan">off</span>'}</td>
+  <td style="text-align:right;white-space:nowrap">${may(x) ? `<button class="btn sm" data-pw="${esc(x.id)}" data-n="${esc(x.name)}">Reset password</button> <button class="btn sm" data-id="${esc(x.id)}" data-on="${x.on ? 0 : 1}">${x.on ? 'Switch off' : 'Switch on'}</button> <button class="btn sm dan" data-del="${esc(x.id)}" data-n="${esc(x.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div><div class="err" id="se"></div>
+  <p class="small muted"><b>Staff</b> create, open and look after customers. <b>Managers</b> can do everything an owner can, except remove a customer and add, change, switch off or delete an owner. <b>Owners</b> can do everything. There is always at least one owner.</p>`;
+  const err = x => { $('#se').textContent = x.message; };
+  document.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { try { await api('POST', `/api/users/${b.dataset.id}/on`, { on: b.dataset.on === '1' }); staff(); } catch (x) { err(x); } });
+  document.querySelectorAll('[data-role]').forEach(s => s.onchange = async () => { try { await api('POST', `/api/users/${s.dataset.role}/role`, { role: s.value }); staff(); } catch (x) { err(x); staff(); } });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm(`Delete ${b.dataset.n}?\n\nThey are signed out and can no longer sign in. This cannot be undone (Switch off can).`)) return; try { await api('DELETE', `/api/users/${b.dataset.del}`); staff(); } catch (x) { err(x); } });
+  const pwBox = (title, extra, ok) => { const m = modal(`<h2>${esc(title)}</h2>${extra}<label class="f">Password<input id="p" type="password" autocomplete="new-password" placeholder="12 or more characters"></label><label class="ck small" style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="mk"> Make one for me instead</label><div class="err" id="e"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ok">${title.startsWith('Add') ? 'Add' : 'Save'}</button></div>`);
+    m.querySelector('#mk').onchange = e => { const p = m.querySelector('#p'); p.disabled = e.target.checked; if (e.target.checked) p.value = ''; };
+    m.querySelector('#ok').onclick = async () => { const mk = m.querySelector('#mk').checked, pw = m.querySelector('#p').value;
+      if (!mk && pw.length < 12) { m.querySelector('#e').textContent = 'Type a password of 12 or more characters, or tick "Make one for me".'; return; }
+      try { const r = await ok(m, mk ? '' : pw); m.remove(); if (r && r.password) modal(`<h2>Their password</h2><p>Shown only now. Give it to them; they can change it under Password after signing in.</p><pre class="copy">${esc(r.password)}</pre><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); staff(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; return m; };
+  document.querySelectorAll('[data-pw]').forEach(b => b.onclick = () => pwBox('Reset the password of ' + b.dataset.n, '<p class="small muted" style="margin-top:0">They are signed out everywhere and sign in again with the new password.</p>', (m, pw) => api('POST', `/api/users/${b.dataset.pw}/password`, { password: pw })));
+  if ($('#add')) $('#add').onclick = () => pwBox('Add a person', `<div class="grid" style="grid-template-columns:1fr 1fr"><label class="f">Name<input id="n" maxlength="60"></label><label class="f">Username<input id="u" maxlength="30" autocomplete="off"></label><label class="f">Role<select id="r">${roleOpts('staff')}</select></label></div>`,
+    (m, pw) => api('POST', '/api/users', { name: m.querySelector('#n').value, username: m.querySelector('#u').value, role: m.querySelector('#r').value, password: pw }));
 }
 async function audit() {
   const a = await api('GET', '/api/audit');

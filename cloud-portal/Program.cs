@@ -163,25 +163,67 @@ app.MapPost("/api/password", (HttpContext c, JsonElement b) =>
     return Results.Ok(new { ok = true });
 });
 
-// ---------- staff (owners add and switch off staff) ----------
+// ---------- staff ----------
+// 24 Dec 2026: three roles. Owner: everything. Manager: everything except removing a customer and anything about
+// owners (adding, switching off, deleting, resetting or changing an owner, or making someone an owner).
+// Staff: create, open and look after customers. There is always at least one owner who is switched on.
+static bool Mgr(PUser u) => u.Role is "owner" or "manager";
+static string RoleOf(string? r) => r is "owner" or "manager" ? r : "staff";
+static string RoleName(string r) => r == "owner" ? "owner" : r == "manager" ? "manager" : "staff";
+bool LastOwner(PUser u) => u.Role == "owner" && u.On && users.Count(x => x.Role == "owner" && x.On) <= 1;
+IResult? MayManage(PUser me, PUser u, string what)
+{
+    if (!Mgr(me)) return Results.Json(new { error = $"Only an owner or a manager can {what}." }, statusCode: 403);
+    if (u.Id == me.Id) return Bad("Not your own account.");
+    if (u.Role == "owner" && me.Role != "owner") return Results.Json(new { error = $"Only an owner can {what} an owner." }, statusCode: 403);
+    return null;
+}
+void EndSessions(PUser u) { foreach (var kv in sessions.Where(x => x.Value.uid == u.Id).ToList()) sessions.TryRemove(kv.Key, out _); }
 app.MapGet("/api/users", () => Results.Ok(users.Select(u => new { u.Id, u.Name, u.Username, u.Role, u.On })));
 app.MapPost("/api/users", (HttpContext c, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can add people." }, statusCode: 403);
-    var name = (S(b, "name") ?? "").Trim(); var un = (S(b, "username") ?? "").Trim().ToLowerInvariant(); var role = S(b, "role") == "owner" ? "owner" : "staff";
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can add people." }, statusCode: 403);
+    var name = (S(b, "name") ?? "").Trim(); var un = (S(b, "username") ?? "").Trim().ToLowerInvariant(); var role = RoleOf(S(b, "role"));
+    if (role == "owner" && me.Role != "owner") return Results.Json(new { error = "Only an owner can add an owner." }, statusCode: 403);
     if (name.Length is 0 or > 60 || !System.Text.RegularExpressions.Regex.IsMatch(un, "^[a-z0-9._-]{3,30}$")) return Bad("Give a name and a username (3-30 of a-z, 0-9, . _ -).");
     if (users.Any(x => x.Username == un)) return Bad("That username is taken.");
-    var pw = NewPassword(); var u = new PUser { Id = NewToken()[..10], Name = name, Username = un, Hash = Hash(pw), Role = role };
-    users.Add(u); SaveUsers(); Audit(me, $"Added {role} {name} ({un})");
-    return Results.Ok(new { password = pw });
+    var typed = S(b, "password") ?? ""; if (typed.Length is > 0 and < 12) return Bad("Use a password of at least 12 characters, or leave it empty to have one made.");
+    var pw = typed.Length > 0 ? typed : NewPassword(); var u = new PUser { Id = NewToken()[..10], Name = name, Username = un, Hash = Hash(pw), Role = role };
+    users.Add(u); SaveUsers(); Audit(me, $"Added {RoleName(role)} {name} ({un})");
+    return Results.Ok(new { password = typed.Length > 0 ? null : pw });
 });
 app.MapPost("/api/users/{id}/on", (HttpContext c, string id, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can do this." }, statusCode: 403);
-    var u = users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound(); if (u.Id == me.Id) return Bad("Not your own account.");
-    u.On = b.ValueKind == JsonValueKind.Object && b.TryGetProperty("on", out var v) && v.ValueKind == JsonValueKind.True;
-    if (!u.On) foreach (var kv in sessions.Where(x => x.Value.uid == u.Id).ToList()) sessions.TryRemove(kv.Key, out _);
+    var me = Me(c)!; var u = users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    if (MayManage(me, u, "switch off") is { } no) return no;
+    var on = b.ValueKind == JsonValueKind.Object && b.TryGetProperty("on", out var v) && v.ValueKind == JsonValueKind.True;
+    if (!on && LastOwner(u)) return Bad("This is the last owner who is switched on: make another owner first.");
+    u.On = on; if (!u.On) EndSessions(u);
     SaveUsers(); Audit(me, $"{(u.On ? "Switched on" : "Switched off")} {u.Name}"); return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/users/{id}/role", (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; var u = users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    if (MayManage(me, u, "change the role of") is { } no) return no;
+    var role = RoleOf(S(b, "role"));
+    if (role == "owner" && me.Role != "owner") return Results.Json(new { error = "Only an owner can make someone an owner." }, statusCode: 403);
+    if (u.Role == "owner" && role != "owner" && LastOwner(u)) return Bad("This is the last owner who is switched on: make another owner first.");
+    var was = u.Role; u.Role = role; SaveUsers(); Audit(me, $"Changed {u.Name} from {RoleName(was)} to {RoleName(role)}"); return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/users/{id}/password", (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; var u = users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    if (MayManage(me, u, "reset the password of") is { } no) return no;
+    var typed = S(b, "password") ?? ""; if (typed.Length is > 0 and < 12) return Bad("Use a password of at least 12 characters, or leave it empty to have one made.");
+    var pw = typed.Length > 0 ? typed : NewPassword(); u.Hash = Hash(pw); EndSessions(u);
+    SaveUsers(); Audit(me, $"Reset the password of {u.Name}"); return Results.Ok(new { password = typed.Length > 0 ? null : pw });
+});
+app.MapDelete("/api/users/{id}", (HttpContext c, string id) =>
+{
+    var me = Me(c)!; var u = users.FirstOrDefault(x => x.Id == id); if (u == null) return Results.NotFound();
+    if (MayManage(me, u, "delete") is { } no) return no;
+    if (LastOwner(u)) return Bad("This is the last owner who is switched on: make another owner first.");
+    users.Remove(u); EndSessions(u); SaveUsers(); Audit(me, $"Deleted {RoleName(u.Role)} {u.Name} ({u.Username})"); return Results.Ok(new { ok = true });
 });
 app.MapGet("/api/audit", () =>
 {
@@ -194,13 +236,13 @@ app.MapGet("/api/audit", () =>
 // builds it and moves every customer in turn (upgrade.sh). The portal restarts near the end; the page keeps asking.
 app.MapPost("/api/upgrade", async (HttpContext c) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can upgrade the cloud." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can upgrade the cloud." }, statusCode: 403);
     var r = await Agent(new { op = "upgrade" }, 60); if (Err(r) is { } e) return Bad(e);
     Audit(me, "Started the cloud upgrade"); return Results.Ok(new { ok = true, already = (bool?)r!["already"] ?? false });
 });
 app.MapGet("/api/upgrade", async (HttpContext c) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can upgrade the cloud." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can upgrade the cloud." }, statusCode: 403);
     var r = await Agent(new { op = "upgrade-status" }, 30); if (Err(r) is { } e) return Bad(e);
     return Results.Ok(r);
 });
@@ -343,10 +385,10 @@ object SettingsView(bool owner) { var s = bill.Set; return new { s.Company, s.Ad
     razorpayKeyId = owner ? s.RazorpayKeyId : (s.RazorpayKeyId.Length > 0 ? "set" : ""), razorpay = bill.RazorpayOn, razorpayWebhook = bill.Open(s.RazorpayWebhookSecret) != null,
     stripe = bill.StripeOn, stripeWebhook = bill.Open(s.StripeWebhookSecret) != null, currencies = Billing.Currencies,
     webhooks = new { razorpay = s.PublicUrl.TrimEnd('/') + "/pay/razorpay", stripe = s.PublicUrl.TrimEnd('/') + "/pay/stripe" } }; }
-app.MapGet("/api/billing", (HttpContext c) => Results.Ok(SettingsView(Me(c)!.Role == "owner")));
+app.MapGet("/api/billing", (HttpContext c) => Results.Ok(SettingsView(Mgr(Me(c)!))));
 app.MapPost("/api/billing", (HttpContext c, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can change billing." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can change billing." }, statusCode: 403);
     BillingSettings n; try { n = b.Deserialize<BillingSettings>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!; } catch { return Bad("Check the billing details."); }
     var s = bill.Set; string T(string? x, int max) => (x ?? "").Trim() is var t && t.Length > max ? t[..max] : (x ?? "").Trim();
     if (!System.Text.RegularExpressions.Regex.IsMatch(n.Prefix ?? "", "^[A-Z0-9]{2,8}$")) return Bad("The invoice prefix is 2 to 8 capital letters or digits, e.g. HSC.");
@@ -361,7 +403,7 @@ app.MapPost("/api/billing", (HttpContext c, JsonElement b) =>
 // The gateway keys: typed by an owner, kept encrypted, never shown again. An empty field leaves a key as it is; "clear" removes it.
 app.MapPost("/api/billing/keys", (HttpContext c, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can set the payment keys." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can set the payment keys." }, statusCode: 403);
     var s = bill.Set; var changed = new List<string>();
     string? K(string n) => S(b, n)?.Trim();
     if (K("razorpayKeyId") is { Length: > 0 } id) { if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^rzp_(test|live)_[A-Za-z0-9]{8,30}$")) return Bad("A Razorpay Key Id looks like rzp_live_… (or rzp_test_… for trying)."); s.RazorpayKeyId = id; changed.Add("Razorpay key id"); }
@@ -401,7 +443,7 @@ app.MapPost("/api/invoices/{id}/link", async (HttpContext c, string id) =>
 // Paid another way (bank transfer, cheque): an owner marks it paid with the reference.
 app.MapPost("/api/invoices/{id}/paid", async (HttpContext c, string id, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can mark an invoice paid." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can mark an invoice paid." }, statusCode: 403);
     var inv = bill.Invoices.FirstOrDefault(i => i.Id == id); if (inv == null) return Results.NotFound(); if (inv.Status != "open") return Bad("This invoice is not open.");
     var refr = (S(b, "ref") ?? "").Trim(); if (refr.Length < 3) return Bad("Type the payment reference (bank transfer number, cheque number…).");
     bill.Paid(inv, "manual " + refr, me.Name); var w = await Extend(inv, me);
@@ -450,7 +492,7 @@ async Task BillingRound()
     }
 }
 var roundTimer = new Timer(_ => { try { BillingRound().Wait(); } catch { } }, null, TimeSpan.FromMinutes(Env("BILLING_ROUND_SECS").Length > 0 ? 0 : 3), Env("BILLING_ROUND_SECS") is { Length: > 0 } rs0 ? TimeSpan.FromSeconds(int.Parse(rs0)) : TimeSpan.FromHours(6));
-app.MapPost("/api/billing/round", async (HttpContext c) => { var me = Me(c)!; if (me.Role != "owner") return Results.StatusCode(403); await BillingRound(); return Results.Ok(new { ok = true }); });
+app.MapPost("/api/billing/round", async (HttpContext c) => { var me = Me(c)!; if (!Mgr(me)) return Results.StatusCode(403); await BillingRound(); return Results.Ok(new { ok = true }); });
 
 // ---------- 18 Dec 2026: support assistant (Claude) and update requests (Support.cs) ----------
 var sup = new Support(dataDir, bill, Path.Combine(AppContext.BaseDirectory, "knowledge"));
@@ -465,7 +507,7 @@ app.MapGet("/api/support", (HttpContext c) => Results.Ok(new { on = sup.On, sup.
     open = sup.Requests.Count(r => r.Status == "new") }));
 app.MapPost("/api/support", (HttpContext c, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner can change the support assistant." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can change the support assistant." }, statusCode: 403);
     if (S(b, "key") is { Length: > 0 } k) { if (!k.StartsWith("sk-ant-") || k.Length > 300) return Bad("An Anthropic API key starts with sk-ant-."); sup.SetKey(k); Audit(me, "Support assistant: API key saved"); }
     if (S(b, "clear") == "key") { sup.SetKey(null); Audit(me, "Support assistant: API key removed"); }
     if (S(b, "model") is { Length: > 0 } m) { if (!System.Text.RegularExpressions.Regex.IsMatch(m, "^claude-[a-z0-9.-]{3,60}$")) return Bad("Check the model name, e.g. claude-sonnet-5-5."); sup.Set.Model = m; }
@@ -521,7 +563,7 @@ app.MapPost("/api/requests", (HttpContext c, JsonElement b) =>
 });
 app.MapPost("/api/requests/{id}", (HttpContext c, string id, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner approves requests." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager approves requests." }, statusCode: 403);
     var r = sup.Requests.FirstOrDefault(x => x.Id == id); if (r == null) return Results.NotFound();
     var st = S(b, "status"); if (st is not (null or "new" or "approved" or "planned" or "released" or "rejected")) return Bad("Unknown status.");
     if (st != null) r.Status = st; if (S(b, "target") is string tg) r.Target = tg.Trim().Length > 20 ? tg.Trim()[..20] : tg.Trim(); if (S(b, "note") is string nt) r.Note = nt.Length > 500 ? nt[..500] : nt;
@@ -530,7 +572,7 @@ app.MapPost("/api/requests/{id}", (HttpContext c, string id, JsonElement b) =>
 // Release: the approved and planned requests that a version solves are marked released with it.
 app.MapPost("/api/requests/release", (HttpContext c, JsonElement b) =>
 {
-    var me = Me(c)!; if (me.Role != "owner") return Results.Json(new { error = "Only an owner releases updates." }, statusCode: 403);
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager releases updates." }, statusCode: 403);
     var ver = (S(b, "version") ?? "").Trim(); if (!System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+$")) return Bad("Type the version that went out, e.g. 0.9.240.");
     var ids = b.TryGetProperty("ids", out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray().Select(x => x.GetString()).ToHashSet() : new HashSet<string?>();
     var done = sup.Requests.Where(r => ids.Contains(r.Id) && r.Status is "approved" or "planned" or "new").ToList();
