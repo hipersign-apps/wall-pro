@@ -334,7 +334,8 @@
 "Whisper base",
 "Whisper large-v3 turbo",
 "Whisper small",
-"Write about 60 words on why a control room needs a clear video wall."
+"Write about 60 words on why a control room needs a clear video wall.",
+"em .5em"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",

@@ -1470,8 +1470,11 @@ function kioskView(st, k, content, opts = {}) {
     while (over() && i++ < 14 && fs > 13) { fs = Math.max(13, fs * .9); g.style.fontSize = fs + 'px'; }
     if (over()) g.querySelectorAll('.kbtn small').forEach(x => { x.style.display = 'none'; });
     g.querySelectorAll('.kbtn b').forEach(x => { x.style.overflowWrap = 'anywhere'; });
-    // 24 Dec 2026: a screen whose fonts draw larger (other fonts on the box) may still not fit: smaller again, down to 10 px
-    while (over() && i++ < 26 && fs > 10) { fs = Math.max(10, fs * .92); g.style.fontSize = fs + 'px'; }
+    // 24 Dec 2026: a screen whose fonts draw larger (other fonts on the box) may still not fit: smaller icons and padding
+    // first, then the text a little smaller, never below 13 px for the labels (they are 1.15 em)
+    let ic = 1;
+    while (over() && ic > .55) { ic = Math.round((ic - .1) * 100) / 100; g.querySelectorAll('.kbtn').forEach(b => { b.style.setProperty('--ic', ic); b.style.padding = (.4 + ic * .6).toFixed(2) + 'em .5em'; b.style.gap = '.15em'; }); }
+    while (over() && i++ < 26 && fs > 11.4) { fs = Math.max(11.4, fs * .95); g.style.fontSize = fs + 'px'; }
     // and once more when the fonts have loaded (a late font can make the labels taller)
     if (!g._fitFonts && document.fonts && document.fonts.ready) { g._fitFonts = 1; document.fonts.ready.then(() => { if (g.isConnected && over()) fitText(g); }); }
   }

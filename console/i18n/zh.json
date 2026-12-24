@@ -6849,6 +6849,7 @@
 "the wall dropped to {x} frames a second (normally {x})": "拼接墙降到每秒 {1} 帧（通常为 {2}）",
 "{x} has {x} GB: the small vision model only, about 15 cameras a minute. 12 GB or a Hipersign AI computer recommended.": "{1} 有 {2} GB：只能运行小型视觉模型，每分钟约 15 台摄像机。建议 12 GB 或使用 Hipersign AI 计算机。",
 "{x} switched off to protect the wall: {x}. Switch it on again under Wall Pro → Private AI → AI features when the load allows.": "为保护拼接墙已关闭 {1}：{2}。负载允许时，请在 Wall Pro → 私有 AI → AI 功能中重新开启。",
-", {x} GB free on the data drive": "，数据盘可用 {1} GB"
+", {x} GB free on the data drive": "，数据盘可用 {1} GB",
+", {x} GB free on the data drive.": "，数据盘可用 {1} GB。"
 }
 }
