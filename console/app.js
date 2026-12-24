@@ -845,6 +845,10 @@ function render() {
 function modal(title, body, ok, label = 'Save') {
   const r = $('#modalRoot');
   r.innerHTML = `<div class="mask"><form class="modal" id="mform" novalidate><h2>${esc(title)}</h2>${body}<p class="err" id="merr"></p><div class="acts"><button type="button" class="btn" id="mcancel">${ok ? 'Cancel' : 'Close'}</button>${ok ? `<button class="btn pri" id="mok">${esc(label)}</button>` : ''}</div></form></div>`;
+  // 24 Dec 2026: a window whose own markup closes too early would push its error line and buttons out of the form (as
+  // "Add a screen" did from 18 Dec): put them back inside, so they are always seen and Save always works.
+  const mf = $('#mform');
+  if (mf && !mf.querySelector('#mcancel')) { for (const x of [...r.querySelectorAll('#merr, .acts')]) mf.appendChild(x); console.error('Window markup closes early: ' + title); }
   const close = () => r.innerHTML = '';
   $('#mcancel').onclick = close;
   $('#mform').onsubmit = async e => {
@@ -6587,7 +6591,7 @@ function dgPair() {
       ${hosts.length > 1 ? `<span class="muted small">Also: ${hosts.slice(1).map(esc).join(' · ')}</span>` : ''}<button type="button" class="btn sm" id="pcCopy">Copy address</button></div></div>
       <p class="muted small" style="margin:2px 0">Start the player on the screen; it shows a 6-digit code:</p>
       <label class="f" style="margin:0"><span>What is the screen?</span><select id="pcPf" data-nodirty>${DG_PLATFORMS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
-      <div class="dgplayers" id="pcSteps"></div></div></div></div></div>`,
+      <div class="dgplayers" id="pcSteps"></div></div></div>`,
     async () => { const more = $('#pcMore').checked; const p = await api('POST', '/api/ds/players/pair', { code: $('#pcC').value, name: $('#pcN').value, groups: $('#pcG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#pcO').value }); toast(p.name + ' added'); await dgLoad(); if (more) setTimeout(dgPair, 50); }, 'Add screen');
   // 18 Dec 2026 (R2): the steps for the kind of screen chosen (remembered for next time).
   let inf = {};
