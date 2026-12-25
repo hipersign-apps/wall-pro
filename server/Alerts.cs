@@ -128,7 +128,7 @@ public class Alerts : BackgroundService
     }
 
     /// <summary>13 Dec 2026: an email through the alert mail server to chosen people (Sign Pro alerts).</summary>
-    public async Task<string> Mail(IEnumerable<string> to, string subject, string body, (string name, byte[] data, string type)[]? files = null)
+    public async Task<string> Mail(IEnumerable<string> to, string subject, string body, (string name, byte[] data, string type)[]? files = null, string sender = "Hipersign Sign Pro")
     {
         var st = _store.Settings; var list = to.Where(x => x.Contains('@')).Distinct().ToList();
         if (list.Count == 0) return "";
@@ -141,7 +141,7 @@ public class Alerts : BackgroundService
         if (string.IsNullOrWhiteSpace(host)) return "email not sent: no mail server is set (System → Alerts)";
         try
         {
-            using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(from) ? (string.IsNullOrWhiteSpace(user) ? "signpro@localhost" : user) : from, "Hipersign Sign Pro"), Subject = subject, Body = body };
+            using var msg = new MailMessage { From = new MailAddress(string.IsNullOrWhiteSpace(from) ? (string.IsNullOrWhiteSpace(user) ? "signpro@localhost" : user) : from, sender), Subject = subject, Body = body };
             foreach (var t in list) msg.To.Add(t);
             foreach (var f in files ?? Array.Empty<(string, byte[], string)>()) msg.Attachments.Add(new Attachment(new MemoryStream(f.data), f.name, f.type));
 #pragma warning disable SYSLIB0014

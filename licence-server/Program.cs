@@ -50,8 +50,8 @@ string B64u(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-'
 // An order lists product lines: the product, its tier, how many (displays, rooms, door panels, players), its last day and
 // (Video Wall and Meeting Rooms) the last day of the yearly AI add-on. The key carries them as "products", plus the old
 // fields worked out from them, so a controller from before v2 still understands the key.
-string[] ProductIds = { "videowall", "rooms", "booking", "signage" };
-Dictionary<string, string[]> Tiers = new() { ["videowall"] = new[] { "standard", "pro" }, ["rooms"] = new[] { "standard", "pro" }, ["booking"] = new[] { "standard", "pro", "workplace" }, ["signage"] = new[] { "standard", "pro", "enterprise" } };   // 12 Dec 2026: "pro" is shown as Plus; Sign Pro also has Enterprise
+string[] ProductIds = { "videowall", "rooms", "booking", "signage", "network", "queue" };   // 25 Dec 2026: network = Net Pro, qty = devices; queue = Queue Pro, qty = counters
+Dictionary<string, string[]> Tiers = new() { ["videowall"] = new[] { "standard", "pro" }, ["rooms"] = new[] { "standard", "pro" }, ["booking"] = new[] { "standard", "pro", "workplace" }, ["signage"] = new[] { "standard", "pro", "enterprise" }, ["network"] = new[] { "standard", "pro", "enterprise" }, ["queue"] = new[] { "standard", "pro", "enterprise" } };   // 12 Dec 2026: "pro" is shown as Plus; Sign Pro also has Enterprise
 List<Line> Lines(Order o)
 {
     if (string.IsNullOrEmpty(o.Products)) return new();

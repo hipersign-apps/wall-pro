@@ -16,6 +16,8 @@ Licence key v2 (10 Dec 2026): one key for every Hipersign product the customer b
     rooms      standard|pro             QTY = rooms
     booking    standard|pro|workplace   QTY = door panels
     signage    standard|pro|enterprise  QTY = players   ("pro" is shown as Plus)
+    network    standard|pro|enterprise  QTY = devices (0 = any), for Net Pro
+    queue      standard|pro|enterprise  QTY = counters in all branches (0 = any)
   The old fields (edition, tier, displays, expires, ai, doors) are filled in from the products for older controllers.
 
 A 90-day trial key of one product for a site without internet (normally the licence server gives these):
@@ -36,7 +38,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 PUBLIC = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw=="
 
-TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro", "enterprise"]}
+TIERS = {"videowall": ["standard", "pro"], "rooms": ["standard", "pro"], "booking": ["standard", "pro", "workplace"], "signage": ["standard", "pro", "enterprise"], "network": ["standard", "pro", "enterprise"], "queue": ["standard", "pro", "enterprise"]}
 
 def b64u(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
 def unb64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
@@ -127,7 +129,7 @@ ap.add_argument("--expires", help="last day, yyyy-mm-dd (leave out for permanent
 ap.add_argument("--ai", help="last day of the yearly meeting-room AI add-on, yyyy-mm-dd")
 ap.add_argument("--doors", type=int, default=0, help="RoomBook door panels for other rooms (1.9)")
 ap.add_argument("--product", action="append", help="licence key v2: PRODUCT:TIER:QTY[:LAST-DAY][:ai=LAST-DAY], once per product")
-ap.add_argument("--trial", choices=["videowall", "rooms", "booking", "signage"], help="make a trial key of one product")
+ap.add_argument("--trial", choices=["videowall", "rooms", "booking", "signage", "network", "queue"], help="make a trial key of one product")
 ap.add_argument("--days", type=int, default=90, help="length of a --trial key (default 90)")
 ap.add_argument("--check", metavar="KEY", help="check a key instead of making one")
 a = ap.parse_args()

@@ -5,13 +5,14 @@ namespace WallPro;
 /// <item>(none) = a Wall Pro controller with the whole suite;</item>
 /// <item>"booking" = a RoomBook server only (1.9);</item>
 /// <item>"signage" = a Sign Pro server only (on-premise Linux or Windows);</item>
+/// <item>"queue" = a Queue Pro server only (25 Dec 2026);</item>
 /// <item>"signage-cloud" (or "booking-cloud") = the same, as one customer's container in Hipersign's cloud.</item>
 /// </list></summary>
 public static class ServerRole
 {
     static string Raw => (Environment.GetEnvironmentVariable("WALLPRO_ROLE") ?? "").Trim().ToLowerInvariant();
     /// <summary>The one product this server runs, or null for the whole suite.</summary>
-    public static string? Only => Raw switch { "booking" or "booking-cloud" => "booking", "signage" or "signage-cloud" => "signage", _ => null };
+    public static string? Only => Raw switch { "booking" or "booking-cloud" => "booking", "signage" or "signage-cloud" => "signage", "queue" or "queue-cloud" => "queue", _ => null };
     public static bool Cloud => Raw.EndsWith("-cloud");
     /// <summary>16 Dec 2026 (R1): a Sign Pro Cloud customer on the free plan (3 screens, 1 GB, Standard features without
     /// the paid ones), set by the host (customers/&lt;name&gt;.env PLAN=free). A bought licence key replaces it.</summary>

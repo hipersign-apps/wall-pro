@@ -100,7 +100,7 @@ public class Licence
     }
 
     // ---------- 10 Dec 2026: licence key v2, one key for every Hipersign product, and 90-day product trials ----------
-    public static readonly string[] ProductIds = { "videowall", "rooms", "booking", "signage" };
+    public static readonly string[] ProductIds = { "videowall", "rooms", "booking", "signage", "queue" };   // 25 Dec 2026: queue = Queue Pro, qty = counters
     static Dictionary<string, Line>? ReadProducts(JsonElement r)
     {
         if (!r.TryGetProperty("products", out var p) || p.ValueKind != JsonValueKind.Object) return null;
@@ -199,7 +199,7 @@ public class Licence
         }
         return late.Count == 0 ? null : $"This update was released on {rel:d MMM yyyy}, after the support plan ended for {string.Join(", ", late)}. Renew the support plan to install it. Everything else keeps working, and updates released before that day can still be installed.";
     }
-    static readonly Dictionary<string, string> Names = new() { ["videowall"] = "Wall Pro", ["rooms"] = "Meet Pro", ["booking"] = "Book Pro", ["signage"] = "Sign Pro" };
+    static readonly Dictionary<string, string> Names = new() { ["videowall"] = "Wall Pro", ["rooms"] = "Meet Pro", ["booking"] = "Book Pro", ["signage"] = "Sign Pro", ["queue"] = "Queue Pro" };
 
     SuiteProduct? TrialLine(string id)
     {
@@ -417,7 +417,7 @@ public class Licence
             return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         if (key.Prods != null)
         {   // licence key v2: the products, each with its own quantity and date
-            static string Nm(string id) => id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" };
+            static string Nm(string id) => id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", "queue" => "Queue Pro", _ => "Sign Pro" };
             var parts = key.Prods.Select(p => $"{Nm(p.Key)} {(p.Value.Tier == "standard" ? "Standard" : p.Value.Tier == "workplace" ? "Workplace" : p.Value.Tier == "enterprise" ? "Enterprise" : "Plus")}{(p.Value.Until != null && DateTime.TryParse(p.Value.Until, out var pu) ? $" until {pu:d MMM yyyy}" : "")}");
             return new Info("licensed", $"Licence for {key.Customer}: {string.Join(", ", parts)}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         }

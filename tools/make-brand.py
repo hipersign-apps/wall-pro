@@ -22,14 +22,14 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--key", required=True); ap.add_argument("--id", required=True, help="short partner id, also put in its licences")
 ap.add_argument("--product", required=True); ap.add_argument("--company"); ap.add_argument("--accent", help="#rrggbb")
 ap.add_argument("--logo", help="PNG file"); ap.add_argument("--email"); ap.add_argument("--phone"); ap.add_argument("--url"); ap.add_argument("--about")
-ap.add_argument("--app-share"); ap.add_argument("--app-room-connect"); ap.add_argument("--app-operator"); ap.add_argument("--app-room-camera")
+ap.add_argument("--app-share"); ap.add_argument("--app-room-connect"); ap.add_argument("--app-operator"); ap.add_argument("--app-room-camera"); ap.add_argument("--app-network", help="the partner's name for Net Pro")
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
 if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,30}", a.id): sys.exit("--id: 2-31 small letters, digits or -")
 if a.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", a.accent): sys.exit("--accent: like #e4572e")
 logo = open(a.logo, "rb").read() if a.logo else None
 if logo and logo[:8] != b"\x89PNG\r\n\x1a\n": sys.exit("--logo must be a PNG file")
-apps = {k: v for k, v in {"share": a.app_share, "roomConnect": a.app_room_connect, "operator": a.app_operator, "roomCamera": a.app_room_camera}.items() if v}
+apps = {k: v for k, v in {"share": a.app_share, "roomConnect": a.app_room_connect, "operator": a.app_operator, "roomCamera": a.app_room_camera, "network": a.app_network}.items() if v}
 body = {"id": a.id, "product": a.product, "company": a.company or a.product, "accent": a.accent, "supportEmail": a.email, "supportPhone": a.phone,
         "supportUrl": a.url, "about": a.about, "apps": apps, "logoSha256": hashlib.sha256(logo).hexdigest().upper() if logo else None}
 data = json.dumps({k: v for k, v in body.items() if v not in (None, {}, "")}, ensure_ascii=False, indent=1).encode()

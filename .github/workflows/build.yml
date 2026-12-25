@@ -101,6 +101,16 @@ jobs:
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8094" || true
           exit $rc
 
+      - name: Queue Pro test (25 Dec 2026 - tickets, counters, screens, chat, bookings, reports, a restart, every page in three languages)
+        id: queue
+        run: |
+          node tools/queue-i18n-check.js
+          pip install -q playwright && python3 -m playwright install --with-deps chromium
+          rm -rf /tmp/q-data; mkdir -p /tmp/q-data; export WALLPRO_DATA=/tmp/q-data WALLPRO_QUEUE_TEST=1 ConsolePath=$GITHUB_WORKSPACE/console WP_URL=http://127.0.0.1:8097
+          up() { (cd server/bin/Release/net8.0 && exec dotnet WallPro.Server.dll --Urls $WP_URL >> $GITHUB_WORKSPACE/e2e-queue.log 2>&1) & QP=$!; for i in $(seq 1 40); do curl -sf $WP_URL/queue >/dev/null && break; sleep 1; done; }
+          up; python3 tools/queue-test.py; kill -9 $QP; sleep 1
+          export WALLPRO_QUEUE_SHIFT=$(cat /tmp/queue-shift); up; python3 tools/queue-test.py --restarted; python3 tools/queue-ui-test.py; kill $QP
+
       - name: Playwright and Pillow for the Sign Pro page tests (18 Dec 2026, needed before the R1-R4 tests below)
         run: pip install -q playwright pillow pypdf cairocffi && python3 -m playwright install --with-deps chromium
 

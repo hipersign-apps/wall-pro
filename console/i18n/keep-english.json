@@ -1,6 +1,7 @@
 {
 "note": "English phrases that stay as they are in every language: names, addresses, code, search keywords, sample data. Checked by tools/i18n-check.py.",
 "exact": [
+"Queue Pro",
 "+ esc(m.lastSent) +",
 "+91 98470 00000 sales@company.com Company name",
 ", always ? 'The screens change within 30 seconds.' :",

@@ -89,6 +89,7 @@ builder.Services.AddSingleton<Supervisor>();
 // 1.4 recovery mode (--recovery, started by the keeper after 3 quick crashes): only the console and the API run, so
 // someone can go back a version, restore a backup or read the logs. No wall engine, schedules, tours or alarms.
 var recovery = args.Contains("--recovery");
+builder.Services.AddSingleton<Queue>(); if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Queue>());   // 25 Dec 2026: Queue Pro
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddSingleton<Commands>();
 builder.Services.AddHostedService<TelnetServer>();
@@ -391,6 +392,8 @@ string? LockedProduct(string path, string method)
     if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") ? "Hipersign" : null;
     // 12 Dec 2026: Sign Pro; an emergency alert still goes out on a locked product (safety first).
     if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Sign Pro" : null;
+    // 25 Dec 2026: Queue Pro. Kiosks and phones answer visitors in their own words; staff pages get the reason.
+    if (Seg("/api/q") && !Seg("/api/q/screen", "/api/q/p", "/api/q/chat")) return L("queue") ? "Queue Pro" : null;
     return null;
 }
 app.Use(async (ctx, next) =>
@@ -957,7 +960,7 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
 // Packages are uploaded into the data folder, checked here for quick feedback, and installed by the helper service, which
 // checks them again itself. Administrators only.
 // 15 Dec 2026: the support and updates plan of each product bought or on trial here.
-object SupportList() => new[] { "videowall", "rooms", "booking", "signage" }.Select(licence.Support).Where(x => x.State != "none").Select(x => new { product = x.Product, state = x.State, until = x.Until, daysLeft = x.DaysLeft, note = x.Note }).ToList();
+object SupportList() => Licence.ProductIds.Select(licence.Support).Where(x => x.State != "none").Select(x => new { product = x.Product, state = x.State, until = x.Until, daysLeft = x.DaysLeft, note = x.Note }).ToList();
 RemoteUpdate.Gate = m => licence.UpdateBlock(m.Built, m.Security);
 string UpdIn() { var d = Path.Combine(dataDir, "updates"); Directory.CreateDirectory(d); return d; }
 app.MapGet("/api/updates", async (HttpContext c) =>
@@ -2766,6 +2769,7 @@ app.MapGet("/app/roombook-panel/info", () => Results.Ok(RoomBookApp()));
 // 24 Dec 2026: the Sign Pro user guide (console/guide/), open without signing in. The console's catch-all route would
 // otherwise answer /guide/ with the console itself.
 app.MapGet("/guide", (HttpContext c) => { if (!c.Request.Path.Value!.EndsWith('/')) return Results.Redirect("/guide/", permanent: true); c.Response.Headers.CacheControl = "no-cache"; var f = Path.Combine(consoleDir, "guide", "index.html"); return File.Exists(f) ? Results.File(f, "text/html; charset=utf-8") : Results.NotFound(); });
+QueueApi.Map(app, app.Services.GetRequiredService<Queue>(), store, licence, consoleDir, Who, Deny);   // 25 Dec 2026: Queue Pro
 app.MapGet("/signage", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "signage.html"), "text/html"); });
 app.MapGet("/door", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "door.html"), "text/html"); });
 
