@@ -154,6 +154,7 @@ builder.Services.AddSingleton<Panels>();
 builder.Services.AddSingleton<Devices>();
 builder.Services.AddSingleton<Booking>();
 if (!recovery) builder.Services.AddHostedService<BookingTicker>();
+builder.Services.AddSingleton<QueueService>(); if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<QueueService>());   // 25 Dec 2026: Hipersign Queue Pro
 builder.Services.AddSingleton<Spaces>();
 if (!recovery) builder.Services.AddHostedService<SpacesTicker>();
 builder.Services.AddSingleton<Byom>();
@@ -388,7 +389,7 @@ string? LockedProduct(string path, string method)
     if (Seg("/api/room") || (Seg("/api/panel") && path is not ("/api/panel/pin" or "/api/panel/me"))) return L("rooms") ? "Meet Pro" : null;
     if (Seg("/api/booking", "/api/spaces", "/api/spaces-accounts")) return L("booking") ? "Book Pro" : null;
     if (Seg("/api/panels")) return L("rooms") && L("booking") ? "Meet Pro and Book Pro" : null;
-    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") ? "Hipersign" : null;
+    if (Seg("/api/media")) return L("videowall") && L("rooms") && L("booking") && L("signage") && L("queue") ? "Hipersign" : null;
     // 12 Dec 2026: Sign Pro; an emergency alert still goes out on a locked product (safety first).
     if (Seg("/api/ds") && !Seg("/api/ds/alerts")) return L("signage") ? "Sign Pro" : null;
     return null;
@@ -957,7 +958,7 @@ app.MapGet("/api/engine/snapshot", async (HttpContext c, int? w, string? wall) =
 // Packages are uploaded into the data folder, checked here for quick feedback, and installed by the helper service, which
 // checks them again itself. Administrators only.
 // 15 Dec 2026: the support and updates plan of each product bought or on trial here.
-object SupportList() => new[] { "videowall", "rooms", "booking", "signage" }.Select(licence.Support).Where(x => x.State != "none").Select(x => new { product = x.Product, state = x.State, until = x.Until, daysLeft = x.DaysLeft, note = x.Note }).ToList();
+object SupportList() => Licence.ProductIds.Select(licence.Support).Where(x => x.State != "none").Select(x => new { product = x.Product, state = x.State, until = x.Until, daysLeft = x.DaysLeft, note = x.Note }).ToList();
 RemoteUpdate.Gate = m => licence.UpdateBlock(m.Built, m.Security);
 string UpdIn() { var d = Path.Combine(dataDir, "updates"); Directory.CreateDirectory(d); return d; }
 app.MapGet("/api/updates", async (HttpContext c) =>
@@ -2496,6 +2497,8 @@ app.MapGet("/share", (HttpContext c) => !c.Request.IsHttps && Room.HttpsPort > 0
     ? Results.Redirect($"https://{c.Request.Host.Host}:{Room.HttpsPort}/share{c.Request.QueryString}")
     : Results.File(Path.Combine(consoleDir, "share.html"), "text/html"));
 app.MapGet("/room", () => Results.File(Path.Combine(consoleDir, "room.html"), "text/html"));
+
+app.MapQueue(consoleDir, Who, store, licence);   // 25 Dec 2026: Hipersign Queue Pro
 
 // ---------- 0.9 touch panels and room controls ----------
 app.MapGet("/panel", (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.File(Path.Combine(consoleDir, "panel.html"), "text/html"); });

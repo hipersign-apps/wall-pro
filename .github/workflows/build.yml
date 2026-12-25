@@ -239,6 +239,9 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/simulator-test.py || rc=$?
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 25 Dec 2026: Queue Pro (its own server and stand-ins for SMS, WhatsApp and a receipt printer): the queue, phones,
+          # kiosk, TV, appointments, messages, roles, day change, licence, and every page in three languages.
+          python3 tools/queue-test.py || rc=$?
           # 24 Dec 2026: every page of the software opened in Arabic and in Chinese: no English left on screen but names and data.
           mkdir -p /tmp/rt-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/rt-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-rtserver.log 2>&1 &)

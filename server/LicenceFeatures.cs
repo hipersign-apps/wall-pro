@@ -93,6 +93,19 @@ public static class LicenceFeatures
                         ("reports", "Reports", "Room use, no-shows and check-ins"),
                     }) included.Add(new(fid, name, Inc(), det));
                     break;
+                case "queue":
+                    // 25 Dec 2026: Hipersign Queue Pro, licensed by counters open at the same time.
+                    amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} open counter{(p.Qty == 1 ? "" : "s")}" : "Any number of counters") : p.State == "trial" ? "Any number of counters during the trial" : null;
+                    foreach (var (fid, name, det) in new[]
+                    {
+                        ("join", "Tickets", "Kiosk with ticket printer, phone page by QR code, WhatsApp chat and reception"),
+                        ("serve", "Counters", "Call, recall, hold, transfer, notes, priority rules with a reason for every place"),
+                        ("tv", "Waiting-room screens", "Board, all counters or one number, voice in three languages, your own pictures and videos"),
+                        ("appointments", "Appointments", "Online booking, reminders, check-in by code, calendar feed"),
+                        ("journeys", "Visit journeys", "One ticket for a visit with several steps"),
+                        ("manage", "Planning and reports", "Forecast, counters needed, reports by service and staff, ratings, several branches"),
+                    }) included.Add(new(fid, name, Inc(), det));
+                    break;
                 case "signage":
                     // 12 Dec 2026: phase 1 of Hipersign Sign Pro.
                     amount = p.State == "licensed" ? (p.Qty > 0 ? $"{p.Qty} screen{(p.Qty == 1 ? "" : "s")}" : "Any number of screens") : p.State == "trial" ? "Any number of screens during the trial" : null;
@@ -112,7 +125,7 @@ public static class LicenceFeatures
                             included.Add(new(fid, name, "not", "Not in the free plan: upgrade to Standard or higher.", true));
                     break;
             }
-            list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" },
+            list.Add(new(id, id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", "queue" => "Queue Pro", _ => "Sign Pro" },
                 p.State, stateText, on || p.State is "expired" ? TierName(p.Tier) : null, amount, p.Until, p.DaysLeft, included, proList, addons,
                 p.State is not ("licensed" or "soon")));
         }

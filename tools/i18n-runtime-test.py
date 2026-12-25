@@ -27,6 +27,7 @@ def real(m):
 CONSOLE = ['wall', 'routing', 'sources', 'layouts', 'displays', 'led', 'audio', 'alarms', 'wallai', 'recordings', 'sites',
   'room', 'room/settings', 'room/devices', 'room/calendar', 'room/ai', 'room/byom', 'room/idle',
   'booking', 'booking/calendars', 'booking/signage', 'booking/reports',
+  'queue', 'queue/counter', 'queue/reception', 'queue/appointments', 'queue/rules', 'queue/journeys', 'queue/planner', 'queue/reports', 'queue/branches', 'queue/screens', 'queue/messages', 'queue/setup',
   'signage', 'signage/playlists', 'signage/layouts', 'signage/kiosks', 'signage/schedule', 'signage/reports', 'signage/alerts', 'signage/approvals', 'signage/ads',
   'users', 'features', 'logs', 'system', 'api']
 PAGES = ['/simulator.html#wall', '/simulator.html#sign', '/simulator.html#meet', '/simulator.html#book', '/m.html', '/api.html',
