@@ -1,9 +1,11 @@
-// 26 Dec 2026: the Sign Pro live guide. The first lesson, "Put your first picture on the lobby TV": the real console
-// on the right, a 3D hotel lobby above it whose TV is a Simulator virtual screen (the real Sign Pro player), and a
-// lesson panel that points at the next button, checks on the server that each step was really done, and can do a
-// step itself ("Show me"). It never touches real screens: the lesson makes its own virtual screen, picture and
-// playlist, and "Tidy up" takes them away again.
-import { TEXT, VENUES } from './live-text.js';
+// 26 Dec 2026: the Sign Pro live guide. Twelve hands-on lessons in four places (hotel lobby, restaurant, retail
+// shop, corporate office): the real console below, a 3D room above it whose screens are Simulator virtual screens
+// running the real Sign Pro player, and a lesson panel that points at the next button, checks on the server that
+// each step was really done, and can do a step itself ("Show me"). Lessons only use the guide's own virtual
+// screens, playlists and pictures; "Tidy up" removes all of them. A quiz after each lesson counts towards the
+// certificate. English, Arabic (right to left) and Simplified Chinese.
+import { TEXT } from './live-text.js';
+import { LESSONS, VENUE_ORDER } from './live-lessons.js';
 
 const $ = s => document.querySelector(s);
 const LANGS = ['en', 'ar', 'zh'];
@@ -16,10 +18,10 @@ const lang = (() => {
 const T = TEXT[lang];
 document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 document.title = 'Hipersign Sign Pro · ' + T.title;
-$('#tSub').textContent = T.title; $('#tVoice').textContent = T.voice; $('#tBack').textContent = T.back;
-$('#lang').value = lang;
+$('#tSub').textContent = T.title; $('#tVoice').textContent = T.voice; $('#tBack').textContent = T.back; $('#lang').value = lang;
 $('#lang').onchange = e => { try { localStorage.setItem('wp-lang', e.target.value); } catch (er) { } const u = new URL(location.href); u.searchParams.set('lang', e.target.value); location.href = u.href; };
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fill = (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => o[k] ?? m);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
@@ -35,12 +37,11 @@ async function api(method, url, body) {
 // ---------- voice (a female voice of the lesson's language; captions always) ----------
 let voiceOn = store.get('hsLiveVoice') !== false;
 const vbtn = $('#voice'); const vset = () => { vbtn.setAttribute('aria-pressed', voiceOn); vbtn.firstChild.textContent = voiceOn ? '🔊 ' : '🔇 '; }; vset();
-vbtn.onclick = () => { voiceOn = !voiceOn; store.set('hsLiveVoice', voiceOn); vset(); if (!voiceOn) speechSynthesis?.cancel(); };
+vbtn.onclick = () => { voiceOn = !voiceOn; store.set('hsLiveVoice', voiceOn); vset(); if (!voiceOn) window.speechSynthesis?.cancel(); };
 const FEMALE = /female|woman|zira|aria|jenny|sonia|libby|samantha|victoria|karen|moira|tessa|fiona|serena|hoda|salma|zariyah|amira|laila|mariam|huihui|xiaoxiao|xiaoyi|yaoyao|ting-?ting|mei-?jia|lili|google (uk english female|us english)/i;
 const MALE = /\bmale\b|david|mark|guy|ryan|george|daniel|alex|fred|naayf|hamed|kangkang|yunxi|yunyang/i;
 function pickVoice() {
-  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; const want = { en: 'en', ar: 'ar', zh: 'zh' }[lang];
-  const mine = vs.filter(v => v.lang.toLowerCase().startsWith(want));
+  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; const mine = vs.filter(v => v.lang.toLowerCase().startsWith(lang));
   return mine.find(v => FEMALE.test(v.name)) || mine.find(v => !MALE.test(v.name)) || mine[0] || null;
 }
 let capTimer = 0;
@@ -52,18 +53,14 @@ function say(text) {
   if (v) u.voice = v; u.lang = { en: 'en-GB', ar: 'ar-SA', zh: 'zh-CN' }[lang]; u.rate = lang === 'zh' ? 0.95 : 1; u.pitch = 1.05;
   speechSynthesis.speak(u);
 }
-window.speechSynthesis && speechSynthesis.addEventListener?.('voiceschanged', () => { });
 
-// ---------- venues (the hotel lobby first; the others follow) ----------
-$('#venues').innerHTML = VENUES.map(v => `<button type="button" class="venue${v.id === 'lobby' ? ' on' : ''}"${v.id === 'lobby' ? '' : ' disabled'}>${v.icon} ${esc(v[lang])}${v.id === 'lobby' ? '' : ` <small>· ${esc(T.soon)}</small>`}</button>`).join('');
+// ---------- what the guide made on the server (kept in this browser) ----------
+const KEY = 'hsLiveGuide2';
+const REG = Object.assign({ screens: {}, playlists: {}, media: {}, made: [] }, store.get(KEY) || {});
+const saveReg = () => store.set(KEY, REG);
+const DONE = () => store.get('hsLiveDone') || {};
+const sid = k => REG.screens[k]?.id;
 
-// ---------- the 3D lobby ----------
-const scene3d = await import('./live-scene.js').then(m => m.lobby($('#scene'), { reduced: REDUCED, T })).catch(e => { console.error(e); return null; });
-$('#sceneTag').textContent = T.sceneTag;
-
-// ---------- the lesson's own things on the server ----------
-const KEY = 'hsLiveGuide1';
-let S = null;   // { screen, key, media, playlist }
 function welcomePicture() {
   const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, 1920, 1080); bg.addColorStop(0, '#16203f'); bg.addColorStop(.55, '#24417a'); bg.addColorStop(1, '#1b8aa6'); g.fillStyle = bg; g.fillRect(0, 0, 1920, 1080);
@@ -76,47 +73,91 @@ function welcomePicture() {
   g.fillStyle = 'rgba(255,255,255,.86)'; g.font = `500 48px ${f}`; g.fillText(T.pic.line1, x, 720); g.fillText(T.pic.line2, x, 790);
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
-async function setUp() {
+const plBody = (k, id) => k === 'welcome'
+  ? { id: id || '', name: T.pl.welcome.name, items: [{ kind: 'media', src: REG.media.welcome, secs: 20, transition: 'fade' }] }
+  : { id: id || '', name: T.pl[k].name, items: T.pl[k].items.map(([title, text, bg, fg]) => ({ kind: 'text', title, text, bg, fg, secs: 12, transition: 'fade' })) };
+
+// Everything a lesson needs, and always the same starting point however often it is done.
+async function setUp(L) {
   const sim = await api('GET', '/api/sim');   // 401/403: not signed in as an administrator
-  const ds = await api('GET', '/api/ds');
-  const old = store.get(KEY);
-  if (old && sim.screens.some(s => s.id === old.screen) && ds.playlists.some(p => p.id === old.playlist)) S = old;
-  else if (sim.screens.find(s => s.name === '🧪 ' + T.screenName) && ds.playlists.find(p => p.name === T.playlist && p.items?.[0]?.src)) {
-    // Made in this language before, in another browser: used again rather than made twice.
-    const sc = sim.screens.find(s => s.name === '🧪 ' + T.screenName), pl = ds.playlists.find(p => p.name === T.playlist);
-    S = { screen: sc.id, key: sc.key, media: pl.items[0].src, playlist: pl.id }; store.set(KEY, S);
+  let D = await api('GET', '/api/ds');
+  for (const k of L.screens) {
+    const r = REG.screens[k], ok = r && sim.screens.some(s => s.id === r.id);
+    const byName = !ok && sim.screens.find(s => LANGS.some(l => s.name === '🧪 ' + TEXT[l].screens[k]));   // made in another browser or language
+    if (byName) { REG.screens[k] = { id: byName.id, key: byName.key }; saveReg(); continue; }
+    if (!ok) { const sc = await api('POST', '/api/sim/screens', { name: T.screens[k], orientation: k === 'totem' ? 'portrait' : 'landscape' }); REG.screens[k] = { id: sc.id, key: sc.key }; saveReg(); }
   }
-  else {
-    const fd = new FormData(); fd.append('file', await welcomePicture(), 'guide-lobby-welcome.png');
-    const m = await api('POST', '/api/media', fd);
-    const pl = await api('PUT', '/api/ds/playlists', { name: T.playlist, items: [{ kind: 'media', src: m.id, secs: 20, transition: 'fade' }] });
-    const sc = await api('POST', '/api/sim/screens', { name: T.screenName, orientation: 'landscape' });
-    S = { screen: sc.id, key: sc.key, media: m.id, playlist: pl.id }; store.set(KEY, S);
+  // A screen made in another language takes this language's name, so the lesson and the console say the same.
+  for (const k of L.screens) { const cur = sim.screens.find(s => s.id === sid(k)); if (cur && cur.name !== '🧪 ' + T.screens[k]) await api('PUT', '/api/ds/players/' + sid(k), { name: '🧪 ' + T.screens[k] }).catch(() => { }); }
+  for (const k of L.playlists) {
+    if (!(REG.playlists[k] && D.playlists.some(p => p.id === REG.playlists[k]))) { const n = D.playlists.find(p => LANGS.some(l => p.name === TEXT[l].pl[k].name)); if (n) { REG.playlists[k] = n.id; if (k === 'welcome') REG.media.welcome = n.items?.[0]?.src; else if (n.name !== T.pl[k].name) await api('PUT', '/api/ds/playlists', plBody(k, n.id)); saveReg(); } }
+    if (k === 'welcome' && !(REG.media.welcome && D.media?.some?.(m => m.id === REG.media.welcome))) {
+      const fd = new FormData(); fd.append('file', await welcomePicture(), 'guide-lobby-welcome.png'); REG.media.welcome = (await api('POST', '/api/media', fd)).id; saveReg();
+    }
+    const id = REG.playlists[k];
+    if (!id || !D.playlists.some(p => p.id === id)) { REG.playlists[k] = (await api('PUT', '/api/ds/playlists', plBody(k))).id; saveReg(); }
+    else if (L.setup.reset?.includes(k)) await api('PUT', '/api/ds/playlists', plBody(k, id));
   }
-  // A lesson starts from an empty TV: a Play now left from an earlier try is ended.
-  const plan = await api('GET', `/api/ds/players/${S.screen}/plan`).catch(() => null);
-  if (plan?.playing?.source === 'playnow' && plan.playing.entry) await api('DELETE', '/api/ds/schedule/' + plan.playing.entry).catch(() => { });
+  D = await api('GET', '/api/ds');
+  const mine = Object.values(REG.screens).map(s => s.id), G = T.group;
+  // What earlier tries left: Play now, schedule entries and alerts that reach only the guide's screens.
+  const onlyMine = x => (x.players.length || x.groups.length) && x.players.every(p => mine.includes(p)) && x.groups.every(g => g === G || g === TEXT.en.group || g === TEXT.ar.group || g === TEXT.zh.group);
+  for (const e of D.events.filter(onlyMine)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
+  for (const a of D.alerts.filter(onlyMine)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
+  for (const k of L.screens) {
+    const d = L.setup.defaults[k]; const body = { default: d ? 'playlist:' + REG.playlists[d] : '', groups: L.setup.group?.includes(k) ? [G] : [] };
+    await api('PUT', '/api/ds/players/' + sid(k), body);
+  }
+  // A playlist made in an earlier try of a lesson goes, so the lesson starts clean.
+  for (const id of REG.made.splice(0)) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
+  saveReg();
+  return await api('GET', '/api/ds');
 }
 async function tidyUp() {
-  if (!S) return;
-  // The Play now made in the lesson first (a playlist still used by the schedule is not removed), then the rest.
-  const ds = await api('GET', '/api/ds').catch(() => null);
-  for (const e of (ds?.events || []).filter(e => e.content === 'playlist:' + S.playlist)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
-  await api('DELETE', '/api/sim/screens/' + S.screen).catch(() => { });
-  await api('DELETE', '/api/ds/playlists/' + S.playlist).catch(() => { });
-  await api('DELETE', '/api/sources/' + S.media).catch(() => { });
-  store.set(KEY, null); S = null;
+  const D = await api('GET', '/api/ds').catch(() => null); const mine = Object.values(REG.screens).map(s => s.id);
+  const touches = x => x.players.some(p => mine.includes(p)) || [TEXT.en.group, TEXT.ar.group, TEXT.zh.group].some(g => x.groups.includes(g));
+  for (const e of (D?.events || []).filter(touches)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
+  for (const a of (D?.alerts || []).filter(touches)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
+  for (const s of Object.values(REG.screens)) await api('DELETE', '/api/sim/screens/' + s.id).catch(() => { });
+  for (const id of [...Object.values(REG.playlists), ...REG.made]) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
+  for (const id of Object.values(REG.media)) await api('DELETE', '/api/sources/' + id).catch(() => { });
+  for (const k of ['screens', 'playlists', 'media']) REG[k] = {}; REG.made = []; saveReg();
+}
+
+// ---------- the 3D room ----------
+let scene3d = null, sceneVenue = null;
+async function showVenue(v) {
+  if (sceneVenue === v && scene3d) return; sceneVenue = v;
+  scene3d?.dispose?.(); scene3d = null;
+  $('#sceneTag').textContent = fill(T.sceneTag, { venue: T.venues[v] });
+  scene3d = await import('./live-scene.js').then(m => m.room($('#scene'), { venue: v, reduced: REDUCED, T })).catch(e => { console.error(e); return null; });
+  bindScreens();
+}
+function bindScreens() {
+  if (!scene3d || !sceneVenue) return;
+  const ks = { lobby: ['tv', 'lift'], retail: ['totem', 'counter'], restaurant: ['b1', 'b2', 'b3'], office: ['reception', 'meeting'] }[sceneVenue];
+  for (const k of ks) scene3d.screen(k, REG.screens[k] ? '/signage?simkey=' + encodeURIComponent(REG.screens[k].key) : null);
 }
 
 // ---------- the console and the spotlight ----------
 const frame = $('#console'), spot = $('#spot'), bub = $('#bub'), ptr = $('#ptr'), con = $('#con');
 const doc = () => { try { return frame.contentDocument; } catch (e) { return null; } };
-const q = sel => { const d = doc(); return d ? d.querySelector(sel) : null; };
-const visible = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+const vis = el => !!el && el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+const OTHER = { '.pnG': '.pnP', '.pnP': '.pnG', '.alPl': '.alG', '.alG': '.alPl', '.evP': '.evG', '.evG': '.evP' };
+const C = {   // what lessons see
+  q: sel => { const d = doc(); try { return d ? d.querySelector(sel) : null; } catch (e) { return null; } },
+  qa: sel => { const d = doc(); try { return d ? [...d.querySelectorAll(sel)] : []; } catch (e) { return []; } },
+  vis, hash: () => { try { return frame.contentWindow.location.hash || '#'; } catch (e) { return ''; } },
+  sid, pl: k => REG.playlists[k], group: () => T.group, otherBox: b => OTHER[b] || b,
+  D: null, plans: {}, plan: k => C.plans[k], start: null, T,
+  made: () => C._made,
+  set(el, v) { if (!el) return; const w = frame.contentWindow; const proto = el.tagName === 'SELECT' ? w.HTMLSelectElement.prototype : el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); },
+  click(el) { el?.click(); },
+};
 function place(el, text) {
-  if (!visible(el)) { spot.style.display = bub.style.display = 'none'; return; }
-  const r = el.getBoundingClientRect(), pad = 6;
-  if (r.bottom < 0 || r.top > frame.clientHeight) el.scrollIntoView({ block: 'center' });
+  if (!vis(el)) { spot.style.display = bub.style.display = 'none'; return; }
+  let r = el.getBoundingClientRect(); const pad = 6;
+  if (r.bottom < 0 || r.top > frame.clientHeight) { el.scrollIntoView({ block: 'center' }); r = el.getBoundingClientRect(); }
   Object.assign(spot.style, { display: 'block', left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
   spot.classList.toggle('pulse', !REDUCED);
   if (text) {
@@ -127,72 +168,88 @@ function place(el, text) {
   } else bub.style.display = 'none';
 }
 async function pointAndDo(el, act) {
-  const r = el.getBoundingClientRect();
-  ptr.style.display = 'block';
-  if (!ptr.style.left) Object.assign(ptr.style, { left: con.clientWidth / 2 + 'px', top: con.clientHeight - 40 + 'px' });
-  await sleep(30); Object.assign(ptr.style, { left: r.left + Math.min(r.width / 2, 40) + 'px', top: r.top + r.height / 2 + 'px' });
-  await sleep(REDUCED ? 100 : 1000); act(); await sleep(400); ptr.style.display = 'none';
+  if (el) {
+    const r = el.getBoundingClientRect(); ptr.style.display = 'block';
+    if (!ptr.style.left) Object.assign(ptr.style, { left: con.clientWidth / 2 + 'px', top: con.clientHeight - 40 + 'px' });
+    await sleep(30); Object.assign(ptr.style, { left: r.left + Math.min(r.width / 2, 40) + 'px', top: r.top + r.height / 2 + 'px' });
+    await sleep(REDUCED ? 100 : 1000);
+  }
+  try { act(); } catch (e) { console.error(e); }
+  await sleep(400); ptr.style.display = 'none';
 }
 
-// ---------- the lesson ----------
-let planNow = null; const playing = () => planNow?.playing?.source === 'playnow' && planNow.playing.content === 'playlist:' + S.playlist;
-const shows = () => planNow?.player?.content === 'playlist:' + S.playlist;
-const STEPS = [
-  { id: 'find', target: () => q(`[data-dg="pnscreen"][data-id="${S.screen}"]`) || [...(doc()?.querySelectorAll('[data-dg="playnow"],[data-dg="pn"]') || [])][0],
-    done: () => visible(q('#pnC')), show: el => el.click() },
-  { id: 'choose', target: () => q('#pnC'), need: () => visible(q('#pnC')),
-    done: () => q('#pnC')?.value === 'playlist:' + S.playlist,
-    show: el => { el.value = 'playlist:' + S.playlist; el.dispatchEvent(new Event('change', { bubbles: true })); } },
-  { id: 'play', target: () => q('#mok'), need: () => visible(q('#pnC')) || visible(q('.askbox')),
-    done: () => visible(q('.askbox')) || playing(), show: el => el.click() },
-  { id: 'confirm', target: () => q('.askbox [data-yes]'), need: () => visible(q('.askbox')) || playing(),
-    done: () => playing(), show: el => el.click() },
-  { id: 'watch', target: () => null, done: () => shows(), wait: 25000 },
-];
-let step = -1, busy = false, watchStart = 0, quizDone = false;
-function draw() {
-  const L = $('#lesson');
-  if (step < 0) {
-    L.innerHTML = `<div class="kick">${esc(T.lessonKick)}</div><h1>${esc(T.lessonTitle)}</h1><div class="say">${esc(T.intro)}</div>
-      <div class="acts"><button class="b1" id="go" type="button">${esc(T.start)}</button></div><p class="note">${esc(T.safe)}</p>${cert()}`;
-    $('#go').onclick = begin; return;
-  }
-  if (step >= STEPS.length) {
-    L.innerHTML = `<div class="kick">${esc(T.lessonKick)}</div><h1>${esc(T.wellDone)}</h1><div class="say">${esc(T.doneSay)}</div>
-      <div class="quiz" id="quiz"><b>${esc(T.quiz.q)}</b>${T.quiz.a.map((a, i) => `<button type="button" data-i="${i}">${esc(a)}</button>`).join('')}</div><div id="qr" class="note"></div>
-      ${cert()}<div class="acts"><button class="b2" id="again" type="button">${esc(T.again)}</button><button class="b2" id="tidy" type="button">${esc(T.tidy)}</button></div>`;
-    L.querySelectorAll('#quiz button').forEach(b => b.onclick = () => {
-      const i = +b.dataset.i; b.classList.add(i === T.quiz.right ? 'right' : 'wrong'); $('#qr').textContent = i === T.quiz.right ? T.quiz.yes : T.quiz.no;
-      if (i === T.quiz.right && !quizDone) { quizDone = true; const p = store.get('hsLiveDone') || {}; p.lobby1 = true; store.set('hsLiveDone', p); setTimeout(draw, 1600); }
-    });
-    $('#again').onclick = async () => { busy = true; await setUp().catch(() => { }); busy = false; step = -1; quizDone = false; frame.contentWindow.location.reload(); draw(); };
-    $('#tidy').onclick = async () => { $('#tidy').disabled = true; await tidyUp(); location.reload(); };
-    return;
-  }
-  L.innerHTML = `<div class="kick">${esc(T.lessonKick)}</div><h1>${esc(T.lessonTitle)}</h1>
-    <ol class="steps">${STEPS.map((s, i) => `<li class="${i < step ? 'done' : i === step ? 'now' : ''}"><span class="n">${i < step ? '✓' : i + 1}</span><span>${esc(T.steps[s.id].short)}</span></li>`).join('')}</ol>
-    <div class="say" id="sayBox">${esc(T.steps[STEPS[step].id].say)}</div>
-    <div class="acts">${STEPS[step].show ? `<button class="b1" id="show" type="button">▶ ${esc(T.showMe)}</button><button class="b2" id="try" type="button">✋ ${esc(T.letMe)}</button>` : ''}<button class="b2" id="rep" type="button">🔁 ${esc(T.repeat)}</button></div>`;
-  $('#rep').onclick = () => say(T.steps[STEPS[step].id].say);
-  if ($('#show')) $('#show').onclick = async () => { const s = STEPS[step], el = s.target(); if (!el || busy) return; busy = true; await pointAndDo(el, () => s.show(el)); busy = false; };
-  if ($('#try')) $('#try').onclick = () => say(T.steps[STEPS[step].id].tip);
+// ---------- the panel ----------
+let L = null, LT = null, step = -1, busy = false, stepAt = 0, quizOk = false, view = 'list';
+const lessonNo = l => LESSONS.indexOf(l) + 1;
+function venueBar(active) {
+  $('#venues').innerHTML = VENUE_ORDER.map(v => { const ls = LESSONS.filter(l => l.venue === v), n = ls.filter(l => DONE()[l.id]).length;
+    return `<button type="button" class="venue${v === active ? ' on' : ''}" data-v="${v}">${{ lobby: '🏨', restaurant: '🍽️', retail: '🛍️', office: '🏢' }[v]} ${esc(T.venues[v])} <small>${n}/${ls.length}</small></button>`; }).join('');
+  $('#venues').querySelectorAll('button').forEach(b => b.onclick = () => { if (busy) return; stopLesson(); listVenue(b.dataset.v); });
 }
-function cert() {
-  const p = store.get('hsLiveDone') || {}; const n = Object.keys(p).length, of = T.lessonsPlanned;
-  return `<div class="cert">🎓 ${esc(T.cert.replace('{n}', n).replace('{of}', of))}<div class="bar"><i style="width:${Math.round(n / of * 100)}%"></i></div></div>`;
+function certBox() {
+  const n = Object.keys(DONE()).filter(k => LESSONS.some(l => l.id === k)).length, of = LESSONS.length;
+  return `<div class="cert">🎓 ${esc(fill(T.cert, { n, of }))}<div class="bar"><i style="width:${Math.round(n / of * 100)}%"></i></div>${n >= of ? `<button class="b1" id="certGo" type="button" style="margin-top:10px">${esc(T.certGet)}</button>` : ''}</div>`;
+}
+function wireCert() { const b = $('#certGo'); if (b) b.onclick = certificate; }
+function listVenue(v) {
+  view = 'list'; L = null; step = -1; venueBar(v); showVenue(v);
+  const ls = LESSONS.filter(l => l.venue === v);
+  $('#lesson').innerHTML = `<div class="kick">${esc(T.venues[v])}</div><h1>${esc(T.pick)}</h1>
+    <div class="lessons">${ls.map(l => { const t = T.lessons[l.id]; return `<button type="button" class="lcard${DONE()[l.id] ? ' ok' : ''}" data-l="${l.id}"><span class="ln">${DONE()[l.id] ? '✓' : lessonNo(l)}</span><span><b>${esc(t.title)}</b><small>${esc(fill(T.lessonN, { n: lessonNo(l) }))} · ${esc(fill(T.minutes, { m: t.min }))}</small></span></button>`; }).join('')}</div>
+    <p class="note">${esc(T.safe)}</p>${certBox()}<div class="acts"><button class="b2" id="tidy" type="button">🧹 ${esc(T.tidy)}</button></div><p class="note" id="tidyMsg"></p>`;
+  $('#lesson').querySelectorAll('.lcard').forEach(b => b.onclick = () => intro(LESSONS.find(l => l.id === b.dataset.l)));
+  $('#tidy').onclick = async () => { $('#tidy').disabled = true; busy = true; await tidyUp(); busy = false; bindScreens(); $('#tidyMsg').textContent = T.tidied; };
+  wireCert(); store.set('hsLiveVenue', v);
+}
+function intro(l) {
+  L = l; LT = T.lessons[l.id]; step = -1; view = 'intro'; venueBar(l.venue); showVenue(l.venue);
+  $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(l) }))} · ${esc(T.venues[l.venue])}</div><h1>${esc(LT.title)}</h1>
+    <div class="say">${esc(LT.intro)}</div><div class="acts"><button class="b1" id="go" type="button">${esc(T.start)}</button></div><p class="note">${esc(T.safe)}</p>`;
+  $('#toList').onclick = () => listVenue(l.venue);
+  $('#go').onclick = begin; say(LT.intro);
+}
+const stepText = s => LT.steps[s.id] || T.common[s.id] || T.common.confirm;
+function drawStep() {
+  const s = L.steps[step], st = stepText(s);
+  $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(L) }))} · ${esc(T.venues[L.venue])}</div><h1>${esc(LT.title)}</h1>
+    <ol class="steps">${L.steps.map((x, i) => `<li class="${i < step ? 'done' : i === step ? 'now' : ''}"><span class="n">${i < step ? '✓' : i + 1}</span><span>${esc(stepText(x).short)}</span></li>`).join('')}</ol>
+    <div class="say" id="sayBox">${esc(st.say)}</div>
+    <div class="acts">${s.show ? `<button class="b1" id="show" type="button">▶ ${esc(T.showMe)}</button><button class="b2" id="try" type="button">✋ ${esc(T.letMe)}</button>` : ''}${s.manual ? `<button class="b1" id="manual" type="button">${esc(T.gotIt)} →</button>` : ''}<button class="b2" id="rep" type="button">🔁 ${esc(T.repeat)}</button></div>`;
+  $('#toList').onclick = () => { stopLesson(); listVenue(L.venue); };
+  $('#rep').onclick = () => say(st.say);
+  if ($('#show')) $('#show').onclick = async () => { const el = s.target?.(C); if (busy) return; busy = true; await pointAndDo(el, () => s.show(C, el)); busy = false; };
+  if ($('#try')) $('#try').onclick = () => say(T.tryTip);
+  if ($('#manual')) $('#manual').onclick = () => go(step + 1);
+}
+function finish() {
+  view = 'done'; spot.style.display = bub.style.display = 'none'; scene3d?.view(L.final || 'wide');
+  const q = LT.quiz, idx = LESSONS.indexOf(L), nextL = LESSONS[idx + 1];
+  $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(L) }))} · ${esc(T.venues[L.venue])}</div><h1>${esc(T.wellDone)}</h1><div class="say">${esc(LT.done)}</div>
+    <div class="quiz" id="quiz"><b>${esc(q.q)}</b>${q.a.map((a, i) => `<button type="button" data-i="${i}">${esc(a)}</button>`).join('')}</div><div id="qr" class="note"></div>
+    ${certBox()}<div class="acts"><button class="b2" id="again" type="button">↺ ${esc(T.again)}</button>${nextL ? `<button class="b1" id="nextL" type="button">${esc(T.next)} →</button>` : ''}</div>`;
+  $('#toList').onclick = () => listVenue(L.venue);
+  $('#quiz').querySelectorAll('button').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i; b.classList.add(i === q.right ? 'right' : 'wrong'); $('#qr').textContent = i === q.right ? q.yes : q.no;
+    if (i === q.right && !quizOk) { quizOk = true; const p = DONE(); p[L.id] = true; store.set('hsLiveDone', p); venueBar(L.venue); setTimeout(() => { const box = $('#lesson .cert'); if (box) { box.outerHTML = certBox(); wireCert(); } }, 300); }
+  });
+  $('#again').onclick = () => intro(L);
+  if (nextL) $('#nextL').onclick = () => intro(nextL);
+  wireCert(); say(LT.done);
 }
 function go(i) {
-  step = i; draw();
-  if (step < STEPS.length) {
-    const s = STEPS[step]; say(T.steps[s.id].say);
-    if (s.id === 'watch') { watchStart = Date.now(); scene3d?.view('close'); }
-  } else { spot.style.display = bub.style.display = 'none'; scene3d?.view('close'); say(T.doneSay); }
+  step = i; stepAt = Date.now(); needLost = 0;
+  if (step >= L.steps.length) return finish();
+  drawStep(); const s = L.steps[step]; say(stepText(s).say);
+  if (s.view) scene3d?.view(s.view);
 }
+function stopLesson() { step = -1; spot.style.display = bub.style.display = 'none'; window.speechSynthesis?.cancel(); }
 async function begin() {
-  $('#go').disabled = true; busy = true;
-  try { await setUp(); } catch (e) { busy = false; return gate(e); }
-  busy = false; scene3d?.screen('/signage?simkey=' + encodeURIComponent(S.key));
-  frame.src = '/?lang=' + lang + '#signage'; scene3d?.view('wide'); go(0);
+  $('#go').disabled = true; busy = true; quizOk = false;
+  try { C.D = await setUp(L); } catch (e) { busy = false; $('#go').disabled = false; return gate(e); }
+  C.start = new Set(C.D.playlists.map(p => p.id)); C._made = null; C.plans = {};
+  bindScreens(); scene3d?.view('wide');
+  await new Promise(r => { frame.onload = r; frame.src = '/?lang=' + lang + '#signage'; setTimeout(r, 8000); });
+  busy = false; view = 'lesson'; go(0);
 }
 function gate(e) {
   const signIn = e.status === 401 || e.status === 403;
@@ -200,22 +257,51 @@ function gate(e) {
   $('#gA').textContent = T.gate.btn; $('#gA').href = '/'; $('#gate').style.display = 'grid';
 }
 
-// The loop: where the next button is, and whether the step is done (the screen's plan is read from the server).
-let polling = false;
-setInterval(async () => {
-  if (step < 0 || step >= STEPS.length || busy) return;
-  const s = STEPS[step];
-  if (step >= 2 && !polling) { polling = true; planNow = await api('GET', `/api/ds/players/${S.screen}/plan`).catch(() => planNow); polling = false; }
-  if (s.need && !s.need() && step > 0) return go(0);   // the window was closed: back to the first step
-  if (s.done()) return go(step + 1);
-  if (s.wait && Date.now() - watchStart > s.wait) return go(step + 1);   // the TV is slow to report: carry on anyway
-  place(s.target?.(), s.target ? T.steps[s.id].bubble : '');
-  if (!s.target) spot.style.display = bub.style.display = 'none';
+// ---------- the certificate ----------
+function certificate() {
+  const box = document.createElement('div'); box.className = 'certwin';
+  box.innerHTML = `<div class="certform"><label>${esc(T.certName)}<input id="cn" maxlength="60" value="${esc(store.get('hsLiveName') || '')}"></label><div class="acts"><button class="b1" id="cmk" type="button">${esc(T.certMake)}</button><button class="b2" id="ccl" type="button">${esc(T.certClose)}</button></div></div><div id="cpaper"></div>`;
+  document.body.appendChild(box);
+  $('#ccl').onclick = () => box.remove();
+  $('#cmk').onclick = () => {
+    const name = $('#cn').value.trim(); if (!name) return $('#cn').focus(); store.set('hsLiveName', name);
+    const d = new Date().toLocaleDateString(lang === 'zh' ? 'zh-CN' : lang === 'ar' ? 'ar' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric' });
+    $('#cpaper').innerHTML = `<div class="paper"><img src="img/mark.png" alt=""><div class="ct">${esc(T.certTitle)}</div><div class="cn">${esc(name)}</div><div class="cl">${esc(T.certLine)}</div><div class="cc">${esc(T.certCourse)}</div><div class="cs">${esc(T.certSkills)}</div><div class="cd">${esc(T.certDate)}: ${esc(d)}</div><div class="cb">Hipersign</div></div><div class="acts"><button class="b1" id="cpr" type="button">🖨 ${esc(T.certPrint)}</button></div>`;
+    $('#cpr').onclick = () => window.print();
+  };
+}
+
+// ---------- the loop: where the next button is, and whether the step is done ----------
+let polling = false, lastPoll = 0, needLost = 0;
+async function poll() {
+  if (polling || !L) return; polling = true;
+  try {
+    C.D = await api('GET', '/api/ds');
+    if (!C._made) { const n = C.D.playlists.find(p => !C.start.has(p.id) && !Object.values(REG.playlists).includes(p.id)); if (n) { C._made = n.id; REG.made.push(n.id); saveReg(); } }
+    await Promise.all(L.screens.map(async k => { C.plans[k] = await api('GET', `/api/ds/players/${sid(k)}/plan`).catch(() => C.plans[k]); }));
+  } catch (e) { } finally { polling = false; lastPoll = Date.now(); }
+}
+setInterval(() => {
+  if (view !== 'lesson' || !L || step < 0 || step >= L.steps.length || busy) return;
+  const s = L.steps[step];
+  if (Date.now() - lastPoll > 1200) poll();
+  if (s.done(C)) { needLost = 0; return go(step + 1); }
+  // The window was closed: back to the step that opens it. Not at once: after a press, the server may need a moment
+  // to say the step is done (the window closes first).
+  if (s.need && !s.need(C) && step > 0) {
+    if (!needLost) needLost = Date.now();
+    if (Date.now() - needLost > 3500) { needLost = 0; let j = step - 1; while (j > 0 && L.steps[j].need && !L.steps[j].need(C)) j--; return go(j); }
+    return;
+  }
+  needLost = 0;
+  if (s.wait && Date.now() - stepAt > s.wait) return go(step + 1);
+  if (s.target) place(s.target(C), stepText(s).bubble); else spot.style.display = bub.style.display = 'none';
 }, 400);
 addEventListener('resize', () => scene3d?.resize());
 
 // Who is here: a signed-in administrator can start; anyone else is asked to sign in first.
 api('GET', '/api/sim').then(() => { }, e => { if (e.status === 401 || e.status === 403) gate(e); });
-scene3d?.screen(null);
-draw();
+const startL = new URLSearchParams(location.search).get('lesson');
+if (startL && LESSONS.some(l => l.id === startL)) intro(LESSONS.find(l => l.id === startL)); else listVenue(VENUE_ORDER.includes(store.get('hsLiveVenue')) ? store.get('hsLiveVenue') : 'lobby');
+window.LIVE = { C, LESSONS, REG, go: i => go(i), get step() { return step; }, get view() { return view; } };
 window.LIVE_READY = true;
