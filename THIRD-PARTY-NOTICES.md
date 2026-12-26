@@ -13,6 +13,7 @@ Hipersign Wall Pro is proprietary software of Hipersign. It uses these component
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) / SQLite | Configuration database | MIT / public domain |
 | System.IO.Ports | RS232 control | MIT |
 | [PDF.js](https://mozilla.github.io/pdf.js/) 4.10 (pdfjs-dist) | Showing PDF documents on the wall (`console/vendor/pdfjs`) | Apache 2.0 |
+| [three.js](https://threejs.org/) r170 (three.module.min.js, CSS3DRenderer) | The 3D rooms of the Sign Pro live guide (`console/vendor/three`) | MIT |
 | [UxPlay](https://github.com/FDH2/UxPlay) 1.74 | AirPlay receiver (`airplay\uxplay.exe`). A **separate program** that Wall Pro starts and talks to over its standard input and output; not linked into Wall Pro. Built with a small patch (`airplay/uxplay-wallpro.patch`) that reports connections and asks Wall Pro to approve devices. | **GPL 3.0**. Complete corresponding source, the patch and the build script are installed in `airplay\source`. |
 | GStreamer, GLib, OpenSSL, libplist, FFmpeg (MSYS2 builds) | Runtime of the AirPlay receiver, in `airplay\` only | LGPL 2.1+ (GStreamer, GLib, libplist), LGPL or GPL as built by MSYS2 (FFmpeg), Apache 2.0 (OpenSSL); sources at https://packages.msys2.org |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5 and [llama.cpp](https://github.com/ggml-org/llama.cpp) b12939, with ggml | Meeting-room AI (1.6): separate programs in the AI pack (`whisper-server`, `llama-server`), installed in the data folder | MIT |

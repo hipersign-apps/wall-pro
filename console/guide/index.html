@@ -162,7 +162,7 @@ $('#lb').onclick = () => $('#lb').classList.remove('on');
 function home() {
   const flow = U.flowHome;
   return `<section class="hero"><img class="hv" src="${IMG('screens')}" alt=""><div class="hx"><h1>${U.heroH}</h1><p>${U.heroP}</p>
-    <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button></div></div></section>
+    <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button><a class="b2" href="live.html">${({ en: '🎬 Live guide (try it)', ar: '🎬 الدليل المباشر (جرّبه)', zh: '🎬 实时向导（试一试）' })[LANG] || '🎬 Live guide (try it)'}</a></div></div></section>
     <h2 class="sec">${U.how}</h2><p class="sub">${U.howSub}</p>
     <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">' + (LANG === 'ar' ? '←' : '→') + '</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
     ${GUIDE.map(g => `<h2 class="sec">${g.icon} ${esc(g.group)}</h2><div class="cards">${g.topics.map(t => `<a class="card" href="#${t.id}"><div class="i">${read.has(t.id) ? '✅' : g.icon}</div><h3>${esc(t.title)}</h3><p>${esc(strip(t.lead).slice(0, 110))}${strip(t.lead).length > 110 ? '…' : ''}</p></a>`).join('')}</div>`).join('')}

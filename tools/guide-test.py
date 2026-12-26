@@ -85,7 +85,7 @@ with sync_playwright() as p:
     ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/#add-screen', 'the Add a screen window links to its chapter'); pg.click('#mcancel')
     ok(pg.locator('.navguide').get_attribute('href') == '/guide/', 'the menu has User guide')
     ok(pg.locator('#guideMi').get_attribute('href') == '/guide/' and not pg.locator('#guideMi').get_attribute('hidden'), 'the account menu has User guide')
-    pg.click('#helpBtn'); pg.wait_for_timeout(400); ok(pg.locator('.helpguide a').count() == 3, 'Help has the guide and both PDFs'); pg.click('#mcancel')
+    pg.click('#helpBtn'); pg.wait_for_timeout(400); ok(pg.locator('.helpguide a').count() == 4, 'Help has the guide, both PDFs and the live guide'); ok(pg.locator('.helpguide a[href="/guide/live.html"]').count() == 1, 'Help links to the live guide'); pg.click('#mcancel')
     zc = b.new_context().new_page(); zc.goto(B + '/'); zc.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
     zc.evaluate("() => { localStorage.setItem('wp.look','calm'); localStorage.setItem('wp.product','signage'); localStorage.setItem('wp-lang','ar'); }"); zc.reload(); zc.wait_for_timeout(1800)
     zc.click('#helpBtn'); zc.wait_for_timeout(400); hr = zc.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))")
