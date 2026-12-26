@@ -58,7 +58,7 @@ function say(text) {
 const KEY = 'hsLiveGuide2';
 const REG = Object.assign({ screens: {}, playlists: {}, media: {}, made: {} }, store.get(KEY) || {});
 if (Array.isArray(REG.made)) REG.made = { playlist: REG.made };
-const MADE = ['playlist', 'layout', 'kiosk', 'player', 'media'];
+const MADE = ['playlist', 'layout', 'kiosk', 'player', 'media', 'user', 'advertiser', 'campaign'];
 for (const k of MADE) REG.made[k] = REG.made[k] || [];
 const saveReg = () => store.set(KEY, REG);
 const DONE = () => store.get('hsLiveDone') || {};
@@ -76,6 +76,15 @@ function welcomePicture() {
   g.fillStyle = 'rgba(255,255,255,.86)'; g.font = `500 48px ${f}`; g.fillText(T.pic.line1, x, 720); g.fillText(T.pic.line2, x, 790);
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
+function advertPicture() {
+  const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 1920, 1080); bg.addColorStop(0, '#3b2314'); bg.addColorStop(1, '#a0522d'); g.fillStyle = bg; g.fillRect(0, 0, 1920, 1080);
+  g.fillStyle = '#f5deb3'; g.beginPath(); g.arc(1480, 540, 300, 0, 7); g.fill(); g.fillStyle = '#3b2314'; g.beginPath(); g.arc(1480, 540, 230, 0, 7); g.fill();
+  g.direction = lang === 'ar' ? 'rtl' : 'ltr'; g.textAlign = lang === 'ar' ? 'right' : 'left'; const x = lang === 'ar' ? 1000 : 140;
+  const f = 'Manrope, "Segoe UI", "Noto Sans Arabic", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  g.fillStyle = '#fff'; g.font = `800 120px ${f}`; g.fillText(T.advert[0], x, 470); g.fillStyle = '#f5deb3'; g.font = `600 64px ${f}`; g.fillText(T.advert[1], x, 590);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
 function newArrivals() {
   const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, 1920, 1080); bg.addColorStop(0, '#f7e8d8'); bg.addColorStop(1, '#d9a679'); g.fillStyle = bg; g.fillRect(0, 0, 1920, 1080);
@@ -85,7 +94,9 @@ function newArrivals() {
   g.fillStyle = '#3b1d0b'; g.font = `800 130px ${f}`; g.fillText(T.upload[0], x, 470); g.font = `500 56px ${f}`; g.fillText(T.upload[1], x, 580);
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
-const plBody = (k, id) => k === 'welcome'
+const plBody = (k, id) => k === 'officeAds'
+  ? { id: id || '', name: T.pl.officeAds.name, items: [...plBody('officeWelcome').items, { kind: 'ads', title: 'Ad break', secs: 0, transition: 'fade' }] }
+  : k === 'welcome'
   ? { id: id || '', name: T.pl.welcome.name, items: [{ kind: 'media', src: REG.media.welcome, secs: 20, transition: 'fade' }] }
   : { id: id || '', name: T.pl[k].name, items: T.pl[k].items.map(([title, text, bg, fg]) => ({ kind: 'text', title, text, bg, fg, secs: 12, transition: 'fade' })) };
 
@@ -117,14 +128,24 @@ async function setUp(L) {
     if (!id || !D.playlists.some(p => p.id === id)) { REG.playlists[k] = (await api('PUT', '/api/ds/playlists', plBody(k))).id; saveReg(); }
     else if (L.setup.reset?.includes(k)) await api('PUT', '/api/ds/playlists', plBody(k, id));
   }
+  if (L.setup.advert && !(REG.media.advert && (D.media || []).some(m => m.id === REG.media.advert))) {
+    const fd = new FormData(); fd.append('file', await advertPicture(), 'guide-advert.png'); REG.media.advert = (await api('POST', '/api/media', fd)).id; saveReg();
+  }
+  if (L.setup.editor) await ensureEditor();
+  if (L.setup.approval) {
+    await restoreApproval(); const ch = await api('GET', '/api/ds/changes'); C.approvalBefore = ch.approval;
+    // Requests the guide's editor left from an earlier try are turned down, so the lesson starts with none waiting.
+    for (const x of ch.pending.filter(x => x.byId === REG.editor || LANGS.some(l => x.by === TEXT[l].editorName))) await api('POST', `/api/ds/changes/${x.id}/reject`, { note: 'live guide' }).catch(() => { });
+  }
   D = await api('GET', '/api/ds');
   const mine = [...Object.values(REG.screens).map(s => s.id), ...REG.made.player], G = T.group;
   // What earlier tries left: Play now, schedule entries and alerts that reach only the guide's screens.
-  const onlyMine = x => (x.players.length || x.groups.length) && x.players.every(p => mine.includes(p)) && x.groups.every(g => g === G || g === TEXT.en.group || g === TEXT.ar.group || g === TEXT.zh.group);
+  const GUIDE_GROUPS = LANGS.flatMap(l => [TEXT[l].group, TEXT[l].officeGroup]);
+  const onlyMine = x => (x.players.length || x.groups.length) && x.players.every(p => mine.includes(p)) && x.groups.every(g => GUIDE_GROUPS.includes(g));
   for (const e of D.events.filter(onlyMine)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
   for (const a of D.alerts.filter(onlyMine)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
   for (const k of L.screens.filter(k => k !== 'newtv')) {
-    const d = L.setup.defaults[k]; const body = { default: d ? 'playlist:' + REG.playlists[d] : '', groups: L.setup.group?.includes(k) ? [G] : [], hours: [] };
+    const d = L.setup.defaults[k]; const body = { default: d ? 'playlist:' + REG.playlists[d] : '', groups: L.setup.group?.includes(k) ? [G] : L.setup.group2?.includes(k) ? [T.officeGroup] : [], hours: [] };
     await api('PUT', '/api/ds/players/' + sid(k), body);
   }
   // What an earlier try of a lesson made goes, so the lesson starts clean (and nothing piles up).
@@ -132,21 +153,47 @@ async function setUp(L) {
   saveReg();
   return await api('GET', '/api/ds');
 }
+// The approvals lesson's editor: a guide account with a new password every time (kept only in this page), used to
+// ask for a change as an editor would. Its sign-in never touches this browser's own (credentials are left out).
+let EDITOR_PW = null;
+async function ensureEditor() {
+  const st = await api('GET', '/api/state'); EDITOR_PW = 'Gd-' + crypto.getRandomValues(new Uint32Array(3)).join('').slice(0, 14) + 'aZ9!';
+  const ex = (st.users || []).find(u => u.username === 'guide.editor');
+  const r = await api('POST', '/api/users', { id: ex?.id, name: T.editorName, username: 'guide.editor', password: EDITOR_PW, role: 'Editor', group: '', sources: null, layouts: null });
+  REG.editor = ex?.id || r?.id || (await api('GET', '/api/state')).users.find(u => u.username === 'guide.editor')?.id; saveReg();
+}
+async function editorChange() {
+  if (C.pendingFor('reception')) return;   // already asked ("Show me" after the automatic request)
+  if (!(await api('GET', '/api/ds/changes')).approval) return go(L.steps.findIndex(x => x.id === 'on'));   // approval was switched off again: back to switching it on
+  const lr = await fetch('/api/login', { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'guide.editor', password: EDITOR_PW }) });
+  const lj = await lr.json().catch(() => ({})); if (!lj.token) throw new Error(lj.error || T.editorFail);
+  const r = await fetch('/api/ds/players/' + sid('reception'), { method: 'PUT', credentials: 'omit', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + lj.token }, body: JSON.stringify({ default: 'playlist:' + REG.playlists.townhall }) });
+  const j = await r.json().catch(() => ({})); C.lastChange = j.change || j.id || ''; setTimeout(() => { try { const w = frame.contentWindow; if (w.location.hash === '#signage/approvals') { w.location.hash = '#signage'; setTimeout(() => { w.location.hash = '#signage/approvals'; }, 400); } } catch (e) { } }, 900);   // the Approvals page shows the new request fetch('/api/logout', { method: 'POST', credentials: 'omit', headers: { Authorization: 'Bearer ' + lj.token } }).catch(() => { });
+}
+// Approval is a setting for the whole server: a lesson that switches it on puts it back as it was, also when the
+// learner leaves half way.
+async function restoreApproval() {
+  if (REG.approvalWas === undefined) return;
+  await api('PUT', '/api/ds/approval', { on: REG.approvalWas }).catch(() => { }); delete REG.approvalWas; saveReg();
+}
+addEventListener('pagehide', () => { if (REG.approvalWas !== undefined) fetch('/api/ds/approval', { method: 'PUT', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: REG.approvalWas }) }); });
 async function removeMade() {
-  const del = { playlist: id => '/api/ds/playlists/' + id, layout: id => '/api/ds/layouts/' + id, kiosk: id => '/api/ds/kiosks/' + id, player: id => '/api/ds/players/' + id, media: id => '/api/sources/' + id };
+  const del = { playlist: id => '/api/ds/playlists/' + id, layout: id => '/api/ds/layouts/' + id, kiosk: id => '/api/ds/kiosks/' + id, player: id => '/api/ds/players/' + id, media: id => '/api/sources/' + id,
+    user: id => '/api/users/' + id, advertiser: id => '/api/ds/ads/advertisers/' + id, campaign: id => '/api/ds/ads/campaigns/' + id };
   const D = await api('GET', '/api/ds').catch(() => null);
   for (const e of (D?.events || []).filter(e => e.players.some(p => REG.made.player.includes(p)))) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
-  for (const k of ['player', 'kiosk', 'layout', 'playlist', 'media']) for (const id of REG.made[k].splice(0)) await api('DELETE', del[k](id)).catch(() => { });
+  for (const k of ['campaign', 'advertiser', 'user', 'player', 'kiosk', 'layout', 'playlist', 'media']) for (const id of REG.made[k].splice(0)) await api('DELETE', del[k](id)).catch(() => { });
   saveReg();
 }
 async function tidyUp() {
   const D = await api('GET', '/api/ds').catch(() => null); const mine = Object.values(REG.screens).map(s => s.id);
   mine.push(...REG.made.player);
-  const touches = x => x.players.some(p => mine.includes(p)) || [TEXT.en.group, TEXT.ar.group, TEXT.zh.group].some(g => x.groups.includes(g));
+  const touches = x => x.players.some(p => mine.includes(p)) || LANGS.flatMap(l => [TEXT[l].group, TEXT[l].officeGroup]).some(g => x.groups.includes(g));
   for (const e of (D?.events || []).filter(touches)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
   for (const a of (D?.alerts || []).filter(touches)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
   for (const s of Object.values(REG.screens)) await api('DELETE', '/api/sim/screens/' + s.id).catch(() => { });
-  await removeMade();
+  await removeMade(); await restoreApproval();
+  if (REG.editor) { await api('DELETE', '/api/users/' + REG.editor).catch(() => { }); delete REG.editor; }
   for (const id of Object.values(REG.playlists)) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
   for (const id of Object.values(REG.media)) await api('DELETE', '/api/sources/' + id).catch(() => { });
   for (const k of ['screens', 'playlists', 'media']) REG[k] = {}; saveReg();
@@ -179,7 +226,10 @@ const C = {   // what lessons see
   vis, hash: () => { try { return frame.contentWindow.location.hash || '#'; } catch (e) { return ''; } },
   sid, pl: k => REG.playlists[k], group: () => T.group, otherBox: b => OTHER[b] || b,
   D: null, plans: {}, plan: k => C.plans[k], start: null, T,
-  made: k => C._made[k] || null, L: lang,
+  made: k => C._made[k] || null, L: lang, X: {}, approvalBefore: null, lastChange: '',
+  group2: () => T.officeGroup, advert: () => REG.media.advert,
+  editorChange: () => editorChange(),
+  pendingFor: k => (C.X.changes?.pending || []).find(p => (p.path || '').includes(sid(k))) || null,
   tv: k => { try { return scene3d?.frame?.(k)?.contentDocument || null; } catch (e) { return null; } },
   pairCode: () => (C.tv('newtv')?.getElementById('pcode')?.textContent || '').replace(/\s+/g, ' ').trim(),
   async picture() { const b = await newArrivals(); return new File([b], 'guide-new-arrivals.png', { type: 'image/png' }); },
@@ -216,7 +266,7 @@ let L = null, LT = null, step = -1, busy = false, stepAt = 0, quizOk = false, vi
 const lessonNo = l => LESSONS.indexOf(l) + 1;
 function venueBar(active) {
   $('#venues').innerHTML = VENUE_ORDER.map(v => { const ls = LESSONS.filter(l => l.venue === v), n = ls.filter(l => DONE()[l.id]).length;
-    return `<button type="button" class="venue${v === active ? ' on' : ''}" data-v="${v}">${{ lobby: '🏨', restaurant: '🍽️', retail: '🛍️', office: '🏢' }[v]} ${esc(T.venues[v])} <small>${n}/${ls.length}</small></button>`; }).join('');
+    return `<button type="button" class="venue${v === active ? ' on' : ''}" data-v="${v}">${{ lobby: '🏨', restaurant: '🍽️', retail: '🛍️', office: '🏢', admin: '🗄️' }[v]} ${esc(T.venues[v])} <small>${n}/${ls.length}</small></button>`; }).join('');
   $('#venues').querySelectorAll('button').forEach(b => b.onclick = () => { if (busy) return; stopLesson(); listVenue(b.dataset.v); });
 }
 function certBox() {
@@ -250,13 +300,13 @@ function drawStep() {
     <div class="acts">${s.show ? `<button class="b1" id="show" type="button">▶ ${esc(T.showMe)}</button><button class="b2" id="try" type="button">✋ ${esc(T.letMe)}</button>` : ''}${s.manual ? `<button class="b1" id="manual" type="button">${esc(T.gotIt)} →</button>` : ''}<button class="b2" id="rep" type="button">🔁 ${esc(T.repeat)}</button></div>`;
   $('#toList').onclick = () => { stopLesson(); listVenue(L.venue); };
   $('#rep').onclick = () => say(st.say);
-  if ($('#show')) $('#show').onclick = async () => { const el = s.target?.(C); if (busy) return; busy = true; await pointAndDo(el, () => s.show(C, el)); busy = false; };
+  if ($('#show')) $('#show').onclick = async () => { const el = s.target?.(C); if (busy) return; if (s.target && !el) return say(T.tryTip); busy = true; await pointAndDo(el, () => s.show(C, el)); busy = false; };
   if (s.view && !s.target) scene3d?.view(s.view);
   if ($('#try')) $('#try').onclick = () => say(T.tryTip);
   if ($('#manual')) $('#manual').onclick = () => go(step + 1);
 }
 function finish() {
-  view = 'done'; spot.style.display = bub.style.display = 'none'; scene3d?.view(L.final || 'wide');
+  view = 'done'; if (L.setup.approval) restoreApproval(); spot.style.display = bub.style.display = 'none'; scene3d?.view(L.final || 'wide');
   const q = LT.quiz, idx = LESSONS.indexOf(L), nextL = LESSONS[idx + 1];
   $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(L) }))} · ${esc(T.venues[L.venue])}</div><h1>${esc(T.wellDone)}</h1><div class="say">${esc(LT.done)}</div>
     <div class="quiz" id="quiz"><b>${esc(q.q)}</b>${q.a.map((a, i) => `<button type="button" data-i="${i}">${esc(a)}</button>`).join('')}</div><div id="qr" class="note"></div>
@@ -275,12 +325,17 @@ function go(i) {
   if (step >= L.steps.length) return finish();
   drawStep(); const s = L.steps[step]; say(stepText(s).say);
   if (s.view) scene3d?.view(s.view);
+  if (s.auto) { const me = step; setTimeout(async () => { if (step !== me) return; busy = true; try { await s.auto(C); } catch (e) { const b = $('#sayBox'); if (b) b.textContent = e.message; } busy = false; }, 2500); }
+  if (s.id === 'on' && L.setup.approval && REG.approvalWas === undefined) { REG.approvalWas = C.approvalBefore; saveReg(); }
 }
-function stopLesson() { step = -1; spot.style.display = bub.style.display = 'none'; window.speechSynthesis?.cancel(); }
+function stopLesson() { if (L?.setup?.approval) restoreApproval(); step = -1; spot.style.display = bub.style.display = 'none'; window.speechSynthesis?.cancel(); }
 async function begin() {
   $('#go').disabled = true; busy = true; quizOk = false;
   try { C.D = await setUp(L); } catch (e) { busy = false; $('#go').disabled = false; return gate(e); }
   C.start = { playlist: new Set(C.D.playlists.map(p => p.id)), layout: new Set((C.D.layouts || []).map(p => p.id)), kiosk: new Set((C.D.kiosks || []).map(p => p.id)), player: new Set(C.D.players.map(p => p.id)), media: new Set((C.D.media || []).map(p => p.id)) };
+  C.X = await pollExtra(L); C.lastChange = '';
+  const ex = { user: (C.X.state?.users || []), advertiser: (C.X.ads?.advertisers || []), campaign: (C.X.ads?.campaigns || []) };
+  for (const k of Object.keys(ex)) C.start[k] = new Set(ex[k].map(x => x.id));
   C._made = {}; C.plans = {};
   pairing = L.screens.includes('newtv'); bindScreens(); scene3d?.view('wide');
   await new Promise(r => { frame.onload = r; frame.src = '/?lang=' + lang + '#signage'; setTimeout(r, 8000); });
@@ -308,14 +363,20 @@ function certificate() {
 
 // ---------- the loop: where the next button is, and whether the step is done ----------
 let polling = false, lastPoll = 0, needLost = 0;
+async function pollExtra(l) {
+  const X = {}, urls = { state: '/api/state', changes: '/api/ds/changes', ads: '/api/ds/ads' };
+  await Promise.all((l.poll || []).map(async k => { X[k] = await api('GET', urls[k]).catch(() => C.X?.[k]); }));
+  return X;
+}
 async function poll() {
   if (polling || !L) return; polling = true;
   try {
     C.D = await api('GET', '/api/ds');
     // What the learner made in this lesson (a playlist, layout, kiosk, an added screen, uploaded pictures): noted, so
     // the next try and "Tidy up" remove it.
-    const lists = { playlist: C.D.playlists, layout: C.D.layouts || [], kiosk: C.D.kiosks || [], player: C.D.players, media: C.D.media || [] };
-    for (const k of MADE.filter(k => (L.makes || []).includes(k))) for (const x of lists[k]) if (!C.start[k].has(x.id) && !REG.made[k].includes(x.id) && !Object.values(REG.playlists).includes(x.id) && !Object.values(REG.media).includes(x.id) && !Object.values(REG.screens).some(s => s.id === x.id)) { REG.made[k].push(x.id); saveReg(); if (!C._made[k]) C._made[k] = x.id; }
+    Object.assign(C.X, await pollExtra(L));
+    const lists = { playlist: C.D.playlists, layout: C.D.layouts || [], kiosk: C.D.kiosks || [], player: C.D.players, media: C.D.media || [], user: C.X.state?.users || [], advertiser: C.X.ads?.advertisers || [], campaign: C.X.ads?.campaigns || [] };
+    for (const k of MADE.filter(k => (L.makes || []).includes(k))) for (const x of lists[k]) if (!C.start[k].has(x.id) && !REG.made[k].includes(x.id) && !Object.values(REG.playlists).includes(x.id) && !Object.values(REG.media).includes(x.id) && !Object.values(REG.screens).some(s => s.id === x.id) && x.id !== REG.editor) { REG.made[k].push(x.id); saveReg(); if (!C._made[k]) C._made[k] = x.id; }
     await Promise.all(L.screens.filter(k => k !== 'newtv').map(async k => { C.plans[k] = await api('GET', `/api/ds/players/${sid(k)}/plan`).catch(() => C.plans[k]); }));
   } catch (e) { } finally { polling = false; lastPoll = Date.now(); }
 }
@@ -333,6 +394,7 @@ setInterval(() => {
   }
   needLost = 0;
   if (s.wait && Date.now() - stepAt > s.wait) return go(step + 1);
+  if (s.optional && !vis(s.target?.(C)) && Date.now() - stepAt > 2000) return go(step + 1);   // not on this server (a card it does not have)
   if (s.target) place(s.target(C), stepText(s).bubble); else spot.style.display = bub.style.display = 'none';
 }, 400);
 addEventListener('resize', () => scene3d?.resize());

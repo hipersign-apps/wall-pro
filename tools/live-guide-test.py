@@ -15,8 +15,8 @@ def ok(c, m, x=None):
 LOGIN = "() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})"
 J = lambda pg, u: pg.evaluate(f"() => fetch('{u}').then(r => r.json())")
 ALL = ['lobby1', 'lobby2', 'lobby3', 'lobby4', 'rest1', 'rest2', 'rest3', 'rest4', 'rest5', 'rest6', 'retail1', 'retail2', 'retail3', 'retail4', 'retail5',
-       'office1', 'office2', 'office3', 'office4', 'office5', 'office6', 'office7']
-RUNS = [(l, 'en') for l in ALL] + [('lobby3', 'ar'), ('rest4', 'ar'), ('office4', 'ar'), ('rest2', 'zh'), ('retail4', 'zh'), ('office6', 'zh')]
+       'office1', 'office2', 'office3', 'office4', 'office5', 'office6', 'office7', 'admin1', 'admin2', 'admin3', 'admin4', 'admin5', 'admin6', 'admin7']
+RUNS = [(l, 'en') for l in ALL] + [('lobby3', 'ar'), ('rest4', 'ar'), ('office4', 'ar'), ('admin2', 'ar'), ('rest2', 'zh'), ('retail4', 'zh'), ('office6', 'zh'), ('admin3', 'zh')]
 
 def lesson(pg, lid, lang):
     pg.goto(B + f'/guide/live.html?lang={lang}&lesson={lid}'); pg.wait_for_function('window.LIVE_READY === true', timeout=20000); pg.wait_for_timeout(500)
@@ -47,7 +47,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(B + '/'); pg.evaluate(LOGIN)
     pg.goto(B + '/guide/live.html'); pg.wait_for_function('window.LIVE_READY === true', timeout=20000)
-    ok(pg.locator('.venue').count() == 4 and pg.locator('.lcard').count() == 4, 'four places; the hotel lobby has four lessons')
+    ok(pg.locator('.venue').count() == 5 and pg.locator('.lcard').count() == 4, 'five places (the head office for administrators); the hotel lobby has four lessons')
     for lid, lang in RUNS:
         done, seen = lesson(pg, lid, lang)
         ok(done, f'{lang} {lid}: every step done with "Show me", checked on the server', (seen, pg.inner_text('#lesson h1')))
@@ -55,10 +55,13 @@ with sync_playwright() as p:
             ok(pg.evaluate('() => document.documentElement.dir') == ('rtl' if lang == 'ar' else 'ltr'), f'{lang} {lid}: the page reads in the right direction')
             fl = pg.frame_locator('#console').locator('html').get_attribute('lang') or ''
             ok(fl.startswith(lang), f'{lang} {lid}: the console beside the lesson is in the same language', fl)
-        if done and lid in ('rest4', 'office4', 'rest5', 'retail5') and lang == 'en':
+        if done and lid in ('rest4', 'office4', 'rest5', 'retail5', 'admin1', 'admin3') and lang == 'en':
             m = pg.evaluate("() => JSON.parse(localStorage.getItem('hsLiveGuide2')).made")
-            kind = {'rest4': 'kiosk', 'office4': 'player', 'rest5': 'layout', 'retail5': 'media'}[lid]
+            kind = {'rest4': 'kiosk', 'office4': 'player', 'rest5': 'layout', 'retail5': 'media', 'admin1': 'user', 'admin3': 'campaign'}[lid]
             ok(len(m[kind]) > 0, f'{lang} {lid}: what the lesson made ({kind}) is noted, so "Tidy up" can remove it', m)
+        if done and lid == 'admin2':
+            ch = J(pg, '/api/ds/changes'); ok(ch['approval'] is False, f'{lang} admin2: approval is back as it was (off)', ch['approval'])
+            ok(any(x['status'] == 'approved' for x in ch['recent']), f'{lang} admin2: the editor\'s request was approved')
         if done:
             if lid == 'lobby1': pg.locator('#quiz button').nth(1).click(); pg.wait_for_timeout(200); ok(pg.locator('#quiz button.wrong').count() == 1, f'{lang} {lid}: a wrong answer is marked')
             pg.locator('#quiz button').nth(0).click(); pg.wait_for_timeout(500)
@@ -81,6 +84,8 @@ with sync_playwright() as p:
     made = reg['made']; ok(not any(x['id'] in reg['playlists'].values() or x['id'] in made['playlist'] for x in ds['playlists']), '"Tidy up" removed the guide\'s playlists, the one made in a lesson too')
     ok(not any(x['id'] in made['layout'] for x in ds['layouts']) and not any(x['id'] in made['kiosk'] for x in ds['kiosks']), '"Tidy up" removed the layout and the kiosks made in lessons')
     ok(not any(x['id'] in made['player'] for x in ds['players']) and not any(x['id'] in made['media'] for x in ds['media']), '"Tidy up" removed the added screen and the uploaded pictures')
+    users = J(pg, '/api/state')['users']; ok(not any(u['username'] == 'guide.editor' for u in users), '"Tidy up" removed the guide\'s editor account')
+    ok(J(pg, '/api/ds/changes')['approval'] is False, 'approval is off, as it was before the lessons')
     st = pg.evaluate(f"() => fetch('/api/sources/{reg['media']['welcome']}', {{method: 'DELETE'}}).then(r => r.status)"); ok(st == 404, '"Tidy up" removed the guide\'s picture', st)
     ok(not errs, 'no script errors', errs[:3])
     # Without WebGL: a flat row of the same screens.

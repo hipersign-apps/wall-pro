@@ -268,7 +268,7 @@ export const LESSONS = [
     setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' }, reset: ['officeWelcome'] }, final: 'meeting',
     steps: [
       { id: 'open', target: c => { const e = c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`); return c.vis(e) ? e : c.q(`details.dgmore[data-pid="${c.sid('meeting')}"] > summary`); }, done: c => c.vis(c.q('#peHa')), show: (c, el) => { el.click(); if (el.tagName === 'SUMMARY') setTimeout(() => c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`)?.click(), 600); } },
-      S.click('add', '#peHa', c => c.qa('#peH .peh').length > 0, { need: c => c.vis(c.q('#peHa')) }),
+      S.click('add', '#peHa', c => c.qa('#peH .peh').length > 0, { need: c => c.vis(c.q('#peHa')), show: (c, el) => { if (!c.qa('#peH .peh').length) el.click(); } }),
       { id: 'times', target: c => c.q('#peH [data-h=on]'), need: c => c.vis(c.q('#peHa')), done: c => { const on = c.q('#peH [data-h=on]')?.value, off = c.q('#peH [data-h=off]')?.value, n = hhmm(new Date()); return !!on && !!off && !(on <= off ? (on <= n && n < off) : (n >= on || n < off)); },
         show: c => { const h = new Date().getHours(); c.set(c.q('#peH [data-h=on]'), String((h + 1) % 24).padStart(2, '0') + ':00'); c.set(c.q('#peH [data-h=off]'), String((h + 2) % 24).padStart(2, '0') + ':00'); } },
       { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#peHa')) || (playerOf(c, 'meeting')?.hours || []).length > 0, done: c => (playerOf(c, 'meeting')?.hours || []).length > 0, show: (c, el) => el.click() },
@@ -283,9 +283,86 @@ export const LESSONS = [
       { id: 'read', manual: true, target: c => c.q('#dgRep table') || c.q('#dgRep'), need: c => c.vis(c.q('#rpS')), done: () => false },
       { id: 'csv', manual: true, target: c => c.q('#dgCsv'), need: c => c.vis(c.q('#rpS')), done: () => false },
     ] },
+
+  // ---------------- 26 Dec 2026: the head office, for administrators: users, approvals, ad sales, licence, event
+  // log, system settings, the API. Lessons that change a setting for the whole server (approval) put it back as it
+  // was; the licence, system and API lessons only look, they change nothing.
+  { id: 'admin1', makes: ['user'], poll: ['state'], venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'users'),
+      S.click('add', '[data-act="adduser"]', c => c.vis(c.q('#uN'))),
+      S.type('name', '#uN', c => c.T.userName),
+      S.type('login', '#uU', c => { const taken = new Set((c.X.state?.users || []).map(u => u.username)); let n = c.T.userLogin, i = 2; while (taken.has(n)) n = c.T.userLogin + i++; return n; }, (c, v) => /^[\w.@-]{3,}$/.test(v.trim()) && !(c.X.state?.users || []).some(u => u.username === v.trim())),
+      S.type('password', '#uP', () => 'Guide-' + Math.random().toString(36).slice(2, 10) + 'a1A!', (c, v) => v.length >= 8),
+      S.select('role', '#uR', () => 'Editor'),
+      { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#uN')) || !!c.made('user'), done: c => !!c.made('user'), show: (c, el) => el.click() },
+      { id: 'roles', manual: true, target: c => [...c.qa('.sec h2')].find(h => /Roles|الأدوار|角色/.test(h.textContent))?.parentElement || null, done: () => false },
+    ] },
+  { id: 'admin2', poll: ['changes'], venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome', 'townhall'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' }, editor: true, approval: true }, final: 'reception',
+    steps: [
+      S.nav('nav', 'signage/approvals'),
+      { id: 'on', srv: true, target: c => c.q('#apOn'), done: c => c.X.changes?.approval === true, show: (c, el) => { if (!el.checked) el.click(); } },   // a second press would switch it off again
+      { id: 'ask', srv: true, auto: c => c.editorChange(), show: c => c.editorChange(), done: c => !!c.pendingFor('reception') },
+      { id: 'approve', srv: true, target: c => c.q(`[data-apr="approve"][data-id="${c.pendingFor('reception')?.id || c.lastChange}"]`), done: c => playerOf(c, 'reception')?.default === content('townhall')(c), show: (c, el) => el.click() },
+      S.watch('watch', 'reception', c => showsOn(c, 'reception', 'townhall'), 25000),
+      { id: 'off', srv: true, target: c => c.q('#apOn'), done: c => c.X.changes?.approval === c.approvalBefore, show: (c, el) => { if (el.checked !== c.approvalBefore) el.click(); } },
+    ] },
+  { id: 'admin3', makes: ['advertiser', 'campaign'], poll: ['ads'], venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeAds'],
+    setup: { defaults: { reception: 'officeAds', meeting: 'officeAds' }, group2: ['reception', 'meeting'], advert: true }, final: 'reception',
+    steps: [
+      S.nav('nav', 'signage/ads'),
+      S.click('adv', '[data-ad="adv"]', c => c.vis(c.q('#avN'))),
+      S.type('name', '#avN', c => c.T.advertiser),
+      { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#avN')) || !!c.made('advertiser'), done: c => !!c.made('advertiser'), show: (c, el) => el.click() },
+      S.click('book', '[data-ad="new"]', c => c.vis(c.q('#cpN'))),
+      { id: 'who', target: c => { const w = c.qa('.cpG'), adv = c.q('#cpA'); if (adv && c.made('advertiser') && adv.value !== c.made('advertiser')) return adv; return w.find(x => (x.value === c.group2()) !== x.checked) || null; }, need: c => c.vis(c.q('#cpN')),
+        done: c => { const on = c.qa('.cpG:checked').map(x => x.value); return on.length === 1 && on[0] === c.group2() && c.q('#cpA')?.value === c.made('advertiser'); },
+        show: c => { const adv = c.q('#cpA'); if (adv && c.made('advertiser')) c.set(adv, c.made('advertiser')); for (const x of c.qa('.cpG')) if ((x.value === c.group2()) !== x.checked) c.click(x); } },
+      S.type('cname', '#cpN', c => c.T.campaign),
+      { id: 'ad', target: c => c.q(`#cpM input[value="${c.advert()}"]`)?.closest('label') || c.q('#cpM'), need: c => c.vis(c.q('#cpN')), done: c => !!c.q(`#cpM input[value="${c.advert()}"]`)?.checked, show: c => c.click(c.q(`#cpM input[value="${c.advert()}"]`)) },
+      { id: 'go', srv: true, target: c => c.q('#cpBook'), need: c => c.vis(c.q('#cpN')) || !!c.made('campaign'), done: c => !!c.made('campaign') && ['approved'].includes((c.X.ads?.campaigns || []).find(x => x.id === c.made('campaign'))?.status), show: (c, el) => el.click() },
+      S.pause('watch', 'reception', 30000),
+    ] },
+  { id: 'admin4', venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'features'),
+      { id: 'meta', manual: true, target: c => c.q('.ftmeta'), need: c => c.hash() === '#features', done: () => false },
+      { id: 'sign', manual: true, target: c => [...c.qa('.ftsec')].find(x => /Sign Pro/.test(x.querySelector('h2')?.textContent || '')) || c.q('.ftsec'), need: c => c.hash() === '#features', done: () => false },
+      { id: 'print', manual: true, target: c => c.q('#ftPrint'), need: c => c.hash() === '#features', done: () => false },
+    ] },
+  { id: 'admin5', venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'logs'),
+      { id: 'search', target: c => c.q('#lq'), need: c => c.hash() === '#logs', done: c => (c.q('#lq')?.value || '').trim().length >= 2 && c.qa('#lb tr').some(r => r.children.length >= 4), show: (c, el) => c.set(el, c.T.logWord) },
+      { id: 'read', manual: true, target: c => c.q('#lb'), need: c => c.hash() === '#logs', done: () => false },
+      { id: 'csv', manual: true, target: c => c.q('[data-act="csv"]'), need: c => c.hash() === '#logs', done: () => false },
+    ] },
+  { id: 'admin6', venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'system'),
+      { id: 'lang', manual: true, optional: true, target: c => c.q('#langCard'), need: c => c.hash() === '#system', done: () => false },
+      { id: 'live', manual: true, optional: true, target: c => c.q('#liveAsk')?.closest('.card'), need: c => c.hash() === '#system', done: () => false },
+      { id: 'clock', manual: true, optional: true, target: c => c.q('#clockCard'), need: c => c.hash() === '#system', done: () => false },
+      { id: 'key', manual: true, optional: true, target: c => c.q('#ctlf'), need: c => c.hash() === '#system', done: () => false },
+      { id: 'diag', manual: true, optional: true, target: c => c.q('#diagChip') || c.q('#diagCard'), need: c => c.hash() === '#system', done: () => false },
+    ] },
+  { id: 'admin7', venue: 'admin', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'api'),
+      S.type('cmd', '#cmdi', () => 'HELP', (c, v) => v.trim().toUpperCase() === 'HELP' || (c.q('#term')?.textContent || '').length > 400),
+      { id: 'run', target: c => c.q('#cmdf button'), need: c => c.hash() === '#api', done: c => (c.q('#term')?.textContent || '').length > 400, show: (c, el) => el.click() },
+      { id: 'read', manual: true, target: c => c.q('#term'), need: c => c.hash() === '#api', done: () => false },
+      { id: 'kit', manual: true, target: c => c.q('.devkit'), need: c => c.hash() === '#api', done: () => false },
+    ] },
 ];
-export const VENUE_ORDER = ['lobby', 'restaurant', 'retail', 'office'];
+export const VENUE_ORDER = ['lobby', 'restaurant', 'retail', 'office', 'admin'];
 // The screens of each place (as in live-scene.js). newtv is not a virtual screen: it is a new screen to be added.
-export const VENUE_SCREENS = { lobby: ['tv', 'lift', 'gkiosk'], restaurant: ['b1', 'b2', 'b3', 'okiosk'], retail: ['totem', 'counter', 'skiosk'], office: ['reception', 'meeting', 'newtv'] };
+export const VENUE_SCREENS = { lobby: ['tv', 'lift', 'gkiosk'], restaurant: ['b1', 'b2', 'b3', 'okiosk'], retail: ['totem', 'counter', 'skiosk'], office: ['reception', 'meeting', 'newtv'], admin: ['reception', 'meeting'] };
 // The lessons in the order of the list: each place's own, first set then second.
 LESSONS.sort((a, b) => VENUE_ORDER.indexOf(a.venue) - VENUE_ORDER.indexOf(b.venue) || a.id.localeCompare(b.id, 'en', { numeric: true }));

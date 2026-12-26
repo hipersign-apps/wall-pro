@@ -24,6 +24,11 @@ export const VENUES = {
     screens: { reception: { pos: [-1.3, 2.2, -3.84], w: 1.7, h: 0.96, ry: 0 }, meeting: { pos: [-5.44, 1.75, 0.3], w: 1.5, h: 0.84, ry: Math.PI / 2 }, newtv: { pos: [5.44, 1.95, -0.6], w: 1.4, h: 0.79, ry: -Math.PI / 2, real: true } },
     wide: { pos: [1.6, 1.75, 3.9], at: [-1.6, 1.6, -2.4] },
   },
+  // The head office: the same office, for the administrators' lessons (users, approvals, ad sales, licence, log, system, API).
+  admin: {
+    screens: { reception: { pos: [-1.3, 2.2, -3.84], w: 1.7, h: 0.96, ry: 0 }, meeting: { pos: [-5.44, 1.75, 0.3], w: 1.5, h: 0.84, ry: Math.PI / 2 } },
+    wide: { pos: [1.6, 1.75, 3.9], at: [-1.6, 1.6, -2.4] },
+  },
 };
 
 function webgl() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }
@@ -121,7 +126,7 @@ export function room(host, { venue, reduced, T }) {
     for (const [x, z] of [[-3, 1.2], [3, 1.2]]) { add(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 32), M(0xd8cfc2, { roughness: .3 }), x, 0.75, z); add(new THREE.CylinderGeometry(0.05, 0.05, 0.74), M(0x333333), x, 0.37, z); chair(x - 0.8, z, Math.PI / 2, 0x8b5e3c); chair(x + 0.8, z, -Math.PI / 2, 0x8b5e3c); }
     add(new THREE.PlaneGeometry(3, 0.5), new THREE.MeshStandardMaterial({ map: label(T.cafe, 1024, 160, '#2b2b30', '#f2c14e', '700 86px Georgia, serif') }), 0, 4.4, -3.97, { cast: false });
     pendant(-2.6, -1.4, 3.3, 0xffc27a); pendant(-0.9, -1.4, 3.3, 0xffc27a); pendant(0.9, -1.4, 3.3, 0xffc27a); pendant(2.6, -1.4, 3.3, 0xffc27a);
-  } else {   // office
+  } else {   // office (and the head office)
     shell({ floor: floorTex('#9aa1a9', i => `hsl(210,6%,${58 + (i * 13) % 8}%)`), wall: 0xf3f4f6, side: 0xeef0f3 });
     add(new THREE.BoxGeometry(5, 4.2, 0.06), M(0x1e3a5f, { roughness: .6 }), -1.3, 2.1, -3.98, { cast: false });
     add(new THREE.PlaneGeometry(2.6, 0.4), new THREE.MeshStandardMaterial({ map: label(T.company, 1024, 160, '#1e3a5f', '#ffffff', '700 80px system-ui') }), -1.3, 3.35, -3.94, { cast: false });

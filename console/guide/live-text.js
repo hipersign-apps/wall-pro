@@ -354,4 +354,101 @@ Object.assign(EN.lessons, {
     quiz: { q: 'Who finds proof of play most useful?', a: ['Advertisers paying for screen time', 'Nobody', 'Only the screen maker'], right: 0, yes: 'Right.', no: 'Not quite. Advertisers use it to see their ads really played.' } },
 });
 
+// ---- 26 Dec 2026: the head office (administrators) ----
+EN.venues.admin = 'Head office';
+EN.pl.officeAds = { name: 'Guide · Office welcome with ads' };
+Object.assign(EN, {
+  officeGroup: 'Guide office screens', advert: ['Coffee Corner', '20% off every latte this week'], userName: 'Priya Menon', userLogin: 'priya.menon',
+  editorName: 'Guide editor (Priya)', editorFail: 'The guide\'s editor could not sign in (two-step sign-in for everyone, or a sign-in rule). The approval lesson needs an editor who signs in with a password.',
+  advertiser: 'Coffee Corner', campaign: 'Latte week', logWord: 'Guide',
+});
+EN.certSkills += ' · users · approvals · ad sales · licence · event log · system settings · API';
+Object.assign(EN.lessons, {
+  admin1: { title: 'Give a colleague access', min: 3,
+    intro: 'Everyone signs in with their own account, and their role decides what they can change. You add a colleague as an Editor: she can make content, but not change users or system settings.',
+    steps: {
+      nav: { short: 'Open Users & access', say: 'In the menu on the left, open Users & access.', bubble: 'Open Users & access' },
+      add: { short: 'Add user', say: 'Press Add user.', bubble: 'Press Add user' },
+      name: { short: 'Full name', say: 'Type her full name: Priya Menon.', bubble: 'Type the full name' },
+      login: { short: 'Sign-in name', say: 'Type the name she signs in with: priya.menon.', bubble: 'Type the sign-in name' },
+      password: { short: 'A first password', say: 'Type a first password. She is asked to change it when she first signs in.', bubble: 'Type a first password' },
+      role: { short: 'Editor', say: 'In Role, choose Editor. Under Sign Pro you can also keep her to some screens, and let her approve what others publish.', bubble: 'Choose Editor' },
+      save: { short: 'Save', say: 'Press Save.', bubble: 'Press Save' },
+      roles: { short: 'The roles', say: 'At the bottom of the page: Administrators can do everything, Editors make content, Operators only use it. Press Next.', bubble: 'Administrator · Editor · Operator' },
+    },
+    done: 'Give each person their own account with the smallest role that does their job. Accounts can also come from Active Directory or Microsoft 365 / Google sign-in.',
+    quiz: { q: 'Which role can make playlists but not add users?', a: ['Editor', 'Administrator', 'Operator'], right: 0, yes: 'Right.', no: 'Not quite. Editors make content; only administrators manage users.' } },
+  admin2: { title: 'Approve what an editor publishes', min: 4,
+    intro: 'With approval on, what editors publish waits until an administrator or an approver says yes. The guide\'s editor, Priya, will ask to change the reception TV; you approve it.',
+    steps: {
+      nav: { short: 'Open Approvals', say: 'In the menu on the left, open Approvals.', bubble: 'Open Approvals' },
+      on: { short: 'Switch approval on', say: 'Tick “What editors publish waits for approval”. This lesson puts it back as it was at the end.', bubble: 'Tick it' },
+      ask: { short: 'An editor asks', say: 'Now Priya, an editor, changes what the reception TV shows. Watch: it does not reach the screen; it waits here.' },
+      approve: { short: 'Approve it', say: 'Under Waiting, you see her change. You can preview it. Press Approve.', bubble: 'Press Approve' },
+      watch: { short: 'Watch reception', say: 'Only now does the reception TV show the town hall reminder.' },
+      off: { short: 'Put it back', say: 'Untick “What editors publish waits for approval” to put the setting back as it was.', bubble: 'Untick it' },
+    },
+    done: 'Approval keeps mistakes off the screens: schedules, Play now, everyday content and changes to playlists in use wait for a yes. Emergency alerts never wait.',
+    quiz: { q: 'With approval on, an editor sets a screen\'s everyday content. When does the screen change?', a: ['When an approver approves it', 'At once', 'At midnight'], right: 0, yes: 'Right.', no: 'Not quite. It waits until an approver approves it.' } },
+  admin3: { title: 'Sell an advert on your screens', min: 5,
+    intro: 'Ad sales lets you sell slots in an ad break on your screens: advertisers, campaigns, price, proof of play and invoices. The office playlist already has an ad break; you book a coffee shop\'s campaign into it.',
+    steps: {
+      nav: { short: 'Open Ad sales', say: 'In the menu on the left, open Ad sales.', bubble: 'Open Ad sales' },
+      adv: { short: 'Add advertiser', say: 'Press Add advertiser.', bubble: 'Press Add advertiser' },
+      name: { short: 'Their name', say: 'Type the name: Coffee Corner. Contact, e-mail and tax ID are used for reports and invoices.', bubble: 'Type the name' },
+      save: { short: 'Save', say: 'Press Save.', bubble: 'Press Save' },
+      book: { short: 'Book a campaign', say: 'Press Book a campaign.', bubble: 'Press Book a campaign' },
+      who: { short: 'Advertiser and screens', say: 'Choose Coffee Corner as the advertiser, and under Screens tick only “Guide office screens”.', bubble: 'Tick “Guide office screens”' },
+      cname: { short: 'Campaign name', say: 'Type a name: Latte week.', bubble: 'Type a name' },
+      ad: { short: 'The advert', say: 'Tick the advert picture: the coffee one. The price shows below as you choose.', bubble: 'Tick the coffee picture' },
+      go: { short: 'Book it', say: 'Press Book it.', bubble: 'Press Book it' },
+      watch: { short: 'Watch reception', say: 'In the ad break, the reception TV now plays the coffee advert between the office slides.' },
+    },
+    done: 'Each ad break has slots; campaigns book slots on screen groups for days, at your price card. Proof of play goes to the advertiser; invoices export to your accounts or ERPNext.',
+    quiz: { q: 'Where in a playlist do booked adverts play?', a: ['In its 📢 Ad break', 'Instead of the whole playlist', 'Only at night'], right: 0, yes: 'Right.', no: 'Not quite. They play in the playlist\'s ad break.' } },
+  admin4: { title: 'Read your licence', min: 2,
+    intro: 'The licence says which products, how many screens and which features this server may use, and until when. You only look in this lesson; nothing changes.',
+    steps: {
+      nav: { short: 'Open Licence & features', say: 'In the menu on the left, open Licence & features.', bubble: 'Open Licence & features' },
+      meta: { short: 'Customer and key', say: 'At the top: the customer, this machine\'s ID, the licence key and who supplied it. Support asks for the machine ID. Press Next.', bubble: 'Customer · machine ID · licence key' },
+      sign: { short: 'What Sign Pro includes', say: 'Each product shows whether it is licensed, on trial or ended, and what is included. Press Next.', bubble: 'Licensed, trial or ended' },
+      print: { short: 'Print or PDF', say: 'Print / PDF keeps a copy, for example for a purchase order. Press Next to finish.', bubble: 'Print / PDF' },
+    },
+    done: 'New installs run a 30-day trial of everything. A licence key (from Hipersign or your partner) is activated online or from a file, and the page shows exactly what it includes.',
+    quiz: { q: 'What does support usually ask for to make a licence?', a: ['The machine ID', 'Your password', 'A screenshot of a screen'], right: 0, yes: 'Right.', no: 'Not quite. The licence is made for the machine ID.' } },
+  admin5: { title: 'Find who changed what: the event log', min: 2,
+    intro: 'Every change by people, schedules, control systems and the system itself is written to the event log. You find the changes the guide\'s lessons made.',
+    steps: {
+      nav: { short: 'Open Event log', say: 'In the menu on the left, open Event log.', bubble: 'Open Event log' },
+      search: { short: 'Search', say: 'In the search box, type Guide.', bubble: 'Type Guide' },
+      read: { short: 'Read it', say: 'Each line: when, who, what kind, what happened and the result. Press Next.', bubble: 'When · who · what' },
+      csv: { short: 'Download CSV', say: 'Download CSV gives the whole log for a spreadsheet or an audit. Press Next to finish.', bubble: 'Download CSV' },
+    },
+    done: 'The event log answers “who changed this, and when?” for every change on the server.',
+    quiz: { q: 'A screen changed and nobody knows why. Where do you look first?', a: ['The event log', 'The licence page', 'The API page'], right: 0, yes: 'Right.', no: 'Not quite. The event log shows who changed what, and when.' } },
+  admin6: { title: 'Find your way around System', min: 3,
+    intro: 'The System page holds the settings for the whole server. You visit the most used ones; nothing is changed in this lesson.',
+    steps: {
+      nav: { short: 'Open System', say: 'In the menu on the left, open System.', bubble: 'Open System' },
+      lang: { short: 'Language', say: 'Language: the default language of the console and of the screens\' own words. Each person can still choose their own at the top. Press Next.', bubble: 'The default language' },
+      live: { short: 'Changing live screens', say: '“Ask before changing what screens show” is the question you confirmed in the lessons. Press Next.', bubble: 'Ask before changing screens' },
+      clock: { short: 'Clock', say: 'Clock: the server\'s time and time server. Schedules follow each screen\'s own time zone. Press Next.', bubble: 'Time and time server' },
+      key: { short: 'Control systems', say: 'Control systems: the API key and the Telnet and RS232 ports used by control systems such as Crestron and AMX. Keep the key secret. Press Next.', bubble: 'API key · Telnet · RS232' },
+      diag: { short: 'Diagnose', say: 'Diagnose checks the server and lists anything to fix, with a support file for Hipersign. Press Next to finish.', bubble: 'Diagnose' },
+    },
+    done: 'System is for administrators: language, branding, updates, clock, control systems, backups, diagnose and maintenance.',
+    quiz: { q: 'Where is the API key for control systems?', a: ['System → Control systems', 'Users & access', 'Playlists'], right: 0, yes: 'Right.', no: 'Not quite. It is on the System page, under Control systems.' } },
+  admin7: { title: 'Control Sign Pro from other systems: the API', min: 3,
+    intro: 'Control systems, scripts and other software can drive the suite over HTTP, Telnet or RS232. You try a command here and find the developer kit.',
+    steps: {
+      nav: { short: 'Open API & control', say: 'In the menu on the left, open API & control.', bubble: 'Open API & control' },
+      cmd: { short: 'Type a command', say: 'In the command box, type HELP.', bubble: 'Type HELP' },
+      run: { short: 'Run it', say: 'Press Run. The same commands work over Telnet and RS232.', bubble: 'Press Run' },
+      read: { short: 'Read the answer', say: 'The answer lists the commands. Press Next.', bubble: 'The commands' },
+      kit: { short: 'Developer kit', say: 'The developer kit has the full API reference, the OpenAPI file and ready-made clients. Press Next to finish.', bubble: 'API reference · OpenAPI' },
+    },
+    done: 'Every action in the console has an API call: the API reference lists them, with examples, for integrators and in-house developers.',
+    quiz: { q: 'Which header carries the API key on an HTTP call?', a: ['X-Api-Key', 'Cookie', 'Referer'], right: 0, yes: 'Right.', no: 'Not quite. The key goes in the X-Api-Key header.' } },
+});
+
 export const TEXT = { en: EN, ar: AR, zh: ZH };
