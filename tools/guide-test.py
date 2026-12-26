@@ -108,7 +108,7 @@ with sync_playwright() as p:
     ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=wall#add-source', 'the Add source window links to its Wall Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
     if pg.locator('#mcancel').count(): pg.click('#mcancel')
     pg.click('#helpBtn'); pg.wait_for_timeout(400)
-    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=wall', '/guide/wall/pdf/Wall-Pro-User-Guide-A4.pdf', '/guide/wall/pdf/Wall-Pro-User-Guide-Letter.pdf'], 'Wall Pro Help: the Wall Pro guide and its PDFs'); pg.click('#mcancel')
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=wall', '/guide/wall/live.html', '/guide/wall/pdf/Wall-Pro-User-Guide-A4.pdf', '/guide/wall/pdf/Wall-Pro-User-Guide-Letter.pdf'], 'Wall Pro Help: the Wall Pro guide, its live guide and its PDFs'); pg.click('#mcancel')
     pg.keyboard.press('Control+k'); pg.keyboard.type('quick layouts', delay=20); pg.wait_for_timeout(1500)
     ok('Quick layouts and grids' in pg.locator('#gsList').inner_text(), 'the console search lists Wall Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
     # The Wall Pro guide itself, in each language.

@@ -25,9 +25,10 @@ def translator(lang):
 check = '--check' in sys.argv; bad = []; stale = []
 # 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
 # tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
-for sub in ('', 'wall'):
-  for lang in ('ar', 'zh'):
-    src = os.path.join(SRC, sub, f'content.{lang}.js')
+# Also the Wall Pro live guide's words: tools/guide/src/wall/live-text.<lang>.js → console/guide/wall/live-text-<lang>.js.
+JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall') for lang in ('ar', 'zh')] + [('wall', lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for lang in ('ar', 'zh')]
+for sub, lang, sname, dname in JOBS:
+    src = os.path.join(SRC, sub, sname)
     if not os.path.exists(src): continue
     s = open(src, encoding='utf-8').read(); tr = translator(lang); miss = []
     def rep(m):
@@ -35,10 +36,10 @@ for sub in ('', 'wall'):
         if t is None: miss.append(k); return k
         return t.replace("'", "\\'")
     out = re.sub(r'⟦([^⟧]+)⟧', rep, s)
-    rel = (sub + '/' if sub else '') + f'content.{lang}.js'
-    out = '// Made by tools/guide/make-content.py from tools/guide/src/' + rel + ': do not edit here.\n' + out
+    rel = (sub + '/' if sub else '') + dname; srel = (sub + '/' if sub else '') + sname
+    out = '// Made by tools/guide/make-content.py from tools/guide/src/' + srel + ': do not edit here.\n' + out
     if miss: bad += [f'{sub or "sign"} {lang}: no console translation for “{x}”' for x in sorted(set(miss))]
-    dst = os.path.join(G, sub, f'content.{lang}.js')
+    dst = os.path.join(G, sub, dname)
     if check:
         if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != out: stale.append(f'{lang}: console/guide/{rel} is out of date (run tools/guide/make-content.py)')
     elif not miss:

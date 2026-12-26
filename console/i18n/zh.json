@@ -6109,7 +6109,9 @@
 "Samsung: turn on MDC in the display menu (network port 1515). LG: network control port 9761. Many displays switch their network off in standby; add the MAC address so the controller can wake them.": "Samsung：在显示屏菜单中开启 MDC（网络端口 1515）。LG：网络控制端口 9761。许多显示屏在待机时会关闭网络；添加 MAC 地址，控制器才能唤醒它们。",
 "Wall engine not running": "墙面引擎未运行",
 "Zoom": "变焦",
-"3840×2160 (4K)": "3840×2160 (4K)"
+"3840×2160 (4K)": "3840×2160 (4K)",
+"A real wall engine has the wall: the lessons show on the real displays.": "真实的墙面引擎正在控制墙面：课程会显示在真实的显示屏上。",
+"Learn by doing: lessons beside the console, with a 3D control room": "边做边学：在控制台旁边上课，配有 3D 监控室"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -6887,6 +6889,9 @@
 "Sound for {x}": "{1} 的声音",
 "Sound from {x}": "来自 {1} 的声音",
 "Version {x}, {n} frames a second.": "版本 {1}，每秒 {2} 帧。",
-"CPU {n}%": "CPU {1}%"
+"CPU {n}%": "CPU {1}%",
+"Snap to {n}×{n} grid over the wall": "吸附到覆盖整面墙的 {1}×{2} 网格",
+"Snap to {n}×{n} grid in each display": "吸附到每块显示屏中的 {1}×{2} 网格",
+"Snap to {n}×{n} grid in display {n}": "吸附到显示屏 {3} 中的 {1}×{2} 网格"
 }
 }

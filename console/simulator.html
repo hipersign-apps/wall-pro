@@ -48,6 +48,11 @@ h2{margin:0 0 4px;font-size:20px}.sub{color:var(--mut);margin:0 0 12px}
 .add{display:flex;gap:8px;flex-wrap:wrap}.add button{border:1px dashed #3a4a75;background:transparent;color:var(--ink);border-radius:12px;padding:10px 14px;text-align:start;min-width:170px}.add button b{display:block}.add button span{color:var(--mut);font-size:12px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 8px;color:var(--mut);font-size:13px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:8px 16px;border-radius:10px;z-index:50;display:none}
+/* 26 Dec 2026: ?view=wall: only the wall, filling the page (the Wall Pro live guide shows it on the wall of its 3D
+   control room). It is still the wall engine. */
+body.wallonly{background:#000;overflow:hidden}body.wallonly header,body.wallonly #p-wall>:not(#wBox){display:none!important}
+body.wallonly .wrap{height:100%}body.wallonly main{padding:0;overflow:hidden}body.wallonly .wallbox{margin:0;outline:0;border-radius:0;box-shadow:none}
+body.wallonly .wsmsg{position:fixed;inset:0;display:grid;place-items:center;color:#9aa6c2;font:600 42px system-ui;text-align:center;padding:40px}
 </style>
 </head>
 <body>
@@ -146,13 +151,16 @@ function wState() { const p = $('#wSt');
   const [cls, t] = busy ? ['warn', busy] : ws && ws.readyState === 1 ? ['ok', 'This page is drawing the wall (virtual wall engine)'] : ['bad', 'Not connected: trying again…'];
   p.className = 'pill ' + cls; p.querySelector('span').textContent = t;
   if (scene) $('#wSz').textContent = `${scene.wall.name} · ${scene.wall.cols}×${scene.wall.rows} displays · ${scene.wall.dw}×${scene.wall.dh} each` + (scene.layout ? ` · ${scene.layout}` : '');
+  if (WALLONLY) { let m = $('.wsmsg'); if (busy && !m) { m = document.createElement('div'); m.className = 'wsmsg'; document.body.appendChild(m); } if (m) { m.hidden = !busy; m.textContent = busy ? 'A real wall engine has the wall: the lessons show on the real displays.' : ''; } }
   $('#wNote').hidden = !busy; $('#wNote').textContent = busy ? busy + ' The simulator does not take over a working wall; open this page on a controller without one, or try Sign Pro and Book Pro here.' : ''; }
 
 // The wall's size on this page.
 let box = $('#wBox');
 function moveWall(sel) { const to = $(sel); if (!to || cv.parentElement === to) return; to.appendChild(cv); $$('.ifr').forEach(f => to.appendChild(f)); box.style.display = ''; box = to; box.classList.add('wallbox'); sizeWall(); }
+const WALLONLY = new URLSearchParams(location.search).get('view') === 'wall';
+if (WALLONLY) document.body.classList.add('wallonly');
 function sizeWall() { if (!scene) return; const W = scene.wall, ww = W.cols * W.dw, wh = W.rows * W.dh;
-  const avail = box.parentElement.clientWidth - 20, h = Math.min(avail * wh / ww, innerHeight - 230), w = h * ww / wh;
+  const avail = WALLONLY ? innerWidth : box.parentElement.clientWidth - 20, h = WALLONLY ? Math.min(innerWidth * wh / ww, innerHeight) : Math.min(avail * wh / ww, innerHeight - 230), w = h * ww / wh;
   if (!document.fullscreenElement) { box.style.width = Math.round(w) + 'px'; box.style.height = Math.round(h) + 'px'; }
   const r = box.getBoundingClientRect(); cv.width = Math.round(r.width * devicePixelRatio); cv.height = Math.round(r.height * devicePixelRatio); syncFrames(); }
 addEventListener('resize', sizeWall); document.addEventListener('fullscreenchange', () => setTimeout(sizeWall, 80));
@@ -361,6 +369,7 @@ function drawBook() { if (window.SIMROOM) window.SIMROOM.book(); }
   try { await load(); } catch (e) { document.body.innerHTML = `<p style="padding:30px">The simulator is for administrators. <a href="/">Sign in to the console</a> first.</p>`; return; }
   // A server that runs one product (Sign Pro or Book Pro only) shows only that part, and draws no wall.
   if (SIM.only) { const keep = SIM.only === 'signage' ? 'sign' : 'book'; $$('#tabs button').forEach(b => { if (b.dataset.t !== keep) b.remove(); }); show(keep); return; }
+  if (WALLONLY) { $('#wGrid').checked = false; engine(); requestAnimationFrame(draw); show('wall'); return; }
   engine(); requestAnimationFrame(draw); layList(); show(tab);
 })();
 </script>
