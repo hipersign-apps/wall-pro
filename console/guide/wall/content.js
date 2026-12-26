@@ -137,7 +137,16 @@ window.GUIDE = [
       '<b>Take it down after.</b> Minutes until it goes away by itself (0 = when someone clears it).',
       '<b>Show it.</b> Puts it on the wall at once.'] },
       { img: 'message-wall', cap: 'The message on the wall, and “Message on the wall” in the top bar.', pins: ['<b>Message on the wall.</b> Shows while a message is up. Click it to take the message down.', '<b>The message.</b> Here a warning band at the bottom, across the entire wall.'] }],
-    tips: [['🚨', 'Alarms can show an emergency message by themselves, for example when a fire panel calls Wall Pro. See <b>Alarms</b>.']] }
+    tips: [['🚨', 'Alarms can show an emergency message by themselves, for example when a fire panel calls Wall Pro. See <a href="#alarms">Alarms</a>.']] },
+  { id: 'routing', title: 'Routing: swap pictures in two clicks', minutes: 3,
+    lead: 'Routing changes what a window shows without moving anything. It suits operators who only swap pictures in a fixed layout, and control desks with many walls.',
+    shots: [{ img: 'routing', cap: 'Routing, Wall view: window 3 is chosen and waits for a source.', pins: [
+      '<b>Wall view or Matrix.</b> Two ways to route: on a drawing of the walls, or in a grid.',
+      '<b>The wall.</b> Every window of the layout on the wall, numbered in reading order. Click one to choose it. Every wall of the controller is drawn here.',
+      '<b>The chosen window.</b> Waiting for its new source.',
+      '<b>Sources.</b> Click one to send it to the chosen window, or drag it onto any window.'] },
+      { img: 'routing-matrix', cap: 'Routing, Matrix: sources down the side, windows across the top.', pins: ['<b>Matrix.</b> A dot shows which source is in which window. Click a cell to send that source to that window.'] }],
+    tips: [['🎛', 'Control systems do the same with the <code>ROUTE</code> command, using the same window numbers. See <a href="#api">API and control</a>.']] }
 ]},
 { group: 'Layouts and schedules', icon: '🧩', topics: [
   { id: 'layouts', title: 'Work with layouts', minutes: 4,
@@ -203,6 +212,225 @@ window.GUIDE = [
       ['Many cameras at once', 'Most IP cameras support ONVIF: press <b>Find cameras</b> on Sources, and Wall Pro finds them on the network and reads their stream addresses for you. You only type the camera\'s user name and password.'],
       ['A PC\'s screen', 'Choose <b>Another PC\'s screen (VNC)</b> or <b>Remote desktop (RDP)</b> and type the PC\'s address. You can then work on that PC from the console with <b>Control</b>, while the wall keeps showing it.'],
       ['A video, image or PDF', 'Press <b>Upload video, image or PDF</b> on Sources and choose the file. A PDF can be paged through on the wall.']],
-    tips: [['🎯', 'A 1080p stream is enough for most windows. Keep 4K streams for windows that span several displays: they use much more of the graphics card.']] }
+    tips: [['🎯', 'A 1080p stream is enough for most windows. Keep 4K streams for windows that span several displays: they use much more of the graphics card.']] },
+  { id: 'cameras', title: 'Find cameras, move PTZ cameras, control a PC', minutes: 4,
+    lead: 'Most IP cameras speak ONVIF, so Wall Pro finds them on the network and reads their stream addresses for you. Cameras that pan, tilt and zoom, and PCs on the wall, can be controlled from the console.',
+    shots: [{ img: 'find-cameras', cap: 'Find cameras: the cameras found on the network.', pins: [
+      '<b>Cameras found.</b> Name, model and address of each ONVIF camera on this network, after a few seconds.',
+      '<b>Add.</b> Signs in to the camera and adds it as a source.',
+      '<b>Camera on another network?</b> Type its address when it is behind a router.'] },
+      { img: 'camera-login', cap: 'Signing in to the camera and choosing its stream.', pins: ['<b>User name and password.</b> The camera\'s own user (often an ONVIF user set in the camera\'s web page).', '<b>Sign in to the camera.</b> Checks the password and lists its streams.', '<b>Add camera.</b> The camera becomes a source, ready for the wall.'] },
+      { img: 'ptz', cap: 'Moving a PTZ camera from the console.', pins: ['<b>The camera picture.</b> Live, while you move it.', '<b>Pan and tilt.</b> Hold an arrow to move; ⌂ goes to the home position. The arrow keys work too.', '<b>Zoom.</b> − and + (or the − and + keys).', '<b>Presets.</b> Jump to a saved view. Type a name and press Save to keep the current one.'] }],
+    steps: [
+      ['Find and add cameras', 'On <b>Sources</b> press <b>Find cameras</b>, press <b>Add</b> beside a camera, type its user name and password, press <b>Sign in to the camera</b>, then <b>Add camera</b>.'],
+      ['Move a PTZ camera', 'Cameras that move have a <b>Camera</b> button, in the Wall control preview and on Sources. It opens the camera picture with arrows, zoom and presets.'],
+      ['Control a PC', 'VNC, RDP and web page sources have a <b>Control</b> button. It opens the remote screen: click the picture, then type. Your keyboard and mouse go to that PC while the wall keeps showing it. One person controls a PC at a time; press <b>Close</b> when you finish.']],
+    tips: [['🔐', 'Camera passwords are kept on the controller only. They never reach an operator\'s browser.']] }
+]},
+{ group: 'Displays and sound', icon: '📺', topics: [
+  { id: 'displays', title: 'Wall setup and outputs', minutes: 4,
+    lead: 'The Displays page says how big the wall is and which outputs of the graphics cards drive it. It is usually set once, when the wall is installed.',
+    shots: [{ img: 'displays', cap: 'Displays: the demo site\'s wall of 4 × 2 displays.', pins: [
+      '<b>Displays or LED wall.</b> Panels and projectors, or an LED wall fed through an LED processor or sending card.',
+      '<b>Wall name and display resolution.</b> The resolution of each display, for example 1920×1080 or 4K.',
+      '<b>Columns and rows.</b> How many displays across and down.',
+      '<b>Bezel compensation, fade, labels.</b> Hide the picture behind the display frames, set the fade between layouts, and the size of window labels.',
+      '<b>Outputs.</b> Which output of which graphics card shows which display. Wall Pro says when another card is needed.',
+      '<b>Apply to wall.</b> Saves the setup. Windows scale with the wall.',
+      '<b>Add another wall.</b> A second set of displays on the same controller, with its own layouts.'] }],
+    steps: [
+      ['Check the cabling', 'Recall the layout <b>Display numbers</b>: each display shows its number. If two are swapped, swap their outputs here or the cables.'],
+      ['Arrange the monitors in Windows', 'In Windows display settings, arrange the monitors in the same grid as the wall.'],
+      ['More than one wall', 'Press <b>Add another wall</b>, name it and choose its size, then pick its outputs. Choose the wall to work on in the wall menu at the top of the console.']],
+    more: `<p><b>EDID</b> (Windows controllers) sets what each output tells the graphics card about its screen, and what each capture input tells the laptop or player plugged into it. <b>Display nodes</b> (an add-on) put displays anywhere on the network, each with a small Windows PC or Android box.</p>`,
+    tips: [['🖥', 'Each output is one display. A wall of 8 displays needs 8 outputs, for example two graphics cards with 4 outputs each.']] },
+  { id: 'screen-power', title: 'Switch the screens on and off', minutes: 2,
+    lead: 'Wall Pro switches the physical screens over the network or RS232, by hand, by schedule or when an alarm starts. Most professional displays and projectors support one of these.',
+    shots: [{ img: 'screen-power', cap: 'Adding a screen to switch.', pins: [
+      '<b>Name.</b> For example “Display 1”.',
+      '<b>Control.</b> Samsung MDC, LG, PJLink (projectors and many displays) or Wake-on-LAN (on only).',
+      '<b>Connection.</b> Over the network or RS232.',
+      '<b>Address.</b> The screen\'s IP address, or its ID on the RS232 chain.',
+      '<b>MAC address.</b> Optional: lets the controller wake a screen that switches its network off in standby.',
+      '<b>Add screen.</b> It appears under <b>Screen power</b> with its own on and off buttons.'] }],
+    tips: [['🌙', 'Add two schedules, <b>Turn screens off</b> at night and <b>Turn screens on</b> in the morning, to save power. See <a href="#schedules">schedules</a>.']] },
+  { id: 'led', title: 'LED processors', minutes: 2,
+    lead: 'Wall Pro runs the NovaStar processors behind LED walls every day: brightness, blackout, freeze, presets and inputs, with a day and night brightness schedule.',
+    shots: [{ img: 'led-add', cap: 'Adding a NovaStar processor.', pins: [
+      '<b>Name and model.</b> VX Pro, VX, VX4S / NovaPro HD or an MCTRL sending box.',
+      '<b>IP address.</b> The processor\'s address on this network (the port is filled in for the model).',
+      '<b>Brightness schedule.</b> The brightness to set at each time, on the days you tick, for example 80 % by day and 30 % at night.',
+      '<b>Add.</b> The processor gets its own card with brightness, blackout, freeze, presets and inputs.'] }],
+    tips: [['🔧', 'Set the LED up once with NovaLCT (receiving cards, mapping, calibration); Wall Pro runs it after that, also from Telnet (<code>LED &lt;name&gt; BRIGHTNESS 40</code>) and the API.']] },
+  { id: 'audio', title: 'Sound on the wall', minutes: 2,
+    lead: 'Choose which windows play sound, how loud, and through which speakers.',
+    shots: [{ img: 'audio', cap: 'Audio on the demo site.', pins: [
+      '<b>Wall output.</b> The volume of the whole wall, mute, and the speakers it plays through.',
+      '<b>Sound from windows.</b> Switch on the windows whose sound should play; several are mixed. A priority lets only the highest one with a picture play.',
+      '<b>Sound for HDMI inputs.</b> Match each capture input with its audio input once.'] }],
+    tips: [['🔇', 'RTSP cameras and remote screens carry no sound; that is shown beside them.']] }
+]},
+{ group: 'Alarms, recordings and AI', icon: '🚨', topics: [
+  { id: 'alarms', title: 'Alarms', minutes: 5,
+    lead: 'An alarm switches the wall when something happens: a fire panel or access system calls Wall Pro, a camera loses its picture, a display is disconnected. When the alarm ends, the previous layout comes back.',
+    shots: [{ img: 'alarms', cap: 'Alarms: one alarm on now, and the rules.', pins: [
+      '<b>Add alarm rule.</b> A new rule: what starts it and what happens.',
+      '<b>On now.</b> Alarms that are on, and those nobody has acknowledged yet.',
+      '<b>The rules.</b> What starts each one, what it does, and how it ends. <b>Test</b> starts it for a moment.',
+      '<b>From another system.</b> The web address a fire panel, access control, VMS or SCADA calls, with the API key.'] },
+      { img: 'alarm-rule', cap: 'An alarm rule.', pins: [
+      '<b>Name.</b> Used in the web address and in commands.',
+      '<b>Starts when.</b> An HTTP call or ALARM command, a source losing or getting back its signal, a frozen or black picture, a display disconnected, or any health alert.',
+      '<b>What happens.</b> A layout put on the wall, and sources outlined in blinking red.',
+      '<b>Emergency message.</b> Shown across the wall while the alarm is on.',
+      '<b>Record.</b> Record the wall or the watched source while the alarm is on.',
+      '<b>Ends.</b> When cleared, or by itself after some seconds. A higher priority takes the wall when several alarms are on.'] }],
+    steps: [
+      ['When an alarm starts', 'The wall switches, <b>Alarm: …</b> with its name blinks in the top bar and an alert is sent if set. Press it to see the alarm.'],
+      ['Acknowledge and clear', 'On <b>Alarms</b>, <b>Acknowledge</b> says someone is looking; <b>Clear</b> ends it and brings the previous layout back. Signal alarms end by themselves when the picture comes back.'],
+      ['Start it from another system', 'Most fire panels, access control, VMS (Milestone, Genetec, Hikvision) and SCADA systems can call a web address. Copy it from the Alarms page; add <code>&amp;state=clear</code> to end the alarm. Over Telnet or RS232: <code>ALARM Fire zone 3</code>.']],
+    tips: [['🛠', 'During planned work, start <b>Maintenance</b> on Layouts &amp; schedules: signal alarms and alerts stay quiet, and everything is still logged.']] },
+  { id: 'recordings', title: 'Record the wall', minutes: 3,
+    lead: 'Record the whole wall, part of it, or one source, also one that is not on the wall. The video is saved as MP4 on the controller.',
+    shots: [{ img: 'record', cap: 'Starting a recording.', pins: [
+      '<b>What to record.</b> The whole wall, a part of it (drag the frame), or one source.',
+      '<b>Name.</b> Optional, to find it later.',
+      '<b>Stop after.</b> Until someone stops it, or after 15 minutes to 24 hours.',
+      '<b>Quality.</b> Low, standard or high (sharp text, larger files).',
+      '<b>Start recording.</b> It runs on the controller, even when nobody has the page open.'] },
+      { img: 'recordings', cap: 'Recordings: the list, the space used, and where and how they are saved.', pins: [
+      '<b>Picture of the wall and Record….</b> A PNG of the wall now, or a new recording.',
+      '<b>Recording now, saved, space.</b> What is recording and how much room is left.',
+      '<b>The recordings.</b> Play, download, rename, keep, or play back on the wall.',
+      '<b>Where and how.</b> The folder (a second drive is best), quality, frame rate and file length.',
+      '<b>Clean-up.</b> Delete recordings older than some days, or keep the folder under a size. Recordings marked Keep are never deleted.'] }],
+    tips: [['💾', 'About 2.3 GB an hour for a 1080p recording. If the drive fills up, recording stops at 500 MB free and an alert is sent.'],
+      ['📸', 'The REC mark in the top bar shows while anything records. Schedules and alarms can record too.']] },
+  { id: 'wallai', title: 'Control Room Private AI', minutes: 4,
+    lead: 'The private AI runs only on the controller (or your own Hipersign AI computer). No internet, no cloud: video, voice and data never leave your site. Every command comes back as a suggestion that you apply.',
+    shots: [{ img: 'wallai', cap: 'Control Room Private AI.', pins: [
+      '<b>Private, works offline.</b> The AI\'s state and the add-on licence. It is a yearly add-on, and can be tried during the trial.',
+      '<b>Command the wall.</b> Type or say what to show, in English or Arabic, for example “Show cameras 1 to 4 on the left half”.',
+      '<b>Ask the control room.</b> Questions about what happened, counted from the event log: “Which cameras failed most today?”',
+      '<b>Reports.</b> A shift handover report now, or by itself at set times. An incident report is written when an incident ends.'] }],
+    more: `<h3>What it needs</h3><table class="t"><tr><th>Feature</th><th>Hardware</th></tr>
+      <tr><td><b>Basic private AI</b>: usual wall commands, counted answers, incidents, reports</td><td>Any controller; no AI model needed</td></tr>
+      <tr><td><b>Text AI</b>: free wording, summaries</td><td>16 GB of memory or more (32 GB and an 8 GB graphics card recommended)</td></tr>
+      <tr><td><b>Speech AI</b>: voice commands</td><td>16 GB of memory or more</td></tr>
+      <tr><td><b>Vision</b>: watching cameras, searching recordings</td><td>An extra NVIDIA card with 12 GB or more, or a Hipersign AI computer</td></tr></table>
+      <p>The <b>load guard</b> switches the heaviest AI feature off when the wall slows down or the PC is overloaded, and says so here, in the event log and by alert.</p>`,
+    tips: [['✅', 'The AI never changes the wall by itself: it shows what it would do, and you press Apply.']] }
+]},
+{ group: 'Settings', icon: '⚙️', topics: [
+  { id: 'users', title: 'Users and access', minutes: 4,
+    lead: 'Give everyone their own account. The role decides what a person can change; their access decides which sources and layouts they can use.',
+    shots: [{ img: 'users', cap: 'Users and access on the demo site.', pins: [
+      '<b>Add user.</b> A new account with its first password.',
+      '<b>The accounts.</b> Role, access, group, last sign-in and status. <b>Edit</b> changes a person; their account can be switched off without deleting it.',
+      '<b>Sign-in.</b> Two-step sign-in for everyone, or sign-in with Active Directory.',
+      '<b>Security.</b> HTTPS only for other computers, sign out when idle, password rules and locking after wrong passwords.'] },
+      { img: 'user-edit', cap: 'Editing an operator: what she may use.', pins: [
+      '<b>Name, sign-in name, password.</b> A new password here replaces the old one.',
+      '<b>Role.</b> Administrator, Editor, Operator, or API client (for control systems).',
+      '<b>What they may use.</b> All sources and layouts, or only some. They see and control only these.',
+      '<b>May start recordings.</b> Untick to take away the right to record.',
+      '<b>Account active.</b> Untick to stop the person signing in, keeping their history.'] }],
+    tips: [['🏢', '<b>Single sign-on</b> lets people sign in with Microsoft 365, Google Workspace or another company account; their groups decide their role.'],
+      ['🧭', '<b>Menus for roles</b> sets the menu each role starts with. It does not change what a role may open.']] },
+  { id: 'licence', title: 'Licence and features', minutes: 2,
+    lead: 'What this controller\'s licence includes, what was purchased, and the add-ons, read from the licence itself.',
+    shots: [{ img: 'licence', cap: 'Licence and features.', pins: [
+      '<b>Customer and Machine ID.</b> The Machine ID identifies this PC; Hipersign makes the licence for it.',
+      '<b>Wall Pro.</b> The edition (Standard or Plus), and each feature it includes.',
+      '<b>Add-ons.</b> Sold separately: Operator PCs, display nodes, the control-room AI. <b>Request a quote</b> asks Hipersign.',
+      '<b>Print / PDF.</b> A page to send to your supplier.'] }],
+    steps: [
+      ['Activate a licence', 'On <b>System</b> → <b>Licence</b> press <b>Activate online</b>. With no internet, press <b>No internet?</b> and send the Machine ID to Hipersign, then <b>Add licence key</b>.']],
+    tips: [['⏳', 'A new controller runs a 30-day trial with every feature. When a licence or trial ends, the wall keeps working and shows an “Unlicensed” mark.']] },
+  { id: 'eventlog', title: 'Event log', minutes: 2,
+    lead: 'Every change by people, schedules, control systems and the controller itself is written to the event log, with who did it and when.',
+    shots: [{ img: 'eventlog', cap: 'The event log on the demo site.', pins: [
+      '<b>Download CSV.</b> The log as a spreadsheet file.',
+      '<b>Categories.</b> Show only layouts, sources, alarms, users, the engine and so on.',
+      '<b>The events.</b> Time, who, category, what happened and the result.'] }],
+    tips: [['🔎', 'Looking for who changed the wall? Choose <b>Layout</b> or <b>Window</b>. Problems with a camera? Choose <b>Source</b>.']] },
+  { id: 'system', title: 'System, updates and backup', minutes: 4,
+    lead: 'The System page shows the controller\'s health and holds its settings: updates, licence, clock, control systems, backup, alerts and SNMP.',
+    shots: [{ img: 'system', cap: 'The top of the System page.', pins: [
+      '<b>Wall engine.</b> The program that draws the wall: its state, graphics, frame rate and video playback. <b>Restart wall engine</b> if the wall stops.',
+      '<b>Health.</b> Processor, memory, graphics, disk and how long it has run.',
+      '<b>Updates.</b> The installed version; upload an update package (.wpu).',
+      '<b>Language and licence.</b> The controller\'s language, and the licence state with the Machine ID.'] }],
+    more: `<h3>Further down the page</h3><table class="t"><tr><th>Card</th><th>What it does</th></tr>
+      <tr><td><b>Central management</b></td><td>Report to a central console, or be one (adds the Sites page).</td></tr>
+      <tr><td><b>Clock</b></td><td>The time server; schedules follow this clock.</td></tr>
+      <tr><td><b>Control server</b></td><td>The console\'s addresses from other PCs, and the data folder.</td></tr>
+      <tr><td><b>Control systems</b></td><td>The API key, Telnet port and password, RS232 port and baud rate.</td></tr>
+      <tr><td><b>Control room</b></td><td>When a taken wall is released, and who may take over.</td></tr>
+      <tr><td><b>Backup and restore</b></td><td>Download a backup of every setting; restore it on this or a new controller.</td></tr>
+      <tr><td><b>Alerts</b></td><td>Email and webhook when an input, the engine, a screen or the hardware has a problem.</td></tr>
+      <tr><td><b>SNMP monitoring</b></td><td>For network monitoring systems; traps on problems.</td></tr>
+      <tr><td><b>Diagnose and maintenance</b></td><td>Checks of this PC, a diagnose file for support, maintenance mode, stopping the engine.</td></tr></table>`,
+    tips: [['💾', 'Download a backup after the wall is set up, and after big changes. Keep it off the controller.']] },
+  { id: 'api', title: 'API and control systems', minutes: 3,
+    lead: 'Crestron, AMX, Extron, a VMS or your own software can run the wall: the same commands work in the console, over Telnet, over RS232 and over HTTP with the API key.',
+    shots: [{ img: 'api', cap: 'API and control.', pins: [
+      '<b>The command console.</b> Type a command (try <code>HELP</code>) and press Run.',
+      '<b>Ready-made commands.</b> Recall a layout, run any command, add a source to a display, set the volume. Each can be run here or copied as an HTTP call or a command.',
+      '<b>Developer kit.</b> The API reference, the OpenAPI file, Python, JavaScript and C# clients, and the SNMP MIB.',
+      '<b>Webhooks.</b> Tell another system when something happens, with signed JSON calls.'] }],
+    more: `<h3>Common commands</h3><table class="t"><tr><th>Command</th><th>What it does</th></tr>
+      <tr><td><code>LAYOUT RECALL "Day shift"</code></td><td>Puts a layout on the wall</td></tr>
+      <tr><td><code>LAYOUT LIST</code></td><td>Lists the layouts</td></tr>
+      <tr><td><code>ROUTE 3 "Main gate"</code></td><td>Shows a source in window 3</td></tr>
+      <tr><td><code>AUDIO VOLUME 60</code>, <code>AUDIO MUTE</code></td><td>Wall volume and mute</td></tr>
+      <tr><td><code>ALARM Fire zone 3</code>, <code>ALARMS?</code></td><td>Starts an alarm; lists alarms</td></tr>
+      <tr><td><code>STATUS?</code></td><td>The controller\'s state</td></tr></table>`,
+    tips: [['🔑', 'The API key is on <b>System</b> → <b>Control systems</b>. Make a new key if it was ever shared by mistake; the old one stops working.']] },
+  { id: 'sites', title: 'Sites: many controllers from one console', minutes: 2,
+    lead: 'One controller can be the central console for all the others, across sites: their state, problems, room use and events, and updates sent to all of them.',
+    shots: [{ img: 'sites', cap: 'Sites on the demo site\'s central console, with one controller reporting.', pins: [
+      '<b>Add a controller.</b> Makes a one-time code. On the other controller open System → Central management and type this console\'s address and the code.',
+      '<b>Tabs.</b> Controllers, room use, events, shared sources and updates.',
+      '<b>A controller.</b> Its site, state, walls and problems. Open its own console from here.'] }],
+    steps: [['Make this controller the central console', 'On <b>System</b> → <b>Central management</b> tick <b>Use this server as the central console</b> and press Save. The <b>Sites</b> page appears in the menu.']],
+    tips: [['🏷', 'Sites are part of Wall Pro Plus.']] }
+]},
+{ group: 'Help', icon: '🛟', topics: [
+  { id: 'troubleshooting', title: 'Troubleshooting', minutes: 4,
+    lead: 'The usual problems, and what to check first. Most answers start on System, where Diagnose checks the whole controller in one click.',
+    faq: [
+      ['A camera shows black or “no signal”', 'Open <b>Sources</b> and choose <b>Needs attention</b>. Check the camera answers on the network and its stream address and password (Edit). Try TCP instead of UDP. Add a backup address if the camera has a second stream.'],
+      ['The wall does not change', 'Check <b>Live</b> is on in Wall control (Preview waits for <b>Take to wall</b>). If someone has taken control of the wall, the top shows who; an administrator can take over. On System, check the wall engine is <b>Running</b>, or press <b>Restart wall engine</b>.'],
+      ['The wall is slow or jerky', 'Look at the engine frame rate in the top bar. Many 4K streams use a lot of the graphics card: use the cameras\' second (smaller) stream for small windows. System → <b>Diagnose</b> lists what to fix.'],
+      ['A display shows the wrong part of the wall', 'Recall <b>Display numbers</b>. Swap the outputs on <b>Displays</b> or the cables, and arrange the monitors in Windows in the same grid as the wall.'],
+      ['A schedule ran at the wrong time', 'Schedules follow the controller\'s clock: check it on <b>System</b> → <b>Clock</b>.'],
+      ['A button in this guide is missing', 'Your role or your rights do not include it. Ask your administrator.'],
+      ['I forgot my password', 'Press <b>Forgot password?</b> on the sign-in page if your account has an email address; otherwise an administrator sets a new one on <b>Users and access</b>.'],
+      ['Support asks for a diagnose file', 'On <b>System</b> → <b>Diagnose and maintenance</b> press <b>Download the diagnose file</b> and send it. It holds no passwords.']] },
+  { id: 'glossary', title: 'Words used in Wall Pro', minutes: 2,
+    lead: 'The words this guide and the console use, in one place.',
+    glossary: [
+      ['Controller', 'The PC (for example a Hipersign V-Server) connected to the displays, that runs Wall Pro.'],
+      ['Console', 'The web page where you run the wall, from any PC.'],
+      ['Wall engine', 'The program on the controller that decodes the sources and draws the wall.'],
+      ['Display', 'One screen of the wall, fed by one output of a graphics card.'],
+      ['Source', 'Anything the wall can show: a camera, a PC, a capture input, a web page, a file.'],
+      ['Window', 'A source placed on the wall, with its own size, position and settings.'],
+      ['Layout', 'A saved arrangement of windows, recalled in one click.'],
+      ['Grid', 'Equal cells that windows snap to, over the wall or over displays.'],
+      ['Schedule', 'Something the controller does at set times, such as recalling a layout.'],
+      ['Layout tour', 'Layouts shown one after another.'],
+      ['Alarm', 'A rule that switches the wall when something happens.'],
+      ['Routing', 'Changing the source in a window without moving anything.'],
+      ['PTZ', 'A camera that pans, tilts and zooms.'],
+      ['ONVIF', 'The common standard IP cameras use, so Wall Pro can find them.'],
+      ['RTSP', 'The usual kind of camera stream address (rtsp://…).'],
+      ['VNC / RDP', 'Ways to show and control another PC\'s screen over the network.'],
+      ['Bezel compensation', 'Hiding the part of the picture behind the display frames.'],
+      ['EDID', 'What a display tells the graphics card about itself.'],
+      ['Take control', 'Reserving a wall so others cannot change it.'],
+      ['API key', 'The password control systems use to send commands.'],
+      ['Machine ID', 'The code that identifies a controller for its licence.']] }
 ]}
 ];

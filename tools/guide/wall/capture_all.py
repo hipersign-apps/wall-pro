@@ -7,10 +7,14 @@ import sys, os, json, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cap import *
 SCRUB = r"""() => {
-  const rep = [[/127\.0\.0\.1:8096/g, '10.20.3.31:8080'], [/X11; Linux x86_64 · /g, ''], [/Linux x86_64/g, '']];
+  const rep = [[/127\.0\.0\.1:8096/g, '10.20.3.31:8080'], [/192\.0\.2\.\d+:8097/g, '10.20.9.12:8080'], [/192\.0\.2\.\d+:8096/g, '10.20.3.31:8080'], [/127\.0\.0\.1(?=[^\d:]|$)/g, '10.20.3.31'], [/192\.0\.2\.2(?![\d:])/g, '10.20.4.71'],
+    [/X11; Linux x86_64 · /g, ''], [/Linux x86_64/g, ''], [/Mockvision/g, 'Northcam'], [/Lobby PTZ/g, 'Gate PTZ'], [/key=[A-Za-z0-9_-]{20,}/g, 'key=YOUR-API-KEY'], [/(X-Api-Key: |api_key=")[A-Za-z0-9_-]{20,}/g, '$1YOUR-API-KEY'],
+    [/\b2HE2T-[A-Z0-9-]+/g, 'XXXXX-XXXXX-XXXXX-XXXXX'], [/vm · Ubuntu [0-9. ]+LTS/g, 'V-SERVER-01 · Windows 11 IoT Enterprise LTSC'], [/\/tmp\/lg-data\/recordings|\/tmp\/[\w-]+\/data\/recordings/g, 'D:\\Recordings'],
+    [/\/tmp\/lg-data|\/tmp\/[\w-]+\/data/g, 'C:\\ProgramData\\Hipersign\\WallPro'], [/Disk \//g, 'Disk C:'], [/free on \//g, 'free on C:']];
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = w.nextNode());) { let t = n.nodeValue, o = t; for (const [a, b] of rep) t = t.replace(a, b); if (t !== o) n.nodeValue = t; }
   document.querySelectorAll('header *, .top *').forEach(e => { if (e.children.length === 0 && e.textContent.trim() === 'vm') e.style.visibility = 'hidden'; });
+  document.querySelectorAll('input,code,pre').forEach(i => { if (i.value && /^[A-Za-z0-9_-]{32}$/.test(i.value)) i.value = 'YOUR-API-KEY'; });
   // the pictures come from a demo controller without a licence key: no trial marks
   document.querySelectorAll('.navtrial').forEach(e => e.remove());
   document.querySelectorAll('#stats .stat').forEach(e => { if (/Trial|تجريبي|试用/.test(e.textContent) && e.title) e.remove(); });
@@ -144,6 +148,88 @@ with sync_playwright() as p:
         go(pg, 'sources', 2500); pg.click('[data-act=addsrcm]'); pg.wait_for_timeout(700)
         pg.fill('#fN', {'en': 'Loading bay', 'ar': 'رصيف التحميل', 'zh': '装卸区'}[LANG]); pg.fill('#fA', 'rtsp://10.20.4.61:554/Streaming/Channels/101'); pg.fill('#fB', 'rtsp://10.20.4.61:554/Streaming/Channels/102')
         modal_shot(pg, 'add-source', [('Name', '#fN'), ('Type', '#fT'), ('Stream address', '#fA'), ('Backup address', '#fB'), ('Transport and reconnect', '#fTr'), ('Add source', '#mok')]); close(pg)
+    if want('routing') or want('routing-matrix'):
+        walltab(pg, 'Day shift'); go(pg, 'routing', 2500); pg.evaluate("() => { const b = document.querySelector('[data-rtview=wall]'); if (b) b.click(); }"); pg.wait_for_timeout(800)
+        pg.locator('.rtwbox').nth(2).click(); pg.wait_for_timeout(600)
+        page_shot(pg, 'routing', [('Wall view or Matrix', '#view .seg2'), ('The wall', '#view .rtmap'), ('The chosen window', '#view .rtwbox >> nth=2'), ('Sources', '#view .rtsrcs')])
+        if want('routing-matrix'):
+            pg.click('[data-rtview=matrix]'); pg.wait_for_timeout(1000); page_shot(pg, 'routing-matrix', [('Matrix', '#view table >> nth=0')]); pg.click('[data-rtview=wall]'); pg.wait_for_timeout(300)
+    if want('find-cameras') or want('camera-login'):
+        go(pg, 'sources', 2000); pg.click('[data-act=findcams]')
+        for _ in range(20):
+            pg.wait_for_timeout(800)
+            if pg.locator('#fcL button').count(): break
+        if want('find-cameras'): modal_shot(pg, 'find-cameras', [('Cameras found', '#fcL table, #fcL'), ('Add', '#fcL button >> nth=0'), ('Camera on another network?', '#fcA')])
+        if want('camera-login'):
+            pg.set_viewport_size({'width': 1440, 'height': 900}); pg.locator('#fcL button').first.click(); pg.wait_for_timeout(800)
+            pg.fill('#acU', 'admin'); pg.fill('#acP', 'cam123'); pg.click('#acChk'); pg.wait_for_timeout(2500)
+            if pg.locator('#acN').count(): pg.fill('#acN', 'Loading bay PTZ')
+            modal_shot(pg, 'camera-login', [('User name and password', '#acU'), ('Sign in to the camera', '#acChk'), ('Add camera', '#mok')])
+        close(pg); pg.evaluate("() => document.getElementById('modalRoot').innerHTML = ''")
+    if want('ptz'):
+        S_, _ = ids(pg); go(pg, "sources", 1500)
+        pg.locator(f'#stb [data-act=ptz][data-id="{S_["Gate PTZ"]}"]').first.click(); pg.wait_for_timeout(4000); S(pg)
+        page_shot(pg, 'ptz', [('The camera picture', '#ptz .kvmstage'), ('Pan and tilt', '#ptz .ptzpad'), ('Zoom', '#ptz .ptzzoom'), ('Presets', '#ptzPre')])
+        pg.click('#ptzClose'); pg.wait_for_timeout(400)
+    if want('displays'):
+        go(pg, 'displays', 2500)
+        page_shot(pg, 'displays', [('Displays or LED wall', '#dform select >> nth=0'), ('Wall name and display resolution', '#dN'), ('Columns and rows', '#dform select:near(#dN) >> nth=2'), ('Bezel compensation, fade, labels', '#dT'),
+            ('Outputs', '#dprev'), ('Apply to wall', '#dform button.pri'), ('Add another wall', '#view .pghead button')])
+    if want('screen-power'):
+        go(pg, 'displays', 2000); pg.locator('#view button:has-text("' + T(pg, 'Add screen') + '")').last.click(); pg.wait_for_timeout(700)
+        pg.fill('#sN', {'en': 'Display 1', 'ar': 'الشاشة 1', 'zh': '显示屏 1'}[LANG]); 
+        if pg.locator('#sH').is_visible(): pg.fill('#sH', '10.20.6.11')
+        modal_shot(pg, 'screen-power', [('Name', '#sN'), ('Control', '#sP'), ('Connection', '#sT'), ('Address', '#sH'), ('MAC address', '#sM'), ('Add screen', '#mok')]); close(pg)
+    if want('led-add'):
+        go(pg, 'led', 2000); pg.locator('#view button:has-text("' + T(pg, 'Add processor') + '")').first.click(); pg.wait_for_timeout(700)
+        pg.fill('#lpN', {'en': 'Lobby LED', 'ar': 'شاشة LED في الردهة', 'zh': '大厅 LED'}[LANG]); pg.fill('#lpH', '10.20.6.40')
+        modal_shot(pg, 'led-add', [('Name and model', '#lpM'), ('IP address', '#lpH'), ('Brightness schedule', '#lpSt'), ('Add', '#mok')]); close(pg)
+    if want('audio'):
+        go(pg, 'audio', 2500)
+        page_shot(pg, 'audio', [('Wall output', '#vol'), ('Sound from windows', '#view .panel.card >> nth=1'), ('Sound for HDMI inputs', '#view table.stack >> nth=-1')])
+    if want('alarms') or want('alarm-rule'):
+        st = json.loads(api(pg, 'GET', '/api/state')); key = (st.get('settings') or {}).get('apiKey') or st.get('apiKey')
+        if not key:
+            sysj = json.loads(api(pg, 'GET', '/api/system')) if api(pg, 'GET', '/api/system').startswith('{') else {}
+            key = sysj.get('apiKey')
+        api(pg, 'GET', '/api/alarm/Gate%20barrier%20forced?key=' + str(key) + '&reason=Barrier%20sensor%2012')
+        go(pg, 'alarms', 3000)
+        if want('alarms'): page_shot(pg, 'alarms', [('Add alarm rule', '[data-act=newalarm]'), ('On now', '#view .wpkpi >> nth=0'), ('The rules', '#view table.stack >> nth=-1'), ('From another system', '#view .panel.card:has(code) >> nth=-1')])
+        if want('alarm-rule'):
+            pg.locator('#view table.stack >> nth=-1').locator('button:has-text("' + T(pg, 'Edit') + '")').first.click(); pg.wait_for_timeout(800)
+            modal_shot(pg, 'alarm-rule', [('Name', '#arN'), ('Starts when', '#arT'), ('What happens', '#arL'), ('Emergency message', '#arM'), ('Record', '#arR'), ('Ends', '#arCa')]); close(pg)
+        for a in json.loads(api(pg, 'GET', '/api/state')).get('alarms', []): api(pg, 'POST', f"/api/alarms/active/{a['id']}/clear")
+    if want('record'):
+        go(pg, 'recordings', 2000); pg.click('[data-act=recnew]'); pg.wait_for_timeout(1500)
+        modal_shot(pg, 'record', [('What to record', '#rcK'), ('Name', '#rcN'), ('Stop after', '#rcM'), ('Quality', '#rcQ'), ('Start recording', '#mok')]); close(pg)
+    if want('recordings'):
+        go(pg, 'recordings', 2500)
+        page_shot(pg, 'recordings', [('Picture of the wall and Record…', '#recNewB'), ('Recording now, saved, space', '#recKpi'), ('The recordings', '#view table.stack'), ('Where and how', '#rsD'), ('Clean-up', '#rsK')])
+    if want('wallai'):
+        go(pg, 'wallai', 3000)
+        page_shot(pg, 'wallai', [('Private, works offline', '.aiwstat'), ('Command the wall', '#aiwF'), ('Ask the control room', '#aiqF'), ('Reports', '#aiwShift')])
+    if want('users'):
+        go(pg, 'users', 2500)
+        page_shot(pg, 'users', [('Add user', '[data-act=adduser]'), ('The accounts', '#view table.stack >> nth=0'), ('Sign-in', '#secf'), ('Security', '#secx')])
+    if want('user-edit'):
+        go(pg, 'users', 2000); pg.locator('#view table.stack >> nth=0').locator('tr', has_text='Sara Khan').locator('button').first.click(); pg.wait_for_timeout(800)
+        modal_shot(pg, 'user-edit', [('Name, sign-in name, password', '#uN'), ('Role', '#uR'), ('What they may use', '#uRb'), ('May start recordings', '#uRecw'), ('Account active', 'label:has(#uA)')]); close(pg)
+    if want('licence'):
+        go(pg, 'features', 2500)
+        page_shot(pg, 'licence', [('Customer and Machine ID', '.ftmeta'), ('Wall Pro', '#view section.ftsec >> nth=0'), ('Add-ons', '#view section.ftsec >> nth=0 >> h3 >> nth=-1'), ('Print / PDF', '#ftPrint')])
+    if want('eventlog'):
+        go(pg, 'logs', 2500)
+        page_shot(pg, 'eventlog', [('Download CSV', '#view button:has-text("Download CSV")'), ('Categories', '#lc'), ('The events', '#lb')])
+    if want('system'):
+        go(pg, 'system', 3500)
+        page_shot(pg, 'system', [('Wall engine', '#engineCard'), ('Health', '#hwCard'), ('Updates', '#updCard'), ('Language and licence', '#langCard')])
+    if want('api'):
+        go(pg, 'api', 2500)
+        page_shot(pg, 'api', [('The command console', '#view .term, #term, #cmdf'), ('Ready-made commands', '#view button:has-text("Run here") >> nth=0'), ('Developer kit', '#view a:has-text("API reference")'), ('Webhooks', '#view button:has-text("Add a webhook")')])
+    if want('sites'):
+        api(pg, 'PUT', '/api/central', {'on': True, 'name': 'Northgate control room'}); pg.reload(); pg.wait_for_timeout(1500); go(pg, 'sites', 3500)
+        pg.evaluate("() => { const st = document.getElementById('stBody'); new MutationObserver(() => {}).observe(st, {childList: true}); window.fetch = new Proxy(window.fetch, {apply: (f, t, a) => String(a[0]).includes('/api/fleet') ? new Promise(() => {}) : f.apply(t, a)}); }"); pg.wait_for_timeout(300)
+        page_shot(pg, 'sites', [('Add a controller', '[data-act=siteadd]'), ('Tabs', '#stTabs'), ('A controller', '#stBody .dev >> nth=0')])
     errs = [e for e in pg.errs if 'ResizeObserver' not in e]
     if errs: print('page errors:', errs[:5])
     save_meta(); b.close()

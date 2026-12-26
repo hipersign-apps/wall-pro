@@ -6093,7 +6093,23 @@
 "4th": "第四个",
 "Operator PC (Hipersign Operator app) — 🔒 add-on": "操作员电脑（Hipersign Operator 应用）— 🔒 附加功能",
 "PTZ over VISCA (optional): the camera's address, e.g. 192.168.1.60:52381 (Sony) or tcp:192.168.1.60:5678": "通过 VISCA 控制 PTZ（可选）：摄像机地址，例如 192.168.1.60:52381（Sony）或 tcp:192.168.1.60:5678",
-"📘 Wall Pro user guide": "📘 Wall Pro 用户指南"
+"📘 Wall Pro user guide": "📘 Wall Pro 用户指南",
+"16 GB recommended; each 4K stream uses about 300 MB.": "建议 16 GB；每路 4K 视频流约占用 300 MB。",
+"8 or more threads recommended for 8+ live sources; fewer works for slideshows and web pages.": "8 路以上实时信号源建议 8 个或更多线程；幻灯片和网页用更少的线程也可以。",
+"A 1080p stream is enough for most windows; 4K streams use much more of the graphics card.": "大多数窗口用 1080p 视频流就足够了；4K 视频流占用的显卡资源要多得多。",
+"Change the brightness by itself at these times (no days ticked = every day)": "在这些时间自动调整亮度（不勾选日期 = 每天）",
+"Clear by itself after, seconds (0 = when cleared)": "自动清除时间，秒（0 = 手动清除时）",
+"Display ID / set ID (0 = all on the RS232 chain)": "显示屏 ID / 设备 ID（0 = RS232 链路上的全部）",
+"Install the graphics driver; the basic display driver cannot drive a wall.": "请安装显卡驱动；基本显示驱动无法驱动视频墙。",
+"New password (optional): 8 or more characters": "新密码（可选）：8 个或更多字符",
+"PJLink password (if set on the device)": "PJLink 密码（如设备上已设置）",
+"Port (empty = the model's usual one)": "端口（留空 = 该型号的常用端口）",
+"RTSP cameras play without sound": "RTSP 摄像机播放时没有声音",
+"Remote screens carry no sound": "远程屏幕不带声音",
+"Samsung: turn on MDC in the display menu (network port 1515). LG: network control port 9761. Many displays switch their network off in standby; add the MAC address so the controller can wake them.": "Samsung：在显示屏菜单中开启 MDC（网络端口 1515）。LG：网络控制端口 9761。许多显示屏在待机时会关闭网络；添加 MAC 地址，控制器才能唤醒它们。",
+"Wall engine not running": "墙面引擎未运行",
+"Zoom": "变焦",
+"3840×2160 (4K)": "3840×2160 (4K)"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",
@@ -6860,6 +6876,17 @@
 "{x} has {x} GB: the small vision model only, about 15 cameras a minute. 12 GB or a Hipersign AI computer recommended.": "{1} 有 {2} GB：只能运行小型视觉模型，每分钟约 15 台摄像机。建议 12 GB 或使用 Hipersign AI 计算机。",
 "{x} switched off to protect the wall: {x}. Switch it on again under Wall Pro → Private AI → AI features when the load allows.": "为保护拼接墙已关闭 {1}：{2}。负载允许时，请在 Wall Pro → 私有 AI → AI 功能中重新开启。",
 ", {x} GB free on the data drive": "，数据盘可用 {1} GB",
-", {x} GB free on the data drive.": "，数据盘可用 {1} GB。"
+", {x} GB free on the data drive.": "，数据盘可用 {1} GB。",
+"{n} display output(s) connected, walls need {n}": "已连接 {1} 个显示输出，墙面需要 {2} 个",
+"A source loses its signal: {x}": "信号源丢失信号：{1}",
+"Add camera: {x}": "添加摄像机：{1}",
+"Alarm: {x}": "告警：{1}",
+"Choose the source for window {n}": "为 {1} 号窗口选择信号源",
+"Edit {x}": "编辑 {1}",
+"Priority {n}": "优先级 {1}",
+"Sound for {x}": "{1} 的声音",
+"Sound from {x}": "来自 {1} 的声音",
+"Version {x}, {n} frames a second.": "版本 {1}，每秒 {2} 帧。",
+"CPU {n}%": "CPU {1}%"
 }
 }

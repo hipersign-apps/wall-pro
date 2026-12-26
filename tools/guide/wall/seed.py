@@ -54,4 +54,21 @@ for al in [{'name': 'Gate barrier forced', 'trigger': 'webhook', 'layout': lids[
 for u in [('sara.k', 'Sara Khan', 'Operator'), ('omar.h', 'Omar Haddad', 'Operator'), ('li.wei', 'Li Wei', 'Editor'), ('j.mathew', 'John Mathew', 'Administrator')]:
     s, x = r('POST', '/api/users', {'username': u[0], 'name': u[1], 'role': u[2], 'password': 'Demo-user-pass-2026!'})
     if s != 200: print('user', u, s, x)
+# A PTZ camera from tools/onvif-mock.py (capture.sh starts it on port 8099), if it answers.
+s, x = r('POST', '/api/onvif/add', {'xaddr': 'http://127.0.0.1:8099/onvif/device_service', 'user': 'admin', 'password': 'cam123', 'profile': 'sub', 'name': 'Gate PTZ'})
+if s == 200: r('POST', '/api/folders', {'kind': 'source', 'folder': 'Gates', 'ids': [x.get('id') or (x.get('source') or {}).get('id', '')]})
+else: print('no PTZ camera (tools/onvif-mock.py not running?)', s)
+# This controller as a central console, with a second controller (capture.sh starts one on port 8097) reporting to it.
+r('PUT', '/api/central', {'on': True, 'name': 'Northgate control room'})
+s, code = r('POST', '/api/fleet/codes', {'site': 'North gatehouse'})
+try:
+    cj2 = http.cookiejar.CookieJar(); O2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj2))
+    def r2(m, p, b=None):
+        q = urllib.request.Request('http://127.0.0.1:8097' + p, data=json.dumps(b).encode() if b is not None else None, method=m, headers={'Content-Type': 'application/json'})
+        x = O2.open(q); t = x.read(); return x.status, (json.loads(t) if t[:1] in (b'{', b'[') else t)
+    r2('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
+    r2('POST', '/api/central/join', {'url': B, 'code': code['code'], 'site': 'North gatehouse'})
+    import time; time.sleep(3); _, fl = r('GET', '/api/fleet')
+    for d in fl.get('devices', []): r('PUT', '/api/fleet/' + d['id'], {'name': 'Gatehouse wall', 'site': 'North gatehouse'})
+except Exception as e: print('no second controller for Sites (port 8097):', e)
 print('seeded', len(ids), 'sources,', len(lids), 'layouts')
