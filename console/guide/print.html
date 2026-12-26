@@ -10,12 +10,12 @@
 @font-face{font-family:'HS Manrope';font-weight:700;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}
 @font-face{font-family:'HS Manrope';font-weight:800;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}
 :root{--g1:#7b4dff;--g2:#3d6bff;--g3:#16c2e0;--grad:linear-gradient(120deg,var(--g1),var(--g2) 55%,var(--g3));--ink:#0f1430;--mut:#4c5370;--line:#dfe3ee;--soft:#eef0fb}
-@page{margin:16mm 15mm 18mm;@bottom-left{content:var(--foot,'');font:9pt 'HS Manrope',sans-serif;color:#6a7190}@bottom-right{content:counter(page);font:600 9pt 'HS Manrope',sans-serif;color:#6a7190}}
-@page cover{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
+@page{margin:16mm 15mm 18mm;@top-right{content:var(--hlogo,url(img/logo-header.svg));vertical-align:bottom;padding-bottom:3mm}@bottom-left{content:var(--foot,'');font:9pt 'HS Manrope',sans-serif;color:#6a7190}@bottom-right{content:counter(page);font:600 9pt 'HS Manrope',sans-serif;color:#6a7190}}
+@page cover{margin:0;@top-right{content:none}@bottom-left{content:none}@bottom-right{content:none}}
 *{box-sizing:border-box}html,body{margin:0;color:var(--ink);font:10.5pt/1.5 'HS Manrope',system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 a{color:var(--g2);text-decoration:none}
 .cover{page:cover;height:100vh;min-height:250mm;display:flex;flex-direction:column;justify-content:space-between;padding:26mm 22mm;color:#fff;background:var(--grad);break-after:page;position:relative;overflow:hidden}
-.cover .lg{display:flex;align-items:center;gap:12px;font-size:15pt;font-weight:800}.cover .lg img{height:46px;background:#fff;border-radius:12px;padding:6px}
+.cover .lg{display:inline-flex;align-items:center;gap:12px;font-size:15pt;font-weight:800;align-self:flex-start;background:#fff;color:#2b2f6b;border-radius:5mm;padding:4mm 6mm;box-shadow:0 2mm 8mm rgba(10,20,80,.25)}.cover .lg img{height:13mm;display:block}.cover .lg #cname:empty{display:none}
 .cover p{max-width:95mm}.cover h1{font-size:44pt;line-height:1.02;margin:0 0 6mm;letter-spacing:-.02em;font-weight:800}.cover p{font-size:14pt;margin:0;max-width:150mm;opacity:.95}
 .cover .meta{font-size:10.5pt;opacity:.9}.cover .shot{position:absolute;right:-24mm;bottom:22mm;width:132mm;border-radius:10px;box-shadow:0 20mm 40mm rgba(10,20,80,.4);transform:rotate(-4deg);border:1px solid rgba(255,255,255,.5)}
 .toc{break-after:page}.toc h2{font-size:22pt;margin:0 0 6mm}.toc .g{margin:5mm 0 1.5mm;font-size:9pt;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--g2)}
@@ -83,7 +83,7 @@ const topic = t => {
   return h + '</section>';
 };
 const today = new Date().toLocaleDateString(LANG === 'en' ? 'en-GB' : LANG === 'zh' ? 'zh-CN' : 'ar-AE-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
-let html = `<section class="cover"><div class="lg"><img id="clogo" src="img/mark.png" alt=""><span id="cname">Hipersign</span></div>
+let html = `<section class="cover"><div class="lg"><img id="clogo" src="/brand/hipersign-logo.svg" alt="Hipersign"><span id="cname"></span></div>
   <div><h1>${U.pTitle}</h1><p>${U.pSub}</p></div>
   <div class="meta">${VER ? U.version + ' ' + esc(VER) + ' · ' : ''}${esc(today)} · ${size}</div><img class="shot" src="${IMG('screens')}" alt=""></section>
   <section class="toc"><h2>${U.contents}</h2>${G.map(g => `<div class="g">${esc(g.group)}</div>` + g.topics.map(t => `<a href="#t-${t.id}"><span>${esc(t.title)}</span><b>${PAGES[t.id] || ''}</b></a>`).join('')).join('')}</section>`;
@@ -98,7 +98,9 @@ const done = b => {
   doc.querySelectorAll('section.tp').forEach(sec => { const f = sec.querySelector(':scope > .fig > .figi'); if (!f) return;
     const before = []; for (let e = sec.firstElementChild; e && e !== f.parentElement; e = e.nextElementSibling) before.push(e);
     if (before.length <= 3) { const head = document.createElement('div'); head.className = 'tphead'; before.forEach(e => head.appendChild(e)); f.prepend(head); } });
-  if (b && b.active && b.logo) document.getElementById('clogo').src = b.logo;
+  if (b && b.active) {   // a partner: its own logo and name on the cover, and no Hipersign logo at the top of the pages
+    if (b.logo) document.getElementById('clogo').src = b.logo; else document.getElementById('clogo').remove();
+    document.getElementById('cname').textContent = name; document.documentElement.style.setProperty('--hlogo', 'none'); }
   document.documentElement.style.setProperty('--foot', `"${name} ${U.foot2}"`);
   document.title = `${name} ${U.foot2} (${size})`;
   document.getElementById('barT').textContent = U.bar(size); document.getElementById('barB').textContent = U.save;
