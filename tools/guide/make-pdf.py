@@ -8,15 +8,19 @@ import argparse, hashlib, io, json, os, sys
 from playwright.sync_api import sync_playwright
 from pypdf import PdfReader, PdfWriter
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); G = os.path.join(ROOT, 'console', 'guide')
-ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); ap.add_argument('--version', default=''); ap.add_argument('--check', action='store_true'); ap.add_argument('--langs', default='en,ar,zh'); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); ap.add_argument('--version', default=''); ap.add_argument('--check', action='store_true'); ap.add_argument('--product', default='sign'); ap.add_argument('--langs', default='en,ar,zh'); a = ap.parse_args()
 LANGS = [l for l in a.langs.split(',') if l]
-TITLE = {'en': 'Hipersign Sign Pro · User Guide', 'ar': 'Hipersign Sign Pro · دليل المستخدم', 'zh': 'Hipersign Sign Pro · 用户指南'}
-def out_name(size, lang): return f'Sign-Pro-User-Guide-{size}.pdf' if lang == 'en' else f'Sign-Pro-User-Guide-{size}-{lang}.pdf'
+# 26 Dec 2026: --product wall makes the Wall Pro guide's PDFs (console/guide/wall/pdf/) from the same print page.
+PNAME = {'sign': 'Sign Pro', 'wall': 'Wall Pro'}[a.product]; PG = G if a.product == 'sign' else os.path.join(G, a.product)
+PQ = '' if a.product == 'sign' else '&p=' + a.product
+TITLE = {'en': f'Hipersign {PNAME} · User Guide', 'ar': f'Hipersign {PNAME} · دليل المستخدم', 'zh': f'Hipersign {PNAME} · 用户指南'}
+def out_name(size, lang): b = PNAME.replace(' ', '-') + '-User-Guide'; return f'{b}-{size}.pdf' if lang == 'en' else f'{b}-{size}-{lang}.pdf'
 
 def stamp(lang):
     h = hashlib.sha256(); suf = '' if lang == 'en' else '.' + lang; d = 'img' if lang == 'en' else 'img/' + lang
-    for f in ['content' + suf + '.js', 'meta' + suf + '.js', 'print.html', 'ui.js'] + sorted(d + '/' + x for x in os.listdir(os.path.join(G, d)) if os.path.isfile(os.path.join(G, d, x))):
-        h.update(f.encode()); h.update(open(os.path.join(G, f), 'rb').read())
+    own = ['content' + suf + '.js', 'meta' + suf + '.js'] + (['ui.js'] if PG != G else []) + sorted(d + '/' + x for x in os.listdir(os.path.join(PG, d)) if os.path.isfile(os.path.join(PG, d, x)))
+    for f in ['print.html', 'ui.js']: h.update(f.encode()); h.update(open(os.path.join(G, f), 'rb').read())
+    for f in own: h.update(('p/' + f if PG != G else f).encode()); h.update(open(os.path.join(PG, f), 'rb').read())
     return h.hexdigest()[:16]
 
 if a.check:
@@ -24,14 +28,14 @@ if a.check:
     for lang in LANGS:
       want = stamp(lang)
       for size in ('A4', 'Letter'):
-        p = os.path.join(G, 'pdf', out_name(size, lang))
+        p = os.path.join(PG, 'pdf', out_name(size, lang))
         got = (PdfReader(p).metadata or {}).get('/GuideStamp') if os.path.exists(p) else None
         if got != want: bad.append(f'{lang} {size}: made from {got}, guide is {want}')
     print('\n'.join(bad) or 'guide PDFs are up to date'); sys.exit(1 if bad else 0)
 
 def render(pg, size, pages, lang):
     pg.add_init_script(f"window.GUIDE_NOBRAND = true; window.GUIDE_VERSION = {json.dumps(a.version)}; window.GUIDE_PAGES = {json.dumps(pages)};")
-    pg.goto(f'{a.base}/guide/print.html?size={size}&lang={lang}'); pg.wait_for_function('window.GUIDE_READY === true', timeout=60000); pg.wait_for_timeout(500)
+    pg.goto(f'{a.base}/guide/print.html?size={size}&lang={lang}{PQ}'); pg.wait_for_function('window.GUIDE_READY === true', timeout=60000); pg.wait_for_timeout(500)
     return pg.pdf(format=size, print_background=True, prefer_css_page_size=True, outline=True, tagged=True)
 
 def toc_pages(pdf, ids):
@@ -64,8 +68,8 @@ with sync_playwright() as p:
                         if im.image.mode in ('RGB', 'L') and im.image.width > 200: im.replace(im.image, quality=82)
                     except Exception: pass
             w.compress_identical_objects(remove_identicals=True, remove_unreferenced=True)
-            w.add_metadata({'/Title': TITLE[lang], '/Author': 'Hipersign', '/Subject': f'Sign Pro user guide ({size}, {lang}) {a.version}'.strip(), '/GuideStamp': s})
-            os.makedirs(os.path.join(G, 'pdf'), exist_ok=True); out = os.path.join(G, 'pdf', out_name(size, lang))
+            w.add_metadata({'/Title': TITLE[lang], '/Author': 'Hipersign', '/Subject': f'{PNAME} user guide ({size}, {lang}) {a.version}'.strip(), '/GuideStamp': s})
+            os.makedirs(os.path.join(PG, 'pdf'), exist_ok=True); out = os.path.join(PG, 'pdf', out_name(size, lang))
             with open(out, 'wb') as f: w.write(f)
             print(f'{lang} {size}: {len(PdfReader(out).pages)} pages, {os.path.getsize(out) // 1024} KB, chapter pages found for {len(pages)} of {len(ids)}')
     b.close()

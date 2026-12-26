@@ -4,6 +4,8 @@
 # longer has. Usage: python3 tools/guide/update-pictures.py [--check]
 import json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE)); G = os.path.join(ROOT, 'console', 'guide')
+# 26 Dec 2026: GUIDE_PRODUCT=wall works on the Wall Pro guide (console/guide/wall/).
+if os.environ.get('GUIDE_PRODUCT', 'sign') != 'sign': G = os.path.join(G, os.environ['GUIDE_PRODUCT'])
 WORK = os.environ.get('GUIDE_WORK', '/tmp/guide-work'); LANG = os.environ.get('GUIDE_LANG', 'en'); SHOTS = os.path.join(WORK, 'shots-' + LANG)
 SUF = '' if LANG == 'en' else '.' + LANG; IMG = os.path.join(G, 'img') if LANG == 'en' else os.path.join(G, 'img', LANG)
 from PIL import Image
@@ -20,6 +22,7 @@ if bad:
 print(f'{LANG}: all {len(pins)} pictures and their call-outs found')
 if check: sys.exit(0)
 os.makedirs(IMG, exist_ok=True)
+if 'screens' in meta and 'screens' not in pins: pins['screens'] = 0   # the home page and PDF cover picture
 for img in pins:
     im = Image.open(os.path.join(SHOTS, img + '.png')).convert('RGB'); im.save(os.path.join(IMG, img + '.webp'), 'WEBP', quality=84, method=5)
     meta[img]['w'], meta[img]['h'] = im.width, im.height

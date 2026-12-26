@@ -719,7 +719,7 @@
 "? Help": "? 帮助",
 "A screen is offline for more than (minutes)": "屏幕离线超过（分钟）",
 "A screen outside its screen hours is not reported as offline. Storage and heat are reported at most twice a day per screen.": "屏幕在其开机时段之外不会被报告为离线。存储和温度问题每块屏幕每天最多报告两次。",
-"AIR": "空气",
+"AIR": "AirPlay",
 "Account": "帐户",
 "Ad break and prices": "广告时段与价格",
 "Ad sales": "广告销售",
@@ -6086,7 +6086,14 @@
 "switched on": "已开启",
 "the graphics memory stayed full": "显存持续占满",
 "Runs the small text model; an NVIDIA card with 8 GB or more is recommended.": "运行小型文本模型；建议使用 8 GB 或以上的 NVIDIA 显卡。",
-"Runs on the processor; captions may lag. A graphics card is recommended.": "在处理器上运行；字幕可能延迟。建议使用显卡。"
+"Runs on the processor; captions may lag. A graphics card is recommended.": "在处理器上运行；字幕可能延迟。建议使用显卡。",
+"1st": "第一个",
+"2nd": "第二个",
+"3rd": "第三个",
+"4th": "第四个",
+"Operator PC (Hipersign Operator app) — 🔒 add-on": "操作员电脑（Hipersign Operator 应用）— 🔒 附加功能",
+"PTZ over VISCA (optional): the camera's address, e.g. 192.168.1.60:52381 (Sony) or tcp:192.168.1.60:5678": "通过 VISCA 控制 PTZ（可选）：摄像机地址，例如 192.168.1.60:52381（Sony）或 tcp:192.168.1.60:5678",
+"📘 Wall Pro user guide": "📘 Wall Pro 用户指南"
 },
 "patterns": {
 "(Wall Pro {n} min)": "（Wall Pro {1} 分钟）",

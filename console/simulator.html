@@ -226,7 +226,11 @@ function pattern(c, kind, x, y, w, h, t) {
 // ---- simulated signals: cameras, a laptop, PCs, a TV channel; any other camera or input gets a camera picture ----
 function hash(s) { let n = 0; for (const ch of String(s)) n = (n * 31 + ch.charCodeAt(0)) | 0; return Math.abs(n); }
 function simSignal(c, s, x, y, w, h, t) {
-  const u = String(s.uri || ''), kind = u.startsWith('sim:') ? u.slice(4) : (s.type === 'hdmi' ? 'laptop' : s.type === 'desktop' || s.type === 'vnc' || s.type === 'rdp' || s.type === 'sender' ? 'dashboard' : 'camera/' + (hash(s.id) % 4 ? 'lobby' : 'parking'));
+  // 26 Dec 2026: a real source gets the picture its name suggests (a "gate" camera shows a gate, a "map" PC a map).
+  const u = String(s.uri || ''), nm = String(s.name || '').toLowerCase(), by = (...w) => w.some(x => nm.includes(x));
+  const cam = by('gate', 'entrance', 'barrier') ? 'gate' : by('park', 'yard', 'road', 'street') ? 'parking' : by('warehouse', 'dock', 'store', 'aisle') ? 'warehouse' : by('lobby', 'reception', 'corridor', 'office', 'hall') ? 'lobby' : (hash(s.id) % 4 ? 'lobby' : 'parking');
+  const kind = u.startsWith('sim:') ? u.slice(4) : s.type === 'hdmi' ? 'laptop' : (s.type === 'desktop' || s.type === 'vnc' || s.type === 'rdp' || s.type === 'sender') ? (by('map', 'fleet', 'gps') ? 'map' : 'dashboard')
+    : by('news', 'tv', 'channel', 'iptv') ? 'news' : 'camera/' + cam;
   if (kind.startsWith('camera')) return camera(c, kind.split('/')[1] || 'lobby', s, x, y, w, h, t);
   if (kind === 'laptop') return laptop(c, x, y, w, h, t);
   if (kind === 'news') return news(c, x, y, w, h, t);

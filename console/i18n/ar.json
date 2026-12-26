@@ -6024,7 +6024,20 @@
 "switched on": "مفعّل",
 "the graphics memory stayed full": "بقيت ذاكرة الرسوميات ممتلئة",
 "Runs the small text model; an NVIDIA card with 8 GB or more is recommended.": "يشغّل نموذج النصوص الصغير؛ ويُوصى ببطاقة NVIDIA بذاكرة 8 غيغابايت أو أكثر.",
-"Runs on the processor; captions may lag. A graphics card is recommended.": "يعمل على المعالج؛ قد تتأخر الترجمة النصية. يُوصى ببطاقة رسوميات."
+"Runs on the processor; captions may lag. A graphics card is recommended.": "يعمل على المعالج؛ قد تتأخر الترجمة النصية. يُوصى ببطاقة رسوميات.",
+"ROOM": "غرفة",
+"SHARE": "مشاركة",
+"TEST": "اختبار",
+"AIR": "AirPlay",
+"CAST": "بثّ",
+"1st": "الأول",
+"2nd": "الثاني",
+"3rd": "الثالث",
+"4th": "الرابع",
+"or": "أو",
+"Operator PC (Hipersign Operator app) — 🔒 add-on": "كمبيوتر المشغّل (تطبيق Hipersign Operator) — 🔒 إضافة",
+"PTZ over VISCA (optional): the camera's address, e.g. 192.168.1.60:52381 (Sony) or tcp:192.168.1.60:5678": "التحكم PTZ عبر VISCA (اختياري): عنوان الكاميرا، مثل 192.168.1.60:52381 (Sony) أو tcp:192.168.1.60:5678",
+"📘 Wall Pro user guide": "📘 دليل مستخدم Wall Pro"
 },
 "patterns": {
 "(Wall Pro {n} min)": "(Wall Pro {1} دقيقة)",

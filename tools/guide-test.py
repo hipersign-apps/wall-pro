@@ -2,6 +2,7 @@
 # /guide/ and its PDFs open without signing in; every chapter and picture loads; the print view (the PDF's layout) has
 # every chapter; a partner's console shows the partner's name and logo; the console links to it: Help, the account
 # menu, the menu, a Guide link on each Sign Pro page and in the windows it explains, and search; the PDFs are up to date.
+# 26 Dec 2026: the Wall Pro guide (/guide/?p=wall) the same way, in English, Arabic and Chinese.
 import json, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8096'; fails = []
@@ -93,9 +94,45 @@ with sync_playwright() as p:
     pg.keyboard.press('Control+k'); pg.keyboard.type('display groups', delay=20); pg.wait_for_timeout(1500)
     ok('Display groups' in pg.locator('#gsList').inner_text() and 'Guide' in pg.locator('#gsList').inner_text().title(), 'the console search lists guide chapters', pg.locator('#gsList').inner_text()[:200])
     pg.keyboard.press('Escape')
-    # Wall Pro has no Sign Pro guide links.
-    pg.evaluate("() => { localStorage.setItem('wp.product','videowall'); }"); pg.goto(B + '/#wall'); pg.reload(); pg.wait_for_timeout(1500); pg.evaluate("() => location.hash = 'system'"); pg.wait_for_timeout(1200)
-    ok(pg.locator('.guidelnk').count() == 0 and pg.locator('.navguide').count() == 0, 'Wall Pro pages have no Sign Pro guide links')
+    # 26 Dec 2026: Wall Pro has its own guide (/guide/?p=wall): its links, not Sign Pro's.
+    pg.evaluate("() => { localStorage.setItem('wp.product','videowall'); }"); pg.goto(B + '/#wall'); pg.reload(); pg.wait_for_timeout(1500)
+    wmiss = []
+    for h, t in {'wall': 'wall', 'sources': 'sources', 'layouts': 'layouts'}.items():
+        pg.evaluate("h => location.hash = h", h); pg.wait_for_timeout(1300)
+        l = pg.locator('.pghead h1 .guidelnk'); href = l.first.get_attribute('href') if l.count() else None
+        if href not in ('/guide/?p=wall#' + t, None if h == 'wall' else '-'): wmiss.append((h, href))
+    ok(not wmiss, 'the Wall Pro pages link to their Wall Pro guide chapters', wmiss)
+    pg.evaluate("() => location.hash = 'system'"); pg.wait_for_timeout(1200)
+    ok(pg.locator('.pghead h1 .guidelnk').count() == 0 and pg.locator('.navguide').get_attribute('href') == '/guide/?p=wall', 'Wall Pro: no Sign Pro guide links; the menu opens the Wall Pro guide')
+    pg.evaluate("() => location.hash = 'sources'"); pg.wait_for_timeout(1200); pg.locator('[data-act=addsrcm]').click(); pg.wait_for_timeout(500)
+    ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=wall#add-source', 'the Add source window links to its Wall Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
+    if pg.locator('#mcancel').count(): pg.click('#mcancel')
+    pg.click('#helpBtn'); pg.wait_for_timeout(400)
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=wall', '/guide/wall/pdf/Wall-Pro-User-Guide-A4.pdf', '/guide/wall/pdf/Wall-Pro-User-Guide-Letter.pdf'], 'Wall Pro Help: the Wall Pro guide and its PDFs'); pg.click('#mcancel')
+    pg.keyboard.press('Control+k'); pg.keyboard.type('quick layouts', delay=20); pg.wait_for_timeout(1500)
+    ok('Quick layouts and grids' in pg.locator('#gsList').inner_text(), 'the console search lists Wall Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
+    # The Wall Pro guide itself, in each language.
+    for l in ('en', 'ar', 'zh'):
+        wp = b.new_context().new_page(); werr = []; wp.on('pageerror', lambda e: werr.append(str(e)))
+        wp.goto(B + f'/guide/?p=wall&lang={l}'); wp.wait_for_timeout(1500)
+        wids = wp.evaluate("() => ALL.map(t => t.id)"); broken = []
+        for i in wids:
+            wp.goto(B + f'/guide/?p=wall&lang={l}#' + i); wp.wait_for_timeout(120); wp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); wp.wait_for_timeout(250)
+            broken += wp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+            srcs = wp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+            broken += [x for x in srcs if not x.startswith('wall/img/' + ('' if l == 'en' else l + '/'))]
+        ok(len(wids) >= 14 and not broken, f'Wall Pro guide ({l}): every chapter and picture opens, pictures in that language', (len(wids), broken[:4]))
+        ok(wp.locator('.logo span').inner_text().startswith('Wall Pro') and wp.locator('#back').get_attribute('href') == '/#wall' and wp.locator('#pdfA4').get_attribute('href').startswith('wall/pdf/Wall-Pro-User-Guide-A4'), f'Wall Pro guide ({l}): its own name, back link and PDFs')
+        if l != 'en':
+            txt = wp.locator('body').inner_text(); eng = [w for w in ('Sign Pro', 'Lumen', 'Back to', 'Step by step', 'Search the guide') if w in txt]
+            ok(not eng, f'Wall Pro guide ({l}): no Sign Pro or English words', eng)
+        wp.goto(B + f'/guide/print.html?size=A4&lang={l}&p=wall'); wp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(wp.locator('section.tp').count() == len(wids) and 'Wall Pro' in wp.locator('.cover').inner_text(), f'Wall Pro guide ({l}): the print view has every chapter and the Wall Pro cover')
+        ok(not werr, f'Wall Pro guide ({l}): no script errors', werr[:3]); wp.context.close()
+    for l in ('', '-ar', '-zh'):
+        for z in ('A4', 'Letter'):
+            f = f'/guide/wall/pdf/Wall-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+    r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'wall'], capture_output=True, text=True); ok(r.returncode == 0, 'the Wall Pro PDFs were made from the current guide', r.stdout + r.stderr)
     ok(not errs, 'no script errors', errs)
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)

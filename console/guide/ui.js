@@ -44,10 +44,25 @@ window.guideLang = function () {
   const n = (navigator.language || '').slice(0, 2).toLowerCase();
   return ok(q) || ok(s) || ok(n) || 'en';
 };
-// Loads content.<lang>.js and meta.<lang>.js (English: content.js, meta.js); calls back when both are in.
+// 26 Dec 2026: one guide page for every product. ?p=wall (or a page under /guide/wall/) opens the Wall Pro guide, whose
+// chapters, pictures and PDFs live in wall/ (wall/content.js, wall/meta.js, wall/img/, wall/pdf/), and whose own page
+// words (product name, home page texts) are in wall/ui.js, laid over the Sign Pro words below. No ?p: Sign Pro.
+window.GUIDE_PRODUCTS = { sign: { dir: '', name: 'Sign Pro', pdf: 'Sign-Pro-User-Guide', store: 'spg.', back: '/', live: 'live.html' },
+  wall: { dir: 'wall/', name: 'Wall Pro', pdf: 'Wall-Pro-User-Guide', store: 'wpg.', back: '/#wall', live: '' } };
+window.GUIDE_P = (function () { let p = null; try { p = new URLSearchParams(location.search).get('p'); } catch (e) { } return window.GUIDE_PRODUCTS[p] ? p : 'sign'; })();
+window.GUIDE_PROD = window.GUIDE_PRODUCTS[window.GUIDE_P];
+// Loads content.<lang>.js and meta.<lang>.js (English: content.js, meta.js), and for another product its ui.js first;
+// calls back when all are in.
 window.guideLoad = function (lang, done) {
-  const suf = lang === 'en' ? '' : '.' + lang; let left = 2;
-  const one = () => { if (--left === 0) done(); };
-  for (const f of ['content' + suf + '.js', 'meta' + suf + '.js']) { const sc = document.createElement('script'); sc.src = f; sc.onload = one; sc.onerror = one; document.head.appendChild(sc); }
+  const suf = lang === 'en' ? '' : '.' + lang, D = window.GUIDE_PROD.dir;
+  const files = ['content' + suf + '.js', 'meta' + suf + '.js'].map(f => D + f);
+  const go = () => { let left = files.length; const one = () => { if (--left === 0) done(); };
+    for (const f of files) { const sc = document.createElement('script'); sc.src = f; sc.onload = one; sc.onerror = one; document.head.appendChild(sc); } };
+  if (!D) return go();
+  const sc = document.createElement('script'); sc.src = D + 'ui.js';
+  sc.onload = sc.onerror = () => { const X = window.GUIDE_UI_PRODUCT || {}; for (const l in X) Object.assign(window.GUIDE_UI[l] || {}, X[l]); go(); };
+  document.head.appendChild(sc);
 };
-window.guideImg = (lang, name) => (lang === 'en' ? 'img/' : 'img/' + lang + '/') + name + '.webp';
+window.guideImg = (lang, name) => window.GUIDE_PROD.dir + (lang === 'en' ? 'img/' : 'img/' + lang + '/') + name + '.webp';
+// The PDF of this product's guide in a language and paper size.
+window.guidePdf = (lang, size) => window.GUIDE_PROD.dir + 'pdf/' + window.GUIDE_PROD.pdf + '-' + size + (lang === 'en' ? '' : '-' + lang) + '.pdf';

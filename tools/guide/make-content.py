@@ -23,8 +23,11 @@ def translator(lang):
     return tr
 
 check = '--check' in sys.argv; bad = []; stale = []
-for lang in ('ar', 'zh'):
-    src = os.path.join(SRC, f'content.{lang}.js')
+# 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
+# tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
+for sub in ('', 'wall'):
+  for lang in ('ar', 'zh'):
+    src = os.path.join(SRC, sub, f'content.{lang}.js')
     if not os.path.exists(src): continue
     s = open(src, encoding='utf-8').read(); tr = translator(lang); miss = []
     def rep(m):
@@ -32,12 +35,13 @@ for lang in ('ar', 'zh'):
         if t is None: miss.append(k); return k
         return t.replace("'", "\\'")
     out = re.sub(r'⟦([^⟧]+)⟧', rep, s)
-    out = '// Made by tools/guide/make-content.py from tools/guide/src/content.' + lang + '.js: do not edit here.\n' + out
-    if miss: bad += [f'{lang}: no console translation for “{x}”' for x in sorted(set(miss))]
-    dst = os.path.join(G, f'content.{lang}.js')
+    rel = (sub + '/' if sub else '') + f'content.{lang}.js'
+    out = '// Made by tools/guide/make-content.py from tools/guide/src/' + rel + ': do not edit here.\n' + out
+    if miss: bad += [f'{sub or "sign"} {lang}: no console translation for “{x}”' for x in sorted(set(miss))]
+    dst = os.path.join(G, sub, f'content.{lang}.js')
     if check:
-        if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != out: stale.append(f'{lang}: console/guide/content.{lang}.js is out of date (run tools/guide/make-content.py)')
+        if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != out: stale.append(f'{lang}: console/guide/{rel} is out of date (run tools/guide/make-content.py)')
     elif not miss:
-        open(dst, 'w', encoding='utf-8').write(out); print(f'{lang}: content.{lang}.js made')
+        open(dst, 'w', encoding='utf-8').write(out); print(f'{lang}: {rel} made')
 print('\n'.join(bad + stale) or 'guide texts match the console labels')
 sys.exit(1 if bad or stale else 0)

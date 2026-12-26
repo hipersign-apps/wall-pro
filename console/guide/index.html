@@ -6,7 +6,8 @@
 <title>Hipersign Sign Pro · User Guide</title>
 <meta name="description" content="An interactive user guide for the Hipersign Sign Pro digital signage console. It walks a first-time user through every page with real console screenshots, numbered call-outs to point at, step-by-step checklists, search, a glossary and troubleshooting answers. Like an online help centre or product manual.">
 <link rel="icon" href="img/mark.png">
-<style>@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}</style>
+<style>@font-face{font-family:'HS Manrope';font-weight:400;font-display:swap;src:url(/vendor/fonts/manrope-latin-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:500;font-display:swap;src:url(/vendor/fonts/manrope-latin-500-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:600;font-display:swap;src:url(/vendor/fonts/manrope-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:700;font-display:swap;src:url(/vendor/fonts/manrope-latin-700-normal.woff2) format('woff2')}@font-face{font-family:'HS Manrope';font-weight:800;font-display:swap;src:url(/vendor/fonts/manrope-latin-800-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:400;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-400-normal.woff2) format('woff2')}@font-face{font-family:'HS Arabic';font-weight:700;font-display:swap;src:url(/vendor/fonts/noto-sans-arabic-arabic-700-normal.woff2) format('woff2')}.more table.t{width:100%;border-collapse:collapse;margin:10px 0 14px;font-size:14.5px}.more table.t th{text-align:start;font-weight:700;padding:9px 12px;background:var(--soft);border-bottom:1px solid var(--line)}.more table.t td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+</style>
 <style>
 :root{--g1:#7b4dff;--g2:#3d6bff;--g3:#16c2e0;--grad:linear-gradient(120deg,var(--g1),var(--g2) 55%,var(--g3));
   --bg:#f5f6fb;--panel:#ffffff;--ink:#0f1430;--mut:#5b6280;--line:#e5e8f2;--soft:#eef0fb;--sh:0 1px 2px rgba(16,24,64,.06),0 8px 30px rgba(16,24,64,.07);--r:18px}
@@ -126,12 +127,14 @@ document.documentElement.lang = LANG; document.documentElement.dir = GUIDE_LANGS
 guideLoad(LANG, function () {
 document.querySelectorAll('[data-u]').forEach(e => e.textContent = U[e.dataset.u]); document.querySelectorAll('[data-ut]').forEach(e => { e.title = U[e.dataset.ut]; e.setAttribute('aria-label', U[e.dataset.ut]); });
 document.getElementById('si').placeholder = U.sph;
-if (LANG !== 'en') { document.getElementById('pdfA4').href = 'pdf/Sign-Pro-User-Guide-A4-' + LANG + '.pdf'; document.getElementById('pdfLt').href = 'pdf/Sign-Pro-User-Guide-Letter-' + LANG + '.pdf'; }
+const P = GUIDE_PROD, PQ = GUIDE_P === 'sign' ? '' : 'p=' + GUIDE_P;
+document.getElementById('pdfA4').href = guidePdf(LANG, 'A4'); document.getElementById('pdfLt').href = guidePdf(LANG, 'Letter');
+document.querySelector('.logo span').firstChild.textContent = P.name + ' '; document.getElementById('back').href = P.back;
 // The language switch: the same setting as the console's language
 const lng = document.getElementById('lng'); lng.innerHTML = Object.entries(GUIDE_LANGS).map(([k, v]) => `<option value="${k}"${k === LANG ? ' selected' : ''}>${v.name}</option>`).join('');
 lng.onchange = () => { try { localStorage.setItem('wp-lang', lng.value); } catch (e) { } const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString(); };
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const ST = { get(k, d) { try { const v = localStorage.getItem('spg.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('spg.' + k, JSON.stringify(v)); } catch (e) { } } };
+const ST = { get(k, d) { try { const v = localStorage.getItem(GUIDE_PROD.store + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(GUIDE_PROD.store + k, JSON.stringify(v)); } catch (e) { } } };
 let META = {}, read = new Set(ST.get('read', [])), qs = new Set(ST.get('qs', []));
 const ALL = GUIDE.flatMap(g => g.topics.map(t => ({ ...t, group: g.group, gicon: g.icon }))); window.ALL = ALL;
 const strip = h => h.replace(/<[^>]+>/g, '');
@@ -162,7 +165,7 @@ $('#lb').onclick = () => $('#lb').classList.remove('on');
 function home() {
   const flow = U.flowHome;
   return `<section class="hero"><img class="hv" src="${IMG('screens')}" alt=""><div class="hx"><h1>${U.heroH}</h1><p>${U.heroP}</p>
-    <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button><a class="b2" href="live.html">${({ en: '🎬 Live guide (try it)', ar: '🎬 الدليل المباشر (جرّبه)', zh: '🎬 实时向导（试一试）' })[LANG] || '🎬 Live guide (try it)'}</a></div></div></section>
+    <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button>${P.live ? `<a class="b2" href="${P.live}">${({ en: '🎬 Live guide (try it)', ar: '🎬 الدليل المباشر (جرّبه)', zh: '🎬 实时向导（试一试）' })[LANG] || '🎬 Live guide (try it)'}</a>` : ''}</div></div></section>
     <h2 class="sec">${U.how}</h2><p class="sub">${U.howSub}</p>
     <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">' + (LANG === 'ar' ? '←' : '→') + '</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
     ${GUIDE.map(g => `<h2 class="sec">${g.icon} ${esc(g.group)}</h2><div class="cards">${g.topics.map(t => `<a class="card" href="#${t.id}"><div class="i">${read.has(t.id) ? '✅' : g.icon}</div><h3>${esc(t.title)}</h3><p>${esc(strip(t.lead).slice(0, 110))}${strip(t.lead).length > 110 ? '…' : ''}</p></a>`).join('')}</div>`).join('')}
@@ -192,7 +195,7 @@ function topic(t) {
 var route = function () {
   const id = (location.hash.match(/^#([\w-]*)/) || [])[1] || '', t = ALL.find(x => x.id === id);
   $('#main').innerHTML = t ? topic(t) : home(); nav(t && t.id); document.body.classList.remove('nav'); window.scrollTo(0, 0); wire();
-  document.title = (t ? t.title + ' · ' : '') + 'Hipersign Sign Pro · ' + U.title;
+  document.title = (t ? t.title + ' · ' : '') + 'Hipersign ' + P.name + ' · ' + U.title;
   if (t) { $('#rd').onclick = () => { read.has(t.id) ? read.delete(t.id) : read.add(t.id); ST.set('read', [...read]); const y = scrollY; route(); scrollTo(0, y); };
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const k = b.dataset.q; qs.has(k) ? qs.delete(k) : qs.add(k); ST.set('qs', [...qs]); const y = scrollY; route(); scrollTo(0, y); });
     const gf = $('#glf'); if (gf) gf.oninput = () => document.querySelectorAll('#gl [data-g]').forEach(d => d.hidden = !d.dataset.g.includes(gf.value.toLowerCase())); }
@@ -222,7 +225,7 @@ META = window.META || {};
 // White-label: a partner's console shows the partner's name and logo. The PDF is then made in the partner's name from the print view.
 let BR = null; const brandify = h => BR ? h.replace(/Hipersign/g, BR.company || BR.product) : h;
 const _route = route; route = function () { _route(); if (BR) { $('#main').innerHTML = brandify($('#main').innerHTML); wire(); } };
-fetch('/api/brand').then(r => r.ok ? r.json() : null).then(b => { if (b && b.active) { BR = b; document.querySelectorAll('.logo img').forEach(i => { if (b.logo) i.src = b.logo; }); document.title = brandify(document.title); const lq = LANG === 'en' ? '' : '&lang=' + LANG; $('#pdfA4').href = 'print.html?size=A4' + lq; $('#pdfLt').href = 'print.html?size=Letter' + lq; $('#pdfA4').removeAttribute('download'); $('#pdfLt').removeAttribute('download'); $('#pdfA4').target = $('#pdfLt').target = '_blank'; } route(); }).catch(() => route());
+fetch('/api/brand').then(r => r.ok ? r.json() : null).then(b => { if (b && b.active) { BR = b; document.querySelectorAll('.logo img').forEach(i => { if (b.logo) i.src = b.logo; }); document.title = brandify(document.title); const lq = (LANG === 'en' ? '' : '&lang=' + LANG) + (PQ ? '&' + PQ : ''); $('#pdfA4').href = 'print.html?size=A4' + lq; $('#pdfLt').href = 'print.html?size=Letter' + lq; $('#pdfA4').removeAttribute('download'); $('#pdfLt').removeAttribute('download'); $('#pdfA4').target = $('#pdfLt').target = '_blank'; } route(); }).catch(() => route());
 if (location.protocol === 'file:') route();
 window.openS = openS;
 });

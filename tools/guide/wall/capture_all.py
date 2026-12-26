@@ -1,0 +1,149 @@
+# 26 Dec 2026: takes the pictures of the Wall Pro user guide (console/guide/wall/) from the demo site made by seed.py,
+# with the Simulator (simulator.html) as the wall engine, so cameras and PCs have pictures without any hardware.
+# Each picture records where its numbered call-outs are (meta.json); a call-out that no longer finds its button is
+# printed as "missing" and fails the check in update-pictures.py.
+# Usage (from capture.sh): GUIDE_PRODUCT=wall GUIDE_LANG=en python3 tools/guide/wall/capture_all.py [picture names]
+import sys, os, json, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cap import *
+SCRUB = r"""() => {
+  const rep = [[/127\.0\.0\.1:8096/g, '10.20.3.31:8080'], [/X11; Linux x86_64 · /g, ''], [/Linux x86_64/g, '']];
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { let t = n.nodeValue, o = t; for (const [a, b] of rep) t = t.replace(a, b); if (t !== o) n.nodeValue = t; }
+  document.querySelectorAll('header *, .top *').forEach(e => { if (e.children.length === 0 && e.textContent.trim() === 'vm') e.style.visibility = 'hidden'; });
+  // the pictures come from a demo controller without a licence key: no trial marks
+  document.querySelectorAll('.navtrial').forEach(e => e.remove());
+  document.querySelectorAll('#stats .stat').forEach(e => { if (/Trial|تجريبي|试用/.test(e.textContent) && e.title) e.remove(); });
+}"""
+def S(pg): pg.evaluate(SCRUB)
+def clip_shot(pg, name, loc, sels=(), pad=14):
+    bb = loc.bounding_box(); vw = pg.viewport_size['width']; vh = pg.viewport_size['height']
+    clip = {'x': max(0, bb['x'] - pad), 'y': max(0, bb['y'] - pad), 'width': min(vw, bb['width'] + 2 * pad), 'height': min(vh - max(0, bb['y'] - pad), bb['height'] + 2 * pad)}
+    marks = boxes(pg, sels); MISSING.update(missing(pg)); pg.screenshot(path=f'{OUT}/{name}.png', clip=clip)
+    for m in marks:
+        m['x'] = round((m['x'] * vw / 100 - clip['x']) / clip['width'] * 100, 2); m['y'] = round((m['y'] * vh / 100 - clip['y']) / clip['height'] * 100, 2)
+        m['w'] = round(m['w'] * vw / 100 / clip['width'] * 100, 2); m['h'] = round(m['h'] * vh / 100 / clip['height'] * 100, 2)
+    META[name] = {'marks': marks, 'w': round(clip['width']), 'h': round(clip['height'])}; print('shot', name, len(marks), 'marks')
+class Box:   # a rectangle on the page, standing in for a locator in clip_shot
+    def __init__(self, x, y, w, h): self.b = {'x': x, 'y': y, 'width': w, 'height': h}
+    def bounding_box(self): return self.b
+def union(*locs):
+    bs = [l.bounding_box() for l in locs]; x0 = min(b['x'] for b in bs); y0 = min(b['y'] for b in bs)
+    return Box(x0, y0, max(b['x'] + b['width'] for b in bs) - x0, max(b['y'] + b['height'] for b in bs) - y0)
+def modal_shot(pg, name, sels=(), pad=16):
+    S(pg); pg.add_style_tag(content='.mask{background:#eef1f8!important;backdrop-filter:none!important}')
+    pg.evaluate("() => { const m = document.querySelector('.modal'); if (m) { m.style.maxHeight = 'none'; m.style.overflow = 'visible'; } }"); pg.wait_for_timeout(200)
+    h = pg.evaluate("() => { const m = document.querySelector('.modal'); return m ? m.scrollHeight : 0 }")
+    if h + 120 > pg.viewport_size['height']: pg.set_viewport_size({'width': pg.viewport_size['width'], 'height': int(h + 160)}); pg.wait_for_timeout(500)
+    clip_shot(pg, name, pg.locator('.modal').first, sels)
+def page_shot(pg, name, sels=()): S(pg); shot(pg, name, sels)
+def close(pg):
+    try:
+        if pg.locator('#mcancel:visible').count(): pg.click('#mcancel', timeout=2000)
+    except Exception: pass
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300); pg.set_viewport_size({'width': 1440, 'height': 900})
+def api(pg, m, p, b=None):
+    return pg.evaluate("([m, p, b]) => fetch(p, {method: m, headers: {'Content-Type': 'application/json'}, body: b ? JSON.stringify(b) : undefined}).then(r => r.text())", [m, p, b])
+def ids(pg):
+    st = json.loads(api(pg, 'GET', '/api/state')); return {s['name']: s['id'] for s in st.get('sources', [])}, {l['name']: l['id'] for l in st.get('layouts', [])}
+def walltab(pg, name):
+    _, L = ids(pg); api(pg, 'POST', '/api/recall', {'id': L[name]}); go(pg, 'sources', 600); go(pg, 'wall', 2600)
+
+only = sys.argv[1:]
+def want(n): return not only or n in only
+with sync_playwright() as p:
+    b, pg = start(p)
+    sim = pg.context.new_page(); sim.goto(B + '/simulator.html#wall'); sim.wait_for_timeout(3500)   # the virtual wall: the engine while the pictures are taken
+    pg.bring_to_front()
+    if want('screens'):   # the home page and PDF cover picture: the virtual wall itself, as the Simulator draws it
+        api(pg, 'POST', '/api/recall', {'id': ids(pg)[1]['Day shift']}); sim.bring_to_front(); sim.wait_for_timeout(3000)
+        cv = sim.locator('#wCv'); bb = cv.bounding_box(); sim.screenshot(path=f'{OUT}/screens.png', clip=bb)
+        META['screens'] = {'marks': [], 'w': round(bb['width']), 'h': round(bb['height'])}; print('shot screens'); pg.bring_to_front()
+    if want('signin') or want('first-password'):
+        ctx = b.new_context(viewport={'width': 1440, 'height': 900}); q = ctx.new_page()
+        q.goto(B + '/'); q.evaluate(f"() => localStorage.setItem('wp-lang','{LANG}')"); q.reload(); q.wait_for_timeout(1500)
+        if want('signin'):
+            S(q); clip_shot(q, 'signin', q.locator('#loginForm'), [('User', '#lu'), ('Password', '#lp'), ('Sign in', '#lbtn'), ('Forgot password?', '#forgotLink')], pad=40)
+        if want('first-password'):
+            api(pg, 'POST', '/api/users', {'username': 'new.operator', 'name': 'New Operator', 'role': 'Operator', 'password': 'First-pass-2026!'})
+            q.fill('#lu', 'new.operator'); q.fill('#lp', 'First-pass-2026!'); q.click('#lbtn'); q.wait_for_timeout(2500)
+            if q.locator('.modal').count(): modal_shot(q, 'first-password', [('Current password', '#pc'), ('New password', '#pn'), ('Save', '#mok')])
+            else: print('  missing: the first-password window did not open')
+        ctx.close()
+    if want('console'):
+        walltab(pg, 'Day shift')
+        page_shot(pg, 'console', [('Product switcher', '.prodsw'), ('Status', '#stats'), ('Help', '#helpBtn'), ('Search', '#gsBtn'), ('Language', '#langSel'), ('Your account', '.userchip'), ('Main menu', '#nav')])
+    if want('wall'):
+        walltab(pg, 'Day shift')
+        page_shot(pg, 'wall', [('Preview', '#pv'), ('Find a source', '#chips'), ('Sources', '#srclist'), ('Layout tabs', '#tabs'), ('Tools', '#tools [data-act=wallmsg]'), ('Take control', '[data-act=owntake]'),
+            ('Live', 'label.sw:has(#live)'), ('The wall', '#vw'), ('Zoom', '#zoomctl'), ('Status line', '#strip'), ('Layout settings', '#props')])
+    if want('place'):
+        walltab(pg, 'Day shift'); S_, _ = ids(pg); sid = S_['Main gate']
+        pg.locator('#srclist .srow, #srclist > *', has_text='Main gate').first.click(); pg.wait_for_timeout(1500)
+        page_shot(pg, 'place', [('The chosen source', '#pv'), ('Add to wall', f'#pv [data-act=addsrc]'), ('Drag or +', f'#srclist [data-act=addsrc][data-id="{sid}"]')])
+    if want('window') or want('window-settings'):
+        walltab(pg, 'Day shift'); pg.locator('#props [data-act=selwin]', has_text='Main gate').first.click(); pg.wait_for_timeout(900)
+        if want('window'):
+            page_shot(pg, 'window', [('The selected window', '#vw .win.sel'), ('Snapping', '#snap'), ('Source', '#pSrc'), ('Position and size', '#pX'), ('Locked', 'label:has(#pLk)'),
+                ('Layer', '#props [data-act=z][data-id=front]'), ('Done', '#props [data-act=desel]')])
+        if want('window-settings'):
+            pg.set_viewport_size({'width': 1440, 'height': 2300}); pg.wait_for_timeout(500)
+            pg.add_style_tag(content='#props{max-height:none!important;overflow:visible!important;height:auto!important;position:static!important}')
+            pg.evaluate("() => document.querySelectorAll('#props details').forEach(d => d.open = true)"); pg.wait_for_timeout(500); S(pg)
+            hd = lambda t: f'#props h4:text-is("{T(pg, t)}")'
+            top = pg.locator(hd('Appearance')).bounding_box(); pb = pg.locator('#props').bounding_box()
+            clip_shot(pg, 'window-settings', Box(pb['x'], top['y'] - 6, pb['width'], pb['y'] + pb['height'] - top['y'] + 6), [('Appearance', hd('Appearance')), ('Picture', '#props details.pic summary'), ('Label', hd('Label')), ('Border', hd('Border')), ('Sound', hd('Sound')),
+                ('Split and carousel', hd('Split and carousel')), ('Crop and zoom', '#props [data-act=cropwin]'), ('Remove window', '#props [data-act=delwin]')])
+            pg.set_viewport_size({'width': 1440, 'height': 900}); pg.reload(); pg.wait_for_timeout(1500)
+    if want('quick-layouts'):
+        walltab(pg, 'Day shift'); pg.click('[data-act=quickl]'); pg.wait_for_timeout(800)
+        modal_shot(pg, 'quick-layouts', [('Layout over', '#qlS'), ('Arrangements', '.modal .qlgal >> nth=-1'), ('Edit cells…', '#qlEdit'), ('Fill empty cells…', '.modal .qlmore button >> nth=-1')]); close(pg)
+    if want('grid'):
+        walltab(pg, 'Day shift'); pg.click('[data-act=gridm]'); pg.wait_for_timeout(800); S_, _ = ids(pg)
+        pg.fill('#gC', '2'); pg.fill('#gR', '2'); pg.locator('#gF').check()
+        for n in ['Main gate', 'North gate', 'Truck yard', 'Car park B']: pg.locator(f'[data-gs="{S_[n]}"]').check()
+        modal_shot(pg, 'grid', [('Grid over', '#gS'), ('Which displays', '#gD'), ('Columns and rows', '#gC'), ('Fill the grid', '#gL'), ('Apply', '#mok')]); close(pg)
+    if want('message'):
+        walltab(pg, 'Day shift'); pg.click('[data-act=wallmsg]'); pg.wait_for_timeout(700)
+        pg.fill('#wmT', ({'en': 'Fire drill at 15:00. Please follow the wardens.', 'ar': 'تمرين إخلاء عند الساعة 15:00. يرجى اتباع المشرفين.', 'zh': '15:00 进行消防演习，请听从疏散员指挥。'}[LANG]))
+        pg.select_option('#wmS', index=1)
+        modal_shot(pg, 'message', [('Message', '#wmT'), ('Kind', '#wmS'), ('Where', '#wmP'), ('Show on', '#wmW'), ('Take it down after', '#wmM'), ('Show it', '#mok')]); close(pg)
+    if want('message-wall'):
+        walltab(pg, 'Day shift')
+        api(pg, 'POST', '/api/message', {'text': {'en': 'Fire drill at 15:00. Please follow the wardens.', 'ar': 'تمرين إخلاء عند الساعة 15:00. يرجى اتباع المشرفين.', 'zh': '15:00 进行消防演习，请听从疏散员指挥。'}[LANG], 'style': 'warning', 'pos': 'bottom', 'minutes': 0, 'span': True})
+        pg.wait_for_timeout(4000)
+        S(pg); clip_shot(pg, 'message-wall', union(pg.locator('#stats'), pg.locator('#vw')), [('Message on the wall', '#stats .stat:has-text("' + T(pg, 'Message on the wall') + '"), #stats [data-act=msgclear], #stats .msg'), ('The message', '#vw')])
+        api(pg, 'DELETE', '/api/message')
+    if want('layouts'):
+        go(pg, 'layouts', 2500)
+        page_shot(pg, 'layouts', [('New layout', '#view [data-act=newlay]'), ('Folders and filters', '#lfold'), ('A layout', '#view article.card >> nth=0'), ('Recall to wall', '#view article.card >> nth=1 >> [data-act=recall]'),
+            ('Edit, Duplicate, Delete', '#view article.card >> nth=1 >> [data-act=editlay]'), ('⋯', '#view article.card >> nth=1 >> summary')])
+    if want('save-as'):
+        walltab(pg, 'Day shift'); pg.click('[data-act=saveas]'); pg.wait_for_timeout(700)
+        nm = {'en': 'Night shift', 'ar': 'المناوبة الليلية', 'zh': '夜班'}[LANG]; pg.locator('.modal input').nth(0).fill(nm)
+        pg.locator('.modal input, .modal textarea').nth(1).fill({'en': 'Dashboard small, all cameras large', 'ar': 'لوحة المعلومات صغيرة وكل الكاميرات كبيرة', 'zh': '仪表板缩小，所有摄像机放大'}[LANG])
+        modal_shot(pg, 'save-as', [('Name', '.modal input >> nth=0'), ('Description', '.modal input, .modal textarea >> nth=1'), ('Save', '#mok')]); close(pg)
+    if want('schedules'):
+        go(pg, 'layouts', 2500); pg.set_viewport_size({'width': 1440, 'height': 2600}); pg.wait_for_timeout(600); S(pg)
+        top = pg.locator('#view h2:text-is("' + T(pg, 'Layout tour') + '"), #view h3:text-is("' + T(pg, 'Layout tour') + '")').first
+        sec = pg.locator('#view section.panel, #view .panel', has=top).first
+        y0 = top.bounding_box()['y'] - 30; last = pg.locator('#view button:has-text("' + T(pg, 'Add window') + '")').last; y1 = last.bounding_box()['y'] + 60
+        vw = pg.viewport_size['width']; x0 = pg.locator('#view').bounding_box()['x']
+        clip = {'x': x0, 'y': y0, 'width': vw - x0, 'height': y1 - y0}
+        marks = boxes(pg, [('Layout tour', top), ('Schedules', '#view table >> nth=0'), ('New schedule', '#view button:has-text("' + T(pg, 'Add schedule') + '")'), ('Maintenance', '#view button:has-text("' + T(pg, 'Start') + '") >> nth=-1')])
+        pg.screenshot(path=f'{OUT}/schedules.png', clip=clip); vh = pg.viewport_size['height']
+        for m in marks:
+            m['x'] = round((m['x'] * vw / 100 - clip['x']) / clip['width'] * 100, 2); m['y'] = round((m['y'] * vh / 100 - clip['y']) / clip['height'] * 100, 2)
+            m['w'] = round(m['w'] * vw / 100 / clip['width'] * 100, 2); m['h'] = round(m['h'] * vh / 100 / clip['height'] * 100, 2)
+        META['schedules'] = {'marks': marks, 'w': round(clip['width']), 'h': round(clip['height'])}; print('shot schedules', len(marks), 'marks')
+        pg.set_viewport_size({'width': 1440, 'height': 900})
+    if want('sources'):
+        go(pg, 'sources', 3500)
+        page_shot(pg, 'sources', [('Add a source', '#view [data-act=addsrcm]'), ('Filters', '#view [data-srcst=all]'), ('Search and folders', '#sq'), ('A source', '#stb tr:has([data-act=editsrc]) >> nth=0'), ('Use, Edit, Delete', '#stb [data-act=pvsrc] >> nth=0')])
+    if want('add-source'):
+        go(pg, 'sources', 2500); pg.click('[data-act=addsrcm]'); pg.wait_for_timeout(700)
+        pg.fill('#fN', {'en': 'Loading bay', 'ar': 'رصيف التحميل', 'zh': '装卸区'}[LANG]); pg.fill('#fA', 'rtsp://10.20.4.61:554/Streaming/Channels/101'); pg.fill('#fB', 'rtsp://10.20.4.61:554/Streaming/Channels/102')
+        modal_shot(pg, 'add-source', [('Name', '#fN'), ('Type', '#fT'), ('Stream address', '#fA'), ('Backup address', '#fB'), ('Transport and reconnect', '#fTr'), ('Add source', '#mok')]); close(pg)
+    errs = [e for e in pg.errs if 'ResizeObserver' not in e]
+    if errs: print('page errors:', errs[:5])
+    save_meta(); b.close()
