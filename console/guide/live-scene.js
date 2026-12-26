@@ -9,19 +9,19 @@ import { CSS3DRenderer, CSS3DObject } from '/vendor/three/CSS3DRenderer.js';
 // Each screen: where it is, its size in metres, which way it faces (ry), and whether it stands upright (portrait).
 export const VENUES = {
   lobby: {
-    screens: { tv: { pos: [0, 2.3, -3.84], w: 1.92, h: 1.08, ry: 0 }, lift: { pos: [5.44, 2.05, 0.2], w: 1.3, h: 0.73, ry: -Math.PI / 2 } },
+    screens: { tv: { pos: [0, 2.3, -3.84], w: 1.92, h: 1.08, ry: 0 }, lift: { pos: [5.44, 2.05, 0.2], w: 1.3, h: 0.73, ry: -Math.PI / 2 }, gkiosk: { pos: [2.7, 1.32, 0.9], w: 0.95, h: 0.53, ry: -0.55, touch: true, stand: true } },
     wide: { pos: [0, 1.8, 3.7], at: [0.6, 1.65, -3] },
   },
   retail: {
-    screens: { totem: { pos: [-2.6, 1.32, 0.4], w: 0.86, h: 1.53, ry: 0.35, portrait: true }, counter: { pos: [1.6, 2.45, -3.84], w: 1.6, h: 0.9, ry: 0 } },
+    screens: { totem: { pos: [-2.6, 1.32, 0.4], w: 0.86, h: 1.53, ry: 0.35, portrait: true }, counter: { pos: [1.6, 2.45, -3.84], w: 1.6, h: 0.9, ry: 0 }, skiosk: { pos: [3.1, 1.32, 2.0], w: 0.86, h: 1.53, ry: -0.6, portrait: true, touch: true, stand: true } },
     wide: { pos: [0.2, 1.75, 4.4], at: [-0.2, 1.5, -2.5] },
   },
   restaurant: {
-    screens: { b1: { pos: [-2.05, 2.75, -3.82], w: 1.8, h: 1.01, ry: 0.06 }, b2: { pos: [0, 2.75, -3.84], w: 1.8, h: 1.01, ry: 0 }, b3: { pos: [2.05, 2.75, -3.82], w: 1.8, h: 1.01, ry: -0.06 } },
+    screens: { b1: { pos: [-2.05, 2.75, -3.82], w: 1.8, h: 1.01, ry: 0.06 }, b2: { pos: [0, 2.75, -3.84], w: 1.8, h: 1.01, ry: 0 }, b3: { pos: [2.05, 2.75, -3.82], w: 1.8, h: 1.01, ry: -0.06 }, okiosk: { pos: [-4.3, 1.32, 2.6], w: 0.86, h: 1.53, ry: 0.8, portrait: true, touch: true, stand: true } },
     wide: { pos: [0, 1.7, 3.9], at: [0, 2.0, -3] },
   },
   office: {
-    screens: { reception: { pos: [-1.3, 2.2, -3.84], w: 1.7, h: 0.96, ry: 0 }, meeting: { pos: [-5.44, 1.75, 0.3], w: 1.5, h: 0.84, ry: Math.PI / 2 } },
+    screens: { reception: { pos: [-1.3, 2.2, -3.84], w: 1.7, h: 0.96, ry: 0 }, meeting: { pos: [-5.44, 1.75, 0.3], w: 1.5, h: 0.84, ry: Math.PI / 2 }, newtv: { pos: [5.44, 1.95, -0.6], w: 1.4, h: 0.79, ry: -Math.PI / 2, real: true } },
     wide: { pos: [1.6, 1.75, 3.9], at: [-1.6, 1.6, -2.4] },
   },
 };
@@ -39,10 +39,10 @@ const standby = (T, portrait) => 'data:text/html;charset=utf-8,' + encodeURIComp
 function flat(host, venue, T) {
   const box = document.createElement('div'); box.className = 'flat'; host.appendChild(box); const frames = {};
   for (const [k, s] of Object.entries(VENUES[venue].screens)) {
-    const tv = document.createElement('div'); tv.className = 'tv' + (s.portrait ? ' p' : ''); const f = playerFrame(); f.src = standby(T, s.portrait); tv.appendChild(f); box.appendChild(tv); frames[k] = { f, tv, s };
+    const tv = document.createElement('div'); tv.className = 'tv' + (s.portrait ? ' p' : ''); const f = playerFrame(); f.src = standby(T, s.portrait); if (s.touch) f.style.pointerEvents = 'auto'; tv.appendChild(f); box.appendChild(tv); frames[k] = { f, tv, s };
   }
   const fit = () => { for (const { f, tv, s } of Object.values(frames)) f.style.transform = s.portrait ? `translateY(${tv.clientHeight}px) rotate(-90deg) scale(${tv.clientHeight / 1920})` : `scale(${tv.clientWidth / 1920})`; }; fit();
-  return { screen(k, src) { if (frames[k]) frames[k].f.src = src || standby(T, frames[k].s.portrait); }, view() { }, resize: fit, dispose() { box.remove(); }, flat: true };
+  return { screen(k, src) { if (frames[k] && frames[k].f.dataset.src !== (src || '')) { frames[k].f.dataset.src = src || ''; frames[k].f.src = src || standby(T, frames[k].s.portrait); } }, frame: k => frames[k]?.f, view() { }, resize: fit, dispose() { box.remove(); }, flat: true };
 }
 
 function canvasTex(w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
@@ -145,12 +145,16 @@ export function room(host, { venue, reduced, T }) {
     const g = new THREE.Group(); g.position.set(...s.pos); g.rotation.y = s.ry; scene.add(g);
     add(new THREE.BoxGeometry(s.w + 0.07, s.h + 0.07, 0.05), M(0x0b0c10, { roughness: .35, metalness: .4 }), 0, 0, -0.03, { to: g });
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), new THREE.MeshBasicMaterial({ color: 0, opacity: 0, transparent: false, blending: THREE.NoBlending, side: THREE.DoubleSide })); g.add(hole);
-    const f = playerFrame(); f.src = standby(T, s.portrait); const el = document.createElement('div'); el.appendChild(f);
+    if (s.stand) {   // a touch kiosk: a slim stand with a base under the screen
+      add(new THREE.BoxGeometry((s.portrait ? s.w : s.w * 0.6) + 0.14, s.pos[1] + s.h / 2 + 0.06, 0.12), M(0xe5e7eb, { roughness: .35 }), 0, -(s.pos[1] - (s.pos[1] + s.h / 2 + 0.06) / 2) , -0.08, { to: g });
+      add(new THREE.BoxGeometry(0.7, 0.04, 0.5), M(0xd4d4d8), 0, -s.pos[1] + 0.02, -0.08, { to: g });
+    }
+    const f = playerFrame(); f.src = standby(T, s.portrait); if (s.touch) { f.style.pointerEvents = 'auto'; f.title = 'Touch screen'; } const el = document.createElement('div'); el.appendChild(f);
     const o = new CSS3DObject(el); o.position.set(...s.pos);
     if (s.portrait) { o.rotation.set(0, s.ry, Math.PI / 2); o.scale.set(s.h / 1920, s.w / 1080, 1); } else { o.rotation.y = s.ry; o.scale.set(s.w / 1920, s.h / 1080, 1); }
     cssScene.add(o); frames[k] = f;
     // A close-up of each screen: straight in front of it, far enough to see all of it and a little of the room.
-    const n = new THREE.Vector3(Math.sin(s.ry), 0, Math.cos(s.ry)), d = Math.max(s.w, s.h * 1.6) * 1.45 + 0.4;
+    const n = new THREE.Vector3(Math.sin(s.ry), 0, Math.cos(s.ry)), d = (Math.max(s.w, s.h * 1.6) * 1.45 + 0.4) * (s.touch ? 0.72 : 1);
     const p = new THREE.Vector3(...s.pos).addScaledVector(n, d); p.y = Math.max(1.5, s.pos[1] - 0.1);
     views[k] = { pos: p.toArray(), at: s.pos };
   }
@@ -170,7 +174,7 @@ export function room(host, { venue, reduced, T }) {
   if (bar) { bar.innerHTML = Object.keys(views).map(k => `<button type="button" data-v="${k}">${T.views[k] || k}</button>`).join(''); bar.querySelectorAll('button').forEach(b => b.onclick = () => view(b.dataset.v)); }
   const ro = new ResizeObserver(resize); ro.observe(host); resize(); view('wide');
   return {
-    screen(k, src) { if (frames[k]) frames[k].src = src || standby(T, V.screens[k].portrait); }, view, resize, flat: false,
+    screen(k, src) { if (frames[k] && frames[k].dataset.src !== (src || '')) { frames[k].dataset.src = src || ''; frames[k].src = src || standby(T, V.screens[k].portrait); } }, frame: k => frames[k], view, resize, flat: false,
     dispose() { ro.disconnect(); cancelAnimationFrame(anim); gl.dispose(); gl.domElement.remove(); css.domElement.remove(); },
   };
 }

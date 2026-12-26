@@ -5,7 +5,7 @@
 // screens, playlists and pictures; "Tidy up" removes all of them. A quiz after each lesson counts towards the
 // certificate. English, Arabic (right to left) and Simplified Chinese.
 import { TEXT } from './live-text.js';
-import { LESSONS, VENUE_ORDER } from './live-lessons.js';
+import { LESSONS, VENUE_ORDER, VENUE_SCREENS } from './live-lessons.js';
 
 const $ = s => document.querySelector(s);
 const LANGS = ['en', 'ar', 'zh'];
@@ -56,7 +56,10 @@ function say(text) {
 
 // ---------- what the guide made on the server (kept in this browser) ----------
 const KEY = 'hsLiveGuide2';
-const REG = Object.assign({ screens: {}, playlists: {}, media: {}, made: [] }, store.get(KEY) || {});
+const REG = Object.assign({ screens: {}, playlists: {}, media: {}, made: {} }, store.get(KEY) || {});
+if (Array.isArray(REG.made)) REG.made = { playlist: REG.made };
+const MADE = ['playlist', 'layout', 'kiosk', 'player', 'media'];
+for (const k of MADE) REG.made[k] = REG.made[k] || [];
 const saveReg = () => store.set(KEY, REG);
 const DONE = () => store.get('hsLiveDone') || {};
 const sid = k => REG.screens[k]?.id;
@@ -73,6 +76,15 @@ function welcomePicture() {
   g.fillStyle = 'rgba(255,255,255,.86)'; g.font = `500 48px ${f}`; g.fillText(T.pic.line1, x, 720); g.fillText(T.pic.line2, x, 790);
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
+function newArrivals() {
+  const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 1920, 1080); bg.addColorStop(0, '#f7e8d8'); bg.addColorStop(1, '#d9a679'); g.fillStyle = bg; g.fillRect(0, 0, 1920, 1080);
+  for (let i = 0; i < 5; i++) { g.fillStyle = ['#7c2d12', '#1e3a5f', '#166534', '#9a3412', '#374151'][i]; g.beginPath(); g.roundRect(1060 + i * 150, 260 + (i % 2) * 60, 120, 520, 40); g.fill(); }
+  g.direction = lang === 'ar' ? 'rtl' : 'ltr'; g.textAlign = lang === 'ar' ? 'right' : 'left'; const x = lang === 'ar' ? 960 : 140;
+  const f = 'Manrope, "Segoe UI", "Noto Sans Arabic", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  g.fillStyle = '#3b1d0b'; g.font = `800 130px ${f}`; g.fillText(T.upload[0], x, 470); g.font = `500 56px ${f}`; g.fillText(T.upload[1], x, 580);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
 const plBody = (k, id) => k === 'welcome'
   ? { id: id || '', name: T.pl.welcome.name, items: [{ kind: 'media', src: REG.media.welcome, secs: 20, transition: 'fade' }] }
   : { id: id || '', name: T.pl[k].name, items: T.pl[k].items.map(([title, text, bg, fg]) => ({ kind: 'text', title, text, bg, fg, secs: 12, transition: 'fade' })) };
@@ -81,14 +93,21 @@ const plBody = (k, id) => k === 'welcome'
 async function setUp(L) {
   const sim = await api('GET', '/api/sim');   // 401/403: not signed in as an administrator
   let D = await api('GET', '/api/ds');
-  for (const k of L.screens) {
+  // Only this place's virtual screens are kept (the Simulator holds 12): the other places' go, with what reaches them.
+  const here = VENUE_SCREENS[L.venue];
+  for (const [k, r] of Object.entries(REG.screens)) if (!here.includes(k)) {
+    for (const e of D.events.filter(e => e.players.includes(r.id))) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
+    for (const a of D.alerts.filter(a => a.players.includes(r.id))) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
+    await api('DELETE', '/api/sim/screens/' + r.id).catch(() => { }); delete REG.screens[k]; saveReg();
+  }
+  for (const k of L.screens.filter(k => k !== 'newtv')) {
     const r = REG.screens[k], ok = r && sim.screens.some(s => s.id === r.id);
     const byName = !ok && sim.screens.find(s => LANGS.some(l => s.name === '🧪 ' + TEXT[l].screens[k]));   // made in another browser or language
     if (byName) { REG.screens[k] = { id: byName.id, key: byName.key }; saveReg(); continue; }
-    if (!ok) { const sc = await api('POST', '/api/sim/screens', { name: T.screens[k], orientation: k === 'totem' ? 'portrait' : 'landscape' }); REG.screens[k] = { id: sc.id, key: sc.key }; saveReg(); }
+    if (!ok) { const sc = await api('POST', '/api/sim/screens', { name: T.screens[k], orientation: ['totem', 'skiosk', 'okiosk'].includes(k) ? 'portrait' : 'landscape' }); REG.screens[k] = { id: sc.id, key: sc.key }; saveReg(); }
   }
   // A screen made in another language takes this language's name, so the lesson and the console say the same.
-  for (const k of L.screens) { const cur = sim.screens.find(s => s.id === sid(k)); if (cur && cur.name !== '🧪 ' + T.screens[k]) await api('PUT', '/api/ds/players/' + sid(k), { name: '🧪 ' + T.screens[k] }).catch(() => { }); }
+  for (const k of L.screens.filter(k => k !== 'newtv')) { const cur = sim.screens.find(s => s.id === sid(k)); if (cur && cur.name !== '🧪 ' + T.screens[k]) await api('PUT', '/api/ds/players/' + sid(k), { name: '🧪 ' + T.screens[k] }).catch(() => { }); }
   for (const k of L.playlists) {
     if (!(REG.playlists[k] && D.playlists.some(p => p.id === REG.playlists[k]))) { const n = D.playlists.find(p => LANGS.some(l => p.name === TEXT[l].pl[k].name)); if (n) { REG.playlists[k] = n.id; if (k === 'welcome') REG.media.welcome = n.items?.[0]?.src; else if (n.name !== T.pl[k].name) await api('PUT', '/api/ds/playlists', plBody(k, n.id)); saveReg(); } }
     if (k === 'welcome' && !(REG.media.welcome && D.media?.some?.(m => m.id === REG.media.welcome))) {
@@ -99,33 +118,42 @@ async function setUp(L) {
     else if (L.setup.reset?.includes(k)) await api('PUT', '/api/ds/playlists', plBody(k, id));
   }
   D = await api('GET', '/api/ds');
-  const mine = Object.values(REG.screens).map(s => s.id), G = T.group;
+  const mine = [...Object.values(REG.screens).map(s => s.id), ...REG.made.player], G = T.group;
   // What earlier tries left: Play now, schedule entries and alerts that reach only the guide's screens.
   const onlyMine = x => (x.players.length || x.groups.length) && x.players.every(p => mine.includes(p)) && x.groups.every(g => g === G || g === TEXT.en.group || g === TEXT.ar.group || g === TEXT.zh.group);
   for (const e of D.events.filter(onlyMine)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
   for (const a of D.alerts.filter(onlyMine)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
-  for (const k of L.screens) {
-    const d = L.setup.defaults[k]; const body = { default: d ? 'playlist:' + REG.playlists[d] : '', groups: L.setup.group?.includes(k) ? [G] : [] };
+  for (const k of L.screens.filter(k => k !== 'newtv')) {
+    const d = L.setup.defaults[k]; const body = { default: d ? 'playlist:' + REG.playlists[d] : '', groups: L.setup.group?.includes(k) ? [G] : [], hours: [] };
     await api('PUT', '/api/ds/players/' + sid(k), body);
   }
-  // A playlist made in an earlier try of a lesson goes, so the lesson starts clean.
-  for (const id of REG.made.splice(0)) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
+  // What an earlier try of a lesson made goes, so the lesson starts clean (and nothing piles up).
+  await removeMade();
   saveReg();
   return await api('GET', '/api/ds');
 }
+async function removeMade() {
+  const del = { playlist: id => '/api/ds/playlists/' + id, layout: id => '/api/ds/layouts/' + id, kiosk: id => '/api/ds/kiosks/' + id, player: id => '/api/ds/players/' + id, media: id => '/api/sources/' + id };
+  const D = await api('GET', '/api/ds').catch(() => null);
+  for (const e of (D?.events || []).filter(e => e.players.some(p => REG.made.player.includes(p)))) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
+  for (const k of ['player', 'kiosk', 'layout', 'playlist', 'media']) for (const id of REG.made[k].splice(0)) await api('DELETE', del[k](id)).catch(() => { });
+  saveReg();
+}
 async function tidyUp() {
   const D = await api('GET', '/api/ds').catch(() => null); const mine = Object.values(REG.screens).map(s => s.id);
+  mine.push(...REG.made.player);
   const touches = x => x.players.some(p => mine.includes(p)) || [TEXT.en.group, TEXT.ar.group, TEXT.zh.group].some(g => x.groups.includes(g));
   for (const e of (D?.events || []).filter(touches)) await api('DELETE', '/api/ds/schedule/' + e.id).catch(() => { });
   for (const a of (D?.alerts || []).filter(touches)) await api('DELETE', '/api/ds/alerts/' + a.id).catch(() => { });
   for (const s of Object.values(REG.screens)) await api('DELETE', '/api/sim/screens/' + s.id).catch(() => { });
-  for (const id of [...Object.values(REG.playlists), ...REG.made]) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
+  await removeMade();
+  for (const id of Object.values(REG.playlists)) await api('DELETE', '/api/ds/playlists/' + id).catch(() => { });
   for (const id of Object.values(REG.media)) await api('DELETE', '/api/sources/' + id).catch(() => { });
-  for (const k of ['screens', 'playlists', 'media']) REG[k] = {}; REG.made = []; saveReg();
+  for (const k of ['screens', 'playlists', 'media']) REG[k] = {}; saveReg();
 }
 
 // ---------- the 3D room ----------
-let scene3d = null, sceneVenue = null;
+let scene3d = null, sceneVenue = null, pairing = false;
 async function showVenue(v) {
   if (sceneVenue === v && scene3d) return; sceneVenue = v;
   scene3d?.dispose?.(); scene3d = null;
@@ -135,8 +163,9 @@ async function showVenue(v) {
 }
 function bindScreens() {
   if (!scene3d || !sceneVenue) return;
-  const ks = { lobby: ['tv', 'lift'], retail: ['totem', 'counter'], restaurant: ['b1', 'b2', 'b3'], office: ['reception', 'meeting'] }[sceneVenue];
-  for (const k of ks) scene3d.screen(k, REG.screens[k] ? '/signage?simkey=' + encodeURIComponent(REG.screens[k].key) : null);
+  // The new TV asks the server for a pairing code only while its lesson runs: the server gives one address 5 codes at
+  // a time (for 30 minutes), and real screens being added from this PC's network must still get theirs.
+  for (const k of VENUE_SCREENS[sceneVenue]) scene3d.screen(k, k === 'newtv' ? (pairing ? '/signage?mem=1' : null) : REG.screens[k] ? '/signage?simkey=' + encodeURIComponent(REG.screens[k].key) : null);
 }
 
 // ---------- the console and the spotlight ----------
@@ -150,7 +179,11 @@ const C = {   // what lessons see
   vis, hash: () => { try { return frame.contentWindow.location.hash || '#'; } catch (e) { return ''; } },
   sid, pl: k => REG.playlists[k], group: () => T.group, otherBox: b => OTHER[b] || b,
   D: null, plans: {}, plan: k => C.plans[k], start: null, T,
-  made: () => C._made,
+  made: k => C._made[k] || null, L: lang,
+  tv: k => { try { return scene3d?.frame?.(k)?.contentDocument || null; } catch (e) { return null; } },
+  pairCode: () => (C.tv('newtv')?.getElementById('pcode')?.textContent || '').replace(/\s+/g, ' ').trim(),
+  async picture() { const b = await newArrivals(); return new File([b], 'guide-new-arrivals.png', { type: 'image/png' }); },
+  upload(input, file) { if (!input) return; const w = frame.contentWindow, dt = new w.DataTransfer(); dt.items.add(new w.File([file], file.name, { type: file.type })); input.files = dt.files; input.dispatchEvent(new w.Event('change', { bubbles: true })); },
   set(el, v) { if (!el) return; const w = frame.contentWindow; const proto = el.tagName === 'SELECT' ? w.HTMLSelectElement.prototype : el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); },
   click(el) { el?.click(); },
 };
@@ -174,7 +207,7 @@ async function pointAndDo(el, act) {
     await sleep(30); Object.assign(ptr.style, { left: r.left + Math.min(r.width / 2, 40) + 'px', top: r.top + r.height / 2 + 'px' });
     await sleep(REDUCED ? 100 : 1000);
   }
-  try { act(); } catch (e) { console.error(e); }
+  try { await act(); } catch (e) { console.error(e); }
   await sleep(400); ptr.style.display = 'none';
 }
 
@@ -192,7 +225,7 @@ function certBox() {
 }
 function wireCert() { const b = $('#certGo'); if (b) b.onclick = certificate; }
 function listVenue(v) {
-  view = 'list'; L = null; step = -1; venueBar(v); showVenue(v);
+  view = 'list'; L = null; step = -1; pairing = false; bindScreens(); venueBar(v); showVenue(v);
   const ls = LESSONS.filter(l => l.venue === v);
   $('#lesson').innerHTML = `<div class="kick">${esc(T.venues[v])}</div><h1>${esc(T.pick)}</h1>
     <div class="lessons">${ls.map(l => { const t = T.lessons[l.id]; return `<button type="button" class="lcard${DONE()[l.id] ? ' ok' : ''}" data-l="${l.id}"><span class="ln">${DONE()[l.id] ? '✓' : lessonNo(l)}</span><span><b>${esc(t.title)}</b><small>${esc(fill(T.lessonN, { n: lessonNo(l) }))} · ${esc(fill(T.minutes, { m: t.min }))}</small></span></button>`; }).join('')}</div>
@@ -202,7 +235,7 @@ function listVenue(v) {
   wireCert(); store.set('hsLiveVenue', v);
 }
 function intro(l) {
-  L = l; LT = T.lessons[l.id]; step = -1; view = 'intro'; venueBar(l.venue); showVenue(l.venue);
+  L = l; LT = T.lessons[l.id]; step = -1; view = 'intro'; if (pairing) { pairing = false; bindScreens(); } venueBar(l.venue); showVenue(l.venue);
   $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(l) }))} · ${esc(T.venues[l.venue])}</div><h1>${esc(LT.title)}</h1>
     <div class="say">${esc(LT.intro)}</div><div class="acts"><button class="b1" id="go" type="button">${esc(T.start)}</button></div><p class="note">${esc(T.safe)}</p>`;
   $('#toList').onclick = () => listVenue(l.venue);
@@ -218,6 +251,7 @@ function drawStep() {
   $('#toList').onclick = () => { stopLesson(); listVenue(L.venue); };
   $('#rep').onclick = () => say(st.say);
   if ($('#show')) $('#show').onclick = async () => { const el = s.target?.(C); if (busy) return; busy = true; await pointAndDo(el, () => s.show(C, el)); busy = false; };
+  if (s.view && !s.target) scene3d?.view(s.view);
   if ($('#try')) $('#try').onclick = () => say(T.tryTip);
   if ($('#manual')) $('#manual').onclick = () => go(step + 1);
 }
@@ -246,8 +280,9 @@ function stopLesson() { step = -1; spot.style.display = bub.style.display = 'non
 async function begin() {
   $('#go').disabled = true; busy = true; quizOk = false;
   try { C.D = await setUp(L); } catch (e) { busy = false; $('#go').disabled = false; return gate(e); }
-  C.start = new Set(C.D.playlists.map(p => p.id)); C._made = null; C.plans = {};
-  bindScreens(); scene3d?.view('wide');
+  C.start = { playlist: new Set(C.D.playlists.map(p => p.id)), layout: new Set((C.D.layouts || []).map(p => p.id)), kiosk: new Set((C.D.kiosks || []).map(p => p.id)), player: new Set(C.D.players.map(p => p.id)), media: new Set((C.D.media || []).map(p => p.id)) };
+  C._made = {}; C.plans = {};
+  pairing = L.screens.includes('newtv'); bindScreens(); scene3d?.view('wide');
   await new Promise(r => { frame.onload = r; frame.src = '/?lang=' + lang + '#signage'; setTimeout(r, 8000); });
   busy = false; view = 'lesson'; go(0);
 }
@@ -277,8 +312,11 @@ async function poll() {
   if (polling || !L) return; polling = true;
   try {
     C.D = await api('GET', '/api/ds');
-    if (!C._made) { const n = C.D.playlists.find(p => !C.start.has(p.id) && !Object.values(REG.playlists).includes(p.id)); if (n) { C._made = n.id; REG.made.push(n.id); saveReg(); } }
-    await Promise.all(L.screens.map(async k => { C.plans[k] = await api('GET', `/api/ds/players/${sid(k)}/plan`).catch(() => C.plans[k]); }));
+    // What the learner made in this lesson (a playlist, layout, kiosk, an added screen, uploaded pictures): noted, so
+    // the next try and "Tidy up" remove it.
+    const lists = { playlist: C.D.playlists, layout: C.D.layouts || [], kiosk: C.D.kiosks || [], player: C.D.players, media: C.D.media || [] };
+    for (const k of MADE.filter(k => (L.makes || []).includes(k))) for (const x of lists[k]) if (!C.start[k].has(x.id) && !REG.made[k].includes(x.id) && !Object.values(REG.playlists).includes(x.id) && !Object.values(REG.media).includes(x.id) && !Object.values(REG.screens).some(s => s.id === x.id)) { REG.made[k].push(x.id); saveReg(); if (!C._made[k]) C._made[k] = x.id; }
+    await Promise.all(L.screens.filter(k => k !== 'newtv').map(async k => { C.plans[k] = await api('GET', `/api/ds/players/${sid(k)}/plan`).catch(() => C.plans[k]); }));
   } catch (e) { } finally { polling = false; lastPoll = Date.now(); }
 }
 setInterval(() => {

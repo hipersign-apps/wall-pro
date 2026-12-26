@@ -3,6 +3,9 @@
 // A step names the console element to point at (target), when it is done (checked in the console and on the
 // server), and what "Show me" does. The words are in live-text.js, in English, Arabic and Chinese.
 //
+// What a lesson makes (makes: a playlist, layout, kiosk, an added screen, uploaded pictures) is noted while it runs,
+// only of the kinds that lesson makes, so the next try and "Tidy up" remove it and nothing else.
+//
 // Safety: a lesson only ever reaches the guide's own virtual screens. Where the console offers "Every screen", the
 // lesson asks for "Chosen" and only moves on when exactly the guide's screens are ticked, so a real screen is never
 // part of a lesson.
@@ -67,7 +70,7 @@ export const LESSONS = [
       { id: 'clear', srv: true, target: c => c.q(`[data-dg="clear"][data-id="${guideAlert(c, ['tv', 'lift'])?.id}"]`), done: c => c.D && !guideAlert(c, ['tv', 'lift']), show: (c, el) => el.click() },
     ] },
   // ---------------- Restaurant ----------------
-  { id: 'rest1', venue: 'restaurant', screens: ['b1', 'b2', 'b3'], playlists: ['breakfast'],
+  { id: 'rest1', makes: ['playlist'], venue: 'restaurant', screens: ['b1', 'b2', 'b3'], playlists: ['breakfast'],
     setup: { defaults: { b1: 'breakfast', b2: '', b3: 'breakfast' } }, final: 'b2',
     steps: [
       S.nav('nav', 'signage/playlists'),
@@ -174,5 +177,115 @@ export const LESSONS = [
       { id: 'read', manual: true, target: c => c.q('#plB'), need: c => c.vis(c.q('#plB')), done: () => false },
       S.click('close', '#mcancel', c => !c.vis(c.q('#plB'))),
     ] },
+
+  // ---------------- 26 Dec 2026: the second set (touch kiosks, layouts, designer, widgets, your own picture, adding a
+  // screen, screen hours, reports). Kiosk lessons end on the kiosk in the room: the learner touches it with the mouse.
+  ...['lobby', 'retail', 'restaurant'].map(v => {
+    const scr = { lobby: 'gkiosk', retail: 'skiosk', restaurant: 'okiosk' }[v], demo = { lobby: 'hotel', retail: 'mall', restaurant: 'restaurant' }[v];
+    const others = { lobby: ['tv', 'lift'], retail: ['totem', 'counter'], restaurant: ['b1', 'b2', 'b3'] }[v];
+    const pls = { lobby: ['welcome'], retail: ['collection'], restaurant: ['breakfast'] }[v];
+    return { id: { lobby: 'lobby4', retail: 'retail4', restaurant: 'rest4' }[v], makes: ['kiosk', 'media'], venue: v, screens: [...others, scr], playlists: pls,
+      setup: { defaults: Object.fromEntries([...others.map(o => [o, pls[0]]), [scr, '']]) }, final: scr,
+      steps: [
+        S.nav('nav', 'signage/kiosks'),
+        S.click('new', '[data-dg="newki"]', c => c.vis(c.q('#kdmL'))),
+        S.select('lang', '#kdmL', c => c.L),
+        S.click('demo', `[data-kdemo="${demo}"]`, c => c.vis(c.q('#kiN')), { need: c => c.vis(c.q('#kdmL')) || c.vis(c.q('#kiN')) }),
+        { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#kiN')) || !!c.made('kiosk'), done: c => !!c.made('kiosk'), show: (c, el) => el.click() },
+        S.nav('back', 'signage'),
+        { id: 'pick', srv: true, target: c => c.q(`select[data-dgpdef="${c.sid(scr)}"]`), done: c => c.vis(c.q('.askbox')) || playerOf(c, scr)?.default === 'kiosk:' + c.made('kiosk'), show: (c, el) => c.set(el, 'kiosk:' + c.made('kiosk')) },
+        S.confirm('confirm', c => playerOf(c, scr)?.default === 'kiosk:' + c.made('kiosk')),
+        { id: 'touch', view: scr, srv: true, done: c => !!c.tv(scr)?.querySelector('.khome-btn'), show: c => c.tv(scr)?.querySelector('.kbtn')?.click() },
+        { id: 'home', view: scr, done: c => { const d = c.tv(scr); return !!d && !!d.querySelector('.kbtn') && !d.querySelector('.khome-btn'); }, show: c => { const d = c.tv(scr); (d?.querySelector('.khome-btn:not(.kback)') || d?.querySelector('.khome-btn'))?.click(); } },
+      ] };
+  }),
+  { id: 'rest5', makes: ['layout'], venue: 'restaurant', screens: ['b1', 'b2', 'b3'], playlists: ['breakfast', 'lunch'],
+    setup: { defaults: { b1: 'breakfast', b2: 'breakfast', b3: 'breakfast' } }, final: 'b2',
+    steps: [
+      S.nav('nav', 'signage/layouts'),
+      S.click('new', '[data-dg="newly"]', c => c.vis(c.q('.dgtpl'))),
+      S.click('tpl', '.dgtpl[data-t="main-ticker"]', c => c.vis(c.q('#lyN')), { need: c => c.vis(c.q('.dgtpl')) || c.vis(c.q('#lyN')) }),
+      S.type('name', '#lyN', c => c.T.layoutName, (c, v) => v.trim().length > 1 && v.trim() !== 'Main with a ticker' && !/ticker|شريط|滚动/i.test(v)),
+      S.select('plays', '#lyZ select[data-zf="playlist"]', c => c.pl('lunch'), { need: c => c.vis(c.q('#lyN')) }),
+      S.click('tick', '#lyZ [data-lysel="1"]', c => c.vis(c.q('#lyZ textarea[data-zf="text"]')), { need: c => c.vis(c.q('#lyN')) }),
+      S.type('text', '#lyZ textarea[data-zf="text"]', c => c.T.ticker, (c, v) => v.trim().length > 3 && v.trim() !== 'Welcome'),
+      { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#lyN')) || !!c.made('layout'), done: c => !!c.made('layout'), show: (c, el) => el.click() },
+      S.click('play', c => `[data-dg="playnow"][data-id="layout:${c.made('layout')}"]`, c => c.vis(c.q('#pnC'))),
+      S.chosen('who', 'pnW', '.pnP', c => [c.sid('b2')]),
+      S.click('go', '#mok', c => c.vis(c.q('.askbox')) || c.plan('b2')?.playing?.content === 'layout:' + c.made('layout'), { srv: true, need: c => c.vis(c.q('#pnC')) || c.vis(c.q('.askbox')) }),
+      S.confirm('confirm', c => c.plan('b2')?.playing?.content === 'layout:' + c.made('layout')),
+      S.watch('watch', 'b2', c => c.plan('b2')?.player?.content === 'layout:' + c.made('layout')),
+    ] },
+  { id: 'rest6', venue: 'restaurant', screens: ['b1', 'b2', 'b3'], playlists: ['lunch'],
+    setup: { defaults: { b1: 'lunch', b2: 'lunch', b3: 'lunch' }, reset: ['lunch'] }, final: 'b2',
+    steps: [
+      S.nav('nav', 'signage/playlists'),
+      S.click('edit', c => `[data-dg="editpl"][data-id="${c.pl('lunch')}"]`, c => c.vis(c.q('#plItems .dgitem'))),
+      S.click('design', '[data-add="design"]', c => c.vis(c.q('.dgtpc')) || c.vis(c.q('#dsN')), { need: c => c.vis(c.q('#plN')) }),
+      S.click('tpl', '.dgtpgrid .dgtpc:nth-child(2)', c => c.vis(c.q('#dsN')), { need: c => c.vis(c.q('.dgtpc')) || c.vis(c.q('#dsN')) }),
+      { id: 'words', manual: true, target: c => c.q('#dsC'), need: c => c.vis(c.q('#dsN')), done: () => false },
+      S.type('name', '#dsN', c => c.T.slideName),
+      { id: 'done', target: c => c.q('#ckAny') || c.q('#dsDone'), need: c => c.vis(c.q('#dsN')) || c.qa('#plItems .dgitem').length > 2, done: c => !c.vis(c.q('#dsN')) && c.qa('#plItems .dgitem').length > 2, show: (c, el) => el.click() },
+      S.click('save', '#mok', c => c.vis(c.q('.askbox')) || (plOf(c, 'lunch')?.items || []).some(i => i.kind === 'design'), { srv: true, need: c => c.vis(c.q('#plN')) || c.vis(c.q('.askbox')) }),
+      S.confirm('confirm', c => (plOf(c, 'lunch')?.items || []).some(i => i.kind === 'design')),
+      S.pause('watch', 'b2', 26000),
+    ] },
+  { id: 'retail5', makes: ['media'], venue: 'retail', screens: ['totem', 'counter'], playlists: ['collection'],
+    setup: { defaults: { totem: 'collection', counter: 'collection' }, reset: ['collection'] }, final: 'counter',
+    steps: [
+      S.nav('nav', 'signage/playlists'),
+      S.click('edit', c => `[data-dg="editpl"][data-id="${c.pl('collection')}"]`, c => c.vis(c.q('#plItems .dgitem'))),
+      { id: 'upload', target: c => c.q('label[for="plFile"]'), need: c => c.vis(c.q('#plN')), done: c => c.qa('#plItems .dgitem').length > 3, show: async c => c.upload(c.q('#plFile'), await c.picture()) },
+      S.click('save', '#mok', c => c.vis(c.q('.askbox')) || (plOf(c, 'collection')?.items || []).some(i => i.kind === 'media'), { srv: true, need: c => c.vis(c.q('#plN')) || c.vis(c.q('.askbox')) }),
+      S.confirm('confirm', c => (plOf(c, 'collection')?.items || []).some(i => i.kind === 'media')),
+      S.pause('watch', 'counter', 26000),
+    ] },
+  { id: 'office4', makes: ['player'], venue: 'office', screens: ['reception', 'meeting', 'newtv'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' }, reset: ['officeWelcome'] }, final: 'newtv',
+    steps: [
+      { id: 'look', manual: true, view: 'newtv', done: () => false },
+      S.click('add', '[data-dg="pair"]', c => c.vis(c.q('#pcC'))),
+      S.type('code', '#pcC', c => c.pairCode(), (c, v) => v.replace(/\D/g, '').length === 6 && v.replace(/\D/g, '') === c.pairCode().replace(/\D/g, '')),
+      S.type('name', '#pcN', c => c.T.newScreen),
+      { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#pcC')) || !!c.made('player'), done: c => !!c.made('player'), show: (c, el) => el.click() },
+      { id: 'pick', srv: true, target: c => c.q(`select[data-dgpdef="${c.made('player')}"]`), done: c => c.vis(c.q('.askbox')) || (c.D?.players || []).find(p => p.id === c.made('player'))?.default === content('officeWelcome')(c), show: (c, el) => c.set(el, content('officeWelcome')(c)) },
+      S.confirm('confirm', c => (c.D?.players || []).find(p => p.id === c.made('player'))?.default === content('officeWelcome')(c)),
+      S.pause('watch', 'newtv', 14000),
+    ] },
+  { id: 'office5', venue: 'office', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' }, reset: ['officeWelcome'] }, final: 'reception',
+    steps: [
+      S.nav('nav', 'signage/playlists'),
+      S.click('edit', c => `[data-dg="editpl"][data-id="${c.pl('officeWelcome')}"]`, c => c.vis(c.q('#plItems .dgitem'))),
+      S.click('widget', '[data-add="widget"]', c => c.vis(c.q('[data-w="clock"]')) || c.vis(c.q('#wOk')), { need: c => c.vis(c.q('#plN')) }),
+      S.click('clock', '[data-w="clock"]', c => c.vis(c.q('#wOk'))),
+      S.click('add', '#wOk', c => c.qa('#plItems .dgitem').length > 1, { need: c => c.vis(c.q('#plN')) }),
+      S.click('save', '#mok', c => c.vis(c.q('.askbox')) || (plOf(c, 'officeWelcome')?.items || []).some(i => i.kind === 'widget'), { srv: true, need: c => c.vis(c.q('#plN')) || c.vis(c.q('.askbox')) }),
+      S.confirm('confirm', c => (plOf(c, 'officeWelcome')?.items || []).some(i => i.kind === 'widget')),
+      S.pause('watch', 'reception', 26000),
+    ] },
+  { id: 'office6', venue: 'office', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' }, reset: ['officeWelcome'] }, final: 'meeting',
+    steps: [
+      { id: 'open', target: c => { const e = c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`); return c.vis(e) ? e : c.q(`details.dgmore[data-pid="${c.sid('meeting')}"] > summary`); }, done: c => c.vis(c.q('#peHa')), show: (c, el) => { el.click(); if (el.tagName === 'SUMMARY') setTimeout(() => c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`)?.click(), 600); } },
+      S.click('add', '#peHa', c => c.qa('#peH .peh').length > 0, { need: c => c.vis(c.q('#peHa')) }),
+      { id: 'times', target: c => c.q('#peH [data-h=on]'), need: c => c.vis(c.q('#peHa')), done: c => { const on = c.q('#peH [data-h=on]')?.value, off = c.q('#peH [data-h=off]')?.value, n = hhmm(new Date()); return !!on && !!off && !(on <= off ? (on <= n && n < off) : (n >= on || n < off)); },
+        show: c => { const h = new Date().getHours(); c.set(c.q('#peH [data-h=on]'), String((h + 1) % 24).padStart(2, '0') + ':00'); c.set(c.q('#peH [data-h=off]'), String((h + 2) % 24).padStart(2, '0') + ':00'); } },
+      { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#peHa')) || (playerOf(c, 'meeting')?.hours || []).length > 0, done: c => (playerOf(c, 'meeting')?.hours || []).length > 0, show: (c, el) => el.click() },
+      S.watch('watch', 'meeting', c => !!playerOf(c, 'meeting')?.asleep, 45000),
+    ] },
+  { id: 'office7', venue: 'office', screens: ['reception', 'meeting'], playlists: ['officeWelcome'],
+    setup: { defaults: { reception: 'officeWelcome', meeting: 'officeWelcome' } }, final: 'wide',
+    steps: [
+      S.nav('nav', 'signage/reports'),
+      S.click('days', '[data-dg="days"][data-id="1"]', c => c.vis(c.q('#rpS')) && c.q('[data-dg="days"][data-id="1"]')?.classList.contains('on'), { need: c => c.hash() === '#signage/reports' }),
+      S.select('screen', '#rpS', c => 'p:' + c.sid('reception')),
+      { id: 'read', manual: true, target: c => c.q('#dgRep table') || c.q('#dgRep'), need: c => c.vis(c.q('#rpS')), done: () => false },
+      { id: 'csv', manual: true, target: c => c.q('#dgCsv'), need: c => c.vis(c.q('#rpS')), done: () => false },
+    ] },
 ];
 export const VENUE_ORDER = ['lobby', 'restaurant', 'retail', 'office'];
+// The screens of each place (as in live-scene.js). newtv is not a virtual screen: it is a new screen to be added.
+export const VENUE_SCREENS = { lobby: ['tv', 'lift', 'gkiosk'], restaurant: ['b1', 'b2', 'b3', 'okiosk'], retail: ['totem', 'counter', 'skiosk'], office: ['reception', 'meeting', 'newtv'] };
+// The lessons in the order of the list: each place's own, first set then second.
+LESSONS.sort((a, b) => VENUE_ORDER.indexOf(a.venue) - VENUE_ORDER.indexOf(b.venue) || a.id.localeCompare(b.id, 'en', { numeric: true }));

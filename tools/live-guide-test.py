@@ -1,10 +1,12 @@
 # 26 Dec 2026: the Sign Pro live guide (console/guide/live.html), on the guide test's server (admin/admin) at
-# http://127.0.0.1:8096. Signed out, it asks to sign in. Signed in: all twelve lessons in English, and one lesson of
-# each place in Arabic and in Chinese, each done step by step with "Show me" in the real console, until the lesson
-# says it is done (every step is checked on the server: Play now, everyday content, alerts, playlists, schedules,
-# groups). The page and the console are in the lesson's language, the quiz counts towards the certificate, the
-# certificate opens once all twelve are done, "Tidy up" removes every screen, playlist and picture the guide made,
-# and without WebGL the rooms are a flat row of the same screens.
+# http://127.0.0.1:8096. Signed out, it asks to sign in. Signed in: all 22 lessons in English, and a few in Arabic
+# and in Chinese, each done step by step with "Show me" in the real console, until the lesson says it is done (every
+# step is checked on the server: Play now, everyday content, alerts, playlists, schedules, groups, touch kiosks (the
+# kiosk in the room is touched and goes home again), layouts, designed slides, an uploaded picture, adding a new
+# screen by its code, widgets, screen hours, reports). The page and the console are in the lesson's language, the
+# quiz counts towards the certificate, the certificate opens once all are done, "Tidy up" removes every screen,
+# playlist, layout, kiosk, picture and added screen the guide made, and without WebGL the rooms are a flat row of the
+# same screens.
 import sys, time
 from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8096'; fails = []
@@ -12,23 +14,26 @@ def ok(c, m, x=None):
     print(('ok   ' if c else 'FAIL ') + m + ('' if c else f'  {x}'), flush=True); c or fails.append(m)
 LOGIN = "() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})"
 J = lambda pg, u: pg.evaluate(f"() => fetch('{u}').then(r => r.json())")
-ALL = ['lobby1', 'lobby2', 'lobby3', 'rest1', 'rest2', 'rest3', 'retail1', 'retail2', 'retail3', 'office1', 'office2', 'office3']
-RUNS = [(l, 'en') for l in ALL] + [('lobby3', 'ar'), ('rest1', 'ar'), ('retail2', 'ar'), ('office1', 'ar'), ('lobby1', 'zh'), ('rest2', 'zh'), ('retail3', 'zh'), ('office2', 'zh')]
+ALL = ['lobby1', 'lobby2', 'lobby3', 'lobby4', 'rest1', 'rest2', 'rest3', 'rest4', 'rest5', 'rest6', 'retail1', 'retail2', 'retail3', 'retail4', 'retail5',
+       'office1', 'office2', 'office3', 'office4', 'office5', 'office6', 'office7']
+RUNS = [(l, 'en') for l in ALL] + [('lobby3', 'ar'), ('rest4', 'ar'), ('office4', 'ar'), ('rest2', 'zh'), ('retail4', 'zh'), ('office6', 'zh')]
 
 def lesson(pg, lid, lang):
     pg.goto(B + f'/guide/live.html?lang={lang}&lesson={lid}'); pg.wait_for_function('window.LIVE_READY === true', timeout=20000); pg.wait_for_timeout(500)
     pg.click('#go'); pg.wait_for_function("() => window.LIVE.view === 'lesson'", timeout=60000)
     t0, last, same, seen = time.time(), -1, 0, []
-    while time.time() - t0 < 150:
+    while time.time() - t0 < 200:
         if pg.evaluate('() => window.LIVE.view') == 'done': return True, seen
         st = pg.evaluate('() => window.LIVE.step')
         if st != last: last, same = st, 0; seen.append(st)
         else: same += 1
         if same == 1 or same % 4 == 0:
-            if pg.locator('#manual').count(): pg.click('#manual')
-            elif pg.locator('#show').count(): pg.click('#show')
+            try:   # the panel redraws when a step is done: a button may go between finding it and pressing it
+                if pg.locator('#manual').count(): pg.click('#manual', timeout=3000)
+                elif pg.locator('#show').count(): pg.click('#show', timeout=3000)
+            except Exception: pass
         pg.wait_for_timeout(2000)
-        if same > 18: return False, seen
+        if same > 24: return False, seen
     return False, seen
 
 with sync_playwright() as p:
@@ -42,7 +47,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(B + '/'); pg.evaluate(LOGIN)
     pg.goto(B + '/guide/live.html'); pg.wait_for_function('window.LIVE_READY === true', timeout=20000)
-    ok(pg.locator('.venue').count() == 4 and pg.locator('.lcard').count() == 3, 'four places, three lessons in each')
+    ok(pg.locator('.venue').count() == 4 and pg.locator('.lcard').count() == 4, 'four places; the hotel lobby has four lessons')
     for lid, lang in RUNS:
         done, seen = lesson(pg, lid, lang)
         ok(done, f'{lang} {lid}: every step done with "Show me", checked on the server', (seen, pg.inner_text('#lesson h1')))
@@ -50,30 +55,37 @@ with sync_playwright() as p:
             ok(pg.evaluate('() => document.documentElement.dir') == ('rtl' if lang == 'ar' else 'ltr'), f'{lang} {lid}: the page reads in the right direction')
             fl = pg.frame_locator('#console').locator('html').get_attribute('lang') or ''
             ok(fl.startswith(lang), f'{lang} {lid}: the console beside the lesson is in the same language', fl)
+        if done and lid in ('rest4', 'office4', 'rest5', 'retail5') and lang == 'en':
+            m = pg.evaluate("() => JSON.parse(localStorage.getItem('hsLiveGuide2')).made")
+            kind = {'rest4': 'kiosk', 'office4': 'player', 'rest5': 'layout', 'retail5': 'media'}[lid]
+            ok(len(m[kind]) > 0, f'{lang} {lid}: what the lesson made ({kind}) is noted, so "Tidy up" can remove it', m)
         if done:
             if lid == 'lobby1': pg.locator('#quiz button').nth(1).click(); pg.wait_for_timeout(200); ok(pg.locator('#quiz button.wrong').count() == 1, f'{lang} {lid}: a wrong answer is marked')
             pg.locator('#quiz button').nth(0).click(); pg.wait_for_timeout(500)
             ok(pg.evaluate(f"() => !!JSON.parse(localStorage.getItem('hsLiveDone') || '{{}}')['{lid}']"), f'{lang} {lid}: the right answer counts towards the certificate')
     # Every screen the lessons used is one of the guide's own virtual screens.
     reg = pg.evaluate("() => JSON.parse(localStorage.getItem('hsLiveGuide2'))"); sims = J(pg, '/api/sim')['screens']
-    ok(len(reg['screens']) == 9 and all(any(s['id'] == r['id'] for s in sims) for r in reg['screens'].values()), 'the lessons used nine virtual screens of their own', reg['screens'])
+    ok(0 < len(reg['screens']) <= 4 and all(any(s['id'] == r['id'] for s in sims) for r in reg['screens'].values()), 'only the last place\'s virtual screens are kept (the Simulator holds 12)', reg['screens'])
+    ok(len(sims) <= 4, 'no virtual screens left over from the other places', len(sims))
     # The certificate.
     pg.goto(B + '/guide/live.html?lang=en'); pg.wait_for_function('window.LIVE_READY === true')
     ok(pg.locator('#certGo').count() == 1, 'with all twelve done, the certificate is offered')
     if pg.locator('#certGo').count():
         pg.click('#certGo'); pg.fill('#cn', 'Test Learner'); pg.click('#cmk'); pg.wait_for_timeout(300)
-        ok('Test Learner' in pg.inner_text('.paper') and 'twelve' in pg.inner_text('.paper'), 'the certificate shows the name and the course')
+        ok('Test Learner' in pg.inner_text('.paper') and 'live guide' in pg.inner_text('.paper') and 'touch kiosks' in pg.inner_text('.paper'), 'the certificate shows the name, the course and the skills')
         pg.click('#ccl')
     # Tidy up.
     pg.click('#tidy'); pg.wait_for_function("() => document.querySelector('#tidyMsg').textContent.length > 0", timeout=60000)
     sims = J(pg, '/api/sim')['screens']; ds = J(pg, '/api/ds'); ids = [r['id'] for r in reg['screens'].values()]
     ok(not any(s['id'] in ids for s in sims), '"Tidy up" removed the guide\'s virtual screens')
-    ok(not any(x['id'] in reg['playlists'].values() or x['id'] in reg['made'] for x in ds['playlists']), '"Tidy up" removed the guide\'s playlists, the one made in a lesson too')
+    made = reg['made']; ok(not any(x['id'] in reg['playlists'].values() or x['id'] in made['playlist'] for x in ds['playlists']), '"Tidy up" removed the guide\'s playlists, the one made in a lesson too')
+    ok(not any(x['id'] in made['layout'] for x in ds['layouts']) and not any(x['id'] in made['kiosk'] for x in ds['kiosks']), '"Tidy up" removed the layout and the kiosks made in lessons')
+    ok(not any(x['id'] in made['player'] for x in ds['players']) and not any(x['id'] in made['media'] for x in ds['media']), '"Tidy up" removed the added screen and the uploaded pictures')
     st = pg.evaluate(f"() => fetch('/api/sources/{reg['media']['welcome']}', {{method: 'DELETE'}}).then(r => r.status)"); ok(st == 404, '"Tidy up" removed the guide\'s picture', st)
     ok(not errs, 'no script errors', errs[:3])
     # Without WebGL: a flat row of the same screens.
     c2 = b.new_context(); q = c2.new_page(); q.add_init_script("HTMLCanvasElement.prototype.getContext = function () { return null; }")
     q.goto(B + '/'); q.evaluate(LOGIN); q.goto(B + '/guide/live.html?lang=en'); q.wait_for_function('window.LIVE_READY === true', timeout=20000); q.click('.venue[data-v="restaurant"]'); q.wait_for_timeout(800)
-    ok(q.locator('#scene .flat .tv iframe').count() == 3, 'without WebGL, the room is a flat row of the same screens')
+    ok(q.locator('#scene .flat .tv iframe').count() == 4, 'without WebGL, the room is a flat row of the same screens (the kiosk too)')
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)
