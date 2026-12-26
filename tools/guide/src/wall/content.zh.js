@@ -94,11 +94,12 @@ window.GUIDE = [
     tips: [['💡', '完整的快捷键列表始终位于布局设置底部的 <b>⟦Shortcuts⟧</b> 中。']] },
   { id: 'window-settings', title: '窗口设置：画面、标签、边框、声音', minutes: 4,
     lead: '每个窗口都有自己的设置。它们只改变此布局中的这个窗口，信号源本身保持不变。',
-    shots: [{ img: 'window-settings', cap: '窗口的设置（从外观往下）。', pins: [
+    shots: [{ img: 'window-settings', cap: '窗口的设置：外观、画面、标签和边框。', pins: [
       '<b>⟦Appearance⟧。</b>画面形状（拉伸、加黑边适应或裁剪填充）、旋转、左右镜像、上下翻转和不透明度。',
       '<b>⟦Picture⟧。</b>亮度、对比度、饱和度、色温、锐度等。',
       '<b>⟦Label⟧。</b>在窗口一角显示信号源名称或您自己的文字。',
-      '<b>⟦Border⟧。</b>彩色边框及其宽度。<b>⟦Flash the border (alarm)⟧</b> 可引起注意，例如告警时。',
+      '<b>⟦Border⟧。</b>彩色边框及其宽度。<b>⟦Flash the border (alarm)⟧</b> 可引起注意，例如告警时。'] },
+      { img: 'window-settings-2', cap: '其余设置，在更下方。', pins: [
       '<b>⟦Sound⟧。</b>在墙上播放此窗口的声音并设置音量。',
       '<b>⟦Split and carousel⟧。</b>把一个窗口分成 2、3、4 或 9 部分，或让它轮流显示多个信号源。',
       '<b>⟦Crop and zoom…⟧</b> 只显示画面的一部分，例如摄像机的一角。',

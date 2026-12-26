@@ -93,11 +93,11 @@ with sync_playwright() as p:
         if want('window-settings'):
             pg.set_viewport_size({'width': 1440, 'height': 2300}); pg.wait_for_timeout(500)
             pg.add_style_tag(content='#props{max-height:none!important;overflow:visible!important;height:auto!important;position:static!important}')
-            pg.evaluate("() => document.querySelectorAll('#props details').forEach(d => d.open = true)"); pg.wait_for_timeout(500); S(pg)
-            hd = lambda t: f'#props h4:text-is("{T(pg, t)}")'
-            top = pg.locator(hd('Appearance')).bounding_box(); pb = pg.locator('#props').bounding_box()
-            clip_shot(pg, 'window-settings', Box(pb['x'], top['y'] - 6, pb['width'], pb['y'] + pb['height'] - top['y'] + 6), [('Appearance', hd('Appearance')), ('Picture', '#props details.pic summary'), ('Label', hd('Label')), ('Border', hd('Border')), ('Sound', hd('Sound')),
-                ('Split and carousel', hd('Split and carousel')), ('Crop and zoom', '#props [data-act=cropwin]'), ('Remove window', '#props [data-act=delwin]')])
+            S(pg); hd = lambda t: f'#props h4:text-is("{T(pg, t)}")'
+            # two pictures side by side in print: Appearance to Border, then Sound to Remove window (one tall strip was unreadable)
+            pb = pg.locator('#props').bounding_box(); a = pg.locator(hd('Appearance')).bounding_box()['y'] - 6; m = pg.locator(hd('Sound')).bounding_box()['y'] - 10
+            clip_shot(pg, 'window-settings', Box(pb['x'], a, pb['width'], m - a), [('Appearance', hd('Appearance')), ('Picture', '#props details.pic summary'), ('Label', hd('Label')), ('Border', hd('Border'))], pad=4)
+            clip_shot(pg, 'window-settings-2', Box(pb['x'], m, pb['width'], pb['y'] + pb['height'] - m), [('Sound', hd('Sound')), ('Split and carousel', hd('Split and carousel')), ('Crop and zoom', '#props [data-act=cropwin]'), ('Remove window', '#props [data-act=delwin]')], pad=4)
             pg.set_viewport_size({'width': 1440, 'height': 900}); pg.reload(); pg.wait_for_timeout(1500)
     if want('quick-layouts'):
         walltab(pg, 'Day shift'); pg.click('[data-act=quickl]'); pg.wait_for_timeout(800)

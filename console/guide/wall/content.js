@@ -96,12 +96,11 @@ window.GUIDE = [
     tips: [['💡', 'The full list of keys is always under <b>Shortcuts</b> at the bottom of the layout settings.']] },
   { id: 'window-settings', title: 'Window settings: picture, label, border, sound', minutes: 4,
     lead: 'Each window has its own settings. They change only this window in this layout; the source itself stays as it is.',
-    shots: [{ img: 'window-settings', cap: 'All the settings of a window (scrolled down).', pins: [
+    shots: [{ img: 'window-settings', cap: 'The settings of a window: appearance, picture, label and border.', pins: [
       '<b>Appearance.</b> Picture shape (stretch, fit with bars, or fill and crop), rotation, mirror, upside down and opacity.',
-      '<b>Picture.</b> Brightness, contrast, saturation, colour temperature, sharpness and more.',
-      '<b>Label.</b> Show the source\'s name, or your own text, in a corner of the window.',
-      '<b>Border.</b> A coloured border and its width. <b>Flash the border</b> draws attention, for example for an alarm.',
-      '<b>Sound.</b> Play this window\'s sound on the wall and set its level.',
+      '<b>Picture.</b> Brightness, contrast, saturation, colour temperature, sharpness and more.','s name, or your own text, in a corner of the window.',
+      '<b>Border.</b> A coloured border and its width. <b>Flash the border</b> draws attention, for example for an alarm.'] },
+      { img: 'window-settings-2', cap: 'The rest of the settings, further down.', pins: ['s sound on the wall and set its level.',
       '<b>Split and carousel.</b> Split one window into 2, 3, 4 or 9 parts, or let it show several sources in turn.',
       '<b>Crop and zoom.</b> Show only part of the picture, for example one corner of a camera.',
       '<b>Remove window.</b> Takes the window off this layout.'] }],
