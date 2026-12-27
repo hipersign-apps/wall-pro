@@ -303,11 +303,11 @@ public static class QueueApi
         app.MapDelete("/api/queue/devices/{id}", (HttpContext c, string id) => { var a = who(c); if (a is not { Level: >= 2 }) return Deny(a); var d = q.Devices.FirstOrDefault(x => x.Id == id); if (d == null) return Results.NotFound(); if (!May(a, d.Branch)) return Deny(a); q.DropDevice(id); store.Log(a, "Queue", $"Removed {d.Name}"); return Results.Ok(); });
 
         // sending settings and who works where
-        app.MapGet("/api/queue/send", (HttpContext c) => { var a = who(c); if (a is not { Level: >= 3 }) return Deny(a); var s = q.Send.Cfg; lock (q.Send.Recent) return Results.Ok(new { s.SmsOn, s.SmsUrl, s.SmsMethod, s.SmsType, s.SmsBody, hasHeaders = !string.IsNullOrEmpty(s.SmsHeaders), s.WaOn, s.WaPhone, hasToken = !string.IsNullOrEmpty(s.WaToken), hasSecret = !string.IsNullOrEmpty(s.WaSecret), s.WaVerify, s.WaBranch, s.WaTplJoin, s.WaTplSoon, s.WaTplCall, s.MailOn, s.Staff, users = store.Users.Where(u => u.On && Roles.Level(u.Role) < 3).Select(u => new { u.Id, u.Name, u.Role }), recent = q.Send.Recent.ToList(), words = QueueSend.W }); });
+        app.MapGet("/api/queue/send", (HttpContext c) => { var a = who(c); if (a is not { Level: >= 3 }) return Deny(a); var s = q.Send.Cfg; lock (q.Send.Recent) return Results.Ok(new { s.SmsOn, s.SmsUrl, s.SmsMethod, s.SmsType, s.SmsBody, hasHeaders = !string.IsNullOrEmpty(s.SmsHeaders), s.SmsIn, s.WaOn, s.WaPhone, hasToken = !string.IsNullOrEmpty(s.WaToken), hasSecret = !string.IsNullOrEmpty(s.WaSecret), s.WaVerify, s.WaBranch, s.WaTplJoin, s.WaTplSoon, s.WaTplCall, s.MailOn, s.Staff, users = store.Users.Where(u => u.On && Roles.Level(u.Role) < 3).Select(u => new { u.Id, u.Name, u.Role }), recent = q.Send.Recent.ToList(), words = QueueSend.W }); });
         app.MapPut("/api/queue/send", (HttpContext c, JsonObject b) =>
         {
             var a = who(c); if (a is not { Level: >= 3 }) return Deny(a); var s = q.Send.Cfg; if (b["smsOn"] != null) s.SmsOn = On(b, "smsOn"); if (b["smsUrl"] != null) s.SmsUrl = S(b, "smsUrl", 600); if (b["smsMethod"] != null) s.SmsMethod = S(b, "smsMethod") == "GET" ? "GET" : "POST"; if (b["smsType"] != null) s.SmsType = S(b, "smsType") == "form" ? "form" : "json"; if (b["smsBody"] != null) s.SmsBody = S(b, "smsBody", 2000); if (S(b, "smsHeaders", 2000) is { Length: > 0 } h) s.SmsHeaders = Secrets.Protect(h) ?? "";
-            if (b["waOn"] != null) s.WaOn = On(b, "waOn"); if (b["waPhone"] != null) s.WaPhone = new string(S(b, "waPhone").Where(char.IsDigit).ToArray()); if (S(b, "waToken", 1000) is { Length: > 0 } t) s.WaToken = Secrets.Protect(t); if (S(b, "waSecret", 200) is { Length: > 0 } w) s.WaSecret = Secrets.Protect(w); if (s.WaVerify.Length == 0) s.WaVerify = Store.NewKey(); if (b["waBranch"] != null) s.WaBranch = S(b, "waBranch"); if (b["waTplJoin"] != null) s.WaTplJoin = S(b, "waTplJoin"); if (b["waTplSoon"] != null) s.WaTplSoon = S(b, "waTplSoon"); if (b["waTplCall"] != null) s.WaTplCall = S(b, "waTplCall"); if (b["mailOn"] != null) s.MailOn = On(b, "mailOn");
+            if (b["waOn"] != null) s.WaOn = On(b, "waOn"); if (b["waPhone"] != null) s.WaPhone = new string(S(b, "waPhone").Where(char.IsDigit).ToArray()); if (S(b, "waToken", 1000) is { Length: > 0 } t) s.WaToken = Secrets.Protect(t); if (S(b, "waSecret", 200) is { Length: > 0 } w) s.WaSecret = Secrets.Protect(w); if (s.WaVerify.Length == 0) s.WaVerify = Store.NewKey(); if (s.SmsIn.Length == 0) s.SmsIn = Store.NewKey(); if (b["waBranch"] != null) s.WaBranch = S(b, "waBranch"); if (b["waTplJoin"] != null) s.WaTplJoin = S(b, "waTplJoin"); if (b["waTplSoon"] != null) s.WaTplSoon = S(b, "waTplSoon"); if (b["waTplCall"] != null) s.WaTplCall = S(b, "waTplCall"); if (b["mailOn"] != null) s.MailOn = On(b, "mailOn");
             if (b["staff"] is JsonObject st) s.Staff = st.ToDictionary(x => x.Key, x => (x.Value as JsonArray)?.Select(y => y!.ToString()).Where(y => Run(y) != null).ToList() ?? new()); q.Send.Save(); store.Log(a, "Queue", "Message and staff settings changed"); return Results.Ok();
         });
         app.MapPost("/api/queue/send/test", async (HttpContext c, JsonObject b) => { var a = who(c); if (a is not { Level: >= 3 }) return Deny(a); var to = S(b, "to", 30); if (to.Count(char.IsDigit) < 7) return Bad("Write a mobile number with its country code."); var e = await q.Send.Sms(to, "Queue Pro: test"); return e == null ? Results.Ok(new { ok = true }) : Bad(e); });
@@ -398,6 +398,22 @@ public static class QueueApi
             return Results.Text(sb.Append("END:VCALENDAR\r\n").ToString(), "text/calendar; charset=utf-8");
         });
 
+        // ---------- 27 Dec 2026: plain SMS in. The SMS company sends each incoming message to /queue/sms/<secret>, as a form,
+        // JSON or the query (from/From/msisdn/sender/phone and text/Body/message/content); the answer goes back by SMS. ----------
+        app.MapMethods("/queue/sms/{key}", new[] { "GET", "POST" }, async (HttpContext c, string key) =>
+        {
+            var cfg = q.Send.Cfg; if (!cfg.SmsOn || cfg.SmsIn.Length < 16 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(cfg.SmsIn))) return Results.NotFound();
+            if (c.Request.ContentLength > 20_000) return Results.StatusCode(413);
+            var f = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in c.Request.Query) f[kv.Key] = kv.Value.ToString();
+            if (c.Request.HasFormContentType) foreach (var kv in await c.Request.ReadFormAsync()) f[kv.Key] = kv.Value.ToString();
+            else if (c.Request.Method == "POST") { try { var n = await JsonNode.ParseAsync(c.Request.Body); if (n is JsonObject o) foreach (var kv in o) if (kv.Value is JsonValue v) f[kv.Key] = v.ToString(); } catch { } }
+            string Pick(params string[] ks) { foreach (var k in ks) if (f.TryGetValue(k, out var v) && v.Length > 0) return v; return ""; }
+            var from = new string(Pick("from", "msisdn", "sender", "phone", "mobile").Where(char.IsDigit).ToArray()); var text = Pick("text", "body", "message", "content", "msg");
+            if (from.Length < 7 || q.Slow("sms", from, 30, 5)) return Results.Ok();
+            try { var a = q.Send.Chat(from, "", Cl(text, 500), id2 => id2.Length > 0 ? Run(id2) : q.List.FirstOrDefault(r => !r.B.Demo), t => { var r = q.Runs.Values.First(r => r.Tk.Contains(t)); return q.Link(r, t); }, () => q.Locked, sms: true); q.Send.Done("SMS", from, "", await q.Send.Sms("+" + from, a)); } catch (QueueError) { }
+            return Results.Ok();
+        });
         // ---------- WhatsApp (Meta Cloud API) ----------
         app.MapGet("/queue/whatsapp", (HttpContext c) => q.Send.Cfg.WaVerify.Length > 0 && c.Request.Query["hub.verify_token"] == q.Send.Cfg.WaVerify ? Results.Text(c.Request.Query["hub.challenge"].ToString()) : Results.StatusCode(403));
         app.MapPost("/queue/whatsapp", async (HttpContext c) =>

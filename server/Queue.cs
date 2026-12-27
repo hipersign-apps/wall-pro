@@ -81,6 +81,7 @@ public class QDevice { public string Id { get; set; } = ""; public string Name {
 public class QSend
 {
     public bool SmsOn { get; set; } public string SmsUrl { get; set; } = ""; public string SmsMethod { get; set; } = "POST"; public string SmsType { get; set; } = "json"; public string SmsBody { get; set; } = "{\"to\":\"{to}\",\"text\":\"{text}\"}"; public string SmsHeaders { get; set; } = "";
+    public string SmsIn { get; set; } = "";   // 27 Dec 2026: secret part of the address for incoming SMS
     public bool WaOn { get; set; } public string WaPhone { get; set; } = ""; public string? WaToken { get; set; } public string WaVerify { get; set; } = ""; public string? WaSecret { get; set; } public string WaBranch { get; set; } = ""; public string WaTplJoin { get; set; } = ""; public string WaTplSoon { get; set; } = ""; public string WaTplCall { get; set; } = "";
     public bool MailOn { get; set; } public Dictionary<string, List<string>> Staff { get; set; } = new();
 }

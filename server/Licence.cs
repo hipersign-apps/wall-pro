@@ -417,7 +417,7 @@ public class Licence
             return new Info("over-limit", $"{edition} for {key.Displays} display{(key.Displays == 1 ? "" : "s")}, but the wall has {displays}.", $"Licence covers {key.Displays} displays · {Product()}", key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         if (key.Prods != null)
         {   // licence key v2: the products, each with its own quantity and date
-            static string Nm(string id) => id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", _ => "Sign Pro" };
+            static string Nm(string id) => id switch { "videowall" => "Wall Pro", "rooms" => "Meet Pro", "booking" => "Book Pro", "queue" => "Queue Pro", "wayfinding" => "Way Pro", _ => "Sign Pro" };
             var parts = key.Prods.Select(p => $"{Nm(p.Key)} {(p.Value.Tier == "standard" ? "Standard" : p.Value.Tier == "workplace" ? "Workplace" : p.Value.Tier == "enterprise" ? "Enterprise" : "Plus")}{(p.Value.Until != null && DateTime.TryParse(p.Value.Until, out var pu) ? $" until {pu:d MMM yyyy}" : "")}");
             return new Info("licensed", $"Licence for {key.Customer}: {string.Join(", ", parts)}.", null, key.Edition, key.Customer, key.Displays, key.Expires, days, machine, key.Id, key.Tier, key.Tier == "pro");
         }

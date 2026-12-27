@@ -115,15 +115,18 @@ public class QueueSend
     static string LangOf(string s, string was) => s.Any(c => c is >= '\u0600' and <= '\u06FF') ? "ar" : s.Any(c => c is >= '\u4E00' and <= '\u9FFF') ? "zh" : s.Any(char.IsAsciiLetter) ? "en" : was;
 
     /// <summary>One WhatsApp message from a visitor; returns the answer.</summary>
-    public string Chat(string from, string name, string text, Func<string, QueueRun?> branch, Func<QTicket, string> link, Func<string?> locked)
+    public string Chat(string from, string name, string text, Func<string, QueueRun?> branch, Func<QTicket, string> link, Func<string?> locked, bool sms = false)
     {
-        _chats.TryGetValue(from, out var ch); var lang = LangOf(text, ch.lang ?? "en"); var r = branch(ch.branch ?? "") ?? branch(Cfg.WaBranch) ?? branch("");
+        // 27 Dec 2026: sms = the visitor wrote a plain SMS (through the SMS company's incoming web address). The chat is kept
+        // apart from WhatsApp chats; updates go out as for visitors who joined online (SMS, or an approved WhatsApp message).
+        var key = sms ? "sms:" + from : from;
+        _chats.TryGetValue(key, out var ch); var lang = LangOf(text, ch.lang ?? "en"); var r = branch(ch.branch ?? "") ?? branch(Cfg.WaBranch) ?? branch("");
         if (r == null) return Text(new QBranch(), "closed", lang);
-        _chats[from] = (lang, r.B.Id, DateTime.UtcNow); var l = text.Trim().ToLowerInvariant(); bool Has(params string[] w) => w.Any(x => l.Contains(x));
+        _chats[key] = (lang, r.B.Id, DateTime.UtcNow); var l = text.Trim().ToLowerInvariant(); bool Has(params string[] w) => w.Any(x => l.Contains(x));
         var list = r.B.Svc.Select((s, i) => (s, i)).Where(x => x.s.On && !x.s.Del).ToList(); string Menu(string k) => Text(r.B, k, lang) + "\n" + string.Join("\n", list.Select((x, n) => $"{n + 1}. {QueueRun.L(x.s.N, lang)}"));
         return r.Do(() =>
         {
-            var t = r.Tk.LastOrDefault(t => t.Wa == from && t.St is "wait" or "called" or "serving" or "hold" && t.Wa == from);
+            var t = r.Tk.LastOrDefault(t => (sms ? t.Ch == "sms" && t.Phone == "+" + from : t.Wa == from) && t.St is "wait" or "called" or "serving" or "hold" && (sms ? t.Phone == "+" + from : t.Wa == from));
             if (t != null)
             {
                 if (Has("leave", "cancel", "مغادرة", "إلغاء", "离开", "取消")) { r.Leave(t); return Text(r.B, "left", lang); }
@@ -132,7 +135,7 @@ public class QueueSend
             }
             if (locked() != null || !r.JoinOpen || !r.B.Set.Remote) return Text(r.B, "closed", lang);
             var s = int.TryParse(l, out var n) && n > 0 && n <= list.Count ? list[n - 1].i : Match(r.B, l); if (s < 0) return Menu(ch.branch == null ? "hello" : "sorry");
-            t = r.Join(new QTicket { S = s, Ch = "chat", Lang = lang, Wa = from, Phone = "+" + from, Name = name });
+            t = r.Join(sms ? new QTicket { S = s, Ch = "sms", Lang = lang, Phone = "+" + from, Name = name } : new QTicket { S = s, Ch = "chat", Lang = lang, Wa = from, Phone = "+" + from, Name = name });
             return Text(r.B, "join", lang, Vars(r, t, link(t))) + "\n" + Text(r.B, "menu", lang);
         });
     }

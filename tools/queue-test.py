@@ -9,7 +9,7 @@ appointments (no double booking), the phone page, geofence, kiosk, TV, keypad, p
 signature, roles, day change, reports and CSV, privacy, then every page in English, Arabic and Chinese on a computer and a
 phone: no error, no untranslated text, nothing wider than the screen.
 """
-import argparse, atexit, base64, datetime, hashlib, hmac, http.cookiejar, http.server, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
+import argparse, atexit, base64, datetime, hashlib, hmac, http.cookiejar, http.server, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 ap = argparse.ArgumentParser(); ap.add_argument('--dll', default=os.path.join(ROOT, 'server/bin/Release/net8.0/WallPro.Server.dll')); ap.add_argument('--port', type=int, default=8096); ap.add_argument('--no-browser', action='store_true'); ap.add_argument('--shots'); ap.add_argument('--exe'); A = ap.parse_args()
 if not A.exe and os.path.exists('/usr/bin/google-chrome'): A.exe = '/usr/bin/google-chrome'
@@ -164,7 +164,22 @@ def wa(text, mid, sig=True, frm='971505550000'):
 s, x = wa('hi', 'm0', False); ok(s == 403 and x is None, 'a WhatsApp message with a wrong signature is refused', s)
 s, x = wa('hello', 'm1'); ok(x and '1. Registration' in x, 'WhatsApp: hello gives the list', (s, x, got['wa'][-2:], ad('GET', '/api/queue/send')[1]['recent'][:3])); s, x = wa('أحتاج تحليل دم', 'm2'); ok(x and 'L0' in x, 'WhatsApp: "I need a blood test" in Arabic joins the laboratory', x); s, y = wa('أحتاج تحليل دم', 'm2'); ok(y is None, 'the same message sent twice by Meta counts once', y); s, x = wa('status', 'm3'); ok(x and 'ahead' in x, 'WhatsApp: status', x); s, x = wa('leave', 'm4'); ok(x == 'You left the queue.', 'WhatsApp: leave', x)
 ok(anon('GET', f"/queue/whatsapp?hub.verify_token={sd[1]['waVerify']}&hub.challenge=55", raw=True)[1] == b'55' and anon('GET', '/queue/whatsapp?hub.verify_token=no&hub.challenge=55')[0] == 403, 'Meta\'s check of the address')
+# 27 Dec 2026: plain SMS in (the SMS company posts incoming messages to /queue/sms/<secret>); answers go back by SMS.
+si = ad('GET', '/api/queue/send')[1].get('smsIn') or ''
+def smsin(text, frm='971507770000', form=False, key=None):
+    n = len(got['sms']); k = si if key is None else key
+    if form: c, _ = anon('POST', f'/queue/sms/{k}', f'From=%2B{frm}&Body={urllib.parse.quote(text)}'.encode(), {'Content-Type': 'application/x-www-form-urlencoded'})
+    else: c, _ = anon('POST', f'/queue/sms/{k}', {'from': frm, 'text': text})
+    return c, (got['sms'][-1][2] if wait(lambda: len(got['sms']) > n, 40) else None)
+ok(len(si) >= 16 and 'topsecret' not in si, 'incoming SMS: the address has its own secret', si)
+c, x = smsin('hello', key='wrong-key-0000000000'); ok(c == 404 and x is None, 'incoming SMS with a wrong address is refused', c)
+c, x = smsin('hello'); ok(c == 200 and x and x['to'] == '+971507770000' and '1. Registration' in x['text'], 'incoming SMS: hello gives the list by SMS', (c, x))
+n0 = len(got['sms']); c, x = smsin('1', form=True); ok(wait(lambda: any('R0' in m[2]['text'] for m in got['sms'][n0:]), 40), 'incoming SMS (form, as Twilio sends): 1 joins the queue (Registration)', got['sms'][n0:])
+smst = [t for t in live()['tk'] if t.get('ch') == 'sms' or t.get('phone') == '+971507770000']
+ok(smst and not smst[-1].get('wa'), 'the SMS ticket is not a WhatsApp chat (updates do not go by the WhatsApp chat)', smst[-1:] )
+c, x = smsin('leave'); ok(x and x['to'] == '+971507770000', 'incoming SMS: leave answers by SMS', x)
 ad('PUT', '/api/queue/send', {'smsOn': False, 'waOn': False})
+ok(smsin('hello')[0] == 404, 'incoming SMS is off when SMS is off')
 
 # ---- roles ----
 s, vb = ad('POST', '/api/queue/branches', {'kind': 'bank', 'name': 'Second'}); ID2 = ad('GET', '/api/queue')[1]['branches'][1]['id']

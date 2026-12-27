@@ -435,6 +435,8 @@ const I18NQ={
 "Show me the way":["أرني الطريق","为我指路"],
 "Show the QR code":["عرض رمز QR","显示二维码"],
 "Show visitor names to staff":["إظهار أسماء الزوار للموظفين","向员工显示访客姓名"],
+"Incoming SMS: visitors join by writing to your number":["الرسائل الواردة: ينضم الزوار بمراسلة رقمكم","短信接收：访客发短信到您的号码即可排队"],
+"Give this address to your SMS company for incoming messages. Answers go back by SMS.":["أعطوا هذا العنوان لشركة الرسائل النصية للرسائل الواردة. تعود الردود برسالة نصية.","请把此网址提供给短信公司，用于接收短信。回复会通过短信发回。"],
 "Shown after the first change here.":["يظهر بعد أول تغيير هنا.","在此处首次更改后显示。"],
 "Shown before the visitor joins.":["يظهر قبل انضمام الزائر.","在访客取号前显示。"],
 "Sign in":["تسجيل الدخول","登录"],
