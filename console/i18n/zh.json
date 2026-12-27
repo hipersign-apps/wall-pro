@@ -6236,7 +6236,8 @@
 "PIN for the panels' settings (4 to 8 digits; none set, so the panels' settings stay closed)": "面板设置的 PIN（4 到 8 位数字；未设置，因此面板设置无法打开）",
 "One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page.": "一个 Microsoft 365 应用或 Google 服务帐户可读取每间会议室的日历。留空则使用会议室页面上设置的帐户。",
 "One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page (one is set there).": "一个 Microsoft 365 应用或 Google 服务帐户可读取每间会议室的日历。留空则使用会议室页面上设置的帐户（那里已设置了一个）。",
-"📘 Book Pro user guide": "📘 Book Pro 用户指南"
+"📘 Book Pro user guide": "📘 Book Pro 用户指南",
+"Learn by doing: lessons on the door panels and the console, with a 3D corridor": "边做边学：在门牌和控制台上上课，配有 3D 走廊"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}：{2} 已重新加入队列",

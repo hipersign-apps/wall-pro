@@ -181,7 +181,7 @@ with sync_playwright() as p:
     pg.evaluate("() => location.hash = 'booking'"); pg.wait_for_timeout(1300); pg.locator('[data-rb=add]').click(); pg.wait_for_timeout(500)
     ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=book#add-room', 'the Add a room window links to its Book Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
     pg.click('#helpBtn'); pg.wait_for_timeout(400)
-    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=book', '/guide/book/pdf/Book-Pro-User-Guide-A4.pdf', '/guide/book/pdf/Book-Pro-User-Guide-Letter.pdf'], 'Book Pro Help: the Book Pro guide and its PDFs')
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=book', '/guide/book/live.html', '/guide/book/pdf/Book-Pro-User-Guide-A4.pdf', '/guide/book/pdf/Book-Pro-User-Guide-Letter.pdf'], 'Book Pro Help: the Book Pro guide, its live guide and its PDFs')
     pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('check-in', delay=20); pg.wait_for_timeout(1500)
     ok('Check-in and no-shows' in pg.locator('#gsList').inner_text(), 'the console search lists Book Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
     for l in ('en', 'ar', 'zh'):

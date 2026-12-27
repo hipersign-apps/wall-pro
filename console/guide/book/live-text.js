@@ -1,0 +1,216 @@
+// 27 Dec 2026: the Book Pro live guide's words in English, Arabic and Simplified Chinese. Console button names are the
+// console's own labels in each language (console/i18n/ar.json, zh.json); door panel button names are the door page's
+// own words, so the lesson, the console and the panel say the same.
+import { AR } from './live-text-ar.js';
+import { ZH } from './live-text-zh.js';
+
+const EN = {
+  title: 'Live guide', voice: 'Voice', back: 'User guide',
+  rooms: { door: 'At the doors', desk: 'Office manager\'s desk', admin: 'IT office' },
+  groom: { board: 'Guide · Boardroom', huddle: 'Guide · Huddle room', training: 'Guide · Training room' },
+  site: 'Live guide', floor: { board: 'Level 5', huddle: 'Level 3', training: 'Level 1' },
+  views: { wide: 'The corridor', board: 'Boardroom door', huddle: 'Huddle room door', training: 'Training room door', desk: 'At the desk' },
+  mtg1: 'Quarterly sales review', mtg2: 'Customer visit', mtgNow: 'Project stand-up', mtgSoon: 'Safety briefing',
+  newRoom: 'Guide · Project room', dragTitle: 'Guide · Team catch-up', pairName: 'Guide · Second door', slideTitle: 'Guide · Welcome to Northgate', slideText: 'Visitors please sign in at reception',
+  userName: 'Guide trainee booker', userLogin: 'guide.booker', logWord: 'Booking',
+  pick: 'Choose a lesson', lessonN: 'Lesson {n}', minutes: '{m} min', start: 'Start the lesson', again: 'Do it again', next: 'Next lesson', all: 'All lessons',
+  showMe: 'Show me', letMe: 'Let me try', repeat: 'Say it again', gotIt: 'Next', tryTip: 'Go ahead: the orange frame shows where. Press “Show me” if you get stuck.',
+  safe: 'Lessons use the guide\'s own three rooms (🧪 Guide · …) and their virtual door panels. Your own rooms, panels and calendars are not touched; “Tidy up” removes the guide\'s rooms and what the lessons made. Sign in to the console as an administrator first.',
+  wellDone: 'Well done!', tidy: 'Tidy up (remove the guide\'s rooms and what the lessons made)', tidied: 'Done: the guide\'s rooms, their virtual door panels and what the lessons made are removed.',
+  sceneTag: '{room} · the door panels update live',
+  cert: 'Certificate: {n} of {of} lessons done.', certGet: '🎓 Get your certificate', certName: 'Your name, as it should appear', certMake: 'Make the certificate', certPrint: 'Print or save as PDF', certClose: 'Close',
+  certTitle: 'Certificate of completion', certLine: 'has completed all {n} lessons of the', certCourse: 'Hipersign Book Pro live guide',
+  certSkills: 'Door panels · book now · extend · end early · check-in · rooms · the day view · pairing · split screen · signage · check-in rules · calendars · reports · users · licence · event log', certDate: 'Date',
+  gate: { title: 'Sign in to the console first', text: 'The live guide works on your own Book Pro server. Sign in as an administrator, then open the live guide again (Help → Live guide).', errTitle: 'The lesson could not start', btn: 'Open the console' },
+  common: {},
+  lessons: {
+    read: {
+      title: 'Read a door panel', min: 2,
+      intro: 'This corridor has three meeting rooms, each with a door panel beside its door. Below is the boardroom\'s panel, the real door page. A meeting is going on.',
+      steps: {
+        word: { short: 'Free or in use', say: 'The big word, and the colour of the whole panel, say whether the room is free. Red means in use. Press Next.', bubble: 'In use' },
+        line: { short: 'The meeting now', say: 'Under it: the meeting\'s title, until when, and who organised it. Press Next.', bubble: 'The meeting' },
+        day: { short: 'The rest of the day', say: 'On the right is the rest of today. People see at once when the room is free. Press Next.', bubble: 'Today' },
+      },
+      done: 'Green is free, amber is starting soon or waiting for check-in, red is in use. Panels with an LED bar light it in the same colour.',
+      quiz: { q: 'What does a red door panel mean?', a: ['The room is in use', 'The room is free', 'The panel is offline'], right: 0, yes: 'Right.', no: 'Not quite. Red means in use.' },
+    },
+    book: {
+      title: 'Book the room now', min: 2,
+      intro: 'The huddle room is free. Anyone walking past can book it at the door, from now, with a touch.',
+      steps: {
+        open: { short: 'Touch Book now', say: 'Touch “Book now”.', bubble: 'Touch “Book now”' },
+        len: { short: 'Choose 15 min', say: 'Choose how long you need it: touch “15 min”.', bubble: 'Touch “15 min”' },
+        go: { short: 'Touch Book', say: 'Touch “Book”.', bubble: 'Touch “Book”' },
+        watch: { short: 'Watch the panel', say: 'The panel turns red at once, here and in the corridor. The booking is on the room\'s calendar too.' },
+      },
+      done: 'The lengths offered are set under Calendar accounts. With Microsoft 365 or Google, booking at the door creates the meeting in the room\'s calendar.',
+      quiz: { q: 'Where does a booking made at the door go?', a: ['On the room\'s calendar', 'Only on this panel', 'Nowhere: it is a test'], right: 0, yes: 'Right.', no: 'Not quite. It goes on the room\'s calendar.' },
+    },
+    extend: {
+      title: 'Extend a meeting', min: 2,
+      intro: 'A meeting is going on in the huddle room and needs a little longer. When the room is free afterwards, it can be extended at the door.',
+      steps: {
+        extend: { short: 'Touch +15 min', say: 'Touch “+15 min”.', bubble: 'Touch “+15 min”' },
+        watch: { short: 'Watch the time', say: 'The meeting now ends 15 minutes later, on the panel and on the calendar.' },
+      },
+      done: 'The panel offers +15 min only while the room is free after the meeting.',
+      quiz: { q: 'What does “+15 min” do?', a: ['Makes the meeting 15 minutes longer', 'Books a new meeting', 'Ends the meeting in 15 minutes'], right: 0, yes: 'Right.', no: 'Not quite. It makes the meeting longer.' },
+    },
+    end: {
+      title: 'End a meeting early', min: 2,
+      intro: 'The meeting in the huddle room finished early. Ending it at the door gives the room back to others.',
+      steps: {
+        arm: { short: 'Touch End now', say: 'Touch “End now”. It asks once more, so nobody ends a meeting by mistake.', bubble: 'Touch “End now”' },
+        end: { short: 'Touch it again', say: 'Touch it again to end the meeting.', bubble: 'Touch again' },
+        watch: { short: 'Watch the panel', say: 'The room is free again: the panel turns green.' },
+      },
+      done: 'Ended early is counted on Reports, so you see how rooms are really used.',
+      quiz: { q: 'Why does End now need two touches?', a: ['So nobody ends a meeting by mistake', 'To check the PIN', 'To print a receipt'], right: 0, yes: 'Right.', no: 'Not quite. It stops accidents.' },
+    },
+    checkin: {
+      title: 'Check in to a meeting', min: 2,
+      intro: 'The training room asks for check-in: a meeting starts in a few minutes, and someone must confirm it at the door, or the room is given back.',
+      steps: {
+        word: { short: 'Starting soon', say: 'Amber: a meeting starts soon. The panel shows Check in from 10 minutes before. Press Next.', bubble: 'Starting soon' },
+        checkin: { short: 'Touch Check in', say: 'Touch “Check in”.', bubble: 'Touch “Check in”' },
+        watch: { short: 'Watch the panel', say: 'Checked in: the meeting keeps the room.' },
+      },
+      done: 'If nobody checks in within the time set on the room, the meeting is ended and the room shows as free. It is counted as a no-show on Reports.',
+      quiz: { q: 'What happens when nobody checks in?', a: ['The room is given back', 'The meeting is moved to tomorrow', 'Nothing'], right: 0, yes: 'Right.', no: 'Not quite. The room is given back.' },
+    },
+    addroom: {
+      title: 'Add a room', min: 3,
+      intro: 'Every meeting room that should have a door panel is a room in Book Pro. You add one in the console.',
+      steps: {
+        open: { short: 'Press Add a room', say: 'Below is your Book Pro console. Press “Add a room”.', bubble: 'Press “Add a room”' },
+        name: { short: 'Type the name', say: 'Type the room\'s name. It is shown big on the panel.', bubble: 'Type the name' },
+        seats: { short: 'Type the seats', say: 'Type how many people it seats.', bubble: 'Type the seats' },
+        add: { short: 'Press Add', say: 'Press “Add”. The room is on the list, ready for a door panel.', bubble: 'Press “Add”' },
+      },
+      done: 'The floor, the equipment and the calendar are set on the same window. “Tidy up” removes the guide\'s room.',
+      quiz: { q: 'What is the room\'s name used for?', a: ['It is shown big on the door panel', 'It is the panel\'s password', 'Nothing'], right: 0, yes: 'Right.', no: 'Not quite. The panel shows it.' },
+    },
+    drag: {
+      title: 'Book in the day view', min: 2,
+      intro: 'The day view shows every room\'s meetings on one time line. In a room on the Wall Pro calendar, you book by dragging across free time.',
+      steps: {
+        drag: { short: 'Drag across free time', say: 'In the huddle room\'s row, drag with the mouse across free time, about an hour from now.', bubble: 'Drag across free time' },
+        title: { short: 'Type a title', say: 'Type a title for the meeting.', bubble: 'Type a title' },
+        book: { short: 'Press Book', say: 'Press “Book”.', bubble: 'Press “Book”' },
+        watch: { short: 'Watch the panel', say: 'The meeting is on the time line, and on the huddle room\'s door panel under Today.' },
+      },
+      done: 'Drag a meeting to another time or room to move it. Meetings from Outlook or Google are moved by their organiser.',
+      quiz: { q: 'How do you book in the day view?', a: ['Drag across free time', 'Double-click the room\'s name', 'Type a command'], right: 0, yes: 'Right.', no: 'Not quite. Drag across free time.' },
+    },
+    pair: {
+      title: 'Pair a door panel', min: 3,
+      intro: 'A new panel shows a six-digit pairing code. Typing it in the console gives the panel its room.',
+      steps: {
+        code: { short: 'The panel\'s code', say: 'A new panel by the door shows the code {code}. Press Next.', bubble: '' },
+        open: { short: 'Press Pair a door panel', say: 'Press “Pair a door panel”.', bubble: 'Press “Pair a door panel”' },
+        type: { short: 'Type the code', say: 'Type the code from the panel: {code}.', bubble: 'Type {code}' },
+        room: { short: 'Choose the room', say: 'Choose the guide\'s boardroom.', bubble: 'Choose the room' },
+        name: { short: 'Name the panel', say: 'Give the panel a name.', bubble: 'Type a name' },
+        pair: { short: 'Press Pair', say: 'Press “Pair”. The panel shows its room within seconds.', bubble: 'Press “Pair”' },
+      },
+      done: 'The panel remembers its room, even after a restart. Drag it onto another room to move it. “Tidy up” removes it.',
+      quiz: { q: 'How often does a panel\'s pairing code change?', a: ['Every 15 minutes', 'Every day', 'Never'], right: 0, yes: 'Right.', no: 'Not quite. Every 15 minutes.' },
+    },
+    split: {
+      title: 'Signage beside the booking', min: 2,
+      intro: 'A door panel can show signage beside the booking view. You set it for each panel.',
+      steps: {
+        open: { short: 'Edit the panel', say: 'Under Door panels, press “Edit” on the training room\'s virtual panel.', bubble: 'Press “Edit”' },
+        shows: { short: 'Choose Split screen', say: 'In “Shows”, choose “Split screen: signage and booking”.', bubble: 'Choose split screen' },
+        save: { short: 'Press Save', say: 'Press “Save”.', bubble: 'Press “Save”' },
+        watch: { short: 'Watch the panel', say: 'The training room\'s panel shows the signage on one side and the booking on the other.' },
+      },
+      done: '“Signage when idle” plays the signage only while the room is free and nobody is at the door; a touch brings the booking back.',
+      quiz: { q: 'What stays on while signage plays?', a: ['The room\'s colour', 'Nothing', 'Only the clock'], right: 0, yes: 'Right.', no: 'Not quite. The colour stays.' },
+    },
+    signage: {
+      title: 'Add a signage slide', min: 2,
+      intro: 'The slides the panels play are on Signage on panels: pictures, videos, web pages and text.',
+      steps: {
+        add: { short: 'Press + Text', say: 'Under the slides, press “+ Text”.', bubble: 'Press “+ Text”' },
+        title: { short: 'Type the title', say: 'Type a title for the new slide.', bubble: 'Type the title' },
+        save: { short: 'Press Save', say: 'Press “Save”. The panels play it.', bubble: 'Press “Save”' },
+        watch: { short: 'Watch the panel', say: 'The training room\'s panel shows the new slide in turn.' },
+      },
+      done: 'Upload pictures and videos here too; they also go to the Media library. “Tidy up” removes the guide\'s slide.',
+      quiz: { q: 'Which panels play the slides?', a: ['Those set to signage when idle or split screen', 'Every panel, always', 'None'], right: 0, yes: 'Right.', no: 'Not quite. Each panel chooses.' },
+    },
+    checkinset: {
+      title: 'Ask for check-in', min: 2,
+      intro: 'Rooms are often booked and not used. With check-in, an unused booking is given back.',
+      steps: {
+        open: { short: 'Edit the room', say: 'Press “Edit” on the guide\'s huddle room.', bubble: 'Press “Edit”' },
+        mins: { short: 'Choose 10 minutes', say: 'In “Free the room if nobody checks in at the door within”, choose 10 minutes.', bubble: 'Choose 10 minutes' },
+        save: { short: 'Press Save', say: 'Press “Save”.', bubble: 'Press “Save”' },
+      },
+      done: 'From now on, a meeting in this room must be checked in at the door within 10 minutes of its start.',
+      quiz: { q: 'What does check-in stop?', a: ['Rooms booked and never used', 'People booking at the door', 'Meetings longer than an hour'], right: 0, yes: 'Right.', no: 'Not quite. It gives back unused rooms.' },
+    },
+    calendars: {
+      title: 'Check a room\'s calendar', min: 2,
+      intro: 'Each room reads its meetings from a calendar: Book Pro\'s own, Microsoft 365, Google or a published calendar.',
+      steps: {
+        nav: { short: 'Open Calendars', say: 'In the menu, open “Calendars”.', bubble: 'Open “Calendars”' },
+        rows: { short: 'Each room\'s calendar', say: 'Each room\'s calendar, its mailbox, and OK or the error from Microsoft or Google. Press Next.', bubble: 'The calendars' },
+        test: { short: 'Press Check calendar', say: 'Press “Check calendar” on the guide\'s boardroom.', bubble: 'Press “Check calendar”' },
+      },
+      done: 'Check calendar reads the calendar at once and says how many meetings it found, or the error to fix.',
+      quiz: { q: 'A room shows no meetings. What do you press first?', a: ['Check calendar', 'Remove', 'Tidy up'], right: 0, yes: 'Right.', no: 'Not quite. Check calendar shows the error.' },
+    },
+    reports: {
+      title: 'Read the reports', min: 2,
+      intro: 'Reports show how the rooms were booked and used.',
+      steps: {
+        nav: { short: 'Open Reports', say: 'In the menu, open “Reports”.', bubble: 'Open “Reports”' },
+        days: { short: 'Choose 7 days', say: 'Choose “7 days”.', bubble: 'Choose “7 days”' },
+        kpis: { short: 'The totals', say: 'Booked at the door, check-ins, no-shows, extended and ended early. Press Next.', bubble: 'The totals' },
+      },
+      done: 'Many no-shows in one room? Switch on check-in for it.',
+      quiz: { q: 'What is a no-show?', a: ['A booking nobody checked in to', 'A room with no panel', 'A panel that is offline'], right: 0, yes: 'Right.', no: 'Not quite. Nobody checked in.' },
+    },
+    users: {
+      title: 'Add someone who books rooms', min: 3,
+      intro: 'People who look after the rooms get their own account. The Editor role adds rooms and pairs panels but cannot change system settings.',
+      steps: {
+        nav: { short: 'Open Users & access', say: 'In the menu, open “Users & access”.', bubble: 'Open “Users & access”' },
+        open: { short: 'Press Add user', say: 'Press “Add user”.', bubble: 'Press “Add user”' },
+        name: { short: 'Type the name', say: 'Type the person\'s full name.', bubble: 'Type the name' },
+        login: { short: 'Type the sign-in name', say: 'Type the name they sign in with.', bubble: 'Type the sign-in name' },
+        pw: { short: 'Type a first password', say: 'Type a first password. They choose their own at the first sign-in.', bubble: 'Type a password' },
+        role: { short: 'Choose Editor', say: 'For the role, choose Editor.', bubble: 'Choose “Editor”' },
+        add: { short: 'Press Add', say: 'Press the button to add the account.', bubble: 'Add the account' },
+      },
+      done: 'Everyone has their own account, so the event log shows who did what. “Tidy up” removes the guide\'s account.',
+      quiz: { q: 'People who only book at the door need…', a: ['No account', 'An Editor account', 'An Administrator account'], right: 0, yes: 'Right.', no: 'Not quite. They need no account.' },
+    },
+    licence: {
+      title: 'Read the licence', min: 2,
+      intro: 'Licence & features shows what this server\'s licence includes, read from the licence itself.',
+      steps: {
+        nav: { short: 'Open Licence & features', say: 'In the menu, open “Licence & features”.', bubble: 'Open “Licence & features”' },
+        mid: { short: 'The Machine ID', say: 'The Machine ID identifies this server; Hipersign makes the licence for it. Press Next.', bubble: 'Machine ID' },
+        prod: { short: 'Book Pro', say: 'Book Pro: how many door panels it allows, and each feature. Press Next.', bubble: 'Book Pro' },
+      },
+      done: 'When a licence ends, the panels keep showing the day, but nobody can book from them until it is renewed.',
+      quiz: { q: 'What identifies this server for its licence?', a: ['The Machine ID', 'The pairing code', 'The room\'s name'], right: 0, yes: 'Right.', no: 'Not quite. The Machine ID.' },
+    },
+    eventlog: {
+      title: 'Find out who did what', min: 2,
+      intro: 'Every change by people, the door panels and the server is written to the event log.',
+      steps: {
+        nav: { short: 'Open Event log', say: 'In the menu, open “Event log”.', bubble: 'Open “Event log”' },
+        search: { short: 'Search', say: 'In the search box, type Booking.', bubble: 'Type “Booking”' },
+        rows: { short: 'Read the events', say: 'You see the bookings, check-ins and panels from the lessons, with the time and who did it. Press Next.', bubble: 'The events' },
+      },
+      done: 'Download CSV gives you the log as a spreadsheet file.',
+      quiz: { q: 'Does the event log show which panel booked a room?', a: ['Yes, with the time', 'No', 'Only on Mondays'], right: 0, yes: 'Right.', no: 'Not quite. It shows which panel and when.' },
+    },
+  },
+};
+export const TEXT = { en: EN, ar: Object.assign({}, EN, AR, { lessons: Object.assign({}, EN.lessons, AR.lessons) }), zh: Object.assign({}, EN, ZH, { lessons: Object.assign({}, EN.lessons, ZH.lessons) }) };

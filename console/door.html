@@ -253,7 +253,8 @@ function render() {
   if (!S) return;
   const v = online ? S : offlineView(S);
   const b = v.booking;
-  const lang = /^ar|arab/i.test(v.lang || '') ? 'ar' : /^zh|chin/i.test(v.lang || '') ? 'zh' : 'en';   // 24 Dec 2026: Chinese too
+  // 27 Dec 2026: ?lang=en|ar|zh (the live guide's and the Simulator's panels) wins over the server's language.
+  const ql = (new URLSearchParams(location.search).get('lang') || '').slice(0, 2), lang = ['en', 'ar', 'zh'].includes(ql) ? ql : /^ar|arab/i.test(v.lang || '') ? 'ar' : /^zh|chin/i.test(v.lang || '') ? 'zh' : 'en';   // 24 Dec 2026: Chinese too
   if (L !== T[lang]) { L = T[lang]; document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; }
   if (v.brand && v.brand.accent) document.documentElement.style.setProperty('--acc', v.brand.accent);
   led(v.state);
