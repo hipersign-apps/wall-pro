@@ -48,7 +48,8 @@ window.guideLang = function () {
 // chapters, pictures and PDFs live in wall/ (wall/content.js, wall/meta.js, wall/img/, wall/pdf/), and whose own page
 // words (product name, home page texts) are in wall/ui.js, laid over the Sign Pro words below. No ?p: Sign Pro.
 window.GUIDE_PRODUCTS = { sign: { dir: '', name: 'Sign Pro', pdf: 'Sign-Pro-User-Guide', store: 'spg.', back: '/', live: 'live.html' },
-  wall: { dir: 'wall/', name: 'Wall Pro', pdf: 'Wall-Pro-User-Guide', store: 'wpg.', back: '/#wall', live: 'wall/live.html' } };
+  wall: { dir: 'wall/', name: 'Wall Pro', pdf: 'Wall-Pro-User-Guide', store: 'wpg.', back: '/#wall', live: 'wall/live.html' },
+  meet: { dir: 'meet/', name: 'Meet Pro', pdf: 'Meet-Pro-User-Guide', store: 'mpg.', back: '/#room', live: '' } };   // 27 Dec 2026
 window.GUIDE_P = (function () { let p = null; try { p = new URLSearchParams(location.search).get('p'); } catch (e) { } return window.GUIDE_PRODUCTS[p] ? p : 'sign'; })();
 window.GUIDE_PROD = window.GUIDE_PRODUCTS[window.GUIDE_P];
 // Loads content.<lang>.js and meta.<lang>.js (English: content.js, meta.js), and for another product its ui.js first;

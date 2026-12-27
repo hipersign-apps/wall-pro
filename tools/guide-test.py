@@ -2,7 +2,7 @@
 # /guide/ and its PDFs open without signing in; every chapter and picture loads; the print view (the PDF's layout) has
 # every chapter; a partner's console shows the partner's name and logo; the console links to it: Help, the account
 # menu, the menu, a Guide link on each Sign Pro page and in the windows it explains, and search; the PDFs are up to date.
-# 26 Dec 2026: the Wall Pro guide (/guide/?p=wall) the same way, in English, Arabic and Chinese.
+# 26 Dec 2026: the Wall Pro guide (/guide/?p=wall) the same way, in English, Arabic and Chinese. 27 Dec 2026: and the Meet Pro guide (/guide/?p=meet).
 import json, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8096'; fails = []
@@ -133,6 +133,42 @@ with sync_playwright() as p:
         for z in ('A4', 'Letter'):
             f = f'/guide/wall/pdf/Wall-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
     r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'wall'], capture_output=True, text=True); ok(r.returncode == 0, 'the Wall Pro PDFs were made from the current guide', r.stdout + r.stderr)
+    # 27 Dec 2026: Meet Pro has its own guide (/guide/?p=meet), the same way.
+    pg.evaluate("() => { localStorage.setItem('wp.product','rooms'); }"); pg.goto(B + '/#room'); pg.reload(); pg.wait_for_timeout(1500)
+    mmiss = []
+    for h, t in {'room': 'room', 'room/settings': 'room-settings', 'room/devices': 'panels', 'room/calendar': 'calendar', 'room/idle': 'idle', 'rooms:sources': 'sources', 'rooms:layouts': 'layouts', 'rooms:displays': 'displays'}.items():
+        pg.evaluate("h => location.hash = h", h); pg.wait_for_timeout(1300)
+        l = pg.locator('.pghead h1 .guidelnk'); href = l.first.get_attribute('href') if l.count() else None
+        if href != '/guide/?p=meet#' + t: mmiss.append((h, href))
+    ok(not mmiss, 'the Meet Pro pages link to their Meet Pro guide chapters', mmiss)
+    ok(pg.locator('.navguide').get_attribute('href') == '/guide/?p=meet', 'Meet Pro: the menu opens the Meet Pro guide')
+    pg.evaluate("() => location.hash = 'room/devices'"); pg.wait_for_timeout(1300); pg.locator('[data-act=panelpair]').click(); pg.wait_for_timeout(500)
+    ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=meet#panels', 'the Pair a touch panel window links to its Meet Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
+    pg.click('#helpBtn'); pg.wait_for_timeout(400)
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=meet', '/guide/meet/pdf/Meet-Pro-User-Guide-A4.pdf', '/guide/meet/pdf/Meet-Pro-User-Guide-Letter.pdf'], 'Meet Pro Help: the Meet Pro guide and its PDFs')
+    pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('whiteboard', delay=20); pg.wait_for_timeout(1500)
+    ok('Draw and whiteboard' in pg.locator('#gsList').inner_text(), 'the console search lists Meet Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
+    for l in ('en', 'ar', 'zh'):
+        wp = b.new_context().new_page(); werr = []; wp.on('pageerror', lambda e: werr.append(str(e)))
+        wp.goto(B + f'/guide/?p=meet&lang={l}'); wp.wait_for_timeout(1500)
+        wids = wp.evaluate("() => ALL.map(t => t.id)"); broken = []
+        for i in wids:
+            wp.goto(B + f'/guide/?p=meet&lang={l}#' + i); wp.wait_for_timeout(120); wp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); wp.wait_for_timeout(250)
+            broken += wp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+            srcs = wp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+            broken += [x for x in srcs if not x.startswith('meet/img/' + ('' if l == 'en' else l + '/'))]
+        ok(len(wids) >= 20 and not broken, f'Meet Pro guide ({l}): every chapter and picture opens, pictures in that language', (len(wids), broken[:4]))
+        ok(wp.locator('.logo span').inner_text().startswith('Meet Pro') and wp.locator('#back').get_attribute('href') == '/#room' and wp.locator('#pdfA4').get_attribute('href').startswith('meet/pdf/Meet-Pro-User-Guide-A4'), f'Meet Pro guide ({l}): its own name, back link and PDFs')
+        if l != 'en':
+            txt = wp.locator('body').inner_text(); eng = [w for w in ('Sign Pro', 'Wall Pro user', 'Back to', 'Step by step', 'Search the guide') if w in txt]
+            ok(not eng, f'Meet Pro guide ({l}): no other product\'s or English words', eng)
+        wp.goto(B + f'/guide/print.html?size=A4&lang={l}&p=meet'); wp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(wp.locator('section.tp').count() == len(wids) and 'Meet Pro' in wp.locator('.cover').inner_text(), f'Meet Pro guide ({l}): the print view has every chapter and the Meet Pro cover')
+        ok(not werr, f'Meet Pro guide ({l}): no script errors', werr[:3]); wp.context.close()
+    for l in ('', '-ar', '-zh'):
+        for z in ('A4', 'Letter'):
+            f = f'/guide/meet/pdf/Meet-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+    r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'meet'], capture_output=True, text=True); ok(r.returncode == 0, 'the Meet Pro PDFs were made from the current guide', r.stdout + r.stderr)
     ok(not errs, 'no script errors', errs)
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)
