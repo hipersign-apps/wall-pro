@@ -145,7 +145,7 @@ with sync_playwright() as p:
     pg.evaluate("() => location.hash = 'room/devices'"); pg.wait_for_timeout(1300); pg.locator('[data-act=panelpair]').click(); pg.wait_for_timeout(500)
     ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=meet#panels', 'the Pair a touch panel window links to its Meet Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
     pg.click('#helpBtn'); pg.wait_for_timeout(400)
-    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=meet', '/guide/meet/pdf/Meet-Pro-User-Guide-A4.pdf', '/guide/meet/pdf/Meet-Pro-User-Guide-Letter.pdf'], 'Meet Pro Help: the Meet Pro guide and its PDFs')
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=meet', '/guide/meet/live.html', '/guide/meet/pdf/Meet-Pro-User-Guide-A4.pdf', '/guide/meet/pdf/Meet-Pro-User-Guide-Letter.pdf'], 'Meet Pro Help: the Meet Pro guide, its live guide and its PDFs')
     pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('whiteboard', delay=20); pg.wait_for_timeout(1500)
     ok('Draw and whiteboard' in pg.locator('#gsList').inner_text(), 'the console search lists Meet Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
     for l in ('en', 'ar', 'zh'):

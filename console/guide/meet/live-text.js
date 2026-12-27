@@ -1,0 +1,210 @@
+// 27 Dec 2026: the Meet Pro live guide's words in English, Arabic and Simplified Chinese. Button names are the
+// console's own labels in each language (console/i18n/ar.json, zh.json), so the lesson and the console say the same.
+import { AR } from './live-text-ar.js';
+import { ZH } from './live-text-zh.js';
+
+const EN = {
+  title: 'Live guide', voice: 'Voice', back: 'User guide',
+  rooms: { board: 'Boardroom', huddle: 'Small meeting room', admin: 'IT office' },
+  room: { board: 'NORTHGATE · BOARDROOM', huddle: 'NORTHGATE · MEETING ROOM 2', admin: 'NORTHGATE · IT' },
+  views: { wide: 'The room', wall: 'The screens', desk: 'At the table' },
+  lay: { meeting: 'Guide · Meeting', call: 'Guide · Video call', review: 'Guide · Review' },
+  layDesc: 'Made by the live guide',
+  welcomeMsg: 'Welcome! Please share with the code on the screen.', btnName: 'Guide · Lights on', slideTitle: 'Guide · Welcome to the meeting room',
+  userName: 'Guide trainee host', userLogin: 'guide.host', logWord: 'Room',
+  pick: 'Choose a lesson', lessonN: 'Lesson {n}', minutes: '{m} min', start: 'Start the lesson', again: 'Do it again', next: 'Next lesson', all: 'All lessons',
+  showMe: 'Show me', letMe: 'Let me try', repeat: 'Say it again', gotIt: 'Next', tryTip: 'Go ahead: the orange frame shows where. Press “Show me” if you get stuck.',
+  safe: 'Lessons use the guide\'s own layouts (folder “Guide”) and the Simulator\'s demo camera, laptop and PCs (🧪). They start and end meetings and change some room settings; “Tidy up” puts the room back as it was. Sign in to the console as an administrator first.',
+  wellDone: 'Well done!', tidy: 'Tidy up (put the room back, remove what the guide made)', tidied: 'Done: the room\'s settings are back as they were, and the guide\'s layouts, demo sources and what the lessons made are removed.',
+  sceneTag: '{room} · the screens update live',
+  cert: 'Certificate: {n} of {of} lessons done.', certGet: '🎓 Get your certificate', certName: 'Your name, as it should appear', certMake: 'Make the certificate', certPrint: 'Print or save as PDF', certClose: 'Close',
+  certTitle: 'Certificate of completion', certLine: 'has completed all {n} lessons of the', certCourse: 'Hipersign Meet Pro live guide',
+  certSkills: 'Sharing code · meetings · screen layouts · room camera · welcome screen · room settings · host approval · touch panel buttons · idle screen · screen control · schedules · users · event log · API', certDate: 'Date',
+  gate: { title: 'Sign in to the console first', text: 'The live guide works on your own Meet Pro room PC. Sign in as an administrator, then open the live guide again (Help → Live guide).', errTitle: 'The lesson could not start', btn: 'Open the console',
+    realTitle: 'This room PC drives real screens', realText: 'The lessons change what the room screens show, so they would appear on your real screens. Use a room PC without screens (or the Simulator on a PC), or go on if the room is not in use now.', realGo: 'Go on: the room is not in use',
+    busyTitle: 'Someone is sharing in this room', busyText: 'The boardroom lessons start and end meetings, which stops every share. Wait until the room is free, or go on if this is a test room.' },
+  common: {},
+  lessons: {
+    code: {
+      title: 'The sharing code', min: 2,
+      intro: 'This is the boardroom. The two big screens are the room screens. Guests share their laptop with a 4-digit code shown on the screens. You make a new code whenever you want.',
+      steps: {
+        read: { short: 'Find the code', say: 'Below is your Meet Pro console, on the Meeting room page. The large number under “Sharing now” is the code guests type. Press Next.', bubble: 'The sharing code' },
+        new: { short: 'Press New code', say: 'Press “New code”. Anyone who still has the old code can no longer join.', bubble: 'Press “New code”' },
+        where: { short: 'Where guests see it', say: 'The code is on the welcome screen, on the touch panel and here. End meeting also makes a new code. Press Next.', bubble: 'Room screens' },
+      },
+      done: 'The code changes at every End meeting and with New code, so people from an earlier meeting cannot share by mistake.',
+      quiz: { q: 'When does the sharing code change by itself?', a: ['At End meeting', 'Every minute', 'Never'], right: 0, yes: 'Right. And whenever you press New code.', no: 'Not quite. End meeting makes a new code.' },
+    },
+    start: {
+      title: 'Start a meeting', min: 2,
+      intro: 'A meeting tells the room it is in use: the screens wake up, the touch panel shows the meeting, and the end of it resets the room.',
+      steps: {
+        start: { short: 'Press Start meeting', say: 'In the green bar, press “Start meeting”.', bubble: 'Press “Start meeting”' },
+        watch: { short: 'Watch the room', say: 'The bar says Meeting in progress, with the time it started. A meeting also starts by itself when someone shares, or from the room\'s calendar.' },
+      },
+      done: 'Meetings start from here, from the touch panel, by sharing, or by the calendar.',
+      quiz: { q: 'Which of these does not start a meeting?', a: ['Opening the Sources page', 'Someone sharing their screen', 'Pressing Start meeting'], right: 0, yes: 'Right.', no: 'Not quite. Opening the Sources page does not start a meeting.' },
+    },
+    layout: {
+      title: 'Change the screen layout', min: 2,
+      intro: 'When people share, Meet Pro arranges the shares on the screens. You choose how: automatic, full screen, side by side, four screens, or the presenter with the camera.',
+      steps: {
+        side: { short: 'Press Side by side', say: 'Under the list of presenters, press “Side by side”.', bubble: 'Press “Side by side”' },
+        watch: { short: 'Watch the screens', say: 'The layout is set. With two people sharing, they are now side by side on the screens.' },
+        auto: { short: 'Back to Automatic', say: 'Press “Automatic” again: one share full screen, two or more side by side.', bubble: 'Press “Automatic”' },
+      },
+      done: 'Automatic suits most meetings. People in the room change the layout from the touch panel too.',
+      quiz: { q: 'What does Automatic do with two shares?', a: ['Shows them side by side', 'Shows only the first one', 'Shows four empty screens'], right: 0, yes: 'Right.', no: 'Not quite. Two shares go side by side.' },
+    },
+    camera: {
+      title: 'Switch the room camera on', min: 2,
+      intro: 'The room camera can be on the screens, and lent to a laptop in a video call. It is off unless someone switches it on.',
+      steps: {
+        on: { short: 'Switch the camera on', say: 'In the green bar, press “Camera off” to switch it on.', bubble: 'Press the camera button' },
+        watch: { short: 'Watch the screens', say: 'The camera button says on. End meeting always switches the camera off again, so it is never left on by mistake.' },
+        off: { short: 'Switch it off', say: 'Press the camera button again to switch it off.', bubble: 'Switch the camera off' },
+      },
+      done: 'The room camera is chosen on Room & sharing. End meeting always switches it off.',
+      quiz: { q: 'What happens to the room camera at End meeting?', a: ['It is switched off', 'It stays on', 'It starts recording'], right: 0, yes: 'Right.', no: 'Not quite. End meeting switches it off.' },
+    },
+    welcome: {
+      title: 'Show the welcome screen', min: 2,
+      intro: 'The welcome screen greets people with the room\'s name, the next meeting and how to share. Here the screens show a report; you put the welcome screen back.',
+      steps: {
+        show: { short: 'Press the welcome screen button', say: 'At the top of the page, press “Show the meeting room on the wall”.', bubble: 'Press “Show the meeting room on the wall”' },
+        watch: { short: 'Watch the screens', say: 'The welcome screen is back, with the sharing code and the QR code for phones.' },
+      },
+      done: 'The welcome screen shows by itself when nobody shares. This button brings it back after you showed something else.',
+      quiz: { q: 'What does the welcome screen show?', a: ['The room name, next meeting and how to share', 'The event log', 'The licence'], right: 0, yes: 'Right.', no: 'Not quite. It shows the room, the next meeting and how to share.' },
+    },
+    end: {
+      title: 'End the meeting', min: 2,
+      intro: 'End meeting resets the room for the next people: shares stop, the camera switches off, the code changes and the welcome screen comes back.',
+      steps: {
+        arm: { short: 'Press End meeting', say: 'In the green bar, press “End meeting”. It asks once more, so nobody ends a meeting by accident.', bubble: 'Press “End meeting”' },
+        end: { short: 'Press it again', say: 'Press it again to end the meeting.', bubble: 'Press again to end' },
+        watch: { short: 'Watch the room', say: 'The meeting has ended: the code is new, and the screens show the welcome screen.' },
+      },
+      done: 'End meeting is the room\'s reset button, on the console, the touch panel and the room control page.',
+      quiz: { q: 'Which is not part of End meeting?', a: ['Deleting the room\'s layouts', 'A new sharing code', 'The camera switched off'], right: 0, yes: 'Right. Layouts stay.', no: 'Not quite. End meeting never deletes layouts.' },
+    },
+    message: {
+      title: 'Write the welcome message', min: 2,
+      intro: 'In a small meeting room you set the room up: its name, the welcome message, the Wi-Fi for guests, the camera and the cable. Start with the message on the welcome screen.',
+      steps: {
+        text: { short: 'Type the message', say: 'Below is Room & sharing. In “Message on the welcome screen”, type a short line for guests.', bubble: 'Type the welcome message' },
+        save: { short: 'Press Save', say: 'Press “Save”.', bubble: 'Press “Save”' },
+        see: { short: 'The room\'s name', say: 'The room name above is what guests and iPhones see. Tidy up puts the old message back. Press Next.', bubble: 'Room name' },
+      },
+      done: 'The welcome screen shows the room\'s name, this message and the guest Wi-Fi.',
+      quiz: { q: 'Where is the welcome message shown?', a: ['On the welcome screen', 'Only in the event log', 'On the licence page'], right: 0, yes: 'Right.', no: 'Not quite. On the welcome screen.' },
+    },
+    approve: {
+      title: 'Let the host approve presenters', min: 2,
+      intro: 'In some rooms the host decides who may share. Then each guest waits until the host lets them in.',
+      steps: {
+        tick: { short: 'Tick host approval', say: 'Tick “The host lets each presenter in”.', bubble: 'Tick “The host lets each presenter in”' },
+        save: { short: 'Press Save', say: 'Press “Save”. Waiting guests now show on the Overview and the room control page with Let in and Decline.', bubble: 'Press “Save”' },
+      },
+      done: 'With approval on, nobody appears on the screens until the host lets them in. Tidy up switches it back as it was.',
+      quiz: { q: 'With host approval on, a guest who shares…', a: ['waits until the host lets them in', 'appears on the screens at once', 'is refused for ever'], right: 0, yes: 'Right.', no: 'Not quite. They wait for the host.' },
+    },
+    button: {
+      title: 'Make a button for the touch panel', min: 3,
+      intro: 'The touch panel can switch the lights, the blinds and the air conditioning. Each button sends a command to the equipment. You make a lights button.',
+      steps: {
+        open: { short: 'Press Add button', say: 'Below is Touch panels & controls. Under Room controls, press “Add button”.', bubble: 'Press “Add button”' },
+        group: { short: 'Choose Lights', say: 'For “Group on the panel”, choose Lights.', bubble: 'Choose “Lights”' },
+        label: { short: 'Type the label', say: 'Type the text on the button.', bubble: 'Type the label' },
+        kind: { short: 'Choose Web address', say: 'For Step 1 choose “Web address (HTTP)”: many lighting controllers take a web address.', bubble: 'Choose “Web address (HTTP)”' },
+        addr: { short: 'Type the address', say: 'Type the lighting controller\'s address for the scene. Here it is a made-up address.', bubble: 'Type the address' },
+        save: { short: 'Press Save', say: 'Press “Save”. The button appears on every touch panel in the room, under Quick controls.', bubble: 'Press “Save”' },
+      },
+      done: 'A button can send several steps, with a wait between them. “Press” in the list tries it. Tidy up removes the guide\'s button.',
+      quiz: { q: 'Where does a room control button appear?', a: ['On the touch panels in the room', 'On the guest\'s laptop', 'Only in this console'], right: 0, yes: 'Right.', no: 'Not quite. On the touch panels.' },
+    },
+    idle: {
+      title: 'Add a slide to the idle screen', min: 2,
+      intro: 'While nobody uses the room, the screens can show your own slides. They stop the moment someone shares or a meeting starts.',
+      steps: {
+        add: { short: 'Press + Text', say: 'Below is Idle screen. Under the slides, press “+ Text”.', bubble: 'Press “+ Text”' },
+        title: { short: 'Type the title', say: 'Type a title for the new slide.', bubble: 'Type the title' },
+        save: { short: 'Press Save', say: 'Press “Save”. The slide plays when the room is idle, between the hours set above.', bubble: 'Press “Save”' },
+      },
+      done: 'Slides can be pictures, videos, web pages, text or the sharing screen. Tidy up removes the guide\'s slide.',
+      quiz: { q: 'When does the idle screen stop?', a: ['When someone shares or a meeting starts', 'Never', 'Only at midnight'], right: 0, yes: 'Right.', no: 'Not quite. It stops when the room is used.' },
+    },
+    screen: {
+      title: 'Put a layout on the screens', min: 2,
+      intro: 'Outside sharing, Screen control arranges the room screens with the camera, PCs and web pages. A layout changes both screens in one click.',
+      steps: {
+        tab: { short: 'Click the layout', say: 'Below is Screen control. Above the drawing of the screens are the layout tabs. Click “Guide · Review”.', bubble: 'Click “Guide · Review”' },
+        watch: { short: 'Watch the screens', say: 'The dashboard is now across both screens. The green dot on the tab shows the layout on the screens.' },
+      },
+      done: 'Screen control is the same as Wall Pro\'s Wall control: drag sources, resize windows, save layouts.',
+      quiz: { q: 'What does clicking a layout tab do while Live is on?', a: ['Puts that layout on the screens at once', 'Deletes it', 'Opens the licence'], right: 0, yes: 'Right.', no: 'Not quite. It puts the layout on the screens.' },
+    },
+    schedule: {
+      title: 'Change the screens by the clock', min: 2,
+      intro: 'A schedule changes the screens at set times, for example a dashboard every morning, even with no browser open.',
+      steps: {
+        nav: { short: 'Open Layouts & schedules', say: 'In the menu, open “Layouts & schedules”.', bubble: 'Open “Layouts & schedules”' },
+        what: { short: 'Choose the layout', say: 'Under Schedules, choose “Guide · Review”.', bubble: 'Choose the layout' },
+        time: { short: 'Set the time', say: 'Set the time to 08:30.', bubble: 'Set 08:30' },
+        add: { short: 'Press Add schedule', say: 'Press “Add schedule”. It runs on the room PC every day at that time.', bubble: 'Press “Add schedule”' },
+      },
+      done: 'Schedules can also switch the screens on and off. Tidy up removes the guide\'s schedule.',
+      quiz: { q: 'Does a schedule need a browser open?', a: ['No, it runs on the room PC', 'Yes, always', 'Only on weekends'], right: 0, yes: 'Right.', no: 'Not quite. It runs on the room PC.' },
+    },
+    users: {
+      title: 'Add a meeting host', min: 3,
+      intro: 'People who run meetings from the console get their own account. The Operator role runs meetings but cannot change the setup. Guests who only share need no account.',
+      steps: {
+        nav: { short: 'Open Users & access', say: 'In the menu, open “Users & access”.', bubble: 'Open “Users & access”' },
+        open: { short: 'Press Add user', say: 'Press “Add user”.', bubble: 'Press “Add user”' },
+        name: { short: 'Type the name', say: 'Type the person\'s full name.', bubble: 'Type the name' },
+        login: { short: 'Type the sign-in name', say: 'Type the name they sign in with.', bubble: 'Type the sign-in name' },
+        pw: { short: 'Type a first password', say: 'Type a first password. They choose their own at the first sign-in.', bubble: 'Type a password' },
+        role: { short: 'Choose Operator', say: 'For the role, choose Operator.', bubble: 'Choose “Operator”' },
+        add: { short: 'Press Add', say: 'Press the button to add the account.', bubble: 'Add the account' },
+      },
+      done: 'Each person has their own account, so the event log shows who did what. Tidy up removes the guide\'s account.',
+      quiz: { q: 'Which role runs meetings but cannot change the setup?', a: ['Operator', 'Administrator', 'Editor'], right: 0, yes: 'Right.', no: 'Not quite. The Operator.' },
+    },
+    licence: {
+      title: 'Read the licence', min: 2,
+      intro: 'Licence & features shows what this room PC\'s licence includes, read from the licence itself.',
+      steps: {
+        nav: { short: 'Open Licence & features', say: 'In the menu, open “Licence & features”.', bubble: 'Open “Licence & features”' },
+        mid: { short: 'The Machine ID', say: 'The Machine ID identifies this PC; Hipersign makes the licence for it. Press Next.', bubble: 'Machine ID' },
+        prod: { short: 'Meet Pro', say: 'Each feature of Meet Pro, wireless sharing among them, and whether it is included. Press Next.', bubble: 'Meet Pro' },
+      },
+      done: 'When the trial of wireless sharing ends, guests cannot share until there is a licence; the screens, the cable and the panels keep working.',
+      quiz: { q: 'What identifies this room PC for its licence?', a: ['The Machine ID', 'The sharing code', 'The room name'], right: 0, yes: 'Right.', no: 'Not quite. The Machine ID.' },
+    },
+    eventlog: {
+      title: 'Find who did what', min: 2,
+      intro: 'Every change by people, the touch panels and the room PC is written to the event log.',
+      steps: {
+        nav: { short: 'Open Event log', say: 'In the menu, open “Event log”.', bubble: 'Open “Event log”' },
+        search: { short: 'Search', say: 'In the search box, type Room.', bubble: 'Type “Room”' },
+        rows: { short: 'Read the events', say: 'You see the meetings you started and ended, the new code and the settings you saved, with the time and who did it. Press Next.', bubble: 'The events' },
+      },
+      done: 'Download CSV gives the log as a spreadsheet file.',
+      quiz: { q: 'Does the event log show who ended a meeting?', a: ['Yes, with the time', 'No', 'Only on Mondays'], right: 0, yes: 'Right.', no: 'Not quite. It shows who and when.' },
+    },
+    api: {
+      title: 'Ask the room like a control system', min: 2,
+      intro: 'Crestron, AMX, Extron or Q-SYS run the room with the same commands you can type here.',
+      steps: {
+        nav: { short: 'Open API & control', say: 'In the menu, open “API & control”.', bubble: 'Open “API & control”' },
+        cmd: { short: 'Type a command', say: 'In the command box, type ROOM STATUS.', bubble: 'Type ROOM STATUS' },
+        run: { short: 'Press Run', say: 'Press “Run”. The answer gives the sharing code and who is sharing, as a control system would see it.', bubble: 'Press “Run”' },
+      },
+      done: 'ROOM END ends the meeting, ROOM LAYOUT side changes the layout: the same commands work over Telnet, RS232 and HTTP.',
+      quiz: { q: 'Which command ends the meeting?', a: ['ROOM END', 'ROOM STATUS', 'LAYOUT LIST'], right: 0, yes: 'Right.', no: 'Not quite. ROOM END.' },
+    },
+  },
+};
+export const TEXT = { en: EN, ar: Object.assign({}, EN, AR, { lessons: Object.assign({}, EN.lessons, AR.lessons) }), zh: Object.assign({}, EN, ZH, { lessons: Object.assign({}, EN.lessons, ZH.lessons) }) };

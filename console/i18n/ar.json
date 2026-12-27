@@ -6171,7 +6171,9 @@
 "Write control characters as \\r (carriage return), \\n (line feed) or \\xHH (any byte), as in the equipment's manual. For a web address with a password write http://user:password@host/…": "اكتب أحرف التحكم بالشكل \\r (رجوع العربة) أو \\n (سطر جديد) أو \\xHH (أي بايت)، كما في دليل الجهاز. ولعنوان ويب بكلمة مرور اكتب http://user:password@host/…",
 "Waiting for the speech model (Meeting room → Meeting-room AI).": "في انتظار نموذج الكلام (قاعة الاجتماعات ← الذكاء الاصطناعي للقاعة).",
 "📘 Meet Pro user guide": "📘 دليل مستخدم Meet Pro",
-"Add room control button": "إضافة زر تحكم في القاعة"
+"Add room control button": "إضافة زر تحكم في القاعة",
+"Camera on": "الكاميرا تعمل",
+"Learn by doing: lessons beside the console, with a 3D meeting room": "تعلّم بالممارسة: دروس بجانب وحدة التحكم، مع قاعة اجتماعات ثلاثية الأبعاد"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}: أُعيدت {2} إلى الطابور",
