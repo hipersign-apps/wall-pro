@@ -19,7 +19,8 @@ a{color:var(--g2);text-decoration:none}
 .cover p{max-width:95mm}.cover h1{font-size:44pt;line-height:1.02;margin:0 0 6mm;letter-spacing:-.02em;font-weight:800}.cover p{font-size:14pt;margin:0;max-width:150mm;opacity:.95}
 .cover .meta{font-size:10.5pt;opacity:.9}.cover .shot{position:absolute;right:-24mm;bottom:22mm;width:132mm;border-radius:10px;box-shadow:0 20mm 40mm rgba(10,20,80,.4);transform:rotate(-4deg);border:1px solid rgba(255,255,255,.5)}
 .toc{break-after:page}.toc h2{font-size:22pt;margin:0 0 6mm}.toc .g{margin:5mm 0 1.5mm;font-size:9pt;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--g2)}
-.toc a{display:flex;gap:3mm;color:var(--ink);padding:1.2mm 0;border-bottom:1px dotted var(--line)}.toc a span{flex:1}.toc a b{font-weight:600;color:var(--mut)}
+/* 27 Dec 2026: the contents in two columns, so every guide's contents fit on one page */.toc .cols{columns:2;column-gap:10mm}.toc .tg{break-inside:avoid}.toc .tg:first-child .g{margin-top:0}
+.toc a{display:flex;gap:3mm;color:var(--ink);padding:1.2mm 0;border-bottom:1px dotted var(--line);font-size:9.5pt}.toc a span{flex:1}.toc a b{font-weight:600;color:var(--mut)}
 .grp{break-before:page;padding:8mm 0 0}.grp .k{display:inline-block;padding:2mm 4mm;border-radius:99px;background:var(--grad);color:#fff;font-weight:800;font-size:9pt;letter-spacing:.06em;text-transform:uppercase}
 /* 26 Dec 2026: each part (group) starts a new page; chapters inside a part follow on, with a line between them, so no page
    is left nearly empty. A chapter's title stays with its first lines. */
@@ -86,7 +87,7 @@ const today = new Date().toLocaleDateString(LANG === 'en' ? 'en-GB' : LANG === '
 let html = `<section class="cover"><div class="lg"><img id="clogo" src="/brand/hipersign-logo.svg" alt="Hipersign"><span id="cname"></span></div>
   <div><h1>${U.pTitle}</h1><p>${U.pSub}</p></div>
   <div class="meta">${VER ? U.version + ' ' + esc(VER) + ' · ' : ''}${esc(today)} · ${size}</div><img class="shot" src="${IMG('screens')}" alt=""></section>
-  <section class="toc"><h2>${U.contents}</h2>${G.map(g => `<div class="g">${esc(g.group)}</div>` + g.topics.map(t => `<a href="#t-${t.id}"><span>${esc(t.title)}</span><b>${PAGES[t.id] || ''}</b></a>`).join('')).join('')}</section>`;
+  <section class="toc"><h2>${U.contents}</h2><div class="cols">${G.map(g => `<div class="tg"><div class="g">${esc(g.group)}</div>` + g.topics.map(t => `<a href="#t-${t.id}"><span>${esc(t.title)}</span><b>${PAGES[t.id] || ''}</b></a>`).join('') + '</div>').join('')}</div></section>`;
 G.forEach(g => { html += `<div class="grp"><span class="k">${esc(g.group)}</span></div>`; g.topics.forEach(t => html += topic(t)); });
 html += `<p class="small" style="margin-top:10mm">${U.foot}</p>`;
 const doc = document.getElementById('doc');

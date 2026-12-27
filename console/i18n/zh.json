@@ -6229,7 +6229,14 @@
 "📘 Meet Pro user guide": "📘 Meet Pro 用户指南",
 "Add room control button": "添加会议室控制按钮",
 "Camera on": "摄像机已打开",
-"Learn by doing: lessons beside the console, with a 3D meeting room": "边做边学：在控制台旁边上课，配有 3D 会议室"
+"Learn by doing: lessons beside the console, with a 3D meeting room": "边做边学：在控制台旁边上课，配有 3D 会议室",
+"Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set under Calendars → Calendar accounts.": "面板设置（重新加载、取消配对、LED 测试）：点击时钟五次并输入在“日历 → 日历帐户”中设置的面板 PIN。",
+"Remove the panel PIN": "删除面板 PIN",
+"PIN for the panels' settings (4 to 8 digits; a PIN is set, type to replace)": "面板设置的 PIN（4 到 8 位数字；已设置，输入新的 PIN 即可替换）",
+"PIN for the panels' settings (4 to 8 digits; none set, so the panels' settings stay closed)": "面板设置的 PIN（4 到 8 位数字；未设置，因此面板设置无法打开）",
+"One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page.": "一个 Microsoft 365 应用或 Google 服务帐户可读取每间会议室的日历。留空则使用会议室页面上设置的帐户。",
+"One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page (one is set there).": "一个 Microsoft 365 应用或 Google 服务帐户可读取每间会议室的日历。留空则使用会议室页面上设置的帐户（那里已设置了一个）。",
+"📘 Book Pro user guide": "📘 Book Pro 用户指南"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}：{2} 已重新加入队列",

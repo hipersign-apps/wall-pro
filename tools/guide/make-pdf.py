@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:8096'); ap.add_argument('--version', default=''); ap.add_argument('--check', action='store_true'); ap.add_argument('--product', default='sign'); ap.add_argument('--langs', default='en,ar,zh'); a = ap.parse_args()
 LANGS = [l for l in a.langs.split(',') if l]
 # 26 Dec 2026: --product wall makes the Wall Pro guide's PDFs (console/guide/wall/pdf/) from the same print page.
-PNAME = {'sign': 'Sign Pro', 'wall': 'Wall Pro', 'meet': 'Meet Pro'}[a.product]; PG = G if a.product == 'sign' else os.path.join(G, a.product)
+PNAME = {'sign': 'Sign Pro', 'wall': 'Wall Pro', 'meet': 'Meet Pro', 'book': 'Book Pro'}[a.product]; PG = G if a.product == 'sign' else os.path.join(G, a.product)
 PQ = '' if a.product == 'sign' else '&p=' + a.product
 TITLE = {'en': f'Hipersign {PNAME} · User Guide', 'ar': f'Hipersign {PNAME} · دليل المستخدم', 'zh': f'Hipersign {PNAME} · 用户指南'}
 def out_name(size, lang): b = PNAME.replace(' ', '-') + '-User-Guide'; return f'{b}-{size}.pdf' if lang == 'en' else f'{b}-{size}-{lang}.pdf'

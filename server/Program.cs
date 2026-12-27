@@ -2619,7 +2619,7 @@ var roombookApk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", 
 string CleanEquip(string e) => e is "screen" or "video" or "whiteboard" or "phone" or "projector" or "accessible" or "ac" ? e : "";
 object BookAccounts() { var s = store.Settings; return new { msTenant = s.BookMsTenant, msClient = s.BookMsClient, msSecretSet = !string.IsNullOrEmpty(s.BookMsSecret),
     googleKeySet = !string.IsNullOrEmpty(s.BookGoogleKey), googleUser = s.BookGoogleUser,
-    roomMs = !string.IsNullOrEmpty(s.CalMsClient), roomGoogle = !string.IsNullOrEmpty(s.CalGoogleKey), color = s.BookColor, lengths = s.BookLengths }; }
+    roomMs = !string.IsNullOrEmpty(s.CalMsClient), roomGoogle = !string.IsNullOrEmpty(s.CalGoogleKey), color = s.BookColor, lengths = s.BookLengths, panelPin = s.PanelPinHash.Length > 0 }; }
 app.MapGet("/api/spaces", (HttpContext c, Spaces spaces, Licence lic) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
@@ -2755,7 +2755,17 @@ app.MapPut("/api/spaces-accounts", (HttpContext c, JsonElement b, Spaces spaces)
         var l = ls.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => Math.Clamp(x.GetInt32(), 5, 240)).Distinct().OrderBy(x => x).Take(4).ToList();
         if (l.Count > 0) s.BookLengths = l;
     }
+    // 27 Dec 2026: the panels' settings PIN (the same one Meet Pro sets), so a Book Pro server can set it too.
+    if (b.TryGetProperty("panelPin", out var bpp) && bpp.ValueKind == JsonValueKind.String && (bpp.GetString() ?? "").Length > 0)
+    {
+        var pin = new string((bpp.GetString() ?? "").Where(char.IsDigit).ToArray());
+        if (pin.Length is < 4) return Bad("Use a PIN of 4 to 8 digits.");
+        s.PanelPinHash = Panels.Hash("pin:" + pin[..Math.Min(8, pin.Length)]);
+    }
+    if (b.TryGetProperty("clearPin", out var cpn) && cpn.ValueKind == JsonValueKind.True) s.PanelPinHash = "";
     store.SaveSettings(s); spaces.ResetAll(); store.Log(a, "Booking", "Changed Book Pro calendar accounts and door panel options");
+    // 27 Dec 2026: read every room's calendar again now, so the door panels don't show "free all day" until the next refresh.
+    _ = Task.Run(async () => { foreach (var sp0 in store.Spaces.ToList()) if (spaces.Of(sp0.Id) is Booking bo0) try { await bo0.Refresh(); } catch { } });
     return Results.Ok(BookAccounts());
 });
 

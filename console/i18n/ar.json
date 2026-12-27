@@ -6173,7 +6173,14 @@
 "📘 Meet Pro user guide": "📘 دليل مستخدم Meet Pro",
 "Add room control button": "إضافة زر تحكم في القاعة",
 "Camera on": "الكاميرا تعمل",
-"Learn by doing: lessons beside the console, with a 3D meeting room": "تعلّم بالممارسة: دروس بجانب وحدة التحكم، مع قاعة اجتماعات ثلاثية الأبعاد"
+"Learn by doing: lessons beside the console, with a 3D meeting room": "تعلّم بالممارسة: دروس بجانب وحدة التحكم، مع قاعة اجتماعات ثلاثية الأبعاد",
+"Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set under Calendars → Calendar accounts.": "إعدادات اللوحة (إعادة تحميل، إلغاء الإقران، اختبار LED): المس الساعة خمس مرات واكتب رقم PIN للوحة المضبوط في التقويمات ← حسابات التقويم.",
+"Remove the panel PIN": "إزالة رقم PIN للوحات",
+"PIN for the panels' settings (4 to 8 digits; a PIN is set, type to replace)": "رقم PIN لإعدادات اللوحات (من 4 إلى 8 أرقام؛ الرقم مضبوط، اكتب رقماً جديداً لاستبداله)",
+"PIN for the panels' settings (4 to 8 digits; none set, so the panels' settings stay closed)": "رقم PIN لإعدادات اللوحات (من 4 إلى 8 أرقام؛ غير مضبوط، لذا تبقى إعدادات اللوحات مغلقة)",
+"One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page.": "تطبيق Microsoft 365 واحد أو حساب خدمة Google يقرأ تقويم كل غرفة. اتركها فارغة لاستخدام الحساب المضبوط في صفحة غرفة الاجتماعات.",
+"One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page (one is set there).": "تطبيق Microsoft 365 واحد أو حساب خدمة Google يقرأ تقويم كل غرفة. اتركها فارغة لاستخدام الحساب المضبوط في صفحة غرفة الاجتماعات (يوجد حساب مضبوط هناك).",
+"📘 Book Pro user guide": "📘 دليل مستخدم Book Pro"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}: أُعيدت {2} إلى الطابور",

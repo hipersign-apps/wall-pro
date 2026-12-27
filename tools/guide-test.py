@@ -169,6 +169,42 @@ with sync_playwright() as p:
         for z in ('A4', 'Letter'):
             f = f'/guide/meet/pdf/Meet-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
     r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'meet'], capture_output=True, text=True); ok(r.returncode == 0, 'the Meet Pro PDFs were made from the current guide', r.stdout + r.stderr)
+    # 27 Dec 2026: Book Pro has its own guide (/guide/?p=book), the same way.
+    pg.evaluate("() => { localStorage.setItem('wp.product','booking'); }"); pg.goto(B + '/#booking'); pg.reload(); pg.wait_for_timeout(1500)
+    bmiss = []
+    for h, t in {'booking': 'rooms', 'booking/calendars': 'calendars', 'booking/signage': 'door-signage', 'booking:media': 'media', 'booking/reports': 'reports'}.items():
+        pg.evaluate("h => location.hash = h", h); pg.wait_for_timeout(1300)
+        l = pg.locator('.pghead h1 .guidelnk'); href = l.first.get_attribute('href') if l.count() else None
+        if href != '/guide/?p=book#' + t: bmiss.append((h, href))
+    ok(not bmiss, 'the Book Pro pages link to their Book Pro guide chapters', bmiss)
+    ok(pg.locator('.navguide').get_attribute('href') == '/guide/?p=book', 'Book Pro: the menu opens the Book Pro guide')
+    pg.evaluate("() => location.hash = 'booking'"); pg.wait_for_timeout(1300); pg.locator('[data-rb=add]').click(); pg.wait_for_timeout(500)
+    ok(pg.locator('#mform h2 .guidelnk').get_attribute('href') == '/guide/?p=book#add-room', 'the Add a room window links to its Book Pro chapter'); pg.click('#mcancel'); pg.wait_for_timeout(300)
+    pg.click('#helpBtn'); pg.wait_for_timeout(400)
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=book', '/guide/book/pdf/Book-Pro-User-Guide-A4.pdf', '/guide/book/pdf/Book-Pro-User-Guide-Letter.pdf'], 'Book Pro Help: the Book Pro guide and its PDFs')
+    pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('check-in', delay=20); pg.wait_for_timeout(1500)
+    ok('Check-in and no-shows' in pg.locator('#gsList').inner_text(), 'the console search lists Book Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
+    for l in ('en', 'ar', 'zh'):
+        wp = b.new_context().new_page(); werr = []; wp.on('pageerror', lambda e: werr.append(str(e)))
+        wp.goto(B + f'/guide/?p=book&lang={l}'); wp.wait_for_timeout(1500)
+        wids = wp.evaluate("() => ALL.map(t => t.id)"); broken = []
+        for i in wids:
+            wp.goto(B + f'/guide/?p=book&lang={l}#' + i); wp.wait_for_timeout(120); wp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); wp.wait_for_timeout(250)
+            broken += wp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+            srcs = wp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+            broken += [x for x in srcs if not x.startswith('book/img/' + ('' if l == 'en' else l + '/'))]
+        ok(len(wids) >= 20 and not broken, f'Book Pro guide ({l}): every chapter and picture opens, pictures in that language', (len(wids), broken[:4]))
+        ok(wp.locator('.logo span').inner_text().startswith('Book Pro') and wp.locator('#back').get_attribute('href') == '/#booking' and wp.locator('#pdfA4').get_attribute('href').startswith('book/pdf/Book-Pro-User-Guide-A4'), f'Book Pro guide ({l}): its own name, back link and PDFs')
+        if l != 'en':
+            txt = wp.locator('body').inner_text(); eng = [w for w in ('Sign Pro', 'Wall Pro user', 'Back to', 'Step by step', 'Search the guide') if w in txt]
+            ok(not eng, f'Book Pro guide ({l}): no other product\'s or English words', eng)
+        wp.goto(B + f'/guide/print.html?size=A4&lang={l}&p=book'); wp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(wp.locator('section.tp').count() == len(wids) and 'Book Pro' in wp.locator('.cover').inner_text(), f'Book Pro guide ({l}): the print view has every chapter and the Book Pro cover')
+        ok(not werr, f'Book Pro guide ({l}): no script errors', werr[:3]); wp.context.close()
+    for l in ('', '-ar', '-zh'):
+        for z in ('A4', 'Letter'):
+            f = f'/guide/book/pdf/Book-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+    r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'book'], capture_output=True, text=True); ok(r.returncode == 0, 'the Book Pro PDFs were made from the current guide', r.stdout + r.stderr)
     ok(not errs, 'no script errors', errs)
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)

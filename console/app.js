@@ -98,7 +98,7 @@ const bookingRole = () => D && D.server && D.server.role === 'booking';
 // customer's container in Hipersign's cloud ("signage"). D.server.cloud = hosted by Hipersign (updates are Hipersign's).
 const soleRole = () => D && D.server && ['booking', 'signage', 'queue', 'wayfinding'].includes(D.server.role) ? D.server.role : null;
 const cloudMode = () => !!(D && D.server && D.server.cloud);
-const soleNav = id => { const r = soleRole(); if (!r) return true; if (r === 'booking') return BOOKING_ONLY.includes(id); return SHARED.includes(id) || (PRODUCTS.find(p => p.id === r) || { nav: [] }).nav.includes(id); };
+const soleNav = id => { const r = soleRole(); if (!r) return true; if (r === 'booking') return BOOKING_ONLY.includes(id) || (PRODUCTS.find(p => p.id === 'booking') || { nav: [] }).nav.includes(id); return SHARED.includes(id) || (PRODUCTS.find(p => p.id === r) || { nav: [] }).nav.includes(id); };
 const navOk = n => can(n[2]) && (n[0] !== 'sites' || (D.server && D.server.centralOn)) && soleNav(n[0]);
 
 let D = null;                 // state from the server
@@ -554,7 +554,7 @@ function renderNav() {
   const shared = AS.all.map(id => item(id, hs.has(id))).join('');
   $('#nav').innerHTML = `<div class="navh">${esc(P.name)}${(() => { const ps = (D.products || []).find(x => x.id === pr) || {}; return ps.state === 'trial' && ps.daysLeft != null ? ` <span class="navtrial">Trial: ${ps.daysLeft} days</span>` : ['expired', 'trial-ended', 'unlicensed'].includes(ps.state) ? ' <span class="navtrial bad">Unlicensed</span>' : ''; })()}</div>` + AP.all.map(id => item(id, hs.has(id))).join('') +
     (shared ? `<div class="navh sec">Settings</div>${shared}` : '') +
-    `<div class="navcust">${hidN ? `<button type="button" data-act="navall">${U.navAll ? 'Hide the hidden pages' : hidN + ' hidden'}</button> · ` : ''}<button type="button" data-act="menucust">Customise menu</button>${pr === 'queue' ? '<a href="/queue/guide.html" target="_blank" rel="noopener">User guide</a>' : ''}${pr === 'signage' || pr === 'videowall' || pr === 'rooms' ? `<a href="/guide/${GUIDE_Q[pr] || ''}" target="_blank" rel="noopener" class="navguide">📘 User guide</a>` : ''}</div>` +
+    `<div class="navcust">${hidN ? `<button type="button" data-act="navall">${U.navAll ? 'Hide the hidden pages' : hidN + ' hidden'}</button> · ` : ''}<button type="button" data-act="menucust">Customise menu</button>${pr === 'queue' ? '<a href="/queue/guide.html" target="_blank" rel="noopener">User guide</a>' : ''}${pr === 'signage' || pr === 'videowall' || pr === 'rooms' || pr === 'booking' ? `<a href="/guide/${GUIDE_Q[pr] || ''}" target="_blank" rel="noopener" class="navguide">📘 User guide</a>` : ''}</div>` +
     (pr === 'videowall' && D.wall ? `<div class="foot">${esc(D.wall.name)} · ${D.wall.cols}×${D.wall.rows} displays</div>` : `<div class="foot">Hipersign ${esc(P.name)}</div>`);
   renderSwitch();
 }
@@ -872,7 +872,10 @@ const GUIDE_WALL_WIN = { 'Quick layouts': 'quick-grid', 'Grid': 'quick-grid', 'M
 const GUIDE_MEET_PAGE = { room: 'room', 'room/settings': 'room-settings', 'room/devices': 'panels', 'room/calendar': 'calendar', 'room/ai': 'ai', 'room/byom': 'byom', 'room/idle': 'idle',
   'rooms:wall': 'screen-control', 'rooms:sources': 'sources', 'rooms:layouts': 'layouts', 'rooms:displays': 'displays', 'rooms:audio': 'audio', 'rooms:recordings': 'recordings' };
 const GUIDE_MEET_WIN = { 'Pair a touch panel': 'panels', 'Add room control button': 'panels' };
-const GUIDE_Q = { videowall: '?p=wall', rooms: '?p=meet' };
+// 27 Dec 2026: the Book Pro user guide (/guide/?p=book).
+const GUIDE_BOOK_PAGE = { booking: 'rooms', 'booking/calendars': 'calendars', 'booking/signage': 'door-signage', 'booking:media': 'media', 'booking/reports': 'reports', users: 'users', features: 'licence', logs: 'eventlog', system: 'system', api: 'api' };
+const GUIDE_BOOK_WIN = { 'Pair a door panel': 'pair', 'Add a room': 'add-room', 'Calendar accounts for all rooms': 'accounts' };
+const GUIDE_Q = { videowall: '?p=wall', rooms: '?p=meet', booking: '?p=book' };
 const guideP = () => GUIDE_Q[curProduct()] || '';
 const guideLink = (id, txt = 'Guide') => `<a class="guidelnk" href="/guide/${guideP()}#${id}" target="_blank" rel="noopener" title="Open the user guide at this topic">📘 ${txt}</a>`;
 let guideMO = null;
@@ -880,9 +883,9 @@ function guideWatch() { if (guideMO || !$('#view')) return; let t = 0; guideMO =
 setTimeout(guideWatch, 0); document.addEventListener('DOMContentLoaded', guideWatch);
 function guideMarks() {
   const pr = curProduct(), g = $('#guideMi');
-  if (pr !== 'signage' && pr !== 'videowall' && pr !== 'rooms') { if (g) g.hidden = true; return; }
+  if (pr !== 'signage' && pr !== 'videowall' && pr !== 'rooms' && pr !== 'booking') { if (g) g.hidden = true; return; }
   if (g) { g.hidden = false; g.href = '/guide/' + guideP(); }
-  const h = document.querySelector('#view .pghead h1'), id = (pr === 'videowall' ? GUIDE_WALL_PAGE : pr === 'rooms' ? GUIDE_MEET_PAGE : GUIDE_PAGE)[U.nav || U.page];
+  const h = document.querySelector('#view .pghead h1'), id = (pr === 'videowall' ? GUIDE_WALL_PAGE : pr === 'rooms' ? GUIDE_MEET_PAGE : pr === 'booking' ? GUIDE_BOOK_PAGE : GUIDE_PAGE)[U.nav || U.page];
   if (h && id && !h.querySelector('.guidelnk')) h.insertAdjacentHTML('beforeend', ' ' + guideLink(id));
 }
 function modal(title, body, ok, label = 'Save') {
@@ -892,7 +895,7 @@ function modal(title, body, ok, label = 'Save') {
   // "Add a screen" did from 18 Dec): put them back inside, so they are always seen and Save always works.
   const mf = $('#mform');
   if (mf && !mf.querySelector('#mcancel')) { for (const x of [...r.querySelectorAll('#merr, .acts')]) mf.appendChild(x); console.error('Window markup closes early: ' + title); }
-  { const gw = curProduct() === 'signage' ? GUIDE_WIN[title] : curProduct() === 'videowall' ? GUIDE_WALL_WIN[title] : curProduct() === 'rooms' ? GUIDE_MEET_WIN[title] : null;
+  { const gw = curProduct() === 'signage' ? GUIDE_WIN[title] : curProduct() === 'videowall' ? GUIDE_WALL_WIN[title] : curProduct() === 'rooms' ? GUIDE_MEET_WIN[title] : curProduct() === 'booking' ? GUIDE_BOOK_WIN[title] : null;
     if (gw) { const h2 = mf && mf.querySelector('h2'); if (h2) h2.insertAdjacentHTML('beforeend', ' ' + guideLink(gw, 'How this works')); } }
   const close = () => r.innerHTML = '';
   $('#mcancel').onclick = close;
@@ -4347,14 +4350,14 @@ function rbDraw() {
     }).join('') || '<tr><td colspan="7" class="muted">No rooms yet. Add each meeting room that should have a door panel. This controller\'s own meeting room is on the Meeting room page.</td></tr>'}</tbody></table></div>
   <div class="sec"><h2>Door panels</h2>${sp.length > 1 ? '<p class="muted small" style="margin:-4px 0 8px">Drag a door panel by its ⋮⋮ grip onto another room (here or in the day view) to move it there.</p>' : ''}<div class="panel scroll"><table class="stack"><thead><tr><th>Panel</th><th>Room</th><th>Status</th><th>App</th><th>Device</th><th>LED bar</th><th></th></tr></thead><tbody>${panels.map(p => `<tr data-dk="rpanel" data-dk-id="${esc(p.id)}" data-dk-label="${esc(p.name)}" data-dk-icon="▭" data-dk-hint="Drop on a room">
       <td><b>${sp.length > 1 ? '<span class="dgdrag" title="Drag onto another room">⋮⋮</span> ' : ''}${esc(p.name)}</b></td><td>${esc(p.room)}</td><td><span class="pill ${p.online ? '' : 'off'}">${p.online ? 'Online' : 'Offline'}</span><div class="muted small">${p.online ? '' : 'Last seen ' + fAgo(p.lastSeen)}</div></td>
-      <td>${esc(p.app || '–')}</td><td>${esc([p.device, p.os].filter(Boolean).join(' · ') || '–')}</td><td>${esc(p.led || '–')}</td>
+      <td data-noi18n>${esc(p.app || '–')}</td><td data-noi18n>${esc([p.device, p.os].filter(Boolean).join(' · ') || '–')}</td><td>${esc(p.led || '–')}</td>
       <td class="acts"><button class="btn sm" data-rb="pedit" data-id="${esc(p.id)}">Edit</button> <button class="btn sm dan" data-rb="pdel" data-id="${esc(p.id)}">Remove</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No door panels paired yet.</td></tr>'}</tbody></table></div></div>
   <div class="sec"><h2>Setting up a door panel</h2><div class="panel card"><ol style="margin:0;padding-inline-start:20px;display:grid;gap:6px">
     <li><b>Any Android 8 or later device</b> (tablet or commercial PoE panel): install <b>Book Pro Panel</b> from <a class="applink" href="/app/roombook-panel.apk">${esc(location.host)}/app/roombook-panel.apk</a>${RB.app?.available ? ` (version ${esc(RB.app.versionName || '')})` : ' <span class="muted">(not included with this server yet)</span>'}, open it and type this server's address: <b>${esc(location.hostname)}:${esc(location.port || (location.protocol === 'https:' ? '443' : '80'))}</b>.</li>
     <li><b>Any other tablet or screen</b> with a browser: open <b>${esc(location.origin)}/door</b> in full screen.</li>
     <li>The panel shows a six-digit code. Press <b>Pair panel</b> on its room above and type the code.</li>
     <li>For a locked kiosk, choose Book Pro Panel as the device's <b>Home app</b> when Android asks. Panels with an LED bar light it in the room's colour; the colour always shows round the screen's edge too.</li>
-    <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set on the Meeting room page.</li></ol></div></div>`;
+    <li>Panel settings (reload, unpair, LED test): tap the clock five times and type the panel PIN set under Calendars → Calendar accounts.</li></ol></div></div>`;
 }
 // 10 Dec 2026 (notes 14, 15): the playlist door panels play when idle or beside the booking view (each panel's display
 // mode is set with Edit in the list above).
@@ -4453,7 +4456,7 @@ async function rbClick(e) {
       <label class="f"><span>Mounted</span><select id="qO">${[['auto', 'Automatic (as the device is turned)'], ['landscape', 'Landscape'], ['portrait', 'Portrait'], ['landscape-180', 'Landscape, upside down'], ['portrait-180', 'Portrait, upside down']].map(([k, l]) => `<option value="${k}"${(full.orient || 'auto') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>LED bar</span><select id="qL"><option value="auto"${drv === 'auto' ? ' selected' : ''}>Automatic (known panel models)</option><option value="none"${drv === 'none' ? ' selected' : ''}>None: colour on the screen only</option><option value="custom"${/^(sysfs|intent):/.test(drv) ? ' selected' : ''}>Custom (from the panel maker's developer kit)</option></select></label>
       <label class="f" id="qCw"${/^(sysfs|intent):/.test(drv) ? '' : ' hidden'}><span>Custom LED control: <code>sysfs:/path/with/{r}{g}{b}</code> or <code>intent:com.maker.LED_ACTION</code></span><input type="text" id="qC" value="${esc(/^(sysfs|intent):/.test(drv) ? drv : '')}"></label>
-      <p class="muted small" style="margin:0">${esc([p.device, p.os, p.app && 'app ' + p.app, p.led && 'LED: ' + p.led].filter(Boolean).join(' · '))}</p>`, async () => {
+      <p class="muted small" style="margin:0" data-noi18n>${esc([p.device, p.os, p.app && 'app ' + p.app, p.led && 'LED: ' + p.led].filter(Boolean).join(' · '))}</p>`, async () => {
       const l = $('#qL').value === 'custom' ? $('#qC').value.trim() : $('#qL').value;
       await api('PUT', '/api/panels/' + id, { name: $('#qN').value, space: $('#qR').value, ledDriver: l, orient: $('#qO').value, display: $('#qD').value, idleMin: +$('#qI').value || 2, splitSide: $('#qS').value, splitPct: +$('#qP').value });
       toast('Door panel saved'); rbLoad();
@@ -4475,9 +4478,11 @@ async function rbClick(e) {
       <h4 style="margin:6px 0 0">Door panels</h4>
       <div class="g2"><label class="f"><span>Accent colour</span><input type="color" id="aCol" value="${esc(a.color || '#4775ff')}"></label>
       <label class="f"><span>Book-now lengths, minutes</span><input type="text" id="aL" value="${esc((a.lengths || [15, 30, 60]).join(', '))}" placeholder="15, 30, 60"></label></div>
-      <div class="row">${a.msClient ? '<label class="ck"><input type="checkbox" id="aXm">Remove the Microsoft 365 account</label>' : ''}${a.googleKeySet ? '<label class="ck"><input type="checkbox" id="aXg">Remove the Google account</label>' : ''}</div>`, async () => {
+      <label class="f"><span>PIN for the panels' settings (4 to 8 digits${a.panelPin ? '; a PIN is set, type to replace' : '; none set, so the panels\' settings stay closed'})</span><input type="password" id="aP" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+      <div class="row">${a.msClient ? '<label class="ck"><input type="checkbox" id="aXm">Remove the Microsoft 365 account</label>' : ''}${a.googleKeySet ? '<label class="ck"><input type="checkbox" id="aXg">Remove the Google account</label>' : ''}${a.panelPin ? '<label class="ck"><input type="checkbox" id="aXp">Remove the panel PIN</label>' : ''}</div>`, async () => {
+      const pin = $('#aP').value.trim(); if (pin && !/^\d{4,8}$/.test(pin)) throw new Error('Use a PIN of 4 to 8 digits.');
       await api('PUT', '/api/spaces-accounts', { msTenant: $('#aT').value, msClient: $('#aC').value, msSecret: $('#aK').value, googleKey: $('#aG').value, googleUser: $('#aU').value,
-        color: $('#aCol').value, lengths: $('#aL').value.split(/[^0-9]+/).filter(Boolean).map(Number), clearMs: !!$('#aXm')?.checked, clearGoogle: !!$('#aXg')?.checked });
+        color: $('#aCol').value, lengths: $('#aL').value.split(/[^0-9]+/).filter(Boolean).map(Number), clearMs: !!$('#aXm')?.checked, clearGoogle: !!$('#aXg')?.checked, panelPin: pin, clearPin: !!$('#aXp')?.checked });
       toast('Calendar accounts saved'); rbLoad();
     });
   }
@@ -8101,8 +8106,8 @@ async function gsIndex() {
       for (const g of DG.groups || []) out.push({ k: 'Group', t: g, w: 'group', page: 'signage', dgq: g });
     }
   }
-  if (pr === 'signage' || pr === 'videowall' || pr === 'rooms') {   // the product's guide, in the console's language (26 Dec 2026: Wall Pro too; 27 Dec: Meet Pro)
-    const dir = pr === 'videowall' ? 'wall/' : pr === 'rooms' ? 'meet/' : '';
+  if (pr === 'signage' || pr === 'videowall' || pr === 'rooms' || pr === 'booking') {   // the product's guide, in the console's language (26 Dec 2026: Wall Pro too; 27 Dec: Meet Pro, Book Pro)
+    const dir = pr === 'videowall' ? 'wall/' : pr === 'rooms' ? 'meet/' : pr === 'booking' ? 'book/' : '';
     if (!window.GUIDE_BY) window.GUIDE_BY = {};
     if (!window.GUIDE_BY[pr]) { delete window.GUIDE; await new Promise(res => { const sc = document.createElement('script'); sc.src = '/guide/' + dir + 'content' + (window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '.' + I18N.lang : '') + '.js'; sc.onload = sc.onerror = res; document.head.appendChild(sc); }); window.GUIDE_BY[pr] = window.GUIDE || []; }
     for (const g of window.GUIDE_BY[pr]) for (const t of g.topics) out.push({ k: 'Guide', t: t.title, w: String(t.lead || '').replace(/<[^>]+>/g, '') + ' ' + (t.steps || []).map(x => x[0]).join(' '), href: '/guide/' + (GUIDE_Q[pr] || '') + '#' + t.id });
@@ -8188,7 +8193,7 @@ function helpOpen() {
       || '<p class="muted small">Ask in any language how to do something in Sign Pro, Wall Pro, Meet Pro or Book Pro, or what to do about a problem. The assistant is an AI; it guides you and cannot change anything here. Problems it cannot solve go to the Hipersign team.</p>';
     l.scrollTop = l.scrollHeight; };
   const wlq = window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '-' + I18N.lang : '';
-  modal('Help', `${curProduct() === 'videowall' ? `<div class="helpguide"><a href="/guide/?p=wall" target="_blank" rel="noopener"><b>📘 Wall Pro user guide</b><span>Every page explained, step by step, with pictures</span></a>${can(3) ? `<a href="/guide/wall/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D control room</span></a>` : ''}<span class="hgpdf">PDF: <a href="/guide/wall/pdf/Wall-Pro-User-Guide-A4${wlq}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/wall/pdf/Wall-Pro-User-Guide-Letter${wlq}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}${curProduct() === 'rooms' ? `<div class="helpguide"><a href="/guide/?p=meet" target="_blank" rel="noopener"><b>📘 Meet Pro user guide</b><span>Every page explained, step by step, with pictures</span></a>${can(3) ? `<a href="/guide/meet/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D meeting room</span></a>` : ''}<span class="hgpdf">PDF: <a href="/guide/meet/pdf/Meet-Pro-User-Guide-A4${wlq}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/meet/pdf/Meet-Pro-User-Guide-Letter${wlq}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}${curProduct() === 'signage' ? `<div class="helpguide"><a href="/guide/" target="_blank" rel="noopener"><b>📘 Sign Pro user guide</b><span>Every page explained, step by step, with pictures</span></a><a href="/guide/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D room</span></a><span class="hgpdf">PDF: <a href="/guide/pdf/Sign-Pro-User-Guide-A4${window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '-' + I18N.lang : ''}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/pdf/Sign-Pro-User-Guide-Letter${window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '-' + I18N.lang : ''}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}<div id="hlog" style="max-height:50vh;overflow:auto;min-width:min(560px,80vw)"></div><div class="row" style="gap:6px;margin-top:8px"><textarea id="hq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea></div><div class="small muted" id="hw"></div>`, async () => {
+  modal('Help', `${curProduct() === 'videowall' ? `<div class="helpguide"><a href="/guide/?p=wall" target="_blank" rel="noopener"><b>📘 Wall Pro user guide</b><span>Every page explained, step by step, with pictures</span></a>${can(3) ? `<a href="/guide/wall/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D control room</span></a>` : ''}<span class="hgpdf">PDF: <a href="/guide/wall/pdf/Wall-Pro-User-Guide-A4${wlq}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/wall/pdf/Wall-Pro-User-Guide-Letter${wlq}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}${curProduct() === 'rooms' ? `<div class="helpguide"><a href="/guide/?p=meet" target="_blank" rel="noopener"><b>📘 Meet Pro user guide</b><span>Every page explained, step by step, with pictures</span></a>${can(3) ? `<a href="/guide/meet/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D meeting room</span></a>` : ''}<span class="hgpdf">PDF: <a href="/guide/meet/pdf/Meet-Pro-User-Guide-A4${wlq}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/meet/pdf/Meet-Pro-User-Guide-Letter${wlq}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}${curProduct() === 'booking' ? `<div class="helpguide"><a href="/guide/?p=book" target="_blank" rel="noopener"><b>📘 Book Pro user guide</b><span>Every page explained, step by step, with pictures</span></a><span class="hgpdf">PDF: <a href="/guide/book/pdf/Book-Pro-User-Guide-A4${wlq}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/book/pdf/Book-Pro-User-Guide-Letter${wlq}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}${curProduct() === 'signage' ? `<div class="helpguide"><a href="/guide/" target="_blank" rel="noopener"><b>📘 Sign Pro user guide</b><span>Every page explained, step by step, with pictures</span></a><a href="/guide/live.html" target="_blank" rel="noopener"><b>🎬 Live guide</b><span>Learn by doing: lessons beside the console, with a 3D room</span></a><span class="hgpdf">PDF: <a href="/guide/pdf/Sign-Pro-User-Guide-A4${window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '-' + I18N.lang : ''}.pdf" target="_blank" rel="noopener">A4</a> · <a href="/guide/pdf/Sign-Pro-User-Guide-Letter${window.I18N && ['ar', 'zh'].includes(I18N.lang) ? '-' + I18N.lang : ''}.pdf" target="_blank" rel="noopener">Letter</a></span></div>` : ''}<div id="hlog" style="max-height:50vh;overflow:auto;min-width:min(560px,80vw)"></div><div class="row" style="gap:6px;margin-top:8px"><textarea id="hq" rows="2" maxlength="2000" style="flex:1" placeholder="Your question…"></textarea></div><div class="small muted" id="hw"></div>`, async () => {
     const q = $('#hq').value.trim(); if (!q) return false;
     HELP.msgs.push({ role: 'user', text: q }); $('#hq').value = ''; draw(); $('#hw').textContent = 'The assistant is thinking…';
     try { const r = await api('POST', '/api/support/ask', { messages: HELP.msgs.slice(-20).map(m => ({ role: m.role, text: m.text })) }); HELP.msgs.push({ role: 'assistant', text: r.reply, req: !!r.request }); $('#hw').textContent = ''; }

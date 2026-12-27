@@ -26,7 +26,7 @@ check = '--check' in sys.argv; bad = []; stale = []
 # 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
 # tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
 # Also the Wall Pro live guide's words: tools/guide/src/wall/live-text.<lang>.js → console/guide/wall/live-text-<lang>.js.
-JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet') for lang in ('ar', 'zh')]
+JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet') for lang in ('ar', 'zh')]
 for sub, lang, sname, dname in JOBS:
     src = os.path.join(SRC, sub, sname)
     if not os.path.exists(src): continue
