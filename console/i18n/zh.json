@@ -6239,7 +6239,9 @@
 "📘 Book Pro user guide": "📘 Book Pro 用户指南",
 "Learn by doing: lessons on the door panels and the console, with a 3D corridor": "边做边学：在门牌和控制台上上课，配有 3D 走廊",
 "Learn by doing: lessons at a counter, at the reception and in the office, with a 3D waiting room": "边做边学：在窗口、前台和办公室上课，配有 3D 候诊厅",
-"📘 Queue Pro user guide": "📘 Queue Pro 用户指南"
+"📘 Queue Pro user guide": "📘 Queue Pro 用户指南",
+"📘 Way Pro user guide": "📘 Way Pro 用户指南",
+"Learn by doing: lessons at the kiosk, at the map desk and in the control room, with a 3D shopping mall": "边做边学：在终端前、地图工作台和控制室上课，配有 3D 购物中心"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}：{2} 已重新加入队列",

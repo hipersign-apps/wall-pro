@@ -51,7 +51,8 @@ window.GUIDE_PRODUCTS = { sign: { dir: '', name: 'Sign Pro', pdf: 'Sign-Pro-User
   wall: { dir: 'wall/', name: 'Wall Pro', pdf: 'Wall-Pro-User-Guide', store: 'wpg.', back: '/#wall', live: 'wall/live.html' },
   meet: { dir: 'meet/', name: 'Meet Pro', pdf: 'Meet-Pro-User-Guide', store: 'mpg.', back: '/#room', live: 'meet/live.html' },   // 27 Dec 2026
   book: { dir: 'book/', name: 'Book Pro', pdf: 'Book-Pro-User-Guide', store: 'bpg.', back: '/#booking', live: 'book/live.html' },
-  queue: { dir: 'queue/', name: 'Queue Pro', pdf: 'Queue-Pro-User-Guide', store: 'qpg.', back: '/#queue', live: 'queue/live.html' } };   // 28 Dec 2026
+  queue: { dir: 'queue/', name: 'Queue Pro', pdf: 'Queue-Pro-User-Guide', store: 'qpg.', back: '/#queue', live: 'queue/live.html' },   // 28 Dec 2026
+  way: { dir: 'way/', name: 'Way Pro', pdf: 'Way-Pro-User-Guide', store: 'wyg.', back: '/#way', live: 'way/live.html' } };   // 28 Dec 2026
 window.GUIDE_P = (function () { let p = null; try { p = new URLSearchParams(location.search).get('p'); } catch (e) { } return window.GUIDE_PRODUCTS[p] ? p : 'sign'; })();
 window.GUIDE_PROD = window.GUIDE_PRODUCTS[window.GUIDE_P];
 // Loads content.<lang>.js and meta.<lang>.js (English: content.js, meta.js), and for another product its ui.js first;

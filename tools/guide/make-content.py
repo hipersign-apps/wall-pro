@@ -33,15 +33,29 @@ def queue_tr(lang, base):
     i = 0 if lang == 'ar' else 1
     return lambda s: (_Q[s][i] if s in _Q and _Q[s][i] else base(s))
 
+# 28 Dec 2026: Way Pro's pages and kiosk have their own words (console/way/admin-text.js and text.js, [en, ar, zh, ...] per
+# word); its guide looks there first, then in the console's.
+_W = None
+def way_tr(lang, base):
+    global _W
+    if _W is None:
+        import subprocess
+        js = ("global.window=global;require(process.argv[1]);require(process.argv[2]);const o={};"
+              "for(const v of Object.values(WayAdmin.A))if(v[0]&&!(v[0] in o))o[v[0]]=[v[1],v[2]];"
+              "const K=WayText.K||{};for(const v of Object.values(K))if(Array.isArray(v)&&v[0]&&!(v[0] in o))o[v[0]]=[v[1],v[2]];console.log(JSON.stringify(o))")
+        _W = json.loads(subprocess.run(['node', '-e', js, os.path.join(ROOT, 'console', 'way', 'admin-text.js'), os.path.join(ROOT, 'console', 'way', 'text.js')], capture_output=True, text=True, check=True).stdout)
+    i = 0 if lang == 'ar' else 1
+    return lambda s: (_W[s][i] if s in _W and _W[s][i] else base(s))
+
 check = '--check' in sys.argv; bad = []; stale = []
 # 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
 # tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
 # Also the Wall Pro live guide's words: tools/guide/src/wall/live-text.<lang>.js → console/guide/wall/live-text-<lang>.js.
-JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book', 'queue') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book', 'queue') for lang in ('ar', 'zh')]
+JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book', 'queue', 'way') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book', 'queue', 'way') for lang in ('ar', 'zh')]
 for sub, lang, sname, dname in JOBS:
     src = os.path.join(SRC, sub, sname)
     if not os.path.exists(src): continue
-    s = open(src, encoding='utf-8').read(); tr = translator(lang); tr = queue_tr(lang, tr) if sub == 'queue' else tr; miss = []
+    s = open(src, encoding='utf-8').read(); tr = translator(lang); tr = queue_tr(lang, tr) if sub == 'queue' else way_tr(lang, tr) if sub == 'way' else tr; miss = []
     def rep(m):
         k = m.group(1).replace("\\'", "'"); t = tr(k)
         if t is None: miss.append(k); return k

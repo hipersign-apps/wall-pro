@@ -6183,7 +6183,9 @@
 "📘 Book Pro user guide": "📘 دليل مستخدم Book Pro",
 "Learn by doing: lessons on the door panels and the console, with a 3D corridor": "تعلّم بالممارسة: دروس على لوحات الأبواب ولوحة التحكم، مع ممر ثلاثي الأبعاد",
 "Learn by doing: lessons at a counter, at the reception and in the office, with a 3D waiting room": "تعلّم بالممارسة: دروس عند الشباك وفي الاستقبال وفي المكتب، مع قاعة انتظار ثلاثية الأبعاد",
-"📘 Queue Pro user guide": "📘 دليل مستخدم Queue Pro"
+"📘 Queue Pro user guide": "📘 دليل مستخدم Queue Pro",
+"📘 Way Pro user guide": "📘 دليل مستخدم Way Pro",
+"Learn by doing: lessons at the kiosk, at the map desk and in the control room, with a 3D shopping mall": "تعلّم بالممارسة: دروس عند الكشك وعند مكتب الخرائط وفي غرفة التحكم، مع مركز تسوق ثلاثي الأبعاد"
 },
 "patterns": {
 "{x}: {x} put back in the queue": "{1}: أُعيدت {2} إلى الطابور",

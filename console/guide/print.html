@@ -50,6 +50,10 @@ html[lang=ar] .cover h1,html[lang=zh] .cover h1,html[lang=ar] .tp h1,html[lang=z
 html[lang=ar]{--fface:'HS Arabic'}
 @page{@bottom-left{font-family:'HS Arabic','HS Manrope','Noto Sans CJK SC',sans-serif}}
 table.t{width:100%;border-collapse:collapse;font-size:9.5pt;margin:2mm 0 4mm}table.t th{text-align:start;padding:1.8mm 2mm;background:#f1f3f9;border-bottom:1px solid var(--line)}table.t td{padding:1.8mm 2mm;border-bottom:1px solid var(--line);vertical-align:top}
+/* 28 Dec 2026: a portrait picture (a kiosk, a phone) stands beside its numbered notes, so the page is not left half empty;
+   a chapter's title and opening lines never stay alone at the bottom of a page */
+.fig.port{display:grid;grid-template-columns:78mm 1fr;gap:6mm;align-items:start;break-inside:avoid}.fig.port .st img{max-height:min(var(--imgmax,175mm),150mm);max-width:78mm}.fig.port ol.lg{columns:1;margin-top:0}
+.tp h1,.tp .lead{break-inside:avoid}.tp p,.steps p,ol.lg li{orphans:3;widows:3}
 </style>
 </head>
 <body>
@@ -68,7 +72,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const M = window.META || {}, G = window.GUIDE;
 const fig = s => {
   const m = M[s.img] || { marks: [] }, n = (s.pins || []).length, marks = (m.marks || []).slice(0, n);
-  return `<div class="fig"><div class="figi"><div class="st"><img src="${IMG(s.img)}" alt="">${marks.map((x, i) => `<div class="box" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%">${i + 1}</div>`).join('')}</div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}</div>${n ? `<ol class="lg">${s.pins.map((p, i) => `<li><i>${i + 1}</i><span>${p}</span></li>`).join('')}</ol>` : ''}</div>`;
+  return `<div class="fig${m.w && m.w < 1100 && m.h > m.w * 1.25 ? ' port' : ''}"><div class="figi"><div class="st"><img src="${IMG(s.img)}" alt="">${marks.map((x, i) => `<div class="box" style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%"></div><div class="pin" style="left:${Math.min(97, Math.max(2, x.x))}%;top:${Math.min(97, Math.max(3, x.y + x.h / 2))}%">${i + 1}</div>`).join('')}</div>${s.cap ? `<p class="cap">${s.cap}</p>` : ''}</div>${n ? `<ol class="lg">${s.pins.map((p, i) => `<li><i>${i + 1}</i><span>${p}</span></li>`).join('')}</ol>` : ''}</div>`;
 };
 const flow = `<div class="flow">${U.flow.map(f => `<div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>`;
 const topic = t => {
