@@ -205,6 +205,36 @@ with sync_playwright() as p:
         for z in ('A4', 'Letter'):
             f = f'/guide/book/pdf/Book-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
     r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'book'], capture_output=True, text=True); ok(r.returncode == 0, 'the Book Pro PDFs were made from the current guide', r.stdout + r.stderr)
+    # 28 Dec 2026: Queue Pro has its own guide (/guide/?p=queue), the same way.
+    pg.evaluate("() => { localStorage.setItem('wp.product','queue'); }"); pg.goto(B + '/#queue'); pg.reload(); pg.wait_for_timeout(1500)
+    ok(pg.locator('.navguide').get_attribute('href') == '/guide/?p=queue', 'Queue Pro: the menu opens the Queue Pro guide')
+    qf = pg.frame_locator('iframe.qpro'); pg.evaluate("() => location.hash = 'queue/counter'"); pg.wait_for_timeout(2500)
+    ok((qf.locator('#nav a[href^="/guide/?p=queue"]').get_attribute('href') or '').endswith('#counter'), 'Queue Pro\'s own Guide link opens the chapter of the page')
+    pg.click('#helpBtn'); pg.wait_for_timeout(400)
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=queue', '/guide/queue/pdf/Queue-Pro-User-Guide-A4.pdf', '/guide/queue/pdf/Queue-Pro-User-Guide-Letter.pdf'], 'Queue Pro Help: the Queue Pro guide and its PDFs')
+    pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('kiosk', delay=20); pg.wait_for_timeout(1500)
+    ok('The ticket kiosk' in pg.locator('#gsList').inner_text(), 'the console search lists Queue Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
+    for l in ('en', 'ar', 'zh'):
+        wp = b.new_context().new_page(); werr = []; wp.on('pageerror', lambda e: werr.append(str(e)))
+        wp.goto(B + f'/guide/?p=queue&lang={l}'); wp.wait_for_timeout(1500)
+        wids = wp.evaluate("() => ALL.map(t => t.id)"); broken = []
+        for i in wids:
+            wp.goto(B + f'/guide/?p=queue&lang={l}#' + i); wp.wait_for_timeout(120); wp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); wp.wait_for_timeout(250)
+            broken += wp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+            srcs = wp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+            broken += [x for x in srcs if not x.startswith('queue/img/' + ('' if l == 'en' else l + '/'))]
+        ok(len(wids) >= 20 and not broken, f'Queue Pro guide ({l}): every chapter and picture opens, pictures in that language', (len(wids), broken[:4]))
+        ok(wp.locator('.logo span').inner_text().startswith('Queue Pro') and wp.locator('#back').get_attribute('href') == '/#queue' and wp.locator('#pdfA4').get_attribute('href').startswith('queue/pdf/Queue-Pro-User-Guide-A4'), f'Queue Pro guide ({l}): its own name, back link and PDFs')
+        if l != 'en':
+            txt = wp.locator('body').inner_text(); eng = [w for w in ('Sign Pro', 'Wall Pro user', 'Back to', 'Step by step', 'Search the guide') if w in txt]
+            ok(not eng, f'Queue Pro guide ({l}): no other product\'s or English words', eng)
+        wp.goto(B + f'/guide/print.html?size=A4&lang={l}&p=queue'); wp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(wp.locator('section.tp').count() == len(wids) and 'Queue Pro' in wp.locator('.cover').inner_text(), f'Queue Pro guide ({l}): the print view has every chapter and the Queue Pro cover')
+        ok(not werr, f'Queue Pro guide ({l}): no script errors', werr[:3]); wp.context.close()
+    for l in ('', '-ar', '-zh'):
+        for z in ('A4', 'Letter'):
+            f = f'/guide/queue/pdf/Queue-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
+    r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'queue'], capture_output=True, text=True); ok(r.returncode == 0, 'the Queue Pro PDFs were made from the current guide', r.stdout + r.stderr)
     ok(not errs, 'no script errors', errs)
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)

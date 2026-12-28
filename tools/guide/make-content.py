@@ -22,15 +22,26 @@ def translator(lang):
         return None
     return tr
 
+# 28 Dec 2026: Queue Pro's pages have their own words (console/queue/i18n-queue.js, English -> [Arabic, Chinese]); its guide
+# looks there first, then in the console's.
+_Q = None
+def queue_tr(lang, base):
+    global _Q
+    if _Q is None:
+        import subprocess
+        _Q = json.loads(subprocess.run(['node', '-e', "const fs=require('fs');eval(fs.readFileSync(process.argv[1],'utf8').replace('const I18NQ','globalThis.I18NQ'));console.log(JSON.stringify(I18NQ))", os.path.join(ROOT, 'console', 'queue', 'i18n-queue.js')], capture_output=True, text=True, check=True).stdout)
+    i = 0 if lang == 'ar' else 1
+    return lambda s: (_Q[s][i] if s in _Q and _Q[s][i] else base(s))
+
 check = '--check' in sys.argv; bad = []; stale = []
 # 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
 # tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
 # Also the Wall Pro live guide's words: tools/guide/src/wall/live-text.<lang>.js → console/guide/wall/live-text-<lang>.js.
-JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book') for lang in ('ar', 'zh')]
+JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book', 'queue') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book', 'queue') for lang in ('ar', 'zh')]
 for sub, lang, sname, dname in JOBS:
     src = os.path.join(SRC, sub, sname)
     if not os.path.exists(src): continue
-    s = open(src, encoding='utf-8').read(); tr = translator(lang); miss = []
+    s = open(src, encoding='utf-8').read(); tr = translator(lang); tr = queue_tr(lang, tr) if sub == 'queue' else tr; miss = []
     def rep(m):
         k = m.group(1).replace("\\'", "'"); t = tr(k)
         if t is None: miss.append(k); return k
