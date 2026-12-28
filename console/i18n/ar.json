@@ -6182,6 +6182,7 @@
 "One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page (one is set there).": "تطبيق Microsoft 365 واحد أو حساب خدمة Google يقرأ تقويم كل غرفة. اتركها فارغة لاستخدام الحساب المضبوط في صفحة غرفة الاجتماعات (يوجد حساب مضبوط هناك).",
 "📘 Book Pro user guide": "📘 دليل مستخدم Book Pro",
 "Learn by doing: lessons on the door panels and the console, with a 3D corridor": "تعلّم بالممارسة: دروس على لوحات الأبواب ولوحة التحكم، مع ممر ثلاثي الأبعاد",
+"Learn by doing: lessons at a counter, at the reception and in the office, with a 3D waiting room": "تعلّم بالممارسة: دروس عند الشباك وفي الاستقبال وفي المكتب، مع قاعة انتظار ثلاثية الأبعاد",
 "📘 Queue Pro user guide": "📘 دليل مستخدم Queue Pro"
 },
 "patterns": {

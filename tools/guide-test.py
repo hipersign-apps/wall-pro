@@ -211,7 +211,7 @@ with sync_playwright() as p:
     qf = pg.frame_locator('iframe.qpro'); pg.evaluate("() => location.hash = 'queue/counter'"); pg.wait_for_timeout(2500)
     ok((qf.locator('#nav a[href^="/guide/?p=queue"]').get_attribute('href') or '').endswith('#counter'), 'Queue Pro\'s own Guide link opens the chapter of the page')
     pg.click('#helpBtn'); pg.wait_for_timeout(400)
-    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=queue', '/guide/queue/pdf/Queue-Pro-User-Guide-A4.pdf', '/guide/queue/pdf/Queue-Pro-User-Guide-Letter.pdf'], 'Queue Pro Help: the Queue Pro guide and its PDFs')
+    ok(pg.evaluate("() => [...document.querySelectorAll('.helpguide a')].map(a => a.getAttribute('href'))") == ['/guide/?p=queue', '/guide/queue/live.html', '/guide/queue/pdf/Queue-Pro-User-Guide-A4.pdf', '/guide/queue/pdf/Queue-Pro-User-Guide-Letter.pdf'], 'Queue Pro Help: the Queue Pro guide and its PDFs')
     pg.keyboard.press('Escape'); pg.keyboard.press('Control+k'); pg.keyboard.type('kiosk', delay=20); pg.wait_for_timeout(1500)
     ok('The ticket kiosk' in pg.locator('#gsList').inner_text(), 'the console search lists Queue Pro guide chapters', pg.locator('#gsList').inner_text()[:200]); pg.keyboard.press('Escape')
     for l in ('en', 'ar', 'zh'):

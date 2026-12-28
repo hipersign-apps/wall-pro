@@ -6238,6 +6238,7 @@
 "One Microsoft 365 app or Google service account reads every room's calendar. Leave these empty to use the account set on the Meeting room page (one is set there).": "一个 Microsoft 365 应用或 Google 服务帐户可读取每间会议室的日历。留空则使用会议室页面上设置的帐户（那里已设置了一个）。",
 "📘 Book Pro user guide": "📘 Book Pro 用户指南",
 "Learn by doing: lessons on the door panels and the console, with a 3D corridor": "边做边学：在门牌和控制台上上课，配有 3D 走廊",
+"Learn by doing: lessons at a counter, at the reception and in the office, with a 3D waiting room": "边做边学：在窗口、前台和办公室上课，配有 3D 候诊厅",
 "📘 Queue Pro user guide": "📘 Queue Pro 用户指南"
 },
 "patterns": {
