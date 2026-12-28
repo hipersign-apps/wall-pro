@@ -139,6 +139,7 @@ public class Alarms : BackgroundService
                 {
                     var now = s.State ?? "idle"; var before = _lastState.GetValueOrDefault(s.Id, now); _lastState[s.Id] = now;
                     if (now == before) continue;
+                    if (Redundancy.Standby) continue;   // 28 Dec 2026: the active controller of the pair raises alarms
                     if (Scheduler.MaintenanceNow(_store) != null) continue;   // 1.1: no signal alarms during maintenance
                     var lost = before == "playing" && now is "nosignal" or "error";
                     var back = now == "playing" && before is "nosignal" or "error" or "connecting";

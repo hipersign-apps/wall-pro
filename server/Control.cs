@@ -718,6 +718,7 @@ public class Scheduler : BackgroundService
     {
         while (!ct.IsCancellationRequested)
         {
+            if (Redundancy.Standby) { await Task.Delay(5000, ct).ContinueWith(_ => { }); continue; }   // 28 Dec 2026: the active controller of the pair runs them
             var now = DateTime.Now; var hm = now.ToString("HH:mm"); var stamp = now.ToString("yyyy-MM-dd HH:mm");
             // 1.1: note when maintenance starts and ends.
             var m = MaintenanceNow(_store);
@@ -765,7 +766,8 @@ public class TourRunner : BackgroundService
         while (!ct.IsCancellationRequested)
         {
             var st = _store.Settings;
-            if (!st.TourOn) next = DateTime.UtcNow;  // the first step happens as soon as the tour starts
+            if (Redundancy.Standby) next = DateTime.UtcNow.AddSeconds(Math.Max(5, st.TourSec));   // 28 Dec 2026: the active controller of the pair runs the tour
+            else if (!st.TourOn) next = DateTime.UtcNow;  // the first step happens as soon as the tour starts
             else if (DateTime.UtcNow >= next && !(_lic is { } l && l.Locked("videowall") && l.Locked("rooms")))   // 11 Dec 2026: locked: the wall keeps its layout
             {
                 var ids = st.TourLayouts.Where(id => _store.Layouts.Any(l => l.Id == id)).ToList();

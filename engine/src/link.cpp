@@ -76,7 +76,7 @@ SourceDef parseSourceDef(const json& sj, const std::string& audioOut) { return p
 static SourceDef parseSource(const json& sj, const std::string& audioOut) {
     SourceDef d;
     d.id = str(sj, "id"); d.type = str(sj, "type"); d.name = str(sj, "name");
-    d.uri = str(sj, "uri"); d.backup = str(sj, "backup");
+    d.uri = str(sj, "uri"); d.backup = str(sj, "backup"); d.uriLow = str(sj, "uriLow");
     auto t = str(sj, "transport"); if (!t.empty()) d.transport = t;
     d.lowLatency = sj.value("lowLatency", true);
     d.loop = sj.value("loop", true);
@@ -130,6 +130,8 @@ Scene parseScene(const json& j) {
         s.cabW = std::max(0, std::min(2048, int(num(w, "cabW", 0)))); s.cabH = std::max(0, std::min(2048, int(num(w, "cabH", 0))));
     }
     s.background = str(j, "background");
+    if (auto it = j.find("shrink"); it != j.end() && it->is_boolean()) s.shrink = it->get<bool>();   // 28 Dec 2026 (absent = on)
+    if (auto it = j.find("lowBelow"); it != j.end() && it->is_number()) s.lowBelow = std::max(0, it->get<int>());
     s.transitionMs = std::max(0, std::min(3000, int(num(j, "transition", 0))));
     s.watermark = str(j, "watermark");
     if (auto mj = j.find("message"); mj != j.end() && mj->is_object()) {

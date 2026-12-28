@@ -20,6 +20,77 @@ public class ScreenControl
 
     public static int DefaultPort(string protocol) => protocol switch { "pjlink" => 4352, "samsung" => 1515, "lg" => 9761, _ => 0 };
 
+    // ---------- 28 Dec 2026 (redundant pair, step 1): which input a screen shows ----------
+    /// <summary>The inputs a person can choose. Codes: Samsung MDC "input source" (0x14), LG "xb", PJLink INPT.</summary>
+    public static readonly string[] InputNames = { "hdmi1", "hdmi2", "hdmi3", "hdmi4", "dp1", "dp2", "dvi" };
+    static readonly Dictionary<string, (int samsung, int lg, string pjlink)> InputCodes = new()
+    {
+        ["hdmi1"] = (0x21, 0x90, "31"), ["hdmi2"] = (0x23, 0x91, "32"), ["hdmi3"] = (0x31, 0x92, "33"), ["hdmi4"] = (0x33, 0x93, "34"),
+        ["dp1"] = (0x25, 0xC0, "35"), ["dp2"] = (0x26, 0xC1, "36"), ["dvi"] = (0x18, 0x70, "21"),
+    };
+    // Samsung and LG also answer with their "PC" variants of the same connectors; they count as the same input.
+    static readonly Dictionary<int, string> SamsungBack = new() { [0x21] = "hdmi1", [0x22] = "hdmi1", [0x23] = "hdmi2", [0x24] = "hdmi2", [0x31] = "hdmi3", [0x32] = "hdmi3", [0x33] = "hdmi4", [0x34] = "hdmi4", [0x25] = "dp1", [0x26] = "dp2", [0x18] = "dvi", [0x1F] = "dvi" };
+    static readonly Dictionary<int, string> LgBack = new() { [0x90] = "hdmi1", [0xA0] = "hdmi1", [0x91] = "hdmi2", [0xA1] = "hdmi2", [0x92] = "hdmi3", [0xA2] = "hdmi3", [0x93] = "hdmi4", [0xA3] = "hdmi4", [0xC0] = "dp1", [0xD0] = "dp1", [0xC1] = "dp2", [0xD1] = "dp2", [0x70] = "dvi", [0x80] = "dvi" };
+
+    public static bool ValidInput(string? name) => string.IsNullOrEmpty(name) || InputCodes.ContainsKey(name) || System.Text.RegularExpressions.Regex.IsMatch(name, "^raw:[0-9A-Fa-f]{1,2}$");
+    static int Raw(string name) => Convert.ToInt32(name[4..], 16);
+
+    /// <summary>Switches a screen to an input and reads back what it shows. Returns (ok, the input it shows, message).</summary>
+    public async Task<(bool ok, string? now, string line)> SetInput(Screen x, string input)
+    {
+        try
+        {
+            if (!ValidInput(input) || string.IsNullOrEmpty(input)) throw new Exception("Unknown input " + input);
+            bool raw = input.StartsWith("raw:");
+            switch (x.Protocol)
+            {
+                case "samsung": await Mdc(x, 0x14, new[] { (byte)(raw ? Raw(input) : InputCodes[input].samsung) }); break;
+                case "lg": await Lg(x, $"xb {x.SetId:X2} {(raw ? Raw(input) : InputCodes[input].lg):X2}\r"); break;
+                case "pjlink": await PjLink(x, $"%1INPT {(raw ? input[4..] : InputCodes[input].pjlink)}\r"); break;
+                default: throw new Exception("This screen's protocol cannot change the input");
+            }
+            string? now = null;
+            try { now = await ReadInput(x); } catch { }   // some screens answer only after they have switched
+            x.InputNow = now ?? input; _store.SaveScreen(x);
+            return (now == null || now == input, now, $"OK {x.Name} input {input}" + (now != null && now != input ? $" (shows {now})" : ""));
+        }
+        catch (Exception e) { return (false, null, $"ERR {x.Name}: {e.Message}"); }
+    }
+
+    /// <summary>Asks the screen which input it shows (null if it does not say).</summary>
+    public async Task<string?> ReadInput(Screen x)
+    {
+        string? r = x.Protocol switch
+        {
+            "samsung" => (await Mdc(x, 0x14, Array.Empty<byte>())) is { Length: > 0 } d ? (SamsungBack.TryGetValue(d[0], out var n) ? n : $"raw:{d[0]:X2}") : null,
+            "lg" => LgInput(await Lg(x, $"xb {x.SetId:X2} FF\r")),
+            "pjlink" => (await PjLink(x, "%1INPT ?\r")) is var p && p.Contains('=') ? PjInput(p[(p.IndexOf('=') + 1)..].Trim()) : null,
+            _ => null,
+        };
+        return r;
+    }
+    static string? LgInput(string reply)
+    {
+        var i = reply.IndexOf("OK", StringComparison.Ordinal);
+        if (i < 0 || reply.Length < i + 4) return null;
+        var hex = reply.Substring(i + 2, 2);
+        return int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var v) ? (LgBack.TryGetValue(v, out var n) ? n : $"raw:{v:X2}") : null;
+    }
+    static string? PjInput(string code) => InputCodes.FirstOrDefault(kv => kv.Value.pjlink == code).Key ?? (code.Length is 1 or 2 ? "raw:" + code : null);
+
+    /// <summary>Switches every screen that has the given controller's input set (main or backup), or only the ones listed.
+    /// Runs on all screens at once; returns one line per screen.</summary>
+    public async Task<List<string>> SwitchTo(bool backup, Actor who, IEnumerable<string>? onlyIds = null, string why = "")
+    {
+        var only = onlyIds?.ToHashSet();
+        var list = _store.Screens.Where(x => !string.IsNullOrEmpty(backup ? x.InputBackup : x.Input) && (only == null || only.Contains(x.Id))).ToList();
+        var res = await Task.WhenAll(list.Select(x => SetInput(x, (backup ? x.InputBackup : x.Input)!)));
+        if (list.Count > 0)
+            _store.Log(who, "Screens", $"Switched {list.Count} screen{(list.Count == 1 ? "" : "s")} to the {(backup ? "backup" : "main")} controller's input" + (why.Length > 0 ? $" ({why})" : "") +
+                (res.Any(r => !r.ok) ? $": {res.Count(r => !r.ok)} did not confirm" : ""), res.Any(r => !r.ok) ? "Warning" : "OK");
+        return res.Select(r => r.line).ToList();
+    }
+
     /// <summary>Turns screens on or off: all of them, or the ones whose id or name is given. Returns one line per screen.</summary>
     public async Task<List<string>> Power(bool on, Actor who, IEnumerable<string>? which = null)
     {
@@ -84,6 +155,8 @@ public class ScreenControl
                 _ => x.State
             };
             Set(x, st, "");
+            if (st == "on" && (!string.IsNullOrEmpty(x.Input) || !string.IsNullOrEmpty(x.InputBackup)))   // 28 Dec 2026: and its input
+                try { if (await ReadInput(x) is string inp && inp != x.InputNow) { x.InputNow = inp; _store.SaveScreen(x); } } catch { }
             return $"OK {x.Name} {st}";
         }
         catch (Exception e) { Set(x, "error", e.Message); return $"ERR {x.Name}: {e.Message}"; }

@@ -44,6 +44,7 @@ public class Licence
         ("routing", "Routing matrix and Telnet ROUTE"),
         ("central", "Central console (Sites) for other controllers"),
         ("recording", "Recording the wall, windows and sources"),
+        ("redundancy", "Redundant pair: a backup controller that takes over by itself"),   // 28 Dec 2026
     };
     public static Licence? Instance;
     /// <summary>The product name shown on the wall's licence marks (a partner's name while its branding is in use).</summary>

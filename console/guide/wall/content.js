@@ -224,7 +224,16 @@ window.GUIDE = [
       ['Find and add cameras', 'On <b>Sources</b> press <b>Find cameras</b>, press <b>Add</b> beside a camera, type its user name and password, press <b>Sign in to the camera</b>, then <b>Add camera</b>.'],
       ['Move a PTZ camera', 'Cameras that move have a <b>Camera</b> button, in the Wall control preview and on Sources. It opens the camera picture with arrows, zoom and presets.'],
       ['Control a PC', 'VNC, RDP and web page sources have a <b>Control</b> button. It opens the remote screen: click the picture, then type. Your keyboard and mouse go to that PC while the wall keeps showing it. One person controls a PC at a time; press <b>Close</b> when you finish.']],
-    tips: [['🔐', 'Camera passwords are kept on the controller only. They never reach an operator\'s browser.']] }
+    tips: [['🔐', 'Camera passwords are kept on the controller only. They never reach an operator\'s browser.']] },
+  { id: 'many-cameras', title: 'Many cameras: small pictures and second streams', minutes: 3,
+    lead: 'A camera picture used to be decoded and drawn at its full size, even in a small window. Two settings let one controller show many more cameras.',
+    steps: [
+      ['Pictures only as large as their windows', 'On <b>Displays</b>, <b>Camera pictures</b> is set to <b>Only as large as their windows (more cameras)</b>. Each camera picture is made smaller before it reaches the graphics card, so a camera in a small window costs much less. <b>Always the full picture</b> turns this off.'],
+      ['A second stream for small windows', 'Most IP cameras send two streams: the main one (for example 1920×1080) and a small one (for example 640×360). Type the small one in <b>Small second stream for small windows (optional)</b> when you add or edit the camera; <b>Find cameras</b> fills it in by itself. The wall shows the small stream while all the camera\'s windows are small, and the main stream as soon as one window is made larger. The old picture stays until the new one plays, so the window never goes black.'],
+      ['When a window counts as small', 'On <b>Displays</b>: <b>Cameras with a second stream use it in windows narrower than, pixels (0 = never)</b>. 960 is a good start.'],
+      ['Measure what a controller can do', 'Hipersign\'s load test tool starts test cameras on a laptop, puts 200 or more of them on the wall and reports the frame rate, processor, memory and missed pictures. Ask Hipersign support to run it on your V-Server.']],
+    tips: [['🎯', 'Snapshots, recordings and the frozen and black picture alarms work with both streams.'],
+      ['💡', 'If a camera\'s small stream does not start, the wall keeps its main stream and tries the small one again after 5 minutes.']] },
 ]},
 { group: 'Displays and sound', icon: '📺', topics: [
   { id: 'displays', title: 'Wall setup and outputs', minutes: 4,
@@ -393,7 +402,20 @@ window.GUIDE = [
       '<b>Tabs.</b> Controllers, room use, events, shared sources and updates.',
       '<b>A controller.</b> Its site, state, walls and problems. Open its own console from here.'] }],
     steps: [['Make this controller the central console', 'On <b>System</b> → <b>Central management</b> tick <b>Use this server as the central console</b> and press Save. The <b>Sites</b> page appears in the menu.']],
-    tips: [['🏷', 'Sites are part of Wall Pro Plus.']] }
+    tips: [['🏷', 'Sites are part of Wall Pro Plus.']] },
+  { id: 'redundant-pair', title: 'Redundant pair: a backup controller', minutes: 5,
+    lead: 'Two V-Servers drive the same wall. The main one feeds each screen\'s first input, the backup the second. If the main one stops drawing, the backup switches the screens to its own input within about 10 seconds and carries on.',
+    steps: [
+      ['Connect both controllers to the screens', 'Cable every screen to both controllers: the main one to one input (for example HDMI 1), the backup to another (for example HDMI 2). Connect both to the network and, if you can, to each other over a second cable or network (the second link): then the backup does not take over when only one network fails.'],
+      ['Set the screens\' inputs', 'On <b>Displays</b> → <b>Screen power</b>, edit each screen: choose Samsung MDC, LG or PJLink control, then <b>Input of the main controller</b> and <b>Input of the backup controller (redundant pair)</b>. With <b>Controller output that feeds it (optional)</b>, the backup takes over only that screen when one output of the main controller fails. The <b>Input</b> column shows the input each screen reports, with <b>Main</b> and <b>Backup</b> buttons to try it.'],
+      ['Pair them', 'On the main controller open <b>System</b> → <b>Redundant pair</b> and press <b>This is the main controller: make a pairing code</b>. On the backup press <b>This is the backup: join a main controller</b>, type the main controller\'s address (and its address over the second link) and the 8-digit code. The code works once, for 10 minutes.'],
+      ['Everything is copied', 'The backup gets the whole setup of the main one, camera passwords included: sources, layouts, schedules, alarms, users and screens, and every change within about a second. While it stands by, its console shows a banner and takes no changes: make them on the controller that drives the wall.'],
+      ['Test it', 'Press <b>Test takeover</b>: the standby controller takes the wall as if the other one had failed. Check the screens, then press <b>Return the wall to the main controller</b>.'],
+      ['After a failure', 'The backup drives the wall, runs the schedules, alarms and recordings, and sends an alert. It never gives the wall back by itself: once the main controller is repaired, press <b>Return the wall to the main controller</b>. Only one controller drives the wall at a time.']],
+    tips: [['🌐', '<b>Shared address for operators and keypads (optional)</b>: an IP address that moves to whichever controller drives the wall, so operators and control systems always use one address.'],
+      ['🏷', 'The redundant pair is part of Wall Pro Plus. The backup controller needs its own licence.'],
+      ['📋', 'Every takeover and return is in the Event log, and under <b>Events</b> on the Redundant pair card.']],
+    faq: [['The network between the controllers fails. Will both drive the wall?', 'No. With two links, the backup takes over only when the main one answers on neither link, or answers but is not drawing. If one link fails, nothing changes.']] },
 ]},
 { group: 'Help', icon: '🛟', topics: [
   { id: 'troubleshooting', title: 'Troubleshooting', minutes: 4,

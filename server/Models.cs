@@ -112,6 +112,9 @@ public class Source
     /// <summary>Stream URL, web URL, host:port, capture device name, pattern name or media file name.</summary>
     public string Addr { get; set; } = "";
     public string? Backup { get; set; }
+    /// <summary>28 Dec 2026 (more cameras, step 4): the camera's small second stream (sub-stream). The wall uses it while
+    /// the camera's windows are small, and the main stream when one is large; empty = always the main stream.</summary>
+    public string? AddrLow { get; set; }
     public string Transport { get; set; } = "TCP";
     public bool LowLatency { get; set; } = true;
     /// <summary>Videos: play again from the start when they end (false = stop on the last picture).</summary>
@@ -808,6 +811,14 @@ public class Settings
     public string SnmpLocation { get; set; } = "";
     /// <summary>0.4: cross-fade between layouts, milliseconds (0 = cut).</summary>
     public int TransitionMs { get; set; } = 400;
+    /// <summary>28 Dec 2026 (more cameras): camera pictures are made only as large as their windows need, before they are
+    /// converted (the engine keeps the full picture for recordings and previews that need it). Off = always the full picture.</summary>
+    public bool ShrinkPictures { get; set; } = true;
+    /// <summary>28 Dec 2026 (more cameras, step 4): cameras with a second stream use it while their biggest window is
+    /// narrower than this many pixels (0 = never).</summary>
+    public int LowStreamBelow { get; set; } = 960;
+    /// <summary>28 Dec 2026: this controller's place in a redundant pair (never copied, never restored from a backup).</summary>
+    public PairSettings? Pair { get; set; }
     /// <summary>0.8: window label style for the whole wall (0 = size chosen from each window's height).</summary>
     public int LabelSize { get; set; }
     public string LabelColor { get; set; } = "#ffffff";
@@ -955,6 +966,15 @@ public class Screen
     /// <summary>Last known power state: on, off, unknown, error.</summary>
     public string State { get; set; } = "unknown";
     public string Detail { get; set; } = "";
+    /// <summary>28 Dec 2026 (redundant pair): the input this screen shows the main controller on, and the backup
+    /// controller's input (hdmi1 … hdmi4, dp1, dp2, dvi, or raw:XX for a code of the screen's own). Empty = not switched.</summary>
+    public string? Input { get; set; }
+    public string? InputBackup { get; set; }
+    /// <summary>The controller output that feeds this screen (as the engine names it, e.g. "\\.\DISPLAY3"): when only that
+    /// output of the main controller fails, the backup switches this screen alone.</summary>
+    public string? Output { get; set; }
+    /// <summary>The input the screen said it shows, the last time it was asked.</summary>
+    public string? InputNow { get; set; }
 }
 
 /// <summary>1.1: a regular maintenance window. While one is on, health alerts are not sent and signal alarms do not start.</summary>

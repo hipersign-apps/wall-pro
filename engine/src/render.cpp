@@ -146,6 +146,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
     D2D1_SIZE_F sz = extras_.empty() ? target_->GetSize() : wallSize_;
+    if (!extras_.empty()) cull_ = target_->GetSize();
     drawWalls(dc_.get(), sc, sz);
     if (fading_) {
         const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
@@ -165,11 +166,13 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
         brush_->SetColor(D2D1::ColorF(0, 0, 0, 0.7f)); dc_->FillRectangle(r, brush_.get());
         drawText(dc_.get(), L"Reconnecting to control server…", r, 15, kMuted, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
+    cull_ = D2D1::SizeF(0, 0);
     HRESULT hr = dc_->EndDraw();
     if (hr == HRESULT(D2DERR_RECREATE_TARGET)) return false;
     // The other graphics cards draw their monitors from the same frames (uploaded to each card).
     for (size_t i = 0; i < extras_.size(); ++i) { cur_ = int(i) + 1; if (!drawSurface(extras_[i].get(), sc, linkUp)) { cur_ = 0; return false; } }
     cur_ = 0; base_ = D2D1::Matrix3x2F::Identity();
+    applyWants(sc);
     for (auto& x : extras_) x->swap->Present(0, 0);   // composed by Windows, no tearing; only the primary waits for vsync
     hr = swap_->Present(1, 0);
     return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
@@ -204,7 +207,9 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
     s->dc->BeginDraw();
     s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
     s->dc->Clear(D2D1::ColorF(0, 0, 0, 1));
+    cull_ = s->target->GetSize();
     drawWalls(s->dc.get(), sc, wallSize_);
+    cull_ = D2D1::SizeF(0, 0);
     if (fading_) {
         const double t = (nowSeconds() - fadeStart_) * 1000.0 / std::max(1, fadeMs_);
         if (t < 1.0) {
@@ -718,7 +723,8 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     if (it != slots_.end() && it->second.def == d) return it->second;
     Slot& sl = slots_[d.id];
     retireSource(std::move(sl.live));  // 22 Dec 2026: the old decoder stops on a background thread, not here
-    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear();
+    retireSource(std::move(sl.pend)); sl.onLow = sl.pendLow = false; sl.smallSince = sl.pendAt = sl.lowBadUntil = 0;
+    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear(); sl.pseq = 0; sl.fetched = ~0ull; sl.wantSet = -1; sl.wantMax = 0; sl.lowSince = 0;
     sl.def = d;
     sl.live = makeSource(d);
     return sl;
@@ -742,40 +748,122 @@ void Renderer::dropSourcesNotIn(const Scene& scIn) {
         for (auto& w : sc.watch) if (w.id == it->first && w == it->second.def) used = true;
         auto su = sideUse_.find(it->first);
         if (su != sideUse_.end() && nowSeconds() - su->second < 20) used = true;
-        if (!used) { retireSource(std::move(it->second.live)); it = slots_.erase(it); } else ++it;   // closed off the drawing thread
+        if (!used) { retireSource(std::move(it->second.live)); retireSource(std::move(it->second.pend)); it = slots_.erase(it); } else ++it;   // closed off the drawing thread
     }
 }
 
 ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
     Slot& sl = slot(d);
+    // 28 Dec 2026 (more cameras, step 2): the newest picture is taken once per frame, by whichever graphics card draws
+    // the source first, and then loaded only onto the cards whose screens show it (drawWindow skips the others). It used
+    // to be fetched on the first card always and loaded onto every card.
+    if (sl.fetched != tick_) {
+        sl.fetched = tick_;
+        if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) { checkPicture(sl); ++sl.taken; ++picsTaken_; }
+    }
+    if (sl.frame.pixels.empty() || sl.frame.w <= 0) return cur_ > 0 ? (size_t(cur_) <= sl.xb.size() ? sl.xb[size_t(cur_ - 1)].bmp.get() : nullptr) : sl.bmp.get();
     if (cur_ > 0) {
-        // Another graphics card: upload the frame the primary pass fetched, once per new frame.
+        // Another graphics card: its own copy of the picture, loaded once per new frame.
         if (sl.xb.size() < extras_.size()) sl.xb.resize(extras_.size());
         XBmp& x = sl.xb[size_t(cur_ - 1)];
-        if (x.seq != sl.frame.seq && !sl.frame.pixels.empty()) {
+        if (x.seq != sl.frame.seq) {
             if (!x.bmp || x.w != sl.frame.w || x.h != sl.frame.h) {
                 x.bmp.reset();
                 D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
                 dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, x.bmp.put());
                 x.w = sl.frame.w; x.h = sl.frame.h;
             }
-            if (x.bmp) x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4));
+            if (x.bmp) { x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); }
             x.seq = sl.frame.seq;
         }
         return x.bmp.get();
     }
-    if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) {
-        checkPicture(sl);
+    if (sl.pseq != sl.frame.seq) {
         if (!sl.bmp || sl.bw != sl.frame.w || sl.bh != sl.frame.h) {
             sl.bmp.reset();
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
             dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, sl.bmp.put());
             sl.bw = sl.frame.w; sl.bh = sl.frame.h;
         }
-        if (sl.bmp) sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4));
-        if (extras_.empty()) std::vector<uint8_t>().swap(sl.frame.pixels);  // keep only the sequence number (other cards still need the pixels)
+        if (sl.bmp) { sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); }
+        sl.pseq = sl.frame.seq;
     }
     return sl.bmp.get();
+}
+
+// 28 Dec 2026 (more cameras, step 3): how wide the whole picture must be for this window to show it sharp, from the
+// window's size on the screen (all scaling, rotation and the bezel stretch are in the drawing transform), its crop and
+// its fit. The biggest need of the last half second is sent to the source (applyWants).
+void Renderer::noteWant(Slot& sl, ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r) {
+    const int fw = sl.frame.w > 0 ? sl.frame.w : sl.bw, fh = sl.frame.h > 0 ? sl.frame.h : sl.bh;
+    if (fw <= 0 || fh <= 0) return;
+    if (framing.count(w.src.id)) { sl.wantMax = 1e9; return; }   // auto framing zooms into the picture: keep it whole
+    D2D1_MATRIX_3X2_F m; dc->GetTransform(&m);
+    const double tx = std::hypot(m._11, m._12), ty = std::hypot(m._21, m._22);
+    const double ww = (r.right - r.left) * tx, wh = (r.bottom - r.top) * ty;
+    const double kx = std::max(0.05, 1 - (w.crop[0] + w.crop[2]) / 100), ky = std::max(0.05, 1 - (w.crop[1] + w.crop[3]) / 100);
+    const double aspect = double(fw) / fh, nx = ww / kx, ny = wh * aspect / ky;
+    const double need = w.fit == "fit" ? std::min(nx, ny) : std::max(nx, ny);
+    if (need > sl.wantMax) sl.wantMax = need;
+}
+
+// 28 Dec 2026 (more cameras, step 4): a camera with a small second stream (sub-stream) shows it while every window of
+// the camera is narrower than lowBelow, and its main stream as soon as one is wider. The other stream is opened next to
+// the one on the wall, and takes its place once its pictures flow, so the window never goes black. A small stream that
+// does not start within 15 s is given up for 5 minutes (the main one keeps showing). If the small stream fails later on,
+// its own backup address is the main stream, so the camera still shows.
+void Renderer::streamFor(Slot& sl, const Scene& sc, double need, double now) {
+    if (sl.def.uriLow.empty()) return;
+    const bool small = sc.lowBelow > 0 && need > 0 && need < 1e8 && need < sc.lowBelow;
+    const bool big = !small && need > 0;          // not drawn lately: leave it as it is
+    bool wantLow = sl.pend ? sl.pendLow : sl.onLow;
+    if (small) { if (sl.smallSince == 0) sl.smallSince = now; } else sl.smallSince = 0;
+    if (!wantLow && small && now - sl.smallSince >= 3 && now >= sl.lowBadUntil) wantLow = true;   // smaller: after 3 s
+    if (wantLow && big) wantLow = false;                                                            // bigger: at once
+    if (sl.pend && sl.pendLow != wantLow) { retireSource(std::move(sl.pend)); }                    // changed its mind
+    if (!sl.pend && wantLow != sl.onLow) {
+        SourceDef d = sl.def; d.uriLow.clear();
+        if (wantLow) { d.uri = sl.def.uriLow; d.backup = sl.def.uri; }
+        sl.pend = makeSource(d); sl.pendLow = wantLow; sl.pendAt = now;
+        logLine(std::string("camera ") + sl.def.id + ": opening its " + (wantLow ? "small" : "main") + " stream");
+    }
+    if (!sl.pend) return;
+    const std::string st = sl.pend->state();
+    if (st == "playing") {
+        retireSource(std::move(sl.live)); sl.live = std::move(sl.pend); sl.onLow = sl.pendLow;
+        sl.wantSet = -1; sl.lowSince = 0; sl.changed = now; sl.blackSince = 0; sl.rateT = 0; sl.fetched = ~0ull;
+        if (sc.shrink && need > 0 && need < 1e8) { const int w = int(std::ceil(need * 1.1 / 16) * 16); sl.wantSet = w; sl.live->setWant(w); }
+        logLine(std::string("camera ") + sl.def.id + ": now on its " + (sl.onLow ? "small" : "main") + " stream");
+    } else if (now - sl.pendAt > 15) {
+        logLine(std::string("camera ") + sl.def.id + ": its " + (sl.pendLow ? "small" : "main") + " stream did not start (" + sl.pend->detail() + ")");
+        if (sl.pendLow) sl.lowBadUntil = now + 300;
+        retireSource(std::move(sl.pend));
+        if (!sl.onLow) return;
+        // on the small stream and the main one will not start: stay on the small one, try again in a while
+        sl.pendAt = now;
+    }
+}
+
+void Renderer::applyWants(const Scene& sc) {
+    const double now = nowSeconds();
+    if (now - wantAt_ < 0.5) return;
+    wantAt_ = now;
+    for (auto& [id, sl] : slots_) {
+        if (!sl.live) continue;
+        const double need = sl.wantMax;
+        streamFor(sl, sc, need, now);   // 28 Dec 2026 (step 4): small or main stream, before wantMax is cleared
+        sl.wantMax = 0;
+        if (sc.shrink && need <= 0) continue;   // not drawn in the last half second: leave it as it is
+        int want = -1;
+        if (sc.shrink && need < 1e8) want = int(std::ceil(need * 1.1 / 16) * 16);   // a little room, in steps of 16
+        auto put = [&](int v) { sl.wantSet = v; sl.lowSince = 0; sl.live->setWant(v); };
+        if (want == -1) { if (sl.wantSet != -1) put(-1); continue; }
+        if (sl.wantSet != -1 && want > sl.wantSet) { put(want); continue; }           // a window grew: at once
+        if (sl.wantSet == -1 || want < sl.wantSet * 3 / 4) {                          // smaller: when it has stayed so for 3 s
+            if (sl.lowSince == 0) sl.lowSince = now;
+            else if (now - sl.lowSince >= 3) put(want);
+        } else sl.lowSince = 0;
+    }
 }
 
 static Com<ID2D1Bitmap1> loadImage(IWICImagingFactory* wic, ID2D1DeviceContext* dc, const std::string& path, std::string& err) {
@@ -798,6 +886,17 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
         cycleState_[w.src.id] = needsSlot(child.src) ? (it != slots_.end() && it->second.live ? it->second.live->state() : "connecting") : "playing";
         drawWindow(dc, sc, child, r);
         return;
+    }
+    // 28 Dec 2026 (more cameras, step 2): with several graphics cards, a window that is not on this card's screens is
+    // not drawn here, so its picture is not loaded onto this card.
+    if (cull_.width > 0) {
+        D2D1_MATRIX_3X2_F m; dc->GetTransform(&m);
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+        for (const D2D1_POINT_2F p : {D2D1::Point2F(r.left, r.top), D2D1::Point2F(r.right, r.top), D2D1::Point2F(r.left, r.bottom), D2D1::Point2F(r.right, r.bottom)}) {
+            const D2D1_POINT_2F q = D2D1::Point2F(p.x * m._11 + p.y * m._21 + m._31, p.x * m._12 + p.y * m._22 + m._32);
+            x0 = std::min(x0, q.x); y0 = std::min(y0, q.y); x1 = std::max(x1, q.x); y1 = std::max(y1, q.y);
+        }
+        if (x1 <= 0 || y1 <= 0 || x0 >= cull_.width || y0 >= cull_.height) return;
     }
     const std::string& t = w.src.type;
     const float ww = r.right - r.left, wh = r.bottom - r.top;
@@ -824,6 +923,7 @@ void Renderer::drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef&
     } else {
         ID2D1Bitmap1* bmp = bitmapFor(dc, w.src);
         Slot& sl = slots_[w.src.id];
+        noteWant(sl, dc, w, r);
         std::string st = sl.live ? sl.live->state() : "error";
         if (bmp) {
             drawBitmapShaped(dc, bmp, w, r, D2D1_INTERPOLATION_MODE_LINEAR);
@@ -1072,12 +1172,26 @@ json Renderer::sourceStates() const {
         if (!sl.live) continue;
         std::string st = sl.live->state();
         json j = {{"id", id}, {"state", st == "reconnecting" ? "connecting" : st}, {"fmt", sl.live->detail()}, {"audio", sl.live->hasAudio()}};
+        if (!sl.def.uriLow.empty()) j["stream"] = sl.onLow ? "small" : "main";   // 28 Dec 2026 (step 4)
         if (int pk = sl.live->audioPeak(); pk > -100) j["peak"] = pk;   // 1.2 sound meter (dB)
         // 1.2: how long the picture has not changed / has been black (whole seconds), for sources that are drawn.
         if (st == "playing" && sl.hasSig) {
             const double now = nowSeconds();
             j["still"] = int(now - sl.changed);
             j["black"] = sl.blackSince > 0 ? int(now - sl.blackSince) : 0;
+        }
+        // 28 Dec 2026 (load test): pictures per second the source made, the wall drew, and missed; the size drawn.
+        {
+            const double now = nowSeconds();
+            uint64_t made = 0, missed = 0; sl.live->counters(made, missed);
+            if (sl.rateT > 0 && now - sl.rateT >= 0.5) {
+                const double dt = now - sl.rateT;
+                sl.pps = (sl.taken - sl.takenAt) / dt; sl.mps = (made - sl.madeAt) / dt; sl.dps = (missed - sl.missedAt) / dt;
+            }
+            if (sl.rateT == 0 || now - sl.rateT >= 0.5) { sl.rateT = now; sl.takenAt = sl.taken; sl.madeAt = made; sl.missedAt = missed; }
+            j["pps"] = std::round(sl.pps * 10) / 10; j["made"] = std::round(sl.mps * 10) / 10; j["miss"] = std::round(sl.dps * 10) / 10;
+            if (sl.frame.w > 0) j["size"] = std::to_string(sl.frame.w) + "x" + std::to_string(sl.frame.h);
+            if (sl.wantSet > 0) j["want"] = sl.wantSet;
         }
         a.push_back(j);
     }

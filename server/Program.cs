@@ -99,6 +99,7 @@ if (!recovery) builder.Services.AddHostedService<TourRunner>();
 builder.Services.AddSingleton<Hub>();
 builder.Services.AddSingleton<Room>();
 builder.Services.AddSingleton<ScreenControl>();
+builder.Services.AddSingleton<Redundancy>(); if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Redundancy>());   // 28 Dec 2026: redundant pair
 if (!recovery) builder.Services.AddHostedService<RoomTicker>();
 builder.Services.AddSingleton<Ai>();
 if (!recovery) builder.Services.AddHostedService(sp => sp.GetRequiredService<Ai>());
@@ -274,6 +275,21 @@ app.Use(async (c, next) =>
     { c.Response.StatusCode = 403; await c.Response.WriteAsJsonAsync(new { error = "Hipersign runs this part of Sign Pro Cloud for you." }); return; }
     await next();
 });
+// 28 Dec 2026 (redundant pair): the standby controller takes its setup from the active one, so changes made on it would be
+// overwritten: they are refused with a pointer to the active controller (signing in, the pair itself and the engine stay open).
+app.Use(async (c, next) =>
+{
+    var path = c.Request.Path.Value ?? "";
+    if (Redundancy.Standby && c.Request.Method != "GET" && path.StartsWith("/api/") && !path.StartsWith("/api/pair") && !path.StartsWith("/api/login")
+        && !path.StartsWith("/api/logout") && !path.StartsWith("/api/engine") && !path.StartsWith("/api/me") && !path.StartsWith("/api/screens/"))
+    {
+        var p = app.Services.GetRequiredService<Store>().Settings.Pair;
+        c.Response.StatusCode = 409;
+        await c.Response.WriteAsJsonAsync(new { error = $"This is the standby controller of a redundant pair. Make changes on the controller that drives the wall{(p?.Peer is string u ? " (" + u + ")" : "")}.", standby = true, active = p?.Peer });
+        return;
+    }
+    await next();
+});
 // 16 Dec 2026 (R1): when anyone (a screen, a person) last used this server; the cloud host lets a free account sleep
 // after a day without any (it wakes on the next visit).
 var lastUse = DateTime.UtcNow;
@@ -438,7 +454,7 @@ static string Clean(string? s, int max = 200) => (s ?? "").Trim() is var t && t.
 
 object SourceView(Source s) => new
 {
-    s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
+    s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.AddrLow, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, s.Visca, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
     tags = s.Tags ?? new(), expires = s.Expires ?? "", mw = s.MediaW, mh = s.MediaH, dur = s.Duration, bytes = s.Bytes,
@@ -474,6 +490,7 @@ object StateFor(Actor a)
     wall = store.Wall,
     walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id), w.Grids }),
     onWall = store.Settings.OnWall,
+    pair = store.Settings.Pair is { Role: not "off" } pp ? new { role = pp.Role, active = pp.Active, peer = pp.Peer, peerName = pp.PeerName } : null,   // 28 Dec 2026
     sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     mediaFolders = MediaFolderList(),   // 19 Dec 2026
     layouts = lays,
@@ -503,7 +520,7 @@ object StateFor(Actor a)
     picture = store.Picture.ToDictionary(kv => kv.Key, kv => new { kv.Value.still, kv.Value.black }),
     alarmRules = a.Level >= 2 ? store.AlarmRules : null,
     alarms = app.Services.GetRequiredService<Alarms>().Now.Select(x => new { x.Id, x.RuleId, x.Name, x.Reason, since = x.Since.ToString("o"), x.Acked, x.AckedBy, x.Priority }),
-    screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail }),
+    screens = store.Screens.Select(x => new { x.Id, x.Name, x.Protocol, x.Transport, x.Host, x.Port, x.SerialPort, x.Baud, x.SetId, x.Mac, hasSecret = !string.IsNullOrEmpty(x.Secret), x.State, x.Detail, x.Input, x.InputBackup, x.Output, x.InputNow }),
     users = a.Level >= 3 ? store.Users.Select(u => new { u.Id, u.Name, u.Username, u.Email, u.Role, u.Group, u.On, u.Last, u.Kind, u.TotpOn, u.Sources, u.Layouts, u.Walls, u.NoRecord, u.SignGroups, u.SignApprover }) : null,
     settings = new
     {
@@ -511,7 +528,7 @@ object StateFor(Actor a)
         telnetPassword = a.Level >= 3 ? store.Settings.TelnetPassword : null, store.Settings.SerialPort, store.Settings.SerialBaud,
         apiKey = a.Level >= 3 ? store.Settings.ApiKey : null, store.Settings.EngineMode,
         store.Settings.MasterVolume, store.Settings.MasterMute, store.Settings.AudioOut,
-        store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn, store.Settings.TransitionMs,
+        store.Settings.TourLayouts, store.Settings.TourSec, store.Settings.TourOn, store.Settings.TransitionMs, store.Settings.ShrinkPictures, store.Settings.LowStreamBelow,
         store.Settings.WinStyles,
         store.Settings.LabelSize, store.Settings.LabelColor, store.Settings.LabelBg, store.Settings.LabelBgOpacity,
         alerts = a.Level >= 3 ? new { to = store.Settings.AlertTo, smtpHost = store.Settings.SmtpHost, smtpPort = store.Settings.SmtpPort, smtpTls = store.Settings.SmtpTls,
@@ -946,6 +963,15 @@ app.MapGet("/api/status", (HttpContext c) =>
     if (Who(c) == null) return Deny(null);
     var lay = store.OnWallLayout;
     return Results.Ok(new { engine = link.Connected ? "running" : "stopped", fps = link.Status?["fps"], wall = store.Wall.Name, layout = lay?.Name, layoutId = lay?.Id, windows = lay?.Wins.Count ?? 0 });
+});
+// 28 Dec 2026 (camera load test, tools/load-test): what the engine does now: its processor use, memory, slowest loop,
+// pictures per second, data loaded onto the graphics cards, and per source the pictures made, drawn and missed.
+app.MapGet("/api/engine/perf", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    var st = link.Status;
+    return Results.Ok(new { engine = link.Connected ? "running" : "stopped", fps = st?["fps"], gpu = st?["gpu"], perf = st?["perf"], surfaces = st?["surfaces"],
+        sources = (st?["sources"] as System.Text.Json.Nodes.JsonArray)?.Select(x => new { id = (string?)x?["id"], state = (string?)x?["state"], fmt = (string?)x?["fmt"], pps = x?["pps"], made = x?["made"], miss = x?["miss"], size = (string?)x?["size"], want = x?["want"] }) });
 });
 app.MapGet("/api/logs", (HttpContext c, string? q, string? cat, int? limit) =>
     Who(c) == null ? Deny(null) : Results.Ok(store.Logs(q, cat, limit ?? 300)));
@@ -1732,8 +1758,11 @@ app.MapPost("/api/onvif/add", async (HttpContext c, JsonElement b, Onvif onvif) 
     if (p?.StreamUri == null) return Bad("The camera gave no stream address for that profile.");
     // The sign-in goes to the stream separately, not inside the address.
     var uri = new UriBuilder(p.StreamUri) { UserName = "", Password = "" }.Uri.ToString();
+    // 28 Dec 2026 (more cameras, step 4): the camera's smallest other profile becomes its second stream, for small windows.
+    var lo = d.Profiles.Where(x => x.StreamUri != null && x.Token != p.Token && x.Width > 0 && x.Width < Math.Max(p.Width, 1) && x.Width <= 1280).OrderBy(x => x.Width).FirstOrDefault();
+    var uriLow = lo == null ? null : new UriBuilder(lo.StreamUri!) { UserName = "", Password = "" }.Uri.ToString();
     var name = Clean(Str(b, "name"), 80); if (name.Length == 0) name = $"{d.Manufacturer} {d.Model}".Trim();
-    var s = new Source { Name = name.Length > 0 ? name : "Camera", Type = SourceTypes.Stream, Addr = uri, User = user, Secret = pass,
+    var s = new Source { Name = name.Length > 0 ? name : "Camera", Type = SourceTypes.Stream, Addr = uri, AddrLow = uriLow, User = user, Secret = pass,
         Onvif = xaddr, OnvifProfile = p.Token, Ptz = p.Ptz, Transport = "TCP", LowLatency = true, Width = p.Width > 0 ? p.Width : 1920, Height = p.Height > 0 ? p.Height : 1080 };
     var r = SaveSourceFrom(a, s, null);
     store.Log(a, "Source", $"Added ONVIF camera {s.Name} ({d.Manufacturer} {d.Model}, {p.Name} {p.Width}x{p.Height}{(p.Ptz ? ", pan/tilt/zoom" : "")})");
@@ -1949,9 +1978,15 @@ app.MapPost("/api/screens", (HttpContext c, Screen x) =>
     x.Mac = string.IsNullOrWhiteSpace(x.Mac) ? null : Clean(x.Mac, 17).ToUpperInvariant();
     if (x.Mac != null && new string(x.Mac.Where(Uri.IsHexDigit).ToArray()).Length != 12) return Bad("A MAC address looks like 00:11:22:33:44:55.");
     if (x.Protocol == "wol" && x.Mac == null) return Bad("Wake-on-LAN needs the screen's MAC address.");
+    // 28 Dec 2026 (redundant pair): the inputs of the main and backup controllers, and the output that feeds the screen.
+    x.Input = string.IsNullOrWhiteSpace(x.Input) ? null : x.Input.Trim().ToLowerInvariant(); x.InputBackup = string.IsNullOrWhiteSpace(x.InputBackup) ? null : x.InputBackup.Trim().ToLowerInvariant();
+    if (!ScreenControl.ValidInput(x.Input) || !ScreenControl.ValidInput(x.InputBackup)) return Bad("Choose an input such as HDMI 1, or raw:XX for a code of the screen's own.");
+    if ((x.Input != null || x.InputBackup != null) && x.Protocol == "wol") return Bad("Wake-on-LAN cannot change the input: choose PJLink, Samsung MDC or LG.");
+    if (x.Input != null && x.Input == x.InputBackup) return Bad("The main and backup controllers need different inputs.");
+    x.Output = string.IsNullOrWhiteSpace(x.Output) ? null : Clean(x.Output, 80);
     var old = store.Screens.FirstOrDefault(y => y.Id == x.Id);
     if (old == null) { x.Id = Store.NewId("d"); x.Secret = Secrets.Protect(x.Secret); x.State = "unknown"; x.Detail = ""; }
-    else { x.Secret = string.IsNullOrEmpty(x.Secret) ? old.Secret : Secrets.Protect(x.Secret); x.State = old.State; x.Detail = old.Detail; }
+    else { x.Secret = string.IsNullOrEmpty(x.Secret) ? old.Secret : Secrets.Protect(x.Secret); x.State = old.State; x.Detail = old.Detail; x.InputNow = old.InputNow; }
     store.SaveScreen(x); store.Log(a, "Screens", $"{(old == null ? "Added" : "Edited")} screen {x.Name}");
     return Results.Ok(new { x.Id });
 });
@@ -1961,6 +1996,25 @@ app.MapDelete("/api/screens/{id}", (HttpContext c, string id) =>
     var x = store.Screens.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
     store.DeleteScreen(id); store.Log(a, "Screens", $"Deleted screen {x.Name}");
     return Results.Ok(new { ok = true });
+});
+// 28 Dec 2026 (redundant pair, step 1): switch a screen's input (and read back what it shows).
+app.MapPost("/api/screens/{id}/input", async (HttpContext c, string id, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    var x = store.Screens.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    var input = b.TryGetProperty("input", out var i) ? (i.GetString() ?? "").Trim().ToLowerInvariant() : "";
+    if (input == "main") input = x.Input ?? ""; else if (input == "backup") input = x.InputBackup ?? "";
+    if (input.Length == 0 || !ScreenControl.ValidInput(input)) return Bad("Choose an input.");
+    var (ok, now, line) = await screens.SetInput(x, input);
+    store.Log(a, "Screens", $"Input of {x.Name}: {line}", ok ? "OK" : "Warning");
+    return ok ? Results.Ok(new { ok, now, line }) : Results.Json(new { error = line[(line.IndexOf(':') + 1)..].Trim(), now }, statusCode: 502);
+});
+app.MapGet("/api/screens/{id}/input", async (HttpContext c, string id) =>
+{
+    var a = Who(c); if (a is not { Level: >= 1 }) return Deny(a);
+    var x = store.Screens.FirstOrDefault(y => y.Id == id); if (x == null) return Results.NotFound();
+    try { var now = await screens.ReadInput(x); if (now != null) { x.InputNow = now; store.SaveScreen(x); } return Results.Ok(new { now }); }
+    catch (Exception e) { return Results.Json(new { error = e.Message }, statusCode: 502); }
 });
 app.MapPost("/api/screens/power", async (HttpContext c, JsonElement b) =>
 {
@@ -5037,7 +5091,7 @@ app.MapPost("/api/sources/{id}/duplicate", (HttpContext c, string id) =>
     return Results.Ok(SourceView(n));
 });
 // Export: a JSON file with the layout and the sources it shows, or with chosen sources. Passwords are never exported.
-object ExportSource(Source s) => new { s.Id, s.Name, s.Type, s.Addr, s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom, s.User, s.Feed, s.FeedMin,
+object ExportSource(Source s) => new { s.Id, s.Name, s.Type, s.Addr, s.Backup, s.AddrLow, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom, s.User, s.Feed, s.FeedMin,
     s.Onvif, s.OnvifProfile, s.Ptz, s.Width, s.Height, s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, folder = s.Folder ?? "" };
 IResult ExportFile(object body, string name) =>
     Results.File(JsonSerializer.SerializeToUtf8Bytes(body, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), "application/json",
@@ -5168,6 +5222,9 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
     if (!SourceTypes.All.Contains(s.Type)) return Bad("Unknown source type.");
     s.Folder = s.Folder == null ? old?.Folder : CleanFolder(s.Folder);   // not sent = keep
     s.Addr = Clean(s.Addr, 1000); s.Backup = string.IsNullOrWhiteSpace(s.Backup) ? null : Clean(s.Backup, 1000);
+    s.AddrLow = s.Type != SourceTypes.Stream || string.IsNullOrWhiteSpace(s.AddrLow) ? null : Clean(s.AddrLow, 1000);   // 28 Dec 2026
+    if (s.AddrLow != null && !System.Text.RegularExpressions.Regex.IsMatch(s.AddrLow, "^(rtsps?|rtmps?|https?|udp|rtp|srt)://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        return Bad("The small second stream starts with rtsp://, rtmp://, http(s)://, udp://, rtp:// or srt:// too.");
     if (s.Type is SourceTypes.Stream or SourceTypes.Web or SourceTypes.Vnc or SourceTypes.Rdp && s.Addr.Length == 0) return Bad("Enter the address.");
     if (s.Type == SourceTypes.Stream && !System.Text.RegularExpressions.Regex.IsMatch(s.Addr, "^(rtsps?|rtmps?|https?|udp|rtp|srt)://", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         return Bad("Stream addresses start with rtsp://, rtmp://, http(s)://, udp://, rtp:// or srt://");
@@ -5801,6 +5858,8 @@ app.MapPut("/api/settings", (HttpContext c, JsonElement b) =>
     if (b.TryGetProperty("serialBaud", out var x8)) s.SerialBaud = x8.GetInt32();
     if (b.TryGetProperty("engineMode", out var x9) && x9.GetString() is "auto" or "span" or "window") s.EngineMode = x9.GetString()!;
     if (b.TryGetProperty("transitionMs", out var x11)) s.TransitionMs = Math.Clamp(x11.GetInt32(), 0, 3000);
+    if (b.TryGetProperty("shrinkPictures", out var xsp) && xsp.ValueKind is JsonValueKind.True or JsonValueKind.False) s.ShrinkPictures = xsp.GetBoolean();   // 28 Dec 2026
+    if (b.TryGetProperty("lowStreamBelow", out var xlb) && xlb.ValueKind == JsonValueKind.Number) s.LowStreamBelow = Math.Clamp(xlb.GetInt32(), 0, 3840);
     static bool Hex(string? v) => v != null && System.Text.RegularExpressions.Regex.IsMatch(v, "^#[0-9a-fA-F]{6}$");
     if (b.TryGetProperty("labelSize", out var l1)) s.LabelSize = Math.Clamp(l1.GetInt32(), 0, 200);
     if (b.TryGetProperty("labelColor", out var l2) && Hex(l2.GetString())) s.LabelColor = l2.GetString()!;
@@ -6018,6 +6077,92 @@ app.MapPost("/api/restore", (HttpContext c, JsonElement b) =>
     store.Log(a, "System", "Restored configuration from a backup");
     return Results.Ok(new { ok = true });
 });
+
+
+// ---------- 28 Dec 2026: redundant pair (Redundancy.cs) ----------
+var pair = app.Services.GetRequiredService<Redundancy>();
+app.MapGet("/api/pair", (HttpContext c) => Who(c) is { Level: >= 3 } ? Results.Ok(pair.View()) : Deny(Who(c)));
+app.MapPost("/api/pair/code", (HttpContext c) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (licence.Block("redundancy") is string why) return Bad(why);
+    if (store.Settings.Pair?.Role == "backup") return Bad("This controller is a backup: make the code on the main controller.");
+    var code = pair.NewCode(); store.Log(a, "Redundancy", "Made a pairing code");
+    return Results.Ok(new { code, minutes = 10 });
+});
+// Called by the backup controller with the code (no sign-in: the code is the proof).
+app.MapPost("/api/pair/accept", (HttpContext c, JsonElement b) =>
+{
+    string? S(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    var (reply, error) = pair.Accept(S("code") ?? "", S("name"), S("addr"), S("addr2"), c.Connection.RemoteIpAddress);
+    return error != null ? Results.Json(new { error }, statusCode: 403) : Results.Ok(reply);
+});
+app.MapPost("/api/pair/join", async (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (licence.Block("redundancy") is string why) return Bad(why);
+    string S(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "").Trim() : "";
+    if (S("addr").Length == 0 || S("code").Length == 0) return Bad("Enter the main controller's address and the code it shows.");
+    if (store.Settings.Pair?.Role == "main") return Bad("This controller is a main controller of a pair: leave that pair first.");
+    var err = await pair.Join(S("addr"), S("addr2"), S("code"), S("myAddr").Length > 0 ? S("myAddr") : null, S("myAddr2").Length > 0 ? S("myAddr2") : null);
+    if (err != null) return Bad(err);
+    store.Log(a, "Redundancy", "Joined a redundant pair as the backup controller");
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/pair/off", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a); await pair.Unpair(a, true); return Results.Ok(new { ok = true }); });
+app.MapPost("/api/pair/options", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    bool? Bo(string k) => b.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+    int? In(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
+    string? St(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    if (St("sharedIp") is string ip && ip.Trim().Length > 0 && !System.Net.IPAddress.TryParse(ip.Trim(), out _)) return Bad("The shared address is an IP address such as 192.168.1.60.");
+    pair.SetOptions(Bo("auto"), In("takeoverSec"), St("sharedIp"), In("sharedPrefix"), St("sharedNic"));
+    store.Log(a, "Redundancy", "Changed the redundant pair's options");
+    return Results.Ok(pair.View());
+});
+app.MapPost("/api/pair/return", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a); var err = await pair.ReturnToMain(a); return err == null ? Results.Ok(new { ok = true }) : Bad(err); });
+app.MapPost("/api/pair/test", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a); var err = await pair.TestTakeover(a); return err == null ? Results.Ok(new { ok = true }) : Bad(err); });
+app.MapPost("/api/pair/take", async (HttpContext c) => { var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a); var err = await pair.TakeOver("taken over by " + a.Name, a); return err == null ? Results.Ok(new { ok = true }) : Bad(err); });
+// Between the two controllers: signed with the pair's key (X-Pair).
+async Task<(bool ok, byte[] body)> PairSigned(HttpContext c)
+{
+    using var ms = new MemoryStream(); await c.Request.Body.CopyToAsync(ms); var body = ms.ToArray();
+    return (pair.Verify(c.Request.Method, c.Request.Path.Value ?? "", body, c.Request.Headers["X-Pair"].ToString()), body);
+}
+IResult NotPaired() => Results.Json(new { error = "Not signed by this controller's pair." }, statusCode: 401);
+app.MapGet("/api/pair/health", async (HttpContext c) => (await PairSigned(c)).ok ? Results.Ok(pair.Health()) : NotPaired());
+app.MapPost("/api/pair/sync", async (HttpContext c) =>
+{
+    var (ok, body) = await PairSigned(c); if (!ok) return NotPaired();
+    var b = JsonDocument.Parse(body).RootElement;
+    var (done, err) = pair.Receive(b.GetProperty("rev").GetString() ?? "", b.GetProperty("epoch").GetInt64(), b.GetProperty("box").GetString() ?? "");
+    return Results.Ok(new { ok = done, error = err });
+});
+app.MapPost("/api/pair/yield", async (HttpContext c) =>
+{
+    var (ok, body) = await PairSigned(c); if (!ok) return NotPaired();
+    var b = JsonDocument.Parse(body).RootElement; var ep = b.TryGetProperty("epoch", out var e) ? e.GetInt64() : 0;
+    var p = store.Settings.Pair;
+    if (p != null && ep > p.Epoch) { p.Epoch = ep; store.SaveSettings(store.Settings); await pair.StepBack(b.TryGetProperty("why", out var w) ? w.GetString() ?? "" : "the other controller took over"); }
+    return Results.Ok(new { ok = true });
+});
+app.MapPost("/api/pair/resume", async (HttpContext c) =>
+{
+    var (ok, body) = await PairSigned(c); if (!ok) return NotPaired();
+    var by = JsonDocument.Parse(body).RootElement.TryGetProperty("by", out var w) ? w.GetString() ?? "" : "";
+    var err = await pair.ReturnToMain(new Actor("pair", by.Length > 0 ? by + " (on the backup)" : "The backup controller", Roles.Admin));
+    return Results.Ok(new { ok = err == null, error = err });
+});
+app.MapPost("/api/pair/takeover", async (HttpContext c) =>
+{
+    var (ok, body) = await PairSigned(c); if (!ok) return NotPaired();
+    var why = JsonDocument.Parse(body).RootElement.TryGetProperty("why", out var w) ? w.GetString() ?? "" : "asked by the other controller";
+    var err = await pair.TakeOver(why, Actor.System);
+    return Results.Ok(new { ok = err == null, error = err });
+});
+app.MapPost("/api/pair/clear", async (HttpContext c) => { if (!(await PairSigned(c)).ok) return NotPaired(); pair.ClearPartial(); return Results.Ok(new { ok = true }); });
+app.MapPost("/api/pair/peer-off", async (HttpContext c) => { if (!(await PairSigned(c)).ok) return NotPaired(); await pair.Unpair(Actor.System, false); return Results.Ok(new { ok = true }); });
 
 // ---------- live updates ----------
 app.Map("/ws", async (HttpContext c) =>

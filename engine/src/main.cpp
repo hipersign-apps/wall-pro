@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <dbghelp.h>
+#include <psapi.h>
 #include <intrin.h>
 #include <exception>
 
@@ -389,6 +390,29 @@ static void installCrashRecorder() {
     std::set_terminate(onTerminate);
 }
 
+// 28 Dec 2026 (camera load test): the engine's own processor use (% of the whole PC), memory, its slowest loop of the
+// last second, and pictures taken and data loaded onto the graphics cards per second.
+static json perfJson(double now, double loopMax) {
+    static double lastT = 0, lastCpu = 0; static uint64_t lastPics = 0, lastBytes = 0; static int cores = 0;
+    if (!cores) { SYSTEM_INFO si{}; GetSystemInfo(&si); cores = std::max(1, int(si.dwNumberOfProcessors)); }
+    FILETIME c, e, k, u; double cpu = 0;
+    if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) {
+        auto t = [](FILETIME f) { return double((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e7; };
+        cpu = t(k) + t(u);
+    }
+    PROCESS_MEMORY_COUNTERS pm{}; pm.cb = sizeof pm; GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm);
+    json j = {{"cores", cores}, {"memMB", int(pm.WorkingSetSize >> 20)}, {"loopMaxMs", int(loopMax * 1000)}};
+    const uint64_t pics = g_r.picsTaken(), bytes = g_r.bytesUp();
+    if (lastT > 0 && now > lastT) {
+        const double dt = now - lastT;
+        j["cpu"] = std::round((cpu - lastCpu) / dt / cores * 1000) / 10;
+        j["pics"] = std::round((pics - lastPics) / dt * 10) / 10;
+        j["uploadMBs"] = std::round((bytes - lastBytes) / dt / 1048576.0 * 10) / 10;
+    }
+    lastT = now; lastCpu = cpu; lastPics = pics; lastBytes = bytes;
+    return j;
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     std::string host = "127.0.0.1"; int port = 5251;
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -511,7 +535,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         return a;
     };
     double lastNodeSync = 0;
-    double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds();
+    double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds(), loopMax = 0;
     int frames = 0;
     std::vector<std::string> devices;
     MSG msg;
@@ -737,13 +761,19 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             lastLoop = end;
         }
         ++frames;
+        {   // 28 Dec 2026 (load test): the longest loop of the last second
+            static double prevEnd = 0; const double t = nowSeconds();
+            if (prevEnd > 0) loopMax = std::max(loopMax, t - prevEnd);
+            prevEnd = t;
+        }
         if (now - fpsT >= 1.0) { fps = frames / (now - fpsT); frames = 0; fpsT = now; }
         if (link.connected() && now - lastStatus >= 1.0) {
             lastStatus = now;
             char f[16]; snprintf(f, sizeof f, "%.1f", fps);
             link.send({{"type", "status"}, {"fps", std::atof(f)}, {"mode", g_mode}, {"gpu", g_r.adapterName()},
                        {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout}, {"outputs", outputs()}, {"sources", g_r.sourceStates()},
-                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}, {"nodes", nodesJson()}});
+                       {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}, {"nodes", nodesJson()}, {"perf", perfJson(now, loopMax)}});
+            loopMax = 0;
         }
     }
     for (auto& [id, r] : recs) closeRec(r, "");   // close the last pieces so they play

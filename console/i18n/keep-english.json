@@ -341,7 +341,14 @@
 "Way Pro",
 "Way Pro Cloud",
 "pair kiosk screen touch qr sticker phone evacuation closed lift",
-"wayfinding map floor plan 3d 2d route directions"
+"wayfinding map floor plan 3d 2d route directions",
+"DisplayPort 1",
+"DisplayPort 2",
+"HDMI 1",
+"HDMI 2",
+"HDMI 3",
+"HDMI 4",
+"Ethernet"
 ],
 "patterns": [
 "'HS Bebas',{x},Impact,sans-serif",

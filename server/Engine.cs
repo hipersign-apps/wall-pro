@@ -28,6 +28,8 @@ public class EngineLink : BackgroundService
     public bool Connected => _writer != null;
     public string? Version { get; private set; }
     public JsonNode? Status { get; private set; }
+    /// <summary>28 Dec 2026 (redundant pair): when the engine last reported (once a second while it draws).</summary>
+    public DateTime? StatusAt { get; private set; }
     public JsonNode? AudioIn { get; private set; }
     public JsonNode? AudioOut { get; private set; }
     public JsonNode? Windows { get; private set; }
@@ -139,7 +141,7 @@ public class EngineLink : BackgroundService
                 RecordingMessage?.Invoke(msg);
                 break;
             case "status":
-                Status = msg;
+                Status = msg; StatusAt = DateTime.UtcNow;
                 if (msg["recordings"] is JsonArray recs) RecordingStatus?.Invoke(recs);
                 // 1.2: remember every display output seen; one that disappears (cable out, screen dead) is reported.
                 if (msg["outputs"] is JsonArray outs)
@@ -356,6 +358,8 @@ public class EngineLink : BackgroundService
             ["background"] = lay?.BgImage is string bi && _store.Sources.FirstOrDefault(x => x.Id == bi && x.Type == SourceTypes.Image) is Source bs ? UriFor(bs) : null,
             ["backgroundId"] = lay?.BgImage,   // 24 Dec 2026: for the simulator's virtual wall (it shows the picture by its id)
             ["transition"] = _store.Settings.TransitionMs,
+            ["shrink"] = _store.Settings.ShrinkPictures,   // 28 Dec 2026 (more cameras)
+            ["lowBelow"] = _store.Settings.LowStreamBelow,
             ["watermark"] = Watermark?.Invoke(),
             ["message"] = mt.On ? (mt.Show == "black" ? null : new { text = mt.Text, style = "info", pos = "full", blink = false, span = true }) : _store.Settings.Messages.FirstOrDefault(m => Store.SameWall(m.Wall, wall.Id) && (m.Until == null || m.Until > DateTime.UtcNow)) is WallMessage wm
                 ? new { text = wm.Text, style = wm.Style, pos = wm.Pos, blink = wm.Blink, span = wm.Span } : null,
@@ -383,7 +387,7 @@ public class EngineLink : BackgroundService
 
     public object SrcDef(Source s, bool withItems) => new
     {
-        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom,
+        s.Id, s.Type, s.Name, uri = UriFor(s), s.Backup, uriLow = s.Type == SourceTypes.Stream ? s.AddrLow : null, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec, s.Reload, s.Zoom,
         s.User, secret = Secrets.Unprotect(s.Secret), s.Width, s.Height, s.AudioDevice,
         // 1.2: speakers and delay come from the first window on a wall that plays this source's sound; the same values
         // go with every message about the source, so the engine never sees two versions of it.

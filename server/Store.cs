@@ -452,6 +452,7 @@ public class Store
                 Settings.CentralDevice = old.CentralDevice; Settings.CentralName = old.CentralName; Settings.CentralSite = old.CentralSite;
                 Settings.CertPassword = old.CertPassword; Settings.KnownOutputs = old.KnownOutputs; Settings.RoomToken = old.RoomToken;
                 Settings.MaintUntil = old.MaintUntil; Settings.MaintBy = old.MaintBy;
+                Settings.Pair = old.Pair;   // 28 Dec 2026: this controller's own place in a redundant pair
                 Put("settings", "main", Settings);
             }
         }

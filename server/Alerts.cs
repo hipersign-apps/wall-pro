@@ -120,6 +120,8 @@ public class Alerts : BackgroundService
 
     void Raise(AlertEvent e)
     {
+        // 28 Dec 2026: the standby controller of a pair sees the same cameras and screens; the active one reports them.
+        if (Redundancy.Standby && e.Kind is "Source" or "Screen") { _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail} (standby controller: not sent)", "Info"); return; }
         // 1.1: during maintenance, problems are only written to the event log (alarms raised by hand still go out).
         if (e.Kind != "Alarm" && Scheduler.MaintenanceNow(_store) is string m) { _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail} (not sent: {m})", e.Ok ? "OK" : "Info"); return; }
         _store.Log(Actor.System, "Alert", $"{e.Name}: {e.Detail}", e.Ok ? "OK" : "Warning");

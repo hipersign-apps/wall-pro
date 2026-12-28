@@ -97,6 +97,10 @@ struct Api {
     void* (*event_new_eos)() = nullptr;
     GstBuffer* (*buffer_new)(void*, size_t, void*) = nullptr;
     int (*seek)(GstElement*, double, int, int, int, int64_t, int, int64_t) = nullptr;
+    // 28 Dec 2026 (more cameras): change a picture's size while it plays
+    GstCaps* (*caps_from_string)(const char*) = nullptr;
+    void* (*get_static_pad)(GstElement*, const char*) = nullptr;
+    GstCaps* (*pad_current_caps)(void*) = nullptr;
 };
 
 Api& api() {
@@ -139,6 +143,7 @@ Api& api() {
         BIND(appsrc_push, app, "gst_app_src_push_buffer"); BIND(appsrc_eos, app, "gst_app_src_end_of_stream"); BIND(buffer_new, core, "gst_buffer_new_allocate");
         BIND(send_event, core, "gst_element_send_event"); BIND(event_new_eos, core, "gst_event_new_eos");
         BIND(seek, core, "gst_element_seek");
+        BIND(caps_from_string, core, "gst_caps_from_string"); BIND(get_static_pad, core, "gst_element_get_static_pad"); BIND(pad_current_caps, core, "gst_pad_get_current_caps");
 #undef BIND
         if (!all) return;
         a.init(nullptr, nullptr);
@@ -164,9 +169,20 @@ public:
     bool latest(Frame& out, uint64_t haveSeq) override {
         std::lock_guard<std::mutex> g(mu_);
         if (frame_.seq == haveSeq || frame_.w == 0) return false;
-        out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq;
+        // 28 Dec 2026 (more cameras, step 2): the one reader takes the picture itself instead of a copy. The buffers
+        // are swapped, so the next picture is written into the reader's old one and nothing is allocated. A capture
+        // input shown by several sources (SharedCapture) still hands out copies.
+        if (shared_) { out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; return true; }
+        if (!fresh_) return false;
+        std::swap(out.pixels, frame_.pixels); out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; fresh_ = false;
         return true;
     }
+    void shareOut() override { std::lock_guard<std::mutex> g(mu_); shared_ = true; }
+    // 28 Dec 2026 (more cameras, step 3): the size the wall needs, as the width of the whole picture in pixels
+    // (-1 = the source's own size). The picture is made smaller right after the decoder, before it is turned into
+    // full colour, so a Full HD camera in a small window costs little. The shape of the picture is kept.
+    void setWant(int width) override { want_ = width; }
+    void counters(uint64_t& made, uint64_t& missed) const override { std::lock_guard<std::mutex> g(mu_); made = made_; missed = missed_; }
     std::string state() const override { std::lock_guard<std::mutex> g(mu_); return state_; }
     std::string detail() const override { std::lock_guard<std::mutex> g(mu_); return detail_; }
     void setAudio(bool on, double level) override { audioOn_ = on; audioLevel_ = level; }
@@ -205,15 +221,17 @@ private:
     std::string pipeline(const std::string& uri) const {
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
-        const std::string vtail = " ! videoconvert ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
+        // 28 Dec 2026 (more cameras, step 3): "fit" is where the picture gets the size of its window (see setWant).
+        const std::string fit = " ! videoscale ! capsfilter name=fit caps=video/x-raw";
+        const std::string vtail = " ! videoconvert" + fit + " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         // 22 Dec 2026 (V-Server crash): files and streams are scaled to at most 3840x2160 before they reach the wall.
         // An 8K video (7680x4320) is 132 MB a frame in BGRA, sixty times a second: it stalled the engine loop and ran it
         // out of memory. No display of a wall window needs more than 4K; the aspect ratio is kept.
-        const std::string vtailBig = " ! videoconvert ! videoscale ! video/x-raw,width=[16,3840],height=[16,2160]"
+        const std::string vtailBig = " ! videoconvert ! videoscale ! capsfilter name=fit caps=\"" + std::string(kBig) + "\""
                                      " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         // Live pictures someone controls (operator PCs, SRT streams): a slow conversion drops old frames instead of
         // letting the delay grow (with the queue above full, the stream backed up and control lagged by seconds).
-        const std::string vtailLive = " ! queue max-size-buffers=2 leaky=downstream ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true";
+        const std::string vtailLive = " ! queue max-size-buffers=2 leaky=downstream ! videoconvert" + fit + " ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true";
         if (def_.type == "hdmi") {
             // Capture inputs: "decklink:N" (Blackmagic, through its own SDK), "dshow:<name>" (cards whose driver is
             // DirectShow only), otherwise the Windows Media Foundation device name (Magewell, AVerMedia, USB...).
@@ -352,6 +370,9 @@ private:
         if (!pipe) return "could not build pipeline";
         GstElement* sink = a.bin_get_by_name(pipe, "sink");
         GstElement* vol = a.bin_get_by_name(pipe, "vol");
+        GstElement* fitEl = a.bin_get_by_name(pipe, "fit");
+        int appliedWant = -1, nativeW = 0, nativeH = 0;   // -1: the pipeline's own size
+        const bool big = pipeline(uri).find(kBig) != std::string::npos;
         int appliedOn = -1; double appliedLevel = -1;
         GstBus* bus = a.get_bus(pipe);
         a.set_state(pipe, GST_STATE_PLAYING);
@@ -391,8 +412,9 @@ private:
                             blank = blankSince_ && nowSeconds() - blankSince_ > 5;
                         }
                         std::lock_guard<std::mutex> g(mu_);
+                        ++made_; if (fresh_ && !shared_) ++missed_;   // the wall had not taken the last one yet
                         frame_.pixels.assign(mi.data, mi.data + need);
-                        frame_.w = w; frame_.h = h; ++frame_.seq;
+                        frame_.w = w; frame_.h = h; ++frame_.seq; fresh_ = true;
                         if (blank) { state_ = "nosignal"; detail_ = "No signal (blank picture)"; }
                         else { state_ = "playing"; detail_ = std::to_string(w) + "\xC3\x97" + std::to_string(h); }
                     }
@@ -401,6 +423,7 @@ private:
                 a.mini_unref(smp);
                 lastFrame = std::chrono::steady_clock::now(); gotFrame = true;
             }
+            if (fitEl && gotFrame) applyWant(fitEl, big, appliedWant, nativeW, nativeH);
             if (vol) {
                 int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
                 if (on != appliedOn || std::fabs(lv - appliedLevel) > 0.005) {
@@ -475,8 +498,39 @@ private:
         if (bus) a.object_unref(bus);
         if (sink) a.object_unref(sink);
         if (vol) a.object_unref(vol);
+        if (fitEl) a.object_unref(fitEl);
         a.object_unref(pipe);
         return why.empty() ? "stopped" : why;
+    }
+
+    // Gives the "fit" step the size the wall asks for (setWant). The source's own size is read from the step's input,
+    // so the shape is kept; nothing is made larger than the source. A change is applied while the picture plays.
+    void applyWant(GstElement* fitEl, bool big, int& applied, int& nw, int& nh) {
+        Api& a = api();
+        const int want = want_;
+        if (want == applied && nw > 0) return;
+        if (void* pad = a.get_static_pad(fitEl, "sink")) {
+            if (GstCaps* c = a.pad_current_caps(pad)) {
+                if (GstStructure* st = a.caps_structure(c, 0)) { int w = 0, h = 0; a.structure_int(st, "width", &w); a.structure_int(st, "height", &h); if (w > 0 && h > 0) { nw = w; nh = h; } }
+                a.mini_unref(c);
+            }
+            a.object_unref(pad);
+        }
+        if (nw <= 0 || nh <= 0) return;   // not known yet: next time
+        std::string caps;
+        int ow = 0, oh = 0;
+        if (want > 0) {
+            int lim = nw; if (big) lim = std::min(lim, std::max(16, int(int64_t(nw) * std::min(3840.0 / nw, 2160.0 / nh) + 0.5)));
+            if (want < lim * 9 / 10) {
+                ow = std::max(64, (want + 7) / 8 * 8);
+                oh = std::max(16, int(int64_t(ow) * nh / nw + 1) / 2 * 2);
+                caps = "video/x-raw,width=" + std::to_string(ow) + ",height=" + std::to_string(oh);
+            }
+        }
+        if (caps.empty()) caps = big ? kBig : "video/x-raw";
+        if (GstCaps* c = a.caps_from_string(caps.c_str())) { a.object_set(fitEl, "caps", c, nullptr); a.mini_unref(c); }
+        if (want != applied && (applied > 0 || ow > 0)) logLine(def_.name + ": picture size for the wall " + (ow ? std::to_string(ow) + "x" + std::to_string(oh) : std::string("as sent")) + " (source " + std::to_string(nw) + "x" + std::to_string(nh) + ")");
+        applied = want;
     }
 
     SourceDef def_;
@@ -520,7 +574,11 @@ public:
 private:
     mutable std::mutex mu_;
     Frame frame_;
+    bool fresh_ = false, shared_ = false;
+    uint64_t made_ = 0, missed_ = 0;   // a picture not taken yet; read by several sources (copies, not swaps)
+    std::atomic<int> want_{-1};
     std::string state_ = "connecting", detail_;
+    static constexpr const char* kBig = "video/x-raw,width=[16,3840],height=[16,2160]";
 };
 
 class UnsupportedSource : public LiveSource {
@@ -581,7 +639,7 @@ Reaper& reaper() { static Reaper* r = new Reaper(); return *r; }   // never dest
 
 class SharedCapture : public LiveSource {
 public:
-    SharedCapture(std::string key, std::shared_ptr<LiveSource> s) : key_(std::move(key)), s_(std::move(s)) {}
+    SharedCapture(std::string key, std::shared_ptr<LiveSource> s) : key_(std::move(key)), s_(std::move(s)) { s_->shareOut(); }   // several readers: copies
     ~SharedCapture() override {
         Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
         auto it = r.caps.find(key_);
@@ -595,6 +653,7 @@ public:
     bool hasAudio() const override { return s_->hasAudio(); }
     int audioPeak() const override { return s_->audioPeak(); }
     bool closeOffThread() const override { return true; }
+    void counters(uint64_t& made, uint64_t& missed) const override { s_->counters(made, missed); }
 private:
     std::string key_; std::shared_ptr<LiveSource> s_;
 };

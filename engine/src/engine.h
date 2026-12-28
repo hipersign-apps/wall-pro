@@ -63,6 +63,7 @@ void logLine(const std::string& s);
 // ---------- scene sent by the server ----------
 struct SourceDef {
     std::string id, type, name, uri, backup, transport = "TCP";
+    std::string uriLow;             // 28 Dec 2026 (more cameras, step 4): the camera's small second stream, if any
     std::string user, secret;       // VNC / RDP sign-in (sent only over the local engine link)
     std::string audioDevice;        // HDMI inputs: Windows audio capture endpoint id, if mapped
     std::string audioOut;           // where this source's sound plays (render endpoint id, empty = default)
@@ -74,7 +75,7 @@ struct SourceDef {
     int speed = 160, interval = 10;                 // ticker pixels per second; cycle seconds per source
     std::vector<SourceDef> items;                   // source cycle: the sources shown in turn
     bool operator==(const SourceDef& o) const {
-        return id == o.id && type == o.type && uri == o.uri && backup == o.backup && transport == o.transport &&
+        return id == o.id && type == o.type && uri == o.uri && backup == o.backup && uriLow == o.uriLow && transport == o.transport &&
                lowLatency == o.lowLatency && loop == o.loop && user == o.user && secret == o.secret && audioDevice == o.audioDevice && audioOut == o.audioOut && audioDelay == o.audioDelay &&
                reload == o.reload && zoom == o.zoom && width == o.width && height == o.height &&
                color == o.color && bg == o.bg && speed == o.speed && interval == o.interval && items == o.items;
@@ -131,6 +132,8 @@ struct Scene {
     std::vector<Scene> walls;
     bool hasRegion() const { return region.right > region.left && region.bottom > region.top; }
     bool virt = false;              // 1.5: shown only on display nodes (no outputs of this PC); drawn off-screen for them
+    bool shrink = true;             // 28 Dec 2026: camera pictures are made as small as their windows need (server setting)
+    int lowBelow = 960;             // 28 Dec 2026: cameras with a second stream use it while their windows are narrower (0 = never)
 };
 Scene parseScene(const json& j);
 
@@ -179,6 +182,13 @@ public:
     virtual bool controllable() const { return false; }
     // 22 Dec 2026: GStreamer sources may be closed on a background thread (see retireSource); others close where they are.
     virtual bool closeOffThread() const { return false; }
+    // 28 Dec 2026 (more cameras): the width in pixels the wall needs of this picture (-1 = its own size). Sources that
+    // can make their picture smaller before it is converted (GStreamer) do so; others ignore it.
+    virtual void setWant(int width) { (void)width; }
+    // Several readers take pictures from this source: hand out copies (see GstSource::latest).
+    virtual void shareOut() {}
+    // 28 Dec 2026 (load test): pictures the source made, and pictures replaced by a newer one before the wall took them.
+    virtual void counters(uint64_t& made, uint64_t& missed) const { made = missed = 0; }
 };
 
 bool kvmScancode(const std::string& code, int& sc, bool& ext);
@@ -314,6 +324,9 @@ public:
     void dropSourcesNotIn(const Scene& sc);
     void applyAudio(const Scene& sc);
     json sourceStates() const;
+    // 28 Dec 2026 (load test): pictures taken from all sources and bytes loaded onto graphics cards since the start.
+    uint64_t picsTaken() const { return picsTaken_; }
+    uint64_t bytesUp() const { return bytesUp_; }
     // Soft KVM and source previews. Both work for sources that are not on the wall too: the source is
     // started on demand and stopped again 20 s after the console last asked for it.
     void input(const SourceDef& d, const json& events);
@@ -345,8 +358,23 @@ private:
     struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; };
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb;
         // 1.2 signal health: when the picture last changed and since when it has been black (seconds, nowSeconds()).
-        double picAt = 0, changed = 0, blackSince = 0; uint8_t sig[64] = {}; bool hasSig = false; };
+        double picAt = 0, changed = 0, blackSince = 0; uint8_t sig[64] = {}; bool hasSig = false;
+        // 28 Dec 2026 (more cameras): the frame this slot last fetched, the frame on the first card, and the picture
+        // size the wall needs (biggest need of the last half second, the size asked of the source, since when less).
+        uint64_t fetched = ~0ull, pseq = 0; double wantMax = 0, lowSince = 0; int wantSet = -1;
+        // 28 Dec 2026 (more cameras, step 4): a camera with two streams. onLow = the small one is drawn; pend = the other
+        // stream, opened and drawn once it plays (the old one shows until then); smallSince = since when the windows are
+        // small; pendAt = when pend was opened; lowBadUntil = after a failed switch, wait before trying again.
+        bool onLow = false, pendLow = false; std::unique_ptr<LiveSource> pend; double smallSince = 0, pendAt = 0, lowBadUntil = 0;
+        // load test figures: pictures taken by the wall, and the counts at the last report (pictures per second)
+        uint64_t taken = 0; mutable uint64_t takenAt = 0, madeAt = 0, missedAt = 0; mutable double rateT = 0; mutable double pps = 0, mps = 0, dps = 0; };
     static void checkPicture(Slot& sl);
+    void noteWant(Slot& sl, ID2D1DeviceContext* dc, const WinDef& w, D2D1_RECT_F r);
+    void applyWants(const Scene& sc);
+    void streamFor(Slot& sl, const Scene& sc, double need, double now);
+    double wantAt_ = 0;
+    uint64_t picsTaken_ = 0, bytesUp_ = 0;
+    D2D1_SIZE_F cull_{0, 0};   // while drawing a graphics card's own screens (several cards): skip windows outside it
     struct Surface {
         HWND hwnd = nullptr; RECT rect{}; std::string adapter; LUID luid{};
         Com<ID3D11Device> dev; Com<IDXGISwapChain1> swap; Com<ID2D1Device> d2dev; Com<ID2D1DeviceContext> dc; Com<ID2D1Bitmap1> target;
