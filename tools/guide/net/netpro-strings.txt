@@ -1,0 +1,969 @@
+# key|English|Arabic|Simplified Chinese
+app.name|Net Pro|Net Pro|Net Pro
+nav.overview|Overview|نظرة عامة|总览
+nav.devices|Devices|الأجهزة|设备
+nav.map|Network map|خريطة الشبكة|网络拓扑
+nav.incidents|Incidents|الحوادث|事件
+nav.security|Security|الأمان|安全
+nav.blocks|Blocks|الحظر|封锁
+nav.traffic|Traffic|حركة البيانات|流量
+nav.logs|Logs|السجلات|日志
+nav.reports|Reports|التقارير|报告
+nav.settings|Settings|الإعدادات|设置
+nav.help|Help|المساعدة|帮助
+nav.more|More|المزيد|更多
+sev.0|Information|معلومة|信息
+sev.1|Warning|تحذير|警告
+sev.2|High|مرتفع|高
+sev.3|Critical|حرج|严重
+st.up|Online|متصل|在线
+st.down|Down|متوقف|离线
+st.warn|Needs attention|يحتاج انتباهًا|需关注
+st.unknown|Not checked yet|لم يُفحص بعد|尚未检查
+st.paused|Paused|موقوف مؤقتًا|已暂停
+st.|Not checked yet|لم يُفحص بعد|尚未检查
+inc.open|Open|مفتوح|未处理
+inc.ack|Being handled|قيد المعالجة|处理中
+inc.closed|Closed|مغلق|已关闭
+blk.active|Blocked|محظور|已封锁
+blk.suggested|Waiting for you|بانتظار قرارك|等待您确认
+blk.released|Released|أُلغي الحظر|已解除
+blk.dismissed|Not blocked|لم يُحظر|未封锁
+blk.refused|Protected, not blocked|محمي، لم يُحظر|受保护，未封锁
+type.router|Router|موجّه|路由器
+type.firewall|Firewall|جدار حماية|防火墙
+type.switch|Switch|محوّل شبكة|交换机
+type.ap|Wi-Fi access point|نقطة واي فاي|无线接入点
+type.server|Server|خادم|服务器
+type.pc|Computer|حاسوب|电脑
+type.mobile|Phone or tablet|هاتف أو جهاز لوحي|手机或平板
+type.printer|Printer|طابعة|打印机
+type.camera|Camera|كاميرا|摄像机
+type.phone|Desk phone|هاتف مكتبي|座机
+type.nas|Storage|وحدة تخزين|存储
+type.controller|Video wall controller|وحدة تحكم جدار الفيديو|视频墙控制器
+type.plc|Industrial controller|وحدة تحكم صناعية|工业控制器
+type.iot|Smart device|جهاز ذكي|智能设备
+type.ups|UPS|مزوّد طاقة احتياطي|不间断电源
+type.unknown|Other|أخرى|其他
+who.ai|Net Pro|Net Pro|Net Pro
+who.timer|time ran out|انتهاء المدة|到期自动
+who.system|Net Pro|Net Pro|Net Pro
+dur.m|{n} min|{n} دقيقة|{n} 分钟
+dur.hm|{h} h {m} min|{h} س {m} د|{h} 小时 {m} 分
+dur.d|{n} days|{n} يوم|{n} 天
+ev.down|{dev} is down|{dev} متوقف|{dev} 已离线
+why.down|{dev} ({ip}) does not answer. Usual causes: no power, a loose or cut cable, or the device has stopped.|{dev} ({ip}) لا يستجيب. الأسباب المعتادة: انقطاع الكهرباء، أو كابل مفصول أو مقطوع، أو توقف الجهاز نفسه.|{dev}（{ip}）没有响应。常见原因：断电、网线松动或断裂，或设备本身停止运行。
+do.down|Check its power and cable first. If other devices nearby are down too, check the switch they share.|افحص الكهرباء والكابل أولًا. وإذا توقفت أجهزة قريبة أيضًا، فافحص المحوّل المشترك بينها.|先检查电源和网线。如果附近的其他设备也离线，请检查它们共用的交换机。
+ev.up|{dev} is back online|{dev} عاد للعمل|{dev} 已恢复在线
+ev.cert|{dev}: certificate ends on {info}|{dev}: تنتهي الشهادة في {info}|{dev}：证书将于 {info} 到期
+why.cert|The security certificate "{check}" ends in {n} days. After that, browsers and apps will show warnings or refuse to connect.|تنتهي شهادة الأمان "{check}" خلال {n} يوم. بعد ذلك ستعرض المتصفحات والتطبيقات تحذيرات أو ترفض الاتصال.|安全证书“{check}”将在 {n} 天后到期。到期后，浏览器和应用会显示警告或拒绝连接。
+do.cert|Renew the certificate and install it on the device before that date.|جدّد الشهادة وثبّتها على الجهاز قبل ذلك التاريخ.|请在该日期前续期证书并安装到设备上。
+ev.checkfail|{dev}: {check} is not working|{dev}: ‏{check} لا يعمل|{dev}：{check} 不可用
+why.checkfail|The device answers, but this service on it does not: {info}|الجهاز يستجيب، لكن هذه الخدمة عليه لا تعمل: {info}|设备有响应，但其上的这项服务没有：{info}
+do.checkfail|Look at the service or program on the device. It may need a restart, or its disk may be full.|افحص الخدمة أو البرنامج على الجهاز. قد يحتاج إلى إعادة تشغيل، أو قد يكون القرص ممتلئًا.|请查看设备上的服务或程序。可能需要重启，或者磁盘已满。
+ev.checkok|{dev}: {check} is back to normal|{dev}: ‏{check} عاد إلى طبيعته|{dev}：{check} 已恢复正常
+ev.reboot|{dev} restarted|أُعيد تشغيل {dev}|{dev} 已重启
+ev.cpu|{dev}: processor at {n}%|{dev}: المعالج عند {n}%|{dev}：处理器占用 {n}%
+why.cpu|The processor has been very busy for several checks in a row. Services on it will be slow.|المعالج مشغول جدًا في عدة فحوص متتالية، وستكون الخدمات عليه بطيئة.|处理器在连续多次检查中都非常繁忙，其上的服务会变慢。
+do.cpu|Find the program using it. If this started suddenly on an office PC or server, scan it for malware too.|ابحث عن البرنامج الذي يستهلكه. وإذا بدأ ذلك فجأة على حاسوب أو خادم، فافحصه بحثًا عن برامج خبيثة أيضًا.|找出占用处理器的程序。如果是电脑或服务器上突然出现的，也请扫描恶意软件。
+ev.mem|{dev}: memory at {n}%|{dev}: الذاكرة عند {n}%|{dev}：内存占用 {n}%
+why.mem|The device is running out of memory and may slow down or stop.|توشك ذاكرة الجهاز على النفاد، وقد يبطؤ أو يتوقف.|设备内存即将耗尽，可能变慢或停止运行。
+do.mem|Close or restart the program using the most memory, or add memory.|أغلق البرنامج الأكثر استهلاكًا للذاكرة أو أعد تشغيله، أو أضف ذاكرة.|关闭或重启占用内存最多的程序，或增加内存。
+ev.disk|{dev}: storage {name} is {n}% full|{dev}: وحدة التخزين {name} ممتلئة بنسبة {n}%|{dev}：存储 {name} 已用 {n}%
+why.disk|When storage is full, databases, backups and logs stop, often without a clear message.|عندما يمتلئ التخزين تتوقف قواعد البيانات والنسخ الاحتياطية والسجلات، وغالبًا دون رسالة واضحة.|存储写满后，数据库、备份和日志会停止，而且往往没有明确提示。
+do.disk|Delete or move old files and backups, or add storage.|احذف الملفات والنسخ الاحتياطية القديمة أو انقلها، أو أضف سعة تخزين.|删除或转移旧文件和备份，或增加存储。
+ev.power|{dev} is running on battery, {n}% left|{dev} يعمل على البطارية، بقي {n}%|{dev} 正在使用电池供电，剩余 {n}%
+why.power|The mains power has failed. When the battery is empty, everything connected to this UPS will switch off.|انقطعت الكهرباء الرئيسية. عند نفاد البطارية سينطفئ كل ما هو موصول بهذا الجهاز.|市电已中断。电池耗尽后，连接到该电源的所有设备都会关闭。
+do.power|Check the mains power now. Shut servers down safely if it will not come back soon.|افحص الكهرباء الرئيسية الآن. وأوقف الخوادم بأمان إذا لم تعد قريبًا.|立即检查市电。如果短时间内无法恢复，请安全关闭服务器。
+ev.powerok|{dev}: mains power is back|{dev}: عادت الكهرباء الرئيسية|{dev}：市电已恢复
+ev.iferr|{dev}: errors on port {name}|{dev}: أخطاء على المنفذ {name}|{dev}：端口 {name} 出现错误
+why.iferr|About {n} damaged packets a second. This is nearly always a bad cable, plug or optical module.|نحو {n} حزمة تالفة في الثانية. السبب في الغالب كابل أو موصل أو وحدة ضوئية تالفة.|每秒约有 {n} 个损坏的数据包。几乎都是网线、接头或光模块损坏造成的。
+do.iferr|Replace the cable on this port and watch whether the errors stop.|استبدل الكابل على هذا المنفذ وراقب هل تتوقف الأخطاء.|更换该端口的网线，观察错误是否停止。
+ev.ifdown|{dev}: port {name} lost its link|{dev}: انقطع اتصال المنفذ {name}|{dev}：端口 {name} 断开连接
+why.ifdown|The cable was unplugged or damaged, or the device at the other end is off.|فُصل الكابل أو تلف، أو أن الجهاز في الطرف الآخر مطفأ.|网线被拔出或损坏，或对端设备已关机。
+do.ifdown|Check both ends of the cable and the device it goes to.|افحص طرفي الكابل والجهاز الموصول به.|检查网线两端以及所连接的设备。
+ev.ifup|{dev}: port {name} is connected again|{dev}: عاد اتصال المنفذ {name}|{dev}：端口 {name} 已重新连接
+ev.trap|{dev} sent a message: {name}|أرسل {dev} رسالة: {name}|{dev} 发送消息：{name}
+why.trap|The device itself reported this through SNMP.|أبلغ الجهاز بنفسه عن ذلك عبر SNMP.|设备通过 SNMP 主动报告了此情况。
+do.trap|Open the device and read its log for the details.|افتح صفحة الجهاز واقرأ سجله لمعرفة التفاصيل.|打开该设备并查看其日志了解详情。
+ev.confchange|{dev}: its settings were changed|{dev}: تغيّرت إعداداته|{dev}：配置已被更改
+why.confchange|Somebody changed the settings of this device. If it was planned, nothing is wrong. Attackers also do this to open a door.|غيّر شخص ما إعدادات هذا الجهاز. إذا كان ذلك مخططًا فلا مشكلة. والمهاجمون يفعلون ذلك أيضًا لفتح منفذ لهم.|有人更改了该设备的配置。如果是计划内的操作则没有问题；攻击者也会这样做来打开后门。
+do.confchange|Ask your IT team who did it. If nobody did, change the device's password and compare the settings copies.|اسأل فريق تقنية المعلومات عمّن فعل ذلك. وإن لم يكن أحد منهم، فغيّر كلمة مرور الجهاز وقارن نسخ الإعدادات.|询问 IT 团队是谁操作的。如果没有人，请更改设备密码并比对配置备份。
+ev.logcrit|{dev} reports a serious fault|أبلغ {dev} عن عطل خطير|{dev} 报告严重故障
+why.logcrit|The device wrote this in its log: {info}|كتب الجهاز هذا في سجله: {info}|设备在日志中写道：{info}
+do.logcrit|Search for this message on the maker's support site, or send it to your supplier.|ابحث عن هذه الرسالة في موقع دعم الشركة المصنّعة، أو أرسلها إلى المورّد.|在厂商支持网站搜索该信息，或发送给供应商。
+ev.feedhit|{dev} contacted a known dangerous address|اتصل {dev} بعنوان خطير معروف|{dev} 连接了已知的危险地址
+why.feedhit|{ip} connected to {dst}, which is on a list of addresses used by criminals ({feed}). The machine may be infected.|اتصل {ip} بالعنوان {dst} المدرج في قائمة عناوين يستخدمها المجرمون ({feed}). قد يكون الجهاز مصابًا.|{ip} 连接了 {dst}，该地址在犯罪分子使用的地址名单（{feed}）中。这台设备可能已被感染。
+do.feedhit|Take this machine off the network, scan it for malware, and block the address.|افصل هذا الجهاز عن الشبكة، وافحصه بحثًا عن برامج خبيثة، واحظر العنوان.|将该设备断网，扫描恶意软件，并封锁该地址。
+ev.feedin|A known dangerous address contacted {dev}|اتصل عنوان خطير معروف بـ {dev}|已知的危险地址连接了 {dev}
+why.feedin|{ip} is on a list of addresses used by criminals ({feed}) and reached {dst}. This is common on the internet and is often only a try.|العنوان {ip} مدرج في قائمة عناوين يستخدمها المجرمون ({feed}) ووصل إلى {dst}. هذا شائع على الإنترنت وغالبًا مجرد محاولة.|{ip} 在犯罪分子使用的地址名单（{feed}）中，并访问了 {dst}。这在互联网上很常见，往往只是尝试。
+do.feedin|Block the address. Check that this machine really needs to be reachable from the internet.|احظر العنوان. وتأكد أن هذا الجهاز يحتاج فعلًا إلى أن يكون متاحًا من الإنترنت.|封锁该地址，并确认这台设备是否确实需要从互联网访问。
+ev.portscan|{ip} is looking for open doors on {dst}|يبحث {ip} عن منافذ مفتوحة على {dst}|{ip} 正在扫描 {dst} 的开放端口
+why.portscan|{ip} tried {n} different ports in under a minute. This is how attackers look for a way in.|جرّب {ip} عدد {n} من المنافذ المختلفة في أقل من دقيقة. هكذا يبحث المهاجمون عن طريق للدخول.|{ip} 在一分钟内尝试了 {n} 个不同端口。攻击者就是这样寻找入口的。
+do.portscan|Block it if it comes from outside. If it is one of your own machines, ask who uses it, then scan it for malware.|احظره إذا كان من الخارج. وإذا كان أحد أجهزتك، فاسأل من يستخدمه ثم افحصه بحثًا عن برامج خبيثة.|如果来自外部，请封锁。如果是您自己的设备，先询问使用者，再扫描恶意软件。
+ev.hostsweep|{ip} is searching the network for machines|يفتش {ip} الشبكة بحثًا عن أجهزة|{ip} 正在搜索网络中的设备
+why.hostsweep|It tried port {port} on {n} machines in under a minute.|جرّب المنفذ {port} على {n} جهازًا في أقل من دقيقة.|它在一分钟内对 {n} 台设备尝试了端口 {port}。
+do.hostsweep|Find out what this machine is. Printers, scanners and management tools sometimes do this normally; anything else is suspicious.|اعرف ما هو هذا الجهاز. أحيانًا تفعل الطابعات وأدوات الإدارة ذلك بشكل طبيعي، وما عدا ذلك مشبوه.|弄清这台设备是什么。打印机、扫描工具和管理软件有时会正常这样做，其他情况则很可疑。
+ev.worm|{dev} may be spreading malware|قد يكون {dev} ينشر برامج خبيثة|{dev} 可能正在传播恶意软件
+why.worm|{ip} tried to reach {n} machines on port {port} in under a minute. Ransomware spreads like this.|حاول {ip} الوصول إلى {n} جهازًا على المنفذ {port} في أقل من دقيقة. هكذا تنتشر برامج الفدية.|{ip} 在一分钟内尝试通过端口 {port} 访问 {n} 台设备。勒索软件就是这样传播的。
+do.worm|Unplug this machine from the network now. Then scan it, and check that your backups are safe.|افصل هذا الجهاز عن الشبكة الآن. ثم افحصه وتأكد من سلامة نسخك الاحتياطية.|立即拔掉这台设备的网线。然后进行扫描，并确认备份安全。
+ev.flood|{dev} is being flooded with traffic|يتعرض {dev} لإغراق بالبيانات|{dev} 正遭受流量洪泛
+why.flood|About {n} packets a second from {m} addresses. Services on it may stop answering.|نحو {n} حزمة في الثانية من {m} عنوانًا. قد تتوقف الخدمات عليه عن الاستجابة.|每秒约 {n} 个数据包，来自 {m} 个地址。其上的服务可能停止响应。
+do.flood|If it comes from many outside addresses, call your internet provider. If it comes from inside, disconnect the sender.|إذا كان من عناوين خارجية كثيرة، فاتصل بمزوّد الإنترنت. وإذا كان من الداخل، فافصل المصدر.|如果来自大量外部地址，请联系网络运营商。如果来自内部，请断开发送设备。
+ev.exfil|{dev} is sending out unusually much data|يرسل {dev} بيانات إلى الخارج أكثر من المعتاد|{dev} 正在向外发送异常大量的数据
+why.exfil|{n} MB left this hour, last to {dst}. Its normal is about {m} MB. It can be a backup or a big upload, or somebody taking your data.|خرج {n} ميجابايت هذه الساعة، آخرها إلى {dst}. المعتاد نحو {m} ميجابايت. قد يكون نسخًا احتياطيًا أو رفع ملف كبير، أو شخصًا يأخذ بياناتك.|本小时已发出 {n} MB，最近发往 {dst}。平时约为 {m} MB。可能是备份或上传大文件，也可能是有人窃取数据。
+do.exfil|Ask the user of this machine. If nobody knows about it, disconnect it.|اسأل مستخدم هذا الجهاز. وإن لم يعلم أحد بذلك، فافصله.|询问该设备的使用者。如果没有人知情，请断开它。
+ev.dnstunnel|{dev} may be hiding data in DNS|قد يكون {dev} يخفي بيانات داخل DNS|{dev} 可能在 DNS 中隐藏数据
+why.dnstunnel|{n} MB of name lookups went to {dst} in ten minutes. Normal machines use far less.|ذهب {n} ميجابايت من طلبات الأسماء إلى {dst} خلال عشر دقائق. الأجهزة العادية تستخدم أقل من ذلك بكثير.|十分钟内有 {n} MB 域名查询发往 {dst}。正常设备远没有这么多。
+do.dnstunnel|Allow DNS only through your own server, and scan this machine.|اسمح بـ DNS عبر خادمك فقط، وافحص هذا الجهاز.|只允许通过自己的服务器进行 DNS 查询，并扫描该设备。
+ev.beacon|{dev} calls the same outside address like a clock|يتصل {dev} بالعنوان الخارجي نفسه بانتظام|{dev} 定时连接同一个外部地址
+why.beacon|{ip} contacts {dst} every {n} seconds with nearly the same size. Update programs do this, and so does hidden malware.|يتصل {ip} بالعنوان {dst} كل {n} ثانية وبالحجم نفسه تقريبًا. تفعل ذلك برامج التحديث، وكذلك البرامج الخبيثة المخفية.|{ip} 每 {n} 秒以几乎相同的大小连接 {dst}。更新程序会这样，隐藏的恶意软件也会。
+do.beacon|Find out which program does it. If nobody recognises the address, scan the machine.|اعرف أي برنامج يفعل ذلك. وإن لم يعرف أحد العنوان، فافحص الجهاز.|找出是哪个程序。如果没有人认识该地址，请扫描这台设备。
+ev.brute|{ip} is guessing passwords on {dev}|يخمّن {ip} كلمات المرور على {dev}|{ip} 正在 {dev} 上猜测密码
+why.brute|{n} failed sign-ins in ten minutes, with {m} user names.|{n} محاولة دخول فاشلة خلال عشر دقائق، بعدد {m} من أسماء المستخدمين.|十分钟内 {n} 次登录失败，使用了 {m} 个用户名。
+do.brute|Block the address. Use long passwords with two-step sign-in, and close the sign-in page to the internet if you can.|احظر العنوان. استخدم كلمات مرور طويلة مع التحقق بخطوتين، وأغلق صفحة الدخول أمام الإنترنت إن أمكن.|封锁该地址。使用长密码和两步验证，如有可能请关闭面向互联网的登录页面。
+ev.breakin|Possible break-in on {dev} from {ip}|اختراق محتمل لـ {dev} من {ip}|{dev} 可能被 {ip} 入侵
+why.breakin|After {n} failed tries, a sign-in from {ip} succeeded ({user}). The password was probably guessed.|بعد {n} محاولة فاشلة نجح دخول من {ip} ({user}). غالبًا تم تخمين كلمة المرور.|在 {n} 次失败后，来自 {ip} 的登录成功（{user}）。密码很可能被猜中。
+do.breakin|Act now: block the address, sign that user out, change the password, and check what was changed.|تصرف الآن: احظر العنوان، وأخرج ذلك المستخدم، وغيّر كلمة المرور، وتحقق مما تغيّر.|立即处理：封锁该地址，强制该用户下线，更改密码，并检查有哪些改动。
+ev.macchange|Another machine is using the address of {dev}|جهاز آخر يستخدم عنوان {dev}|另一台设备正在使用 {dev} 的地址
+why.macchange|{ip} moved from {old} to {new}. This is normal after replacing a device. Otherwise somebody may be listening in the middle.|انتقل {ip} من {old} إلى {new}. هذا طبيعي بعد استبدال جهاز. وإلا فقد يكون شخص ما يتنصت في الوسط.|{ip} 从 {old} 变为 {new}。更换设备后属正常现象，否则可能有人在中间窃听。
+do.macchange|If nobody replaced the device, find the new machine on the switch and disconnect it.|إذا لم يستبدل أحد الجهاز، فابحث عن الجهاز الجديد على المحوّل وافصله.|如果没有人更换过设备，请在交换机上找到新设备并断开。
+ev.newdev|New device on the network: {dev}|جهاز جديد على الشبكة: {dev}|网络中有新设备：{dev}
+why.newdev|{ip} was not seen before. Maker: {vendor}.|لم يظهر {ip} من قبل. الشركة المصنّعة: {vendor}.|{ip} 之前从未出现过。厂商：{vendor}。
+do.newdev|If you know it, approve it. If not, find out who connected it.|إذا كنت تعرفه فاعتمده. وإلا فاعرف من قام بتوصيله.|如果您认识它，请批准。否则请查明是谁接入的。
+ev.approved|{dev} was approved by {who}|اعتمد {who} الجهاز {dev}|{who} 已批准 {dev}
+ev.anomaly|{dev}: {name} is far from normal|{dev}: ‏{name} بعيد عن المعتاد|{dev}：{name} 明显异常
+why.anomaly|Now {now}. At this hour it is usually about {normal}.|الآن {now}. في هذه الساعة يكون عادةً نحو {normal}.|当前 {now}，平时这个时段约为 {normal}。
+do.anomaly|Look at the traffic page to see what is using the line. If it is slow only here, call the line provider.|افتح صفحة حركة البيانات لمعرفة ما يستهلك الخط. وإذا كان البطء هنا فقط، فاتصل بمزوّد الخط.|查看流量页面，了解是什么占用了线路。如果只有这里慢，请联系线路运营商。
+ev.forecast|{dev}: {name} will be full in about {n} days|{dev}: سيمتلئ {name} خلال نحو {n} يوم|{dev}：{name} 约 {n} 天后将满
+why.forecast|It is at {now} and keeps growing at a steady rate.|هو الآن عند {now} ويستمر في النمو بمعدل ثابت.|目前为 {now}，并以稳定速度增长。
+do.forecast|Plan a clean-up or more storage now, before it causes a stop.|خطط الآن للتنظيف أو لزيادة التخزين قبل أن يتسبب في توقف.|趁尚未造成中断，现在就安排清理或扩容。
+ev.block|{ip} was blocked by {who}|حظر {who} العنوان {ip}|{ip} 已被 {who} 封锁
+ev.unblock|The block on {ip} ended ({who})|انتهى حظر {ip} ({who})|{ip} 的封锁已解除（{who}）
+ev.blockfail|The firewall {name} did not accept a block|لم يقبل جدار الحماية {name} أمر الحظر|防火墙 {name} 未接受封锁指令
+why.blockfail|{ip}: {info}|{ip}: ‏{info}|{ip}：{info}
+do.blockfail|Open Settings, Firewalls and press Test. Until it works, this address is not blocked there.|افتح الإعدادات ثم جدران الحماية واضغط اختبار. وحتى يعمل، لن يكون هذا العنوان محظورًا هناك.|打开“设置 > 防火墙”并点击“测试”。在恢复之前，该地址并未在那里被封锁。
+ev.blocklimit|Automatic blocking paused: {n} blocks in one hour|توقف الحظر التلقائي مؤقتًا: {n} عملية حظر في ساعة|自动封锁已暂停：一小时内封锁 {n} 次
+why.blocklimit|So many attackers at once is unusual. New blocks now wait for a person, so that a mistake cannot cut off your business.|وجود هذا العدد من المهاجمين دفعة واحدة غير معتاد. ستنتظر عمليات الحظر الجديدة موافقة شخص حتى لا يؤدي خطأ إلى قطع أعمالك.|同时出现这么多攻击者并不寻常。新的封锁将等待人工确认，以免误操作中断业务。
+do.blocklimit|Look at the Blocks page and decide on the waiting ones.|افتح صفحة الحظر واتخذ قرارًا بشأن العناوين المنتظرة.|打开“封锁”页面，处理等待确认的项目。
+ev.manual|Blocked by hand: {why}|حُظر يدويًا: {why}|手动封锁：{why}
+msg.solved|Solved|تم الحل|已解决
+msg.waiting|Nobody has answered yet|لم يستجب أحد بعد|仍无人处理
+msg.affected|Other devices affected: {n}.|أجهزة أخرى متأثرة: {n}.|其他受影响设备：{n} 台。
+msg.lasted|It lasted {n}.|استمر {n}.|持续了 {n}。
+msg.test|Test message from Net Pro|رسالة اختبار من Net Pro|来自 Net Pro 的测试消息
+msg.testbody|If you can read this, warnings will reach you here.|إذا كنت تقرأ هذه الرسالة فستصلك التحذيرات هنا.|如果您能看到此消息，警告就会发送到这里。
+brief.up|{n} of {m} devices are online.|{n} من أصل {m} جهازًا متصل.|{m} 台设备中有 {n} 台在线。
+brief.calm|Nothing needs your attention.|لا شيء يحتاج إلى انتباهك.|没有需要您关注的事项。
+brief.open|Open incidents: {n}. Serious security ones: {m}.|الحوادث المفتوحة: {n}. منها حوادث أمنية خطيرة: {m}.|未关闭事件：{n} 个，其中严重安全事件：{m} 个。
+brief.first|Look at this first: {what}.|ابدأ بهذا أولًا: {what}.|请先处理：{what}。
+brief.wait|Blocks waiting for your decision: {n}.|عمليات حظر بانتظار قرارك: {n}.|等待您确认的封锁：{n} 项。
+brief.blocked|Addresses blocked now: {n}.|العناوين المحظورة الآن: {n}.|当前封锁地址：{n} 个。
+per.today|today|اليوم|今天
+per.yesterday|yesterday|أمس|昨天
+per.week|in the last 7 days|خلال آخر 7 أيام|过去 7 天
+per.month|in the last 30 days|خلال آخر 30 يومًا|过去 30 天
+per.day|in the last 24 hours|خلال آخر 24 ساعة|过去 24 小时
+ask.more|and {n} more|و{n} أخرى|还有 {n} 条
+ask.dev|{dev}: {st}, for {ago}. Answer time {ms} ms. Online {up}% {per}.|{dev}: {st} منذ {ago}. زمن الاستجابة {ms} مللي ثانية. متصل بنسبة {up}% {per}.|{dev}：{st}，已持续 {ago}。响应时间 {ms} 毫秒。{per}在线率 {up}%。
+ask.blocked|Addresses blocked now: {n}. Waiting for your decision: {m}.|العناوين المحظورة الآن: {n}. بانتظار قرارك: {m}.|当前封锁地址 {n} 个，等待您确认 {m} 个。
+ask.new|Devices not approved yet: {n}.|أجهزة لم تُعتمد بعد: {n}.|尚未批准的设备：{n} 台。
+ask.full|Storage or memory expected to fill up in the next weeks: {n}.|تخزين أو ذاكرة يُتوقع امتلاؤها في الأسابيع القادمة: {n}.|预计未来几周会用满的存储或内存：{n} 项。
+ask.cert|Certificates that need attention: {n}.|شهادات تحتاج إلى انتباه: {n}.|需要关注的证书：{n} 个。
+ask.score|Your security score is {n} out of 100. Things to improve: {m}.|درجة الأمان لديك {n} من 100. أمور يمكن تحسينها: {m}.|您的安全评分为 {n}/100，可改进项：{m}。
+ask.attack|Security incidents {per}: {n}.|الحوادث الأمنية {per}: {n}.|{per}的安全事件：{n} 个。
+ask.notraffic|No traffic records yet. Connect your firewall or switch in Settings, Collectors.|لا توجد سجلات لحركة البيانات بعد. وصّل جدار الحماية أو المحوّل من الإعدادات، المستقبِلات.|尚无流量记录。请在“设置 > 采集”中连接防火墙或交换机。
+ask.traffic|{dev} used the most {per}: {gb} of {all}.|الأكثر استخدامًا {per} هو {dev}: ‏{gb} من {all}.|{per}用量最多的是 {dev}：{gb}，总量 {all}。
+ask.slow|These devices answer slowest now.|هذه هي الأجهزة الأبطأ استجابةً الآن.|目前响应最慢的设备如下。
+ask.count|Devices in the list: {n}.|عدد الأجهزة في القائمة: {n}.|列表中的设备：{n} 台。
+ask.down|Devices down now: {n}.|الأجهزة المتوقفة الآن: {n}.|当前离线设备：{n} 台。
+ask.nodown|Every device is online.|جميع الأجهزة متصلة.|所有设备均在线。
+ask.inc|Incidents {per}: {n}.|الحوادث {per}: {n}.|{per}的事件：{n} 个。
+ask.dunno|I can answer about devices, incidents, attacks, blocks, traffic, slow devices, certificates, storage and your security score. For free questions, connect a private AI model in Settings.|يمكنني الإجابة عن الأجهزة والحوادث والهجمات والحظر وحركة البيانات والأجهزة البطيئة والشهادات والتخزين ودرجة الأمان. وللأسئلة الحرة، وصّل نموذج ذكاء اصطناعي خاصًا من الإعدادات.|我可以回答有关设备、事件、攻击、封锁、流量、慢速设备、证书、存储和安全评分的问题。如需自由提问，请在设置中连接私有 AI 模型。
+ask.ph|Ask about your network|اسأل عن شبكتك|询问您的网络
+ask.go|Ask|اسأل|提问
+ask.s1|What is down now?|ما المتوقف الآن؟|现在哪些设备离线？
+ask.s2|Any attacks this week?|هل حدثت هجمات هذا الأسبوع؟|本周有攻击吗？
+ask.s3|Who uses the internet most today?|من يستهلك الإنترنت أكثر اليوم؟|今天谁的上网流量最多？
+ask.s4|What will be full soon?|ما الذي سيمتلئ قريبًا؟|哪些存储快满了？
+ask.model|Written by your private AI model. Check important points.|كتبه نموذج الذكاء الاصطناعي الخاص بك. تحقق من النقاط المهمة.|由您的私有 AI 模型撰写，重要内容请核实。
+ask.counted|Counted from your own records.|محسوب من سجلاتك.|根据您自己的记录统计。
+rep.daily|Daily network report|التقرير اليومي للشبكة|网络日报
+rep.weekly|Weekly network report|التقرير الأسبوعي للشبكة|网络周报
+rep.monthly|Monthly network report|التقرير الشهري للشبكة|网络月报
+rep.lead|Your devices were online {up}% of the time. Faults: {h}. Security incidents: {s}. Addresses blocked: {b}.|كانت أجهزتك متصلة بنسبة {up}% من الوقت. الأعطال: {h}. الحوادث الأمنية: {s}. العناوين المحظورة: {b}.|设备在线率为 {up}%。故障：{h} 个。安全事件：{s} 个。封锁地址：{b} 个。
+rep.worst|The most important: {what}.|الأهم: {what}.|最重要的是：{what}。
+rep.kup|online|متصل|在线率
+rep.kblk|addresses blocked|عنوان محظور|封锁地址
+rep.sec|Security incidents|الحوادث الأمنية|安全事件
+rep.nosec|No security incidents in this period.|لا حوادث أمنية في هذه الفترة.|本期没有安全事件。
+rep.health|Faults and slowdowns|الأعطال والبطء|故障与变慢
+rep.nohealth|No faults in this period.|لا أعطال في هذه الفترة.|本期没有故障。
+rep.blk|Blocked addresses|العناوين المحظورة|封锁的地址
+rep.noblk|Nothing was blocked in this period.|لم يُحظر شيء في هذه الفترة.|本期没有封锁任何地址。
+rep.avail|Devices with the most time offline|الأجهزة الأكثر انقطاعًا|离线时间最长的设备
+rep.allup|Every device was online all the time.|كانت جميع الأجهزة متصلة طوال الوقت.|所有设备始终在线。
+rep.top|Most traffic|الأكثر استخدامًا للبيانات|流量最多
+rep.fix|What to improve|ما ينبغي تحسينه|改进建议
+rep.foot|Made by Hipersign Net Pro inside your own building. Monitoring gives early warning; it does not replace backups, updates and antivirus.|أعدّه Hipersign Net Pro داخل مبناك. المراقبة تمنحك إنذارًا مبكرًا، ولا تغني عن النسخ الاحتياطي والتحديثات ومكافحة الفيروسات.|由 Hipersign Net Pro 在您自己的服务器上生成。监控提供早期预警，不能替代备份、更新和杀毒软件。
+rep.make|Make a report|إنشاء تقرير|生成报告
+rep.lang|Report language|لغة التقرير|报告语言
+rep.none|No reports yet. Make the first one now, or wait for the scheduled one.|لا توجد تقارير بعد. أنشئ أول تقرير الآن أو انتظر التقرير المجدول.|暂无报告。可立即生成，或等待定时报告。
+rep.open|Open|فتح|打开
+rep.print|Print or save as PDF|طباعة أو حفظ PDF|打印或保存为 PDF
+rep.sub|Written for managers: what happened, what was done, what to improve.|مكتوبة للمديرين: ما حدث، وما تم، وما ينبغي تحسينه.|面向管理者：发生了什么、做了什么、需要改进什么。
+col.when|When|الوقت|时间
+col.what|What|الحدث|内容
+col.sev|Severity|الخطورة|级别
+col.state|State|الحالة|状态
+col.device|Device|الجهاز|设备
+col.address|Address|العنوان|地址
+col.type|Type|النوع|类型
+col.site|Site|الموقع|站点
+col.ms|Answer time|زمن الاستجابة|响应时间
+col.maker|Maker|الشركة المصنّعة|厂商
+col.data|Data|البيانات|数据量
+col.service|Service|الخدمة|服务
+col.who|Who|من|操作人
+col.port|Port|المنفذ|端口
+ov.sub|Live from inside your own building|مباشر من داخل مبناك|数据来自您自己的场所内
+ov.attention|Needs attention|يحتاج انتباهًا|需要关注
+ov.nothing|Nothing is wrong right now.|لا توجد مشكلات الآن.|目前一切正常。
+ov.online|online|متصل|在线
+ov.open|open incidents|حوادث مفتوحة|未关闭事件
+ov.blocked|addresses blocked|عناوين محظورة|已封锁地址
+ov.waiting|waiting for you|بانتظارك|等待您确认
+ov.traffic|Internet traffic, 24 hours|حركة الإنترنت، 24 ساعة|互联网流量（24 小时）
+ov.band|Usual range|النطاق المعتاد|正常范围
+ov.now|Now|الآن|当前
+ov.ahead|Looking ahead|نظرة إلى الأمام|趋势预测
+ov.noahead|Nothing is about to run out.|لا شيء يوشك على النفاد.|没有即将耗尽的资源。
+ov.recent|Latest events|آخر الأحداث|最新动态
+ov.sites|Sites|المواقع|站点
+ov.nosite|No site|بلا موقع|未分站点
+ov.start|No devices yet|لا توجد أجهزة بعد|尚无设备
+ov.startp|Search your network. It takes about a minute and changes nothing on your devices.|ابحث في شبكتك. يستغرق ذلك نحو دقيقة ولا يغيّر شيئًا في أجهزتك.|搜索您的网络。大约需要一分钟，不会更改设备上的任何内容。
+sec.score|Security score|درجة الأمان|安全评分
+sec.sub|What attackers could use, and what they tried|ما قد يستغله المهاجمون، وما حاولوا فعله|攻击者可能利用的弱点及其尝试
+sec.weak|What to improve|ما ينبغي تحسينه|改进建议
+sec.none|No weak points found.|لم يُعثر على نقاط ضعف.|未发现弱点。
+sec.attacks|Attacks and suspicions, 30 days|الهجمات والاشتباهات، 30 يومًا|攻击与可疑行为（30 天）
+sec.noattacks|Nothing suspicious in the last 30 days.|لا شيء مشبوه خلال آخر 30 يومًا.|过去 30 天没有可疑行为。
+sec.note|The score covers what Net Pro can see. A high score does not mean that you cannot be hacked.|تشمل الدرجة ما يستطيع Net Pro رؤيته. الدرجة العالية لا تعني استحالة الاختراق.|评分只反映 Net Pro 能看到的内容。高分并不代表不会被入侵。
+weak.telnet|Telnet is open. Devices: {n}|Telnet مفتوح على {n} جهاز|{n} 台设备开启了 Telnet
+fix.telnet|Telnet sends passwords readable to anyone on the network. Switch it off and use SSH.|يرسل Telnet كلمات المرور بشكل يمكن لأي شخص على الشبكة قراءته. أوقفه واستخدم SSH.|Telnet 以明文发送密码，网络中的任何人都能读取。请关闭并改用 SSH。
+weak.ftp|FTP is open. Devices: {n}|FTP مفتوح على {n} جهاز|{n} 台设备开启了 FTP
+fix.ftp|Use SFTP or HTTPS, so files and passwords are encrypted.|استخدم SFTP أو HTTPS لتكون الملفات وكلمات المرور مشفرة.|请改用 SFTP 或 HTTPS，对文件和密码加密。
+weak.vnc|VNC screen sharing is open. Devices: {n}|مشاركة الشاشة VNC مفتوحة على {n} جهاز|{n} 台设备开启了 VNC 屏幕共享
+fix.vnc|Allow it only from the IT team's computers, with a strong password.|اسمح به من أجهزة فريق تقنية المعلومات فقط، وبكلمة مرور قوية.|仅允许 IT 团队的电脑访问，并设置强密码。
+weak.rdp|Remote desktop is open. Servers: {n}|سطح المكتب البعيد مفتوح على {n} خادم|{n} 台服务器开启了远程桌面
+fix.rdp|Never open it to the internet. Allow it only through VPN with two-step sign-in.|لا تفتحه للإنترنت أبدًا. اسمح به عبر VPN فقط مع التحقق بخطوتين.|切勿对互联网开放。仅允许通过 VPN 并启用两步验证。
+weak.db|A database can be reached from the network. Devices: {n}|يمكن الوصول إلى قاعدة بيانات من الشبكة على {n} جهاز|{n} 台设备的数据库可从网络访问
+fix.db|Let only the program that uses the database connect to it.|اسمح فقط للبرنامج الذي يستخدم قاعدة البيانات بالاتصال بها.|只允许使用该数据库的程序连接。
+weak.plainweb|Settings page without encryption. Important devices: {n}|{n} جهاز مهم له صفحة إعدادات غير مشفرة|{n} 台重要设备的管理页面未加密
+fix.plainweb|Switch on HTTPS on the device and switch off plain HTTP.|فعّل HTTPS على الجهاز وأوقف HTTP العادي.|在设备上启用 HTTPS，并关闭普通 HTTP。
+weak.snmpdefault|Factory SNMP word in use. Devices: {n}|{n} جهاز يستخدم كلمة SNMP الافتراضية|{n} 台设备使用出厂默认 SNMP 口令
+fix.snmpdefault|"public" is the first word every attacker tries. Change it, or better, use SNMP version 3.|كلمة "public" هي أول ما يجربه كل مهاجم. غيّرها، والأفضل استخدام الإصدار 3 من SNMP.|“public”是每个攻击者首先尝试的口令。请更改，最好使用 SNMP 第 3 版。
+weak.snmpold|Old SNMP version in use. Devices: {n}|{n} جهاز يستخدم إصدارًا قديمًا من SNMP|{n} 台设备使用旧版 SNMP
+fix.snmpold|Use version 3 where the device has it. It is encrypted.|استخدم الإصدار 3 حيثما توفر، فهو مشفر.|设备支持时请使用第 3 版，它是加密的。
+weak.unknown|Not approved yet. Devices: {n}|{n} جهاز غير معتمد|{n} 台设备未批准
+fix.unknown|Approve the ones you know, and find out who connected the others.|اعتمد الأجهزة التي تعرفها، واعرف من وصّل البقية.|批准您认识的设备，并查明其他设备由谁接入。
+weak.cert|Certificates that end soon: {n}|{n} شهادة تنتهي قريبًا|{n} 个证书即将到期
+fix.cert|Renew them before the date shown on the device.|جدّدها قبل التاريخ الموضح في صفحة الجهاز.|请在设备页显示的日期前续期。
+weak.nofirewall|No firewall is connected|لا يوجد جدار حماية موصول|未连接防火墙
+fix.nofirewall|Without one, Net Pro can warn but cannot block. Connect it in Settings, Firewalls.|بدونه يستطيع Net Pro التحذير لكن لا يستطيع الحظر. وصّله من الإعدادات، جدران الحماية.|没有防火墙，Net Pro 只能警告而无法封锁。请在“设置 > 防火墙”中连接。
+weak.nochannel|Nobody receives the warnings|لا أحد يستقبل التحذيرات|没有人接收警告
+fix.nochannel|Add an e-mail, WhatsApp, Telegram or Teams channel in Settings, Warnings.|أضف قناة بريد أو واتساب أو تيليجرام أو Teams من الإعدادات، التحذيرات.|请在“设置 > 警告”中添加邮件、WhatsApp、Telegram 或 Teams 通道。
+weak.nofeed|No list of dangerous addresses is loaded|لم تُحمّل أي قائمة بالعناوين الخطيرة|未加载危险地址名单
+fix.nofeed|Add one in Settings, Detection. Net Pro then warns when a machine contacts a known criminal address.|أضف قائمة من الإعدادات، الكشف. عندها يحذرك Net Pro إذا اتصل جهاز بعنوان إجرامي معروف.|请在“设置 > 检测”中添加。当设备连接已知犯罪地址时，Net Pro 会发出警告。
+weak.noflow|Net Pro cannot see who talks to whom|لا يستطيع Net Pro رؤية من يتصل بمن|Net Pro 看不到设备之间的通信
+fix.noflow|Send traffic records (NetFlow or IPFIX) from your firewall. Most attacks are found this way.|أرسل سجلات الحركة (NetFlow أو IPFIX) من جدار الحماية. تُكتشف معظم الهجمات بهذه الطريقة.|请让防火墙发送流量记录（NetFlow 或 IPFIX）。大多数攻击都是这样发现的。
+blk.sub|Attackers stopped at your firewall|مهاجمون أوقفهم جدار الحماية|在防火墙处拦截的攻击者
+blk.modeoff|Blocking is off|الحظر متوقف|封锁已关闭
+blk.modesuggest|You approve each block|أنت توافق على كل حظر|每次封锁由您批准
+blk.modeauto|Sure attacks are blocked automatically|تُحظر الهجمات المؤكدة تلقائيًا|确定的攻击会自动封锁
+blk.sure|{n}% sure|مؤكد بنسبة {n}%|确定度 {n}%
+blk.approve|Block it|احظره|封锁
+blk.dismiss|Do not block|لا تحظر|不封锁
+blk.release|Release|إلغاء الحظر|解除
+blk.all|Release all|إلغاء كل الحظر|全部解除
+blk.allq|Release every blocked address and switch automatic blocking off?|هل تريد إلغاء حظر جميع العناوين وإيقاف الحظر التلقائي؟|解除所有封锁并关闭自动封锁？
+blk.add|Block an address|حظر عنوان|封锁地址
+blk.reason|Reason|السبب|原因
+blk.hours|For how many hours (0 = until released)|لكم ساعة (0 = حتى الإلغاء)|封锁小时数（0 = 直到手动解除）
+blk.none|Nothing is blocked.|لا شيء محظور.|没有封锁任何地址。
+blk.nowait|No block is waiting for you.|لا يوجد حظر بانتظارك.|没有等待确认的封锁。
+blk.now|Blocked now|محظور الآن|当前封锁
+blk.hist|Earlier|سابقًا|历史记录
+blk.until|until {t}|حتى {t}|至 {t}
+blk.forever|until released|حتى الإلغاء|直到手动解除
+blk.nofw|No tested firewall is connected, so a block is only written down and offered in the block list.|لا يوجد جدار حماية مُختبر موصول، لذلك يُسجَّل الحظر فقط ويُعرض في قائمة الحظر.|未连接已通过测试的防火墙，封锁只会被记录并写入封锁名单。
+blk.failon|Not accepted by {fw}|لم يقبله {fw}|{fw} 未接受
+never.special|This is a special address and cannot be blocked.|هذا عنوان خاص ولا يمكن حظره.|这是特殊地址，不能封锁。
+never.self|This is Net Pro itself.|هذا هو Net Pro نفسه.|这是 Net Pro 自身的地址。
+never.gateway|This is your internet gateway. Blocking it would cut off everybody.|هذه بوابة الإنترنت لديك. حظرها سيقطع الاتصال عن الجميع.|这是您的互联网网关，封锁会让所有人断网。
+never.dns|This is your DNS server. Blocking it would stop the internet for everybody.|هذا خادم DNS لديك. حظره سيوقف الإنترنت عن الجميع.|这是您的 DNS 服务器，封锁会让所有人无法上网。
+never.list|This address is on your never-block list.|هذا العنوان في قائمة الاستثناء من الحظر.|该地址在您的永不封锁名单中。
+never.you|Somebody is signed in to Net Pro from this address.|يوجد مستخدم مسجّل الدخول إلى Net Pro من هذا العنوان.|有人正从该地址登录 Net Pro。
+never.infra|This is one of your important devices. Look at it first instead of blocking it.|هذا أحد أجهزتك المهمة. افحصه أولًا بدلًا من حظره.|这是您的重要设备之一，请先检查而不是封锁。
+dev.search|Name, address or maker|الاسم أو العنوان أو الشركة|名称、地址或厂商
+dev.scan|Search the network|البحث في الشبكة|搜索网络
+dev.scanning|Searching: {n} of {m}|جارٍ البحث: {n} من {m}|搜索中：{n} / {m}
+dev.lastscan|Last search {t}, {n} new|آخر بحث {t}، ‏{n} جديد|上次搜索 {t}，新增 {n} 台
+dev.add|Add a device|إضافة جهاز|添加设备
+dev.all|All|الكل|全部
+dev.new|New|جديد|新设备
+dev.approve|Approve|اعتماد|批准
+dev.none|No devices match.|لا توجد أجهزة مطابقة.|没有匹配的设备。
+dev.export|Export list|تصدير القائمة|导出列表
+dev.check|Check now|افحص الآن|立即检查
+dev.edit|Edit|تعديل|编辑
+dev.pause|Pause|إيقاف مؤقت|暂停
+dev.resume|Resume|استئناف|恢复
+dev.delete|Delete|حذف|删除
+dev.deleteq|Delete {dev} from the list? Its history is removed from view.|حذف {dev} من القائمة؟ سيُزال سجله من العرض.|从列表中删除 {dev}？其历史将不再显示。
+dev.name|Name|الاسم|名称
+dev.ip|IP address|عنوان IP|IP 地址
+dev.parent|Connected through|متصل عبر|上级设备
+dev.critical|Important device: warn louder, never block|جهاز مهم: تحذير أعلى، ولا يُحظر أبدًا|重要设备：加强警告，永不封锁
+dev.notes|Notes|ملاحظات|备注
+dev.cpu|Processor|المعالج|处理器
+dev.mem|Memory|الذاكرة|内存
+dev.battery|Battery|البطارية|电池
+dev.uptime|Running for|يعمل منذ|已运行
+dev.online|Online time|نسبة الاتصال|在线率
+dev.24h|24 hours|24 ساعة|24 小时
+dev.7d|7 days|7 أيام|7 天
+dev.30d|30 days|30 يومًا|30 天
+dev.latency|Answer time|زمن الاستجابة|响应时间
+dev.loss|Lost packets|حزم مفقودة|丢包
+dev.storage|Storage|التخزين|存储
+dev.ports|Network ports|منافذ الشبكة|网络端口
+dev.watch|Warn if it loses its link|تحذير عند انقطاعه|断开时警告
+dev.checks|Service checks|فحوص الخدمات|服务检查
+dev.addcheck|Add a check|إضافة فحص|添加检查
+dev.nochecks|Only ping is checked. Add a check for a website, certificate, port or DNS.|يُفحص Ping فقط. أضف فحصًا لموقع أو شهادة أو منفذ أو DNS.|目前只检查 Ping。可添加网站、证书、端口或 DNS 检查。
+dev.open|Open ports|المنافذ المفتوحة|开放端口
+dev.copies|Settings copies|نسخ الإعدادات|配置备份
+dev.nocopies|No copies yet. Fill in SSH access and the show command to keep a copy every night.|لا توجد نسخ بعد. أدخل بيانات SSH وأمر العرض لحفظ نسخة كل ليلة.|暂无备份。填写 SSH 访问和显示命令后，每晚自动备份。
+dev.copynow|Copy now|انسخ الآن|立即备份
+dev.history|History|السجل|历史
+dev.log|Its log|سجل الجهاز|设备日志
+dev.snmp|SNMP (readings from the device)|SNMP (قراءات من الجهاز)|SNMP（读取设备数据）
+dev.snmpoff|Not used|غير مستخدم|不使用
+dev.snmpfail|The device does not answer SNMP. Check the version, name and passwords.|لا يستجيب الجهاز لـ SNMP. تحقق من الإصدار والاسم وكلمات المرور.|设备未响应 SNMP，请检查版本、名称和密码。
+dev.comm|Community word|كلمة المجتمع (community)|团体字
+dev.user|User name|اسم المستخدم|用户名
+dev.authpw|Sign-in password|كلمة مرور المصادقة|认证密码
+dev.privpw|Encryption password|كلمة مرور التشفير|加密密码
+dev.ssh|SSH access (for settings copies)|وصول SSH (لنسخ الإعدادات)|SSH 访问（用于配置备份）
+dev.sshcmd|Command that shows the settings|الأمر الذي يعرض الإعدادات|显示配置的命令
+dev.pass|Password|كلمة المرور|密码
+dev.port|Port|المنفذ|端口
+chk.http|Web page|صفحة ويب|网页
+chk.tls|Certificate|شهادة|证书
+chk.tcp|Port|منفذ|端口
+chk.dns|DNS name|اسم DNS|DNS 域名
+chk.oid|SNMP value|قيمة SNMP|SNMP 数值
+chk.target|Address, port, name or OID|العنوان أو المنفذ أو الاسم أو OID|网址、端口、域名或 OID
+chk.expect|Must contain (optional)|يجب أن يحتوي على (اختياري)|必须包含（可选）
+chk.limit|Warn above (optional)|تحذير فوق (اختياري)|超过则警告（可选）
+chk.ok|Working|يعمل|正常
+chk.fail|Not working|لا يعمل|异常
+chk.cert|Ends soon|تنتهي قريبًا|即将到期
+chk.wait|Waiting|بالانتظار|等待中
+map.sub|Drawn from what each device connects through.|مرسومة حسب ما يتصل عبره كل جهاز.|根据各设备的上级连接绘制。
+map.hint|Tap a device to open it.|اضغط على جهاز لفتحه.|点按设备即可打开。
+inc.sub|Related warnings are joined into one incident|تُجمع التحذيرات المترابطة في حادث واحد|相关警告会合并为一个事件
+inc.none|No incidents here.|لا توجد حوادث هنا.|这里没有事件。
+inc.why|What it means|ماذا يعني|这意味着什么
+inc.do|What to do|ما العمل|如何处理
+inc.time|Timeline|التسلسل الزمني|时间线
+inc.affected|Also affected|متأثر أيضًا|同时受影响
+inc.take|I am on it|أنا أتولى الأمر|我来处理
+inc.close|Close|إغلاق|关闭
+inc.reopen|Open again|إعادة الفتح|重新打开
+inc.note|Add a note|إضافة ملاحظة|添加备注
+inc.explain|Ask the private AI|اسأل الذكاء الاصطناعي الخاص|询问私有 AI
+inc.thinking|The AI is reading the log|يقرأ الذكاء الاصطناعي السجل|AI 正在阅读日志
+inc.by|Handled by {who}|يتولاه {who}|由 {who} 处理
+inc.count|signs: {n}|الإشارات: {n}|迹象：{n} 条
+inc.health|Faults|الأعطال|故障
+inc.security|Security|أمنية|安全
+tr.sub|Who uses the line, and for what|من يستخدم الخط ولماذا|谁在使用线路，用于什么
+tr.total|{gb} in this period|{gb} في هذه الفترة|本时段共 {gb}
+tr.top|Who|من|设备排行
+tr.apps|For what|لماذا|用途
+tr.out|Sent to the internet|المُرسل إلى الإنترنت|发送到互联网
+tr.pairs|Largest connections|أكبر الاتصالات|最大连接
+log.sub|Messages your devices send|الرسائل التي ترسلها أجهزتك|设备发送的消息
+log.search|Search in messages|ابحث في الرسائل|搜索消息
+log.none|No messages match.|لا توجد رسائل مطابقة.|没有匹配的消息。
+log.serious|Serious only|الخطيرة فقط|仅严重
+col.syslog|Logs (syslog)|السجلات (syslog)|日志（syslog）
+col.flow|Traffic records (NetFlow, IPFIX)|سجلات الحركة (NetFlow وIPFIX)|流量记录（NetFlow、IPFIX）
+col.trap|Device alarms (SNMP traps)|إنذارات الأجهزة (SNMP traps)|设备告警（SNMP trap）
+col.sniff|Mirror port|منفذ المرآة|镜像端口
+col.on|Listening on port {n}|يستمع على المنفذ {n}|正在监听端口 {n}
+col.got|{n} received, last {t}|{n} مستلمة، آخرها {t}|已接收 {n} 条，最近 {t}
+col.nothing|Nothing received yet|لم يُستلم شيء بعد|尚未收到
+col.refused|{n} refused from {ip}: add that device first|رُفضت {n} من {ip}: أضف ذلك الجهاز أولًا|已拒绝来自 {ip} 的 {n} 条：请先添加该设备
+set.sub|Only administrators see this page|هذه الصفحة للمسؤولين فقط|仅管理员可见
+set.company|Company|الشركة|公司
+set.org|Company name|اسم الشركة|公司名称
+set.lang|Language|اللغة|语言
+set.industry|Kind of business|نوع النشاط|行业
+set.industryp|Sets safe starting values for scanning, blocking and keep times. Changing it resets those values.|يضبط قيمًا أولية آمنة للبحث والحظر ومدد الحفظ. تغييره يعيد ضبط تلك القيم.|为扫描、封锁和保留时间设置安全的初始值。更改后会重置这些值。
+ind.office|Office|مكتب|办公室
+ind.controlroom|Control room|غرفة تحكم|控制室
+ind.bank|Bank or finance|بنك أو تمويل|银行或金融
+ind.government|Government|جهة حكومية|政府
+ind.hospital|Hospital or clinic|مستشفى أو عيادة|医院或诊所
+ind.factory|Factory|مصنع|工厂
+ind.utility|Power, water, oil and gas|كهرباء ومياه ونفط وغاز|电力、水务、油气
+ind.retail|Shops|متاجر|零售
+ind.hotel|Hotel|فندق|酒店
+ind.school|School or university|مدرسة أو جامعة|学校
+ind.datacentre|Data centre or IT provider|مركز بيانات أو مزوّد تقنية|数据中心或 IT 服务商
+set.search|Searching|البحث|搜索
+set.nets|Networks to search, for example 192.168.1.0/24|الشبكات المطلوب البحث فيها، مثل 192.168.1.0/24|要搜索的网络，例如 192.168.1.0/24
+set.every|Search again every (minutes, 0 = never)|إعادة البحث كل (دقيقة، 0 = أبدًا)|重复搜索间隔（分钟，0 = 从不）
+set.gentle|Gentle mode for factories and hospitals: slow, few ports, no extra questions|وضع لطيف للمصانع والمستشفيات: بطيء، منافذ قليلة، بلا طلبات إضافية|温和模式（工厂和医院）：慢速、少量端口、不做额外探测
+set.comms|SNMP community words to try|كلمات SNMP المطلوب تجربتها|要尝试的 SNMP 团体字
+set.monitor|Checking|الفحص|检查
+set.interval|Check every (seconds)|الفحص كل (ثانية)|检查间隔（秒）
+set.fails|Tries before a device counts as down|عدد المحاولات قبل اعتبار الجهاز متوقفًا|判定离线前的尝试次数
+set.cpul|Warn when the processor is above %|تحذير عندما يتجاوز المعالج %|处理器超过 % 时警告
+set.meml|Warn when memory is above %|تحذير عندما تتجاوز الذاكرة %|内存超过 % 时警告
+set.diskl|Warn when storage is above %|تحذير عندما يتجاوز التخزين %|存储超过 % 时警告
+set.certl|Warn this many days before a certificate ends|تحذير قبل انتهاء الشهادة بعدد أيام|证书到期前几天警告
+set.keep|Keep readings (days)|حفظ القراءات (أيام)|读数保留天数
+set.keeplog|Keep logs and traffic (days)|حفظ السجلات والحركة (أيام)|日志与流量保留天数
+set.collect|Collectors|المستقبِلات|采集
+set.collectp|Set your devices to send to this server. Only devices in your list are accepted.|اضبط أجهزتك لترسل إلى هذا الخادم. تُقبل الأجهزة الموجودة في قائمتك فقط.|请将设备设置为向本服务器发送。只接受列表中的设备。
+set.sniff|Network card that receives a mirror port (Linux only)|بطاقة الشبكة التي تستقبل منفذ المرآة (لينكس فقط)|接收镜像端口的网卡（仅 Linux）
+set.detect|Detection|الكشف|检测
+set.scanports|Ports tried in a minute that count as a scan|عدد المنافذ في الدقيقة الذي يُعد مسحًا|一分钟内尝试多少端口视为扫描
+set.scanhosts|Machines tried in a minute that count as a sweep|عدد الأجهزة في الدقيقة الذي يُعد تفتيشًا|一分钟内尝试多少设备视为搜索
+set.logins|Failed sign-ins in ten minutes that count as guessing|محاولات الدخول الفاشلة خلال عشر دقائق التي تُعد تخمينًا|十分钟内多少次登录失败视为猜密码
+set.upload|Upload in an hour that is worth a warning (MB)|حجم الرفع في الساعة الذي يستحق التحذير (ميجابايت)|一小时上传多少需要警告（MB）
+set.flood|Packets a second that count as a flood|عدد الحزم في الثانية الذي يُعد إغراقًا|每秒多少数据包视为洪泛
+set.dns|Your DNS servers|خوادم DNS لديك|您的 DNS 服务器
+set.feeds|Lists of dangerous addresses to download (one link per line)|قوائم العناوين الخطيرة المطلوب تنزيلها (رابط في كل سطر)|要下载的危险地址名单（每行一个链接）
+set.feedsp|Only downloads; nothing about your network is sent. Check each list's terms for business use. Without internet, paste addresses below.|تنزيل فقط، ولا يُرسل أي شيء عن شبكتك. راجع شروط كل قائمة للاستخدام التجاري. وبدون إنترنت، الصق العناوين أدناه.|仅下载，不会发送您网络的任何信息。请查看各名单的商用条款。没有互联网时，可在下方粘贴地址。
+set.badips|Your own dangerous addresses (one per line)|عناوينك الخطيرة الخاصة (عنوان في كل سطر)|自定义危险地址（每行一个）
+set.off|Switched on|مفعّل|已启用
+set.blocking|Blocking|الحظر|封锁
+set.mode|When an attack is found|عند اكتشاف هجوم|发现攻击时
+set.modeoff|Only warn|تحذير فقط|仅警告
+set.modesuggest|Suggest a block and wait for a person (recommended)|اقتراح الحظر وانتظار موافقة شخص (موصى به)|建议封锁并等待人工确认（推荐）
+set.modeauto|Block at once when it is sure|الحظر فورًا عند التأكد|确定时立即封锁
+set.modep|Start with suggestions for two weeks. When they are always right, switch to automatic.|ابدأ بالاقتراحات لمدة أسبوعين. وعندما تكون صحيحة دائمًا، انتقل إلى التلقائي.|先使用建议模式两周。如果建议始终正确，再切换为自动。
+set.conf|Block at once only above this certainty (%)|الحظر الفوري فقط فوق هذه الدرجة من التأكد (%)|仅在确定度高于此值时立即封锁（%）
+set.hours|A block ends after (hours)|ينتهي الحظر بعد (ساعة)|封锁持续时间（小时）
+set.perhour|Most automatic blocks in one hour|أقصى عدد للحظر التلقائي في الساعة|每小时最多自动封锁次数
+set.internal|Also block our own computers at once (not servers or network devices)|حظر حواسيبنا الداخلية فورًا أيضًا (ما عدا الخوادم وأجهزة الشبكة)|也立即封锁内部电脑（服务器和网络设备除外）
+set.never|Never block these addresses or networks|لا تحظر هذه العناوين أو الشبكات أبدًا|永不封锁的地址或网络
+set.feed|Block list link|رابط قائمة الحظر|封锁名单链接
+set.feedp|FortiGate, Palo Alto, Sophos, pfSense and OPNsense can read this list by themselves every few minutes.|تستطيع أجهزة FortiGate وPalo Alto وSophos وpfSense وOPNsense قراءة هذه القائمة تلقائيًا كل بضع دقائق.|FortiGate、Palo Alto、Sophos、pfSense 和 OPNsense 可每隔几分钟自动读取此名单。
+set.newlink|New link|رابط جديد|更换链接
+set.fw|Firewalls|جدران الحماية|防火墙
+set.fwp|A firewall is used only after its test has passed. The test blocks and releases an address that nobody uses.|لا يُستخدم جدار الحماية إلا بعد نجاح اختباره. يحظر الاختبار عنوانًا لا يستخدمه أحد ثم يلغي حظره.|防火墙必须通过测试后才会启用。测试会封锁并解除一个无人使用的地址。
+set.addfw|Add a firewall|إضافة جدار حماية|添加防火墙
+fw.fortigate|FortiGate|FortiGate|FortiGate
+fw.mikrotik|MikroTik (RouterOS 7)|MikroTik (RouterOS 7)|MikroTik（RouterOS 7）
+fw.opnsense|OPNsense|OPNsense|OPNsense
+fw.ssh|Any device with SSH (Cisco and others)|أي جهاز يدعم SSH (سيسكو وغيرها)|任何支持 SSH 的设备（思科等）
+fw.webhook|Another system (webhook)|نظام آخر (webhook)|其他系统（webhook）
+fw.nft|This server's own firewall (Linux)|جدار حماية هذا الخادم (لينكس)|本服务器自带防火墙（Linux）
+fw.winfw|This server's own firewall (Windows)|جدار حماية هذا الخادم (ويندوز)|本服务器自带防火墙（Windows）
+fw.url|Address, for example https://192.168.1.1|العنوان، مثل https://192.168.1.1|地址，例如 https://192.168.1.1
+fw.user|User name or API key|اسم المستخدم أو مفتاح API|用户名或 API 密钥
+fw.pass|Password, API token or secret|كلمة المرور أو رمز API أو السر|密码、API 令牌或密钥
+fw.list|Address group or list on the firewall|مجموعة العناوين أو القائمة على الجدار|防火墙上的地址组或列表
+fw.listp|Make a rule on the firewall that drops traffic from and to this group. Net Pro only adds and removes addresses in it.|أنشئ قاعدة على الجدار تمنع الحركة من هذه المجموعة وإليها. يضيف Net Pro العناوين إليها ويزيلها فقط.|请在防火墙上建立规则，丢弃与该组往来的流量。Net Pro 只在组内添加和删除地址。
+fw.cmdon|Command to block, with {ip} for the address|أمر الحظر، مع {ip} مكان العنوان|封锁命令，用 {ip} 代表地址
+fw.cmdoff|Command to release|أمر إلغاء الحظر|解除命令
+fw.ok|Tested and in use|مُختبر وقيد الاستخدام|已测试并启用
+fw.notok|Not in use: press Test|غير مستخدم: اضغط اختبار|未启用：请点击测试
+fw.none|No firewall connected yet.|لم يُوصل جدار حماية بعد.|尚未连接防火墙。
+set.warn|Warnings|التحذيرات|警告
+set.addch|Add a channel|إضافة قناة|添加通道
+ch.email|E-mail|البريد الإلكتروني|电子邮件
+ch.whatsapp|WhatsApp Business|واتساب للأعمال|WhatsApp Business
+ch.telegram|Telegram|تيليجرام|Telegram
+ch.webhook|Teams, Slack or other (webhook)|Teams أو Slack أو غيرهما (webhook)|Teams、Slack 或其他（webhook）
+ch.host|Mail server and port, or webhook link|خادم البريد والمنفذ، أو رابط webhook|邮件服务器和端口，或 webhook 链接
+ch.user|User name, or WhatsApp phone number ID|اسم المستخدم، أو معرّف رقم واتساب|用户名，或 WhatsApp 电话号码 ID
+ch.pass|Password or token|كلمة المرور أو الرمز|密码或令牌
+ch.from|From address, or WhatsApp template name|عنوان المرسل، أو اسم قالب واتساب|发件地址，或 WhatsApp 模板名称
+ch.to|To: addresses, chat ID or phone number|إلى: العناوين أو معرّف المحادثة أو رقم الهاتف|收件人：地址、聊天 ID 或电话号码
+ch.min|Send from this severity|الإرسال بدءًا من هذه الخطورة|发送的最低级别
+ch.quiet|Stay silent in quiet hours, except when critical|الصمت في ساعات الهدوء إلا للحالات الحرجة|安静时段不发送（严重除外）
+ch.escal|Only when nobody has answered in time|فقط عندما لا يستجيب أحد في الوقت المحدد|仅在无人及时处理时发送
+ch.on|In use|قيد الاستخدام|启用
+ch.none|Nobody receives warnings yet.|لا أحد يستقبل التحذيرات بعد.|尚无人接收警告。
+set.quiet|Quiet hours, from and to|ساعات الهدوء، من وإلى|安静时段（从 / 到）
+set.escalate|Tell the next person after (minutes)|إبلاغ الشخص التالي بعد (دقيقة)|多少分钟后通知下一人
+set.maint|Planned work|أعمال مخططة|计划维护
+set.maintp|No fault warnings are sent during this time. Attacks are still reported.|لا تُرسل تحذيرات الأعطال في هذا الوقت. ويستمر الإبلاغ عن الهجمات.|在此期间不发送故障警告，但攻击仍会报告。
+set.addmaint|Plan work|تخطيط عمل|新建维护计划
+set.from|From|من|从
+set.to|To|إلى|到
+set.ai|Private AI|الذكاء الاصطناعي الخاص|私有 AI
+set.aip|Learning, forecasts, attack detection and the usual questions work without a model. A model adds free questions and longer explanations. It must run inside your network; cloud addresses are refused.|يعمل التعلم والتوقعات وكشف الهجمات والأسئلة المعتادة دون نموذج. يضيف النموذج الأسئلة الحرة والشروح الأطول. ويجب أن يعمل داخل شبكتك، وتُرفض العناوين السحابية.|学习、预测、攻击检测和常见问题无需模型即可使用。模型可提供自由提问和更详细的解释。模型必须在您的网络内运行，云端地址会被拒绝。
+set.aiurl|Model address, for example http://192.168.1.50:8080|عنوان النموذج، مثل http://192.168.1.50:8080|模型地址，例如 http://192.168.1.50:8080
+set.aimodel|Model name (if the server has several)|اسم النموذج (إذا كان لدى الخادم أكثر من نموذج)|模型名称（服务器有多个时填写）
+set.aikey|Key (if the server asks for one)|المفتاح (إذا طلبه الخادم)|密钥（服务器需要时填写）
+set.reports|Scheduled reports|التقارير المجدولة|定时报告
+set.daily|Every day|كل يوم|每天
+set.weekly|Every Monday|كل يوم اثنين|每周一
+set.monthly|On the first of the month|في أول كل شهر|每月 1 日
+set.hour|At this hour (0 to 23)|في هذه الساعة (0 إلى 23)|发送时间（0 到 23 点）
+set.wall|Wall screen|شاشة الجدار|大屏显示
+set.wallp|A full-screen page for a TV or video wall. Open this link in any browser. Anyone with the link can read it.|صفحة بملء الشاشة لتلفاز أو جدار فيديو. افتح هذا الرابط في أي متصفح. يمكن لأي شخص لديه الرابط قراءتها.|用于电视或视频墙的全屏页面。用任何浏览器打开此链接即可。任何拥有链接的人都能查看。
+set.users|People|المستخدمون|人员
+set.adduser|Add a person|إضافة شخص|添加人员
+role.admin|Administrator: everything|مسؤول: كل شيء|管理员：全部权限
+role.operator|Operator: handles incidents and blocks|مشغّل: يعالج الحوادث والحظر|操作员：处理事件和封锁
+role.viewer|Viewer: only looks|مشاهد: للاطلاع فقط|查看者：仅查看
+set.role|Role|الدور|角色
+set.apikey|New API key|مفتاح API جديد|新建 API 密钥
+set.keyonce|Copy this key now. It is shown only once.|انسخ هذا المفتاح الآن. يُعرض مرة واحدة فقط.|请立即复制此密钥，它只显示一次。
+set.audit|Who did what|من فعل ماذا|操作记录
+set.account|My account|حسابي|我的账户
+set.oldpw|Current password|كلمة المرور الحالية|当前密码
+set.newpw|New password (10 characters or more)|كلمة المرور الجديدة (10 أحرف أو أكثر)|新密码（至少 10 个字符）
+act.login|Signed in|سجّل الدخول|登录
+act.loginfail|Wrong password|كلمة مرور خاطئة|密码错误
+act.setup|First start|التشغيل الأول|首次启动
+act.block|Blocked|حظر|封锁
+act.unblock|Released|ألغى الحظر|解除封锁
+act.dismiss|Did not block|لم يحظر|不封锁
+act.releaseall|Released all|ألغى كل الحظر|全部解除
+act.ack|Took an incident|تولى حادثًا|接手事件
+act.close|Closed an incident|أغلق حادثًا|关闭事件
+act.reopen|Opened an incident again|أعاد فتح حادث|重新打开事件
+act.note|Added a note|أضاف ملاحظة|添加备注
+act.adddev|Added a device|أضاف جهازًا|添加设备
+act.editdev|Changed a device|عدّل جهازًا|修改设备
+act.deldev|Deleted a device|حذف جهازًا|删除设备
+act.scan|Searched the network|بحث في الشبكة|搜索网络
+act.settings|Changed settings|غيّر الإعدادات|更改设置
+act.blockmode|Changed blocking mode|غيّر وضع الحظر|更改封锁模式
+act.newlink|Made a new link|أنشأ رابطًا جديدًا|更换链接
+act.fwtest|Tested a firewall|اختبر جدار حماية|测试防火墙
+act.adduser|Added a person|أضاف شخصًا|添加人员
+act.deluser|Removed a person|أزال شخصًا|移除人员
+act.newkey|Made an API key|أنشأ مفتاح API|新建 API 密钥
+act.resetpw|Password reset|إعادة تعيين كلمة المرور|重置密码
+act.save|Saved|حفظ|保存
+act.delete|Deleted|حذف|删除
+act.feedfail|Address list could not be downloaded|تعذّر تنزيل قائمة العناوين|地址名单下载失败
+act.copyconf|Copied device settings|نسخ إعدادات جهاز|备份设备配置
+act.viewconf|Looked at a settings copy|اطّلع على نسخة إعدادات|查看配置备份
+ui.save|Save|حفظ|保存
+ui.saved|Saved|تم الحفظ|已保存
+ui.cancel|Cancel|إلغاء|取消
+ui.delete|Delete|حذف|删除
+ui.deleteq|Delete this?|هل تريد الحذف؟|确定删除？
+ui.yes|Yes|نعم|是
+ui.test|Test|اختبار|测试
+ui.testing|Testing|جارٍ الاختبار|测试中
+ui.testok|The test passed|نجح الاختبار|测试通过
+ui.add|Add|إضافة|添加
+ui.edit|Edit|تعديل|编辑
+ui.copy|Copy|نسخ|复制
+ui.copied|Copied|تم النسخ|已复制
+ui.back|Back|رجوع|返回
+ui.done|Done|تم|完成
+ui.loading|Loading|جارٍ التحميل|加载中
+ui.offline|No connection to the server. Trying again.|لا يوجد اتصال بالخادم. تجري إعادة المحاولة.|无法连接服务器，正在重试。
+ui.showall|Show all|عرض الكل|查看全部
+ui.theme|Light or dark|فاتح أو داكن|浅色或深色
+ui.signout|Sign out|تسجيل الخروج|退出登录
+ui.table|Show as table|عرض كجدول|以表格显示
+ui.ago|{t} ago|منذ {t}|{t}前
+ui.details|Details|التفاصيل|详情
+ui.demo|Sample network. Nothing here is real, and nothing is blocked.|شبكة نموذجية. لا شيء هنا حقيقي، ولا يُحظر أي شيء.|示例网络。这里的一切都不是真实的，也不会封锁任何地址。
+in.signin|Sign in|تسجيل الدخول|登录
+in.welcome|Welcome to Net Pro|مرحبًا بك في Net Pro|欢迎使用 Net Pro
+in.setup|Four answers and your network is watched.|أربع إجابات وتبدأ مراقبة شبكتك.|回答四个问题，即可开始监控您的网络。
+in.code|Setup code (from setup-code.txt on the server)|رمز الإعداد (من ملف setup-code.txt على الخادم)|安装码（见服务器上的 setup-code.txt）
+in.name|Your name|اسمك|您的姓名
+in.pass|Password (10 characters or more)|كلمة المرور (10 أحرف أو أكثر)|密码（至少 10 个字符）
+in.start|Start|ابدأ|开始
+err.signin|Please sign in again.|يرجى تسجيل الدخول مرة أخرى.|请重新登录。
+err.role|Your role does not allow this.|دورك لا يسمح بذلك.|您的角色无权执行此操作。
+err.wrongpw|The name or password is not right.|الاسم أو كلمة المرور غير صحيحة.|姓名或密码不正确。
+err.wait|Too many tries. Wait five minutes.|محاولات كثيرة جدًا. انتظر خمس دقائق.|尝试次数过多，请等待五分钟。
+err.code|The setup code is not right.|رمز الإعداد غير صحيح.|安装码不正确。
+err.shortpw|Give a name and a password of 10 characters or more.|أدخل اسمًا وكلمة مرور من 10 أحرف أو أكثر.|请输入姓名和至少 10 个字符的密码。
+err.badip|That is not a correct IP address.|عنوان IP غير صحيح.|IP 地址不正确。
+err.badurl|That is not a correct link.|الرابط غير صحيح.|链接不正确。
+err.badnet|Write a network like 192.168.1.0/24.|اكتب الشبكة مثل 192.168.1.0/24.|请按 192.168.1.0/24 的格式填写网络。
+err.bignet|That network is too large. Use /20 or smaller parts.|هذه الشبكة كبيرة جدًا. استخدم ‎/20 أو أجزاء أصغر.|该网络过大，请使用 /20 或更小的网段。
+err.publicnet|Only your own private networks can be searched.|يمكن البحث في شبكاتك الخاصة فقط.|只能搜索您自己的内部网络。
+err.scanbusy|A search is already running.|يوجد بحث جارٍ بالفعل.|搜索正在进行中。
+err.sameip|A device with this address is already in the list.|يوجد جهاز بهذا العنوان في القائمة بالفعل.|列表中已有该地址的设备。
+err.sameuser|This name is already used.|هذا الاسم مستخدم بالفعل.|该姓名已被使用。
+err.loop|A device cannot be connected through itself.|لا يمكن أن يتصل الجهاز عبر نفسه.|设备不能以自身作为上级。
+err.already|This address is already blocked.|هذا العنوان محظور بالفعل.|该地址已被封锁。
+err.releasefail|A firewall did not answer, so the block is still there. See the incident.|لم يستجب أحد جدران الحماية، لذلك ما زال الحظر قائمًا. راجع الحادث.|有防火墙未响应，封锁仍然存在。请查看事件。
+err.yourself|You cannot remove yourself.|لا يمكنك إزالة نفسك.|不能移除自己。
+err.badtime|The end must be after the start.|يجب أن يكون وقت الانتهاء بعد وقت البدء.|结束时间必须晚于开始时间。
+err.aipublic|That address is outside your network. The private AI accepts only addresses inside it.|هذا العنوان خارج شبكتك. يقبل الذكاء الاصطناعي الخاص العناوين الداخلية فقط.|该地址在您的网络之外。私有 AI 只接受内部地址。
+err.aifail|The AI model did not answer.|لم يستجب نموذج الذكاء الاصطناعي.|AI 模型没有响应。
+err.nossh|Fill in the SSH user and the command first.|أدخل مستخدم SSH والأمر أولًا.|请先填写 SSH 用户和命令。
+err.emptyconf|The device sent back no settings. Check the command.|لم يُرجع الجهاز أي إعدادات. تحقق من الأمر.|设备没有返回配置，请检查命令。
+err.notfound|It is no longer there.|لم يعد موجودًا.|该项目已不存在。
+err.badinput|Something is missing or not right.|هناك شيء ناقص أو غير صحيح.|有内容缺失或不正确。
+err.done|Net Pro is already set up.|تم إعداد Net Pro بالفعل.|Net Pro 已完成设置。
+err.demo|This does not run in the sample network.|لا يعمل هذا في الشبكة النموذجية.|示例网络中不支持此操作。
+err.failed|It did not work.|لم تنجح العملية.|操作失败。
+err.server|Something went wrong on the server.|حدث خطأ في الخادم.|服务器出错。
+help.start.t|First steps|الخطوات الأولى|入门步骤
+help.start.b|Install Net Pro on a PC or server that is always on and connected to the network you want to watch.¶On the first start, give your company name, the kind of business, your name and a password. Net Pro then searches the network by itself. This takes about a minute and changes nothing on your devices.¶Next, open Devices and mark the important ones, such as the internet router, main switch and servers. Then add a warning channel in Settings, Warnings, so that somebody is told when a problem starts.¶After about two weeks Net Pro has learned what is normal at each hour, and warns about unusual slowness or traffic.|ثبّت Net Pro على حاسوب أو خادم يعمل دائمًا ومتصل بالشبكة التي تريد مراقبتها.¶عند التشغيل الأول أدخل اسم شركتك ونوع النشاط واسمك وكلمة مرور. بعدها يبحث Net Pro في الشبكة بنفسه. يستغرق ذلك نحو دقيقة ولا يغيّر شيئًا في أجهزتك.¶ثم افتح الأجهزة وحدّد المهم منها، مثل موجّه الإنترنت والمحوّل الرئيسي والخوادم. وبعد ذلك أضف قناة تحذير من الإعدادات، التحذيرات، ليُبلَّغ شخص ما عند بدء أي مشكلة.¶بعد نحو أسبوعين يكون Net Pro قد تعلّم ما هو معتاد في كل ساعة، ويحذر من البطء أو الحركة غير المعتادة.|请将 Net Pro 安装在始终开机、并连接到要监控网络的电脑或服务器上。¶首次启动时，填写公司名称、行业、您的姓名和密码。随后 Net Pro 会自动搜索网络，大约需要一分钟，不会更改设备上的任何内容。¶接着打开“设备”，标记重要设备，例如互联网路由器、核心交换机和服务器。然后在“设置 > 警告”中添加通知通道，以便问题出现时有人知晓。¶大约两周后，Net Pro 会学会每个时段的正常情况，并对异常变慢或流量发出警告。
+help.devices.t|Devices and new devices|الأجهزة والأجهزة الجديدة|设备与新设备
+help.devices.b|The Devices page lists everything found on the network. Net Pro searches again every hour, and you can press Search the network at any time.¶A device that appears later is marked New. Press Approve if you know it. If you do not, find out who connected it.¶A red device does not answer. An orange one answers but has a problem. Open it to see the reason, its history and its charts.¶Pause a device that you switch off on purpose, so that it causes no warnings.¶Mark a device as important to get louder warnings. Important devices are never blocked.|تعرض صفحة الأجهزة كل ما عُثر عليه في الشبكة. يعيد Net Pro البحث كل ساعة، ويمكنك الضغط على البحث في الشبكة في أي وقت.¶الجهاز الذي يظهر لاحقًا يحمل علامة جديد. اضغط اعتماد إذا كنت تعرفه، وإلا فاعرف من قام بتوصيله.¶الجهاز الأحمر لا يستجيب. والبرتقالي يستجيب لكن لديه مشكلة. افتحه لترى السبب وسجله ورسومه البيانية.¶أوقف مؤقتًا الجهاز الذي تطفئه عن قصد حتى لا يسبب تحذيرات.¶حدّد الجهاز كمهم لتحصل على تحذيرات أعلى. الأجهزة المهمة لا تُحظر أبدًا.|“设备”页面列出网络中找到的所有设备。Net Pro 每小时重新搜索一次，您也可以随时点击“搜索网络”。¶之后出现的设备会标记为“新设备”。如果您认识它，请点击“批准”；否则请查明是谁接入的。¶红色设备没有响应；橙色设备有响应但存在问题。打开设备可查看原因、历史和图表。¶有意关闭的设备请先暂停，以免产生警告。¶将设备标为重要，可获得更强的警告。重要设备永远不会被封锁。
+help.snmp.t|Processor, memory, storage and port readings (SNMP)|قراءات المعالج والذاكرة والتخزين والمنافذ (SNMP)|处理器、内存、存储和端口读数（SNMP）
+help.snmp.b|Ping only shows whether a device answers. With SNMP, Net Pro also reads its processor, memory, storage, network ports, UPS battery and neighbours.¶Switch SNMP on in the settings of your firewall, switch, server, storage or UPS. Choose version 3 with a user name and two passwords if the device has it.¶Then open the device in Net Pro, press Edit, choose the version and type the same names and passwords. The readings appear within a minute.¶For a port that matters, such as the line to the internet, tick Warn if it loses its link.|يُظهر Ping فقط ما إذا كان الجهاز يستجيب. ومع SNMP يقرأ Net Pro أيضًا المعالج والذاكرة والتخزين ومنافذ الشبكة وبطارية الطاقة الاحتياطية والأجهزة المجاورة.¶فعّل SNMP في إعدادات جدار الحماية أو المحوّل أو الخادم أو وحدة التخزين أو مزوّد الطاقة. واختر الإصدار 3 مع اسم مستخدم وكلمتي مرور إذا كان متاحًا.¶ثم افتح الجهاز في Net Pro واضغط تعديل واختر الإصدار واكتب الأسماء وكلمات المرور نفسها. تظهر القراءات خلال دقيقة.¶للمنفذ المهم، مثل خط الإنترنت، ضع علامة على تحذير عند انقطاعه.|Ping 只能显示设备是否响应。启用 SNMP 后，Net Pro 还能读取处理器、内存、存储、网络端口、UPS 电池和相邻设备。¶请在防火墙、交换机、服务器、存储或 UPS 的设置中开启 SNMP。如果设备支持，请选择第 3 版，并设置用户名和两个密码。¶然后在 Net Pro 中打开该设备，点击“编辑”，选择版本并输入相同的名称和密码。读数会在一分钟内出现。¶对于重要端口（例如互联网线路），请勾选“断开时警告”。
+help.checks.t|Websites, certificates and other services|المواقع والشهادات والخدمات الأخرى|网站、证书和其他服务
+help.checks.b|A server can answer ping while the program on it has stopped. Open the device and press Add a check.¶Web page: give the full link. You can also give a word that the page must contain.¶Certificate: give the name and port, such as mail.company.com:443. Net Pro warns 21 days before it ends.¶Port: give the number, such as 3306 for a database.¶DNS name: give a name that this DNS server must be able to find.¶SNMP value: give the OID and the value above which you want a warning, for example the temperature of a server room.|قد يستجيب الخادم لـ Ping بينما يكون البرنامج عليه متوقفًا. افتح الجهاز واضغط إضافة فحص.¶صفحة ويب: أدخل الرابط الكامل. ويمكنك أيضًا إدخال كلمة يجب أن تحتويها الصفحة.¶شهادة: أدخل الاسم والمنفذ، مثل mail.company.com:443. يحذرك Net Pro قبل انتهائها بـ 21 يومًا.¶منفذ: أدخل الرقم، مثل 3306 لقاعدة بيانات.¶اسم DNS: أدخل اسمًا يجب أن يتمكن خادم DNS هذا من العثور عليه.¶قيمة SNMP: أدخل OID والقيمة التي تريد التحذير فوقها، مثل حرارة غرفة الخوادم.|服务器可能响应 Ping，但其上的程序已经停止。请打开设备并点击“添加检查”。¶网页：填写完整链接，还可以填写页面必须包含的文字。¶证书：填写名称和端口，例如 mail.company.com:443。Net Pro 会在到期前 21 天警告。¶端口：填写端口号，例如数据库的 3306。¶DNS 域名：填写该 DNS 服务器必须能解析的名称。¶SNMP 数值：填写 OID 和需要警告的上限，例如机房温度。
+help.incidents.t|Incidents|الحوادث|事件
+help.incidents.b|Net Pro joins related warnings. When a switch loses power, you get one incident that names the switch, with the cameras behind it listed as affected.¶All the actions of one attacker are also one incident, so you can read the whole story in the timeline.¶Press I am on it, so that your colleagues know. Faults close by themselves when the device works again. Attacks stay open until somebody handles them. Critical ones are never closed automatically without that.¶If nobody answers a serious incident in time, Net Pro tells the next person. Set this up in Settings, Warnings.|يجمع Net Pro التحذيرات المترابطة. عندما تنقطع الكهرباء عن محوّل، تحصل على حادث واحد يذكر المحوّل، مع إدراج الكاميرات المتصلة به كأجهزة متأثرة.¶وكل أفعال المهاجم الواحد هي أيضًا حادث واحد، فتقرأ القصة كاملة في التسلسل الزمني.¶اضغط أنا أتولى الأمر ليعلم زملاؤك. تُغلق الأعطال تلقائيًا عندما يعود الجهاز للعمل. وتبقى الهجمات مفتوحة حتى يعالجها شخص ما، ولا تُغلق الحرجة منها تلقائيًا دون ذلك.¶إذا لم يستجب أحد لحادث خطير في الوقت المحدد، يبلغ Net Pro الشخص التالي. اضبط ذلك من الإعدادات، التحذيرات.|Net Pro 会合并相关警告。当交换机断电时，您只会收到一个指明该交换机的事件，其后的摄像机列为受影响设备。¶同一攻击者的所有行为也是一个事件，您可以在时间线中看到完整经过。¶点击“我来处理”，让同事知道。设备恢复后，故障会自动关闭。攻击事件会保持打开直到有人处理；严重攻击在处理之前绝不会自动关闭。¶如果严重事件无人及时处理，Net Pro 会通知下一个人。请在“设置 > 警告”中配置。
+help.attacks.t|Finding attacks|كشف الهجمات|发现攻击
+help.attacks.b|Net Pro finds attacks in two kinds of records that your devices can send to it.¶Traffic records (NetFlow or IPFIX) show who talks to whom. Switch them on in your firewall or main switch and send them to this server, port 2055 (sFlow: port 6343). Net Pro then sees scans, spreading malware, floods, unusual uploads and contact with dangerous addresses. If your switch has a mirror port, the Linux version can read that instead.¶Logs (syslog) show sign-ins. Send them to this server, port 514. Net Pro then sees password guessing and break-ins.¶Only devices in your list are believed, because records can be faked. If a sender is refused, the Logs page shows its address, so that you can add it.¶Net Pro looks at addresses, ports and sizes. It does not read the content of your traffic.|يكتشف Net Pro الهجمات من نوعين من السجلات التي ترسلها إليه أجهزتك.¶سجلات الحركة (NetFlow أو IPFIX) تُظهر من يتصل بمن. فعّلها في جدار الحماية أو المحوّل الرئيسي وأرسلها إلى هذا الخادم على المنفذ 2055 (وsFlow على المنفذ 6343). عندها يرى Net Pro عمليات المسح وانتشار البرامج الخبيثة والإغراق والرفع غير المعتاد والاتصال بعناوين خطيرة. وإذا كان في المحوّل منفذ مرآة، يمكن لنسخة لينكس قراءته بدلًا من ذلك.¶السجلات (syslog) تُظهر عمليات الدخول. أرسلها إلى هذا الخادم على المنفذ 514. عندها يرى Net Pro تخمين كلمات المرور والاختراقات.¶تُصدَّق الأجهزة الموجودة في قائمتك فقط، لأن السجلات يمكن تزويرها. وإذا رُفض مرسل، تعرض صفحة السجلات عنوانه لتتمكن من إضافته.¶ينظر Net Pro إلى العناوين والمنافذ والأحجام، ولا يقرأ محتوى حركتك.|Net Pro 通过设备发送的两类记录发现攻击。¶流量记录（NetFlow 或 IPFIX）显示谁与谁通信。请在防火墙或核心交换机上启用，并发送到本服务器的 2055 端口（sFlow 为 6343 端口）。这样 Net Pro 就能发现扫描、恶意软件传播、洪泛、异常上传以及与危险地址的连接。如果交换机有镜像端口，Linux 版本也可以直接读取。¶日志（syslog）显示登录情况。请发送到本服务器的 514 端口。这样 Net Pro 就能发现猜密码和入侵。¶由于记录可能被伪造，只信任列表中的设备。如果某个发送者被拒绝，“日志”页面会显示其地址，方便您添加。¶Net Pro 只查看地址、端口和大小，不读取流量内容。
+help.blocks.t|Blocking attackers|حظر المهاجمين|封锁攻击者
+help.blocks.b|There are three ways to work. Only warn: nothing is blocked. Suggest: Net Pro proposes a block and a person presses Block it. This is how it starts. Automatic: attacks that are sure enough are blocked at once.¶Work with suggestions for about two weeks. When they are always right, switch to automatic in Settings, Blocking.¶Some addresses can never be blocked: Net Pro itself, your gateway, DNS servers, servers, network devices, devices marked important, your never-block list, and the computer you are signed in from.¶Every block ends by itself after 24 hours, or the time you set. If there are too many blocks in one hour, automatic blocking stops and asks a person.¶If something goes wrong, press Release all on the Blocks page. It opens everything again and switches automatic blocking off.|هناك ثلاث طرق للعمل. تحذير فقط: لا يُحظر شيء. اقتراح: يقترح Net Pro الحظر ويضغط شخص على احظره، وهذا هو الوضع الأولي. تلقائي: تُحظر الهجمات المؤكدة بما يكفي فورًا.¶اعمل بالاقتراحات نحو أسبوعين. وعندما تكون صحيحة دائمًا، انتقل إلى التلقائي من الإعدادات، الحظر.¶بعض العناوين لا يمكن حظرها أبدًا: Net Pro نفسه، وبوابة الإنترنت، وخوادم DNS، والخوادم، وأجهزة الشبكة، والأجهزة المحددة كمهمة، وقائمة الاستثناء، والحاسوب الذي سجّلت الدخول منه.¶ينتهي كل حظر تلقائيًا بعد 24 ساعة أو المدة التي تحددها. وإذا كثرت عمليات الحظر في ساعة واحدة، يتوقف الحظر التلقائي ويطلب قرار شخص.¶إذا حدث خطأ، اضغط إلغاء كل الحظر في صفحة الحظر. يعيد ذلك فتح كل شيء ويوقف الحظر التلقائي.|有三种工作方式。仅警告：不封锁任何地址。建议：Net Pro 提出封锁建议，由人点击“封锁”，这是初始方式。自动：足够确定的攻击会立即封锁。¶请先使用建议方式约两周。如果建议始终正确，再到“设置 > 封锁”中切换为自动。¶以下地址永远不会被封锁：Net Pro 自身、您的网关、DNS 服务器、服务器、网络设备、标为重要的设备、永不封锁名单，以及您登录所用的电脑。¶每次封锁会在 24 小时或您设定的时间后自动结束。如果一小时内封锁过多，自动封锁会停止并请人确认。¶如果出现问题，请在“封锁”页面点击“全部解除”。这会恢复所有连接，并关闭自动封锁。
+help.box.t|Connecting the Net Pro box|توصيل جهاز Net Pro|连接 Net Pro 主机
+help.box.b|Beside the network: connect one port of the box to your switch. Net Pro finds the devices and warns. To see who talks to whom, connect a second port to a mirror port of the switch, or let your firewall send NetFlow.¶In the line: take the cable between router and switch, put its router end on one port of the box and a new cable from another port to the switch. Net Pro then sees all internet traffic and blocks dangerous addresses itself, without any firewall settings.¶In the line, a box without power also cuts the internet. Keep the original cable beside the box, so that anyone can join router and switch again.¶A monitor on the box shows its address at any time. If the console cannot be reached, connect a keyboard and type dhcp to let the box get a new address from the router.|بجانب الشبكة: وصّل منفذًا من الجهاز بالسويتش. يعثر Net Pro على الأجهزة ويحذّر. ولرؤية من يتصل بمن، وصّل منفذًا ثانيًا بمنفذ نسخ في السويتش، أو اجعل جدار الحماية يرسل NetFlow.¶على الخط: خذ الكابل بين الراوتر والسويتش، وصّل طرف الراوتر بأحد منافذ الجهاز، ثم كابلًا جديدًا من منفذ آخر إلى السويتش. عندها يرى Net Pro كل حركة الإنترنت ويحظر العناوين الخطيرة بنفسه دون إعداد جدار الحماية.¶على الخط، إذا انقطعت الكهرباء عن الجهاز ينقطع الإنترنت أيضًا. احتفظ بالكابل الأصلي بجانب الجهاز ليستطيع أي شخص توصيل الراوتر بالسويتش من جديد.¶تعرض الشاشة الموصولة بالجهاز عنوانه في أي وقت. وإذا تعذر الوصول إلى لوحة التحكم فوصّل لوحة مفاتيح واكتب dhcp ليحصل الجهاز على عنوان جديد من الراوتر.|旁路接入：把本机的一个端口接到交换机。Net Pro 会发现设备并发出警告。若要看到设备之间的通信，请把第二个端口接到交换机的镜像端口，或让防火墙发送 NetFlow。¶串联接入：取下路由器与交换机之间的网线，把连接路由器的一端接到本机的一个端口，再用一根新网线从另一个端口接到交换机。这样 Net Pro 能看到全部互联网流量，并自行封锁危险地址，无需设置防火墙。¶串联时，本机断电也会使互联网中断。请把原网线放在本机旁边，以便任何人都能把路由器和交换机重新直接相连。¶连接本机的显示器随时显示其地址。如果无法打开控制台，请接上键盘并输入 dhcp，让本机从路由器获取新地址。
+help.check.t|The security check-up|فحص الأمان|安全体检
+help.check.b|The Security page gives a score and a list of what to improve, most serious first. Check now also asks your router which doors programs have opened to the internet, and asks Windows machines whether they still use the old sharing that ransomware spreads through. It only asks and changes nothing.¶The router answers only when UPnP is on. Doors that somebody opened by hand in the router are not in the list, so look at its port forwarding page as well.¶In hospitals, factories and utilities, where the gentle mode is on, the Windows machines are not asked.¶Report for the owner makes a page to print, with the score, what to improve and what is in order.|تعرض صفحة الأمان درجة وقائمة بما ينبغي تحسينه، والأخطر أولًا. ويسأل زر افحص الآن الراوتر عن المنافذ التي فتحتها البرامج على الإنترنت، ويسأل أجهزة ويندوز إن كانت ما زالت تستخدم المشاركة القديمة التي تنتشر عبرها برامج الفدية. هو يسأل فقط ولا يغيّر شيئًا.¶لا يجيب الراوتر إلا إذا كان UPnP مفعّلًا. والمنافذ التي فتحها شخص يدويًا في الراوتر لا تظهر في القائمة، لذا راجع صفحة توجيه المنافذ فيه أيضًا.¶في المستشفيات والمصانع والمرافق، حيث الوضع الهادئ مفعّل، لا تُسأل أجهزة ويندوز.¶ينشئ زر تقرير للمالك صفحة للطباعة فيها الدرجة وما ينبغي تحسينه وما هو سليم.|“安全”页面给出评分和待改进项目清单，最严重的排在最前。“立即检查”还会询问路由器有哪些端口被程序对互联网开放，并询问 Windows 设备是否仍在使用勒索软件借以传播的旧版共享。它只询问，不做任何更改。¶只有启用 UPnP 时路由器才会回答。有人在路由器中手动开放的端口不在清单中，因此也请查看路由器的端口转发页面。¶在启用温和模式的医院、工厂和公用事业单位，不会询问 Windows 设备。¶“给负责人的报告”会生成可打印的页面，列出评分、待改进项目和正常项目。
+help.backup.t|Backup, and moving to another box|النسخ الاحتياطي والانتقال إلى جهاز آخر|备份与更换主机
+help.backup.b|Settings, Backup makes one locked file. Keep it on another computer, together with its password.¶On a new box, do the first start with any name, then open Settings, Backup, Use a backup. Afterwards sign in with your old name and password.¶The licence belongs to the machine. Free it on the old box in Settings, Licence before you move.|تنشئ صفحة الإعدادات، النسخ الاحتياطي ملفًا واحدًا مقفلًا. احفظه على حاسوب آخر مع كلمة مروره.¶على جهاز جديد أكمل التشغيل الأول بأي اسم، ثم افتح الإعدادات، النسخ الاحتياطي، استخدام نسخة احتياطية. بعدها ادخل باسمك وكلمة مرورك السابقين.¶الترخيص تابع للجهاز. حرّره على الجهاز القديم من الإعدادات، الترخيص قبل الانتقال.|“设置 > 备份”会生成一个加密文件。请将其与密码一起保存在另一台电脑上。¶在新主机上，先用任意姓名完成首次启动，然后打开“设置 > 备份 > 恢复备份”。之后用原来的姓名和密码登录。¶授权与机器绑定。更换之前，请先在旧主机的“设置 > 授权”中释放。
+help.firewalls.t|Connecting a firewall|توصيل جدار حماية|连接防火墙
+help.firewalls.b|Net Pro needs a firewall to carry out blocks. Add it in Settings, Firewalls, and press Test. The test blocks and releases an address that nobody uses.¶FortiGate: make a REST API administrator and an address group named hipersign-blocked. A group cannot be empty, so put any unused address in it. Then make a deny rule for this group in both directions, above the others.¶MikroTik with RouterOS 7: switch on the www-ssl service and make a user who may read and write and use the REST API. Then make drop rules for the address list hipersign-blocked.¶OPNsense: make an API key and an alias named hipersign_blocked of the type External. Then make a block rule for it.¶Any device with SSH: type the command that blocks and the one that releases, with {ip} in place of the address.¶Palo Alto, Sophos, pfSense and others: give the firewall the block list link from Settings, Blocking. The firewall reads it by itself every few minutes.|يحتاج Net Pro إلى جدار حماية لتنفيذ الحظر. أضفه من الإعدادات، جدران الحماية، واضغط اختبار. يحظر الاختبار عنوانًا لا يستخدمه أحد ثم يلغي حظره.¶FortiGate: أنشئ مسؤول REST API ومجموعة عناوين باسم hipersign-blocked. لا يمكن أن تكون المجموعة فارغة، فضع فيها أي عنوان غير مستخدم. ثم أنشئ قاعدة منع لهذه المجموعة في الاتجاهين فوق القواعد الأخرى.¶MikroTik مع RouterOS 7: فعّل خدمة www-ssl وأنشئ مستخدمًا له صلاحية القراءة والكتابة واستخدام REST API. ثم أنشئ قواعد إسقاط لقائمة العناوين hipersign-blocked.¶OPNsense: أنشئ مفتاح API واسمًا مستعارًا hipersign_blocked من النوع External. ثم أنشئ قاعدة حظر له.¶أي جهاز يدعم SSH: اكتب أمر الحظر وأمر إلغائه، مع {ip} مكان العنوان.¶Palo Alto وSophos وpfSense وغيرها: أعطِ الجدار رابط قائمة الحظر من الإعدادات، الحظر. يقرأها الجدار بنفسه كل بضع دقائق.|Net Pro 需要防火墙来执行封锁。请在“设置 > 防火墙”中添加，然后点击“测试”。测试会封锁并解除一个无人使用的地址。¶FortiGate：创建 REST API 管理员和名为 hipersign-blocked 的地址组。组不能为空，请放入任意一个未使用的地址。然后为该组建立双向拒绝规则，并置于其他规则之上。¶MikroTik（RouterOS 7）：启用 www-ssl 服务，创建具有读写和 REST API 权限的用户。然后为地址列表 hipersign-blocked 建立丢弃规则。¶OPNsense：创建 API 密钥和名为 hipersign_blocked、类型为 External 的别名，然后为其建立阻止规则。¶任何支持 SSH 的设备：填写封锁命令和解除命令，用 {ip} 代表地址。¶Palo Alto、Sophos、pfSense 等：将“设置 > 封锁”中的封锁名单链接交给防火墙，防火墙会每隔几分钟自动读取。
+help.ai.t|What the private AI does|ماذا يفعل الذكاء الاصطناعي الخاص|私有 AI 的作用
+help.ai.b|The AI runs on your own server. It learns what is normal for every line and device at each hour, warns when something is far from normal, foresees when storage will be full, and judges how sure an attack is.¶Type a question in the box at the top, in English, Arabic or Chinese. The usual questions are counted from your own records, so the numbers are exact.¶For free questions and longer explanations, connect a language model that runs inside your network, in Settings, Private AI. Any server that speaks the OpenAI format works, such as llama.cpp or Ollama. Net Pro refuses addresses on the internet.¶The language model can only explain. It cannot block, release or change anything.|يعمل الذكاء الاصطناعي على خادمك الخاص. يتعلم ما هو معتاد لكل خط وجهاز في كل ساعة، ويحذر عند الابتعاد عن المعتاد، ويتوقع متى سيمتلئ التخزين، ويقدّر مدى التأكد من الهجوم.¶اكتب سؤالًا في المربع بالأعلى بالإنجليزية أو العربية أو الصينية. تُحسب الأسئلة المعتادة من سجلاتك، لذلك تكون الأرقام دقيقة.¶للأسئلة الحرة والشروح الأطول، وصّل نموذجًا لغويًا يعمل داخل شبكتك من الإعدادات، الذكاء الاصطناعي الخاص. يعمل أي خادم يدعم صيغة OpenAI، مثل llama.cpp أو Ollama. ويرفض Net Pro العناوين الموجودة على الإنترنت.¶يستطيع النموذج اللغوي الشرح فقط. ولا يمكنه الحظر أو إلغاء الحظر أو تغيير أي شيء.|AI 在您自己的服务器上运行。它会学习每条线路和每台设备在各时段的正常情况，在明显异常时警告，预测存储何时写满，并判断攻击的确定程度。¶在顶部输入框中用英文、阿拉伯文或中文提问。常见问题直接根据您的记录统计，因此数字准确。¶如需自由提问和更详细的解释，请在“设置 > 私有 AI”中连接在您网络内运行的语言模型。任何兼容 OpenAI 格式的服务器都可以，例如 llama.cpp 或 Ollama。Net Pro 会拒绝互联网上的地址。¶语言模型只能解释，不能封锁、解除或更改任何内容。
+help.warn.t|Warnings by e-mail, WhatsApp, Telegram and Teams|التحذيرات عبر البريد وواتساب وتيليجرام وTeams|通过邮件、WhatsApp、Telegram 和 Teams 接收警告
+help.warn.b|Open Settings, Warnings and press Add a channel. Press Test afterwards to be sure that it arrives.¶E-mail: give your mail server with its port, usually 587, and an account that may send.¶WhatsApp needs a WhatsApp Business account from Meta. Give the phone number ID, the token, and an approved message template with one text field.¶Telegram: make a bot with BotFather, then give its token and the chat ID.¶Teams or Slack: make an incoming webhook there and paste its link.¶WhatsApp, Telegram, Teams and Slack are internet services, so the text of the warning leaves your network. For a closed network, use your own mail server.|افتح الإعدادات، التحذيرات، واضغط إضافة قناة. ثم اضغط اختبار للتأكد من الوصول.¶البريد الإلكتروني: أدخل خادم البريد مع منفذه، وعادةً 587، وحسابًا يمكنه الإرسال.¶يحتاج واتساب إلى حساب واتساب للأعمال من Meta. أدخل معرّف رقم الهاتف والرمز وقالب رسالة معتمدًا فيه حقل نص واحد.¶تيليجرام: أنشئ بوتًا عبر BotFather ثم أدخل رمزه ومعرّف المحادثة.¶Teams أو Slack: أنشئ webhook واردًا هناك والصق رابطه.¶واتساب وتيليجرام وTeams وSlack خدمات إنترنت، لذلك يخرج نص التحذير من شبكتك. وللشبكات المغلقة استخدم خادم البريد الخاص بك.|打开“设置 > 警告”，点击“添加通道”。之后请点击“测试”，确认能够收到。¶电子邮件：填写邮件服务器和端口（通常为 587），以及可以发信的账户。¶WhatsApp 需要 Meta 的 WhatsApp Business 账户。请填写电话号码 ID、令牌，以及含有一个文本字段的已批准消息模板。¶Telegram：通过 BotFather 创建机器人，然后填写其令牌和聊天 ID。¶Teams 或 Slack：在其中创建传入 webhook 并粘贴链接。¶WhatsApp、Telegram、Teams 和 Slack 是互联网服务，警告文字会离开您的网络。封闭网络请使用自己的邮件服务器。
+help.reports.t|Reports|التقارير|报告
+help.reports.b|A report tells a manager what happened, what was done and what to improve, in plain words. Reports can be in English, Arabic or Chinese.¶Make one at any time on the Reports page. Daily, weekly and monthly reports are made by themselves and sent to your e-mail channels. Choose this in Settings, Scheduled reports.¶Press Print or save as PDF to hand it to somebody.|يخبر التقرير المدير بما حدث وما تم وما ينبغي تحسينه بكلمات واضحة. يمكن أن تكون التقارير بالإنجليزية أو العربية أو الصينية.¶أنشئ تقريرًا في أي وقت من صفحة التقارير. تُنشأ التقارير اليومية والأسبوعية والشهرية تلقائيًا وتُرسل إلى قنوات البريد لديك. اختر ذلك من الإعدادات، التقارير المجدولة.¶اضغط طباعة أو حفظ PDF لتسليمه إلى شخص ما.|报告用通俗的语言告诉管理者发生了什么、做了什么、需要改进什么。报告可使用英文、阿拉伯文或中文。¶您可以随时在“报告”页面生成。日报、周报和月报会自动生成，并发送到您的邮件通道。请在“设置 > 定时报告”中选择。¶点击“打印或保存为 PDF”即可交给他人。
+help.wall.t|On a video wall or TV|على جدار فيديو أو تلفاز|在视频墙或电视上显示
+help.wall.b|Settings, Wall screen gives a link to a full-screen page with the sites, open incidents and traffic. It refreshes itself and needs no sign-in.¶Open the link in the browser of a TV or a small PC behind it, or add it as a web page on a video wall.¶Anyone who has the link can read the page, but cannot change anything. Press New link to stop the old one working.|تمنحك الإعدادات، شاشة الجدار رابطًا لصفحة بملء الشاشة تعرض المواقع والحوادث المفتوحة وحركة البيانات. تتحدث الصفحة تلقائيًا ولا تحتاج إلى تسجيل دخول.¶افتح الرابط في متصفح التلفاز أو حاسوب صغير خلفه، أو أضفه كصفحة ويب على جدار الفيديو.¶يمكن لأي شخص لديه الرابط قراءة الصفحة، لكنه لا يستطيع تغيير أي شيء. اضغط رابط جديد لإيقاف الرابط القديم.|“设置 > 大屏显示”提供一个全屏页面的链接，显示站点、未关闭事件和流量。页面会自动刷新，无需登录。¶用电视或其背后小型电脑的浏览器打开该链接，或在视频墙上将其添加为网页。¶任何拥有链接的人都能查看页面，但无法更改任何内容。点击“更换链接”可使旧链接失效。
+help.ot.t|Factories, hospitals and utilities|المصانع والمستشفيات والمرافق|工厂、医院和公用事业
+help.ot.b|Old machine controllers and medical devices can stop when they receive unexpected requests. For these businesses Net Pro starts in gentle mode: it searches slowly, tries only a few ports and asks nothing else.¶Even so, agree the first search with the person responsible for the machines, and do it outside production or treatment hours.¶Blocking stays on suggestion. Industrial controllers are never blocked.|قد تتوقف وحدات التحكم القديمة والأجهزة الطبية عند تلقي طلبات غير متوقعة. لهذه الأنشطة يبدأ Net Pro بالوضع اللطيف: يبحث ببطء ويجرب منافذ قليلة فقط ولا يطلب شيئًا آخر.¶ومع ذلك، اتفق على البحث الأول مع المسؤول عن الأجهزة، ونفّذه خارج ساعات الإنتاج أو العلاج.¶يبقى الحظر على وضع الاقتراح. ولا تُحظر وحدات التحكم الصناعية أبدًا.|老旧的机器控制器和医疗设备收到意外请求时可能停止运行。对于这些行业，Net Pro 以温和模式启动：缓慢搜索，只尝试少量端口，不做其他探测。¶即便如此，请先与设备负责人商定首次搜索，并在非生产或非诊疗时段进行。¶封锁保持为建议方式，工业控制器永远不会被封锁。
+help.limits.t|What Net Pro cannot do|ما لا يستطيع Net Pro فعله|Net Pro 做不到的事
+help.limits.b|Net Pro gives early warning and can stop many attacks, but no product stops all of them. It does not replace backups, updates, antivirus and strong passwords.¶It cannot see attacks in records that it does not receive, or malware that stays quiet on one computer.¶Keep a backup of important data that is not connected to the network, and test it.|يمنحك Net Pro إنذارًا مبكرًا ويستطيع إيقاف هجمات كثيرة، لكن لا يوجد منتج يوقفها كلها. وهو لا يغني عن النسخ الاحتياطي والتحديثات ومكافحة الفيروسات وكلمات المرور القوية.¶لا يستطيع رؤية الهجمات في سجلات لا تصله، ولا البرامج الخبيثة الخاملة على حاسوب واحد.¶احتفظ بنسخة احتياطية من البيانات المهمة غير متصلة بالشبكة، واختبرها.|Net Pro 提供早期预警，并能阻止许多攻击，但没有任何产品能阻止所有攻击。它不能替代备份、更新、杀毒软件和强密码。¶对于没有收到的记录，或在单台电脑上静默的恶意软件，它无法发现。¶请保留一份不连接网络的重要数据备份，并进行测试。
+svc.ftp|File transfer (FTP)|نقل الملفات (FTP)|文件传输（FTP）
+svc.ssh|SSH|SSH|SSH
+svc.telnet|Telnet|Telnet|Telnet
+svc.mail|Mail|البريد|邮件
+svc.dns|Name lookups (DNS)|طلبات الأسماء (DNS)|域名查询（DNS）
+svc.web|Web|الويب|网页
+svc.time|Time|الوقت|时间同步
+svc.win|Windows network|شبكة ويندوز|Windows 网络
+svc.files|Shared files|الملفات المشتركة|共享文件
+svc.snmp|Monitoring (SNMP)|المراقبة (SNMP)|监控（SNMP）
+svc.ldap|Sign-in (LDAP)|تسجيل الدخول (LDAP)|登录（LDAP）
+svc.https|Web (secure)|الويب (آمن)|网页（加密）
+svc.modbus|Modbus|Modbus|Modbus
+svc.cam|Cameras|الكاميرات|摄像机
+svc.mssql|SQL Server|SQL Server|SQL Server
+svc.mqtt|MQTT|MQTT|MQTT
+svc.mysql|MySQL|MySQL|MySQL
+svc.rdp|Remote desktop|سطح المكتب البعيد|远程桌面
+svc.calls|Calls|المكالمات|通话
+svc.sip|Desk phones|الهواتف المكتبية|座机
+svc.pg|PostgreSQL|PostgreSQL|PostgreSQL
+svc.vnc|VNC|VNC|VNC
+svc.print|Printing|الطباعة|打印
+svc.zoom|Zoom|Zoom|Zoom
+svc.ping|Ping|Ping|Ping
+dur.h|{h} h|{h} س|{h} 小时
+col.sflow|Traffic samples (sFlow)|عينات الحركة (sFlow)|流量采样（sFlow）
+ev.sitedown|The site {dev} is not reporting|الموقع {dev} لا يرسل بيانات|站点 {dev} 没有上报数据
+why.sitedown|Its probe has been silent for three minutes. The internet line, the power or the probe PC at that site has stopped. {n} devices there cannot be checked now.|جهاز المراقبة هناك صامت منذ ثلاث دقائق. توقف خط الإنترنت أو الكهرباء أو حاسوب المراقبة في ذلك الموقع. لا يمكن فحص {n} جهاز هناك الآن.|该站点的探针已静默三分钟。那里的互联网线路、电源或探针电脑已停止。目前无法检查当地的 {n} 台设备。
+do.sitedown|Call somebody at the site and ask about power and internet. When the line is back, the probe sends what it noted meanwhile.|اتصل بشخص في الموقع واسأل عن الكهرباء والإنترنت. عند عودة الخط يرسل جهاز المراقبة ما سجّله في هذه الأثناء.|请致电现场人员询问电源和网络。线路恢复后，探针会补发期间记录的内容。
+ev.siteup|The site {dev} is reporting again|عاد الموقع {dev} لإرسال البيانات|站点 {dev} 已恢复上报
+ev.licence|The Net Pro licence needs attention (last day {until})|يحتاج ترخيص Net Pro إلى انتباه (آخر يوم {until})|Net Pro 授权需要处理（最后一天 {until}）
+why.licence|Days left: {n}. When the licence or trial has ended, checking, attack detection and warnings stop.|الأيام المتبقية: {n}. عند انتهاء الترخيص أو الفترة التجريبية يتوقف الفحص وكشف الهجمات والتحذيرات.|剩余天数：{n}。授权或试用结束后，检查、攻击检测和警告都会停止。
+do.licence|Open Settings, Licence and ask for a renewal.|افتح الإعدادات ثم الترخيص واطلب التجديد.|打开“设置 > 授权”申请续期。
+ev.licenceok|The Net Pro licence is in order|ترخيص Net Pro سليم|Net Pro 授权正常
+set.licence|Licence|الترخيص|授权
+lic.s.licensed|Net Pro is licensed on this server.|Net Pro مرخّص على هذا الخادم.|本服务器上的 Net Pro 已获授权。
+lic.s.trial|Free trial. Days left: {n}.|فترة تجريبية مجانية. الأيام المتبقية: {n}.|免费试用，剩余天数：{n}。
+lic.s.ended|The trial has ended.|انتهت الفترة التجريبية.|试用已结束。
+lic.s.expired|The licence has ended.|انتهى الترخيص.|授权已到期。
+lic.s.wrongpc|The licence on this server belongs to another PC.|الترخيص على هذا الخادم يخص حاسوبًا آخر.|本服务器上的授权属于另一台电脑。
+lic.s.missing|The licence on this server does not include Net Pro.|الترخيص على هذا الخادم لا يشمل Net Pro.|本服务器上的授权不包含 Net Pro。
+lic.b.trial|Free trial. Days left: {n}.|فترة تجريبية مجانية. الأيام المتبقية: {n}.|免费试用，剩余天数：{n}。
+lic.b.soon|The licence ends on {until}. Days left: {n}.|ينتهي الترخيص في {until}. الأيام المتبقية: {n}.|授权将于 {until} 到期，剩余天数：{n}。
+lic.b.over|The licence covers {m} devices and {u} are in the list. The rest are not checked.|يغطي الترخيص {m} جهازًا، وفي القائمة {u}. البقية لا تُفحص.|授权涵盖 {m} 台设备，列表中有 {u} 台。其余设备不会被检查。
+lic.b.ended|The trial has ended. Your network is not being watched now. Everything recorded can still be read.|انتهت الفترة التجريبية. شبكتك غير مراقبة الآن. ولا يزال بإمكانك قراءة كل ما سُجّل.|试用已结束，您的网络目前无人监控。已记录的内容仍可查看。
+lic.b.expired|The licence has ended. Your network is not being watched now. Everything recorded can still be read.|انتهى الترخيص. شبكتك غير مراقبة الآن. ولا يزال بإمكانك قراءة كل ما سُجّل.|授权已到期，您的网络目前无人监控。已记录的内容仍可查看。
+lic.b.wrongpc|The licence belongs to another PC. Your network is not being watched now.|الترخيص يخص حاسوبًا آخر. شبكتك غير مراقبة الآن.|授权属于另一台电脑，您的网络目前无人监控。
+lic.b.missing|The licence does not include Net Pro. Your network is not being watched now.|الترخيص لا يشمل Net Pro. شبكتك غير مراقبة الآن.|授权不包含 Net Pro，您的网络目前无人监控。
+lic.t.standard|Standard|أساسي|标准版
+lic.t.pro|Plus|بلس|增强版
+lic.t.enterprise|Enterprise|مؤسسات|企业版
+lic.customer|Customer|العميل|客户
+lic.tier|Edition|الإصدار|版本
+lic.devices|Devices|الأجهزة|设备
+lic.any|Any number|أي عدد|不限数量
+lic.until|Last day|آخر يوم|最后一天
+lic.forever|No end date|بلا تاريخ انتهاء|永久
+lic.support|Support and updates until|الدعم والتحديثات حتى|支持与更新截止
+lic.partner|Your supplier|المورّد|您的供应商
+lic.machine|Machine ID of this server|معرّف هذا الخادم|本服务器的机器 ID
+lic.activate|Activate online|تفعيل عبر الإنترنت|在线激活
+lic.addkey|Add a licence key|إضافة مفتاح ترخيص|添加授权密钥
+lic.nonet|No internet?|لا يوجد إنترنت؟|没有互联网？
+lic.nonetp|Makes a request file. Take it to any PC with internet and bring back the licence file.|ينشئ ملف طلب. خذه إلى أي حاسوب متصل بالإنترنت وأحضر ملف الترخيص.|生成申请文件。带到任意可上网的电脑，再带回授权文件。
+lic.file|Make the file|إنشاء الملف|生成文件
+lic.fileinfo|Open {url} on a PC with internet and give it the file. Then open the licence file you get, copy its text and add it here with Add a licence key.|افتح {url} على حاسوب متصل بالإنترنت وأعطه الملف. ثم افتح ملف الترخيص الذي تحصل عليه وانسخ نصه وأضفه هنا عبر إضافة مفتاح ترخيص.|在可上网的电脑上打开 {url} 并提交该文件。然后打开得到的授权文件，复制其中文字，并用“添加授权密钥”在此添加。
+lic.check|Check now|تحقق الآن|立即检查
+lic.move|Move to another PC|النقل إلى حاسوب آخر|转移到另一台电脑
+lic.moveq|Take the licence off this server, so that it can be used on another PC? Watching stops here.|هل تريد إزالة الترخيص من هذا الخادم لاستخدامه على حاسوب آخر؟ ستتوقف المراقبة هنا.|从本服务器移除授权，以便在另一台电脑上使用？此处的监控将停止。
+lic.renew|Ask for a licence|طلب ترخيص|申请授权
+lic.contact|Your phone number or e-mail|رقم هاتفك أو بريدك الإلكتروني|您的电话或邮箱
+lic.send|Send the request|إرسال الطلب|发送申请
+lic.sent|The request was sent|تم إرسال الطلب|申请已发送
+lic.thanks|The licence was added|تمت إضافة الترخيص|授权已添加
+lic.code|Activation code|رمز التفعيل|激活码
+lic.codep|It looks like HSWP-XXXX-XXXX-XXXX-XXXX.|يبدو مثل HSWP-XXXX-XXXX-XXXX-XXXX.|格式为 HSWP-XXXX-XXXX-XXXX-XXXX。
+lic.key|Licence key|مفتاح الترخيص|授权密钥
+lic.notkey|This is not a licence key. Copy the whole text again.|هذا ليس مفتاح ترخيص. انسخ النص كاملًا مرة أخرى.|这不是授权密钥，请重新复制全部文字。
+lic.damaged|The licence key is damaged or was not issued by us.|مفتاح الترخيص تالف أو لم يصدر عنا.|授权密钥已损坏或不是由我们签发。
+lic.otherpc|This key is for another PC. Compare the Machine ID.|هذا المفتاح لحاسوب آخر. قارن معرّف الجهاز.|此密钥属于另一台电脑，请核对机器 ID。
+lic.noproduct|This key does not include Net Pro.|هذا المفتاح لا يشمل Net Pro.|此密钥不包含 Net Pro。
+lic.offline|The licence server could not be reached. Check the internet, or use No internet?.|تعذّر الوصول إلى خادم التراخيص. تحقق من الإنترنت أو استخدم لا يوجد إنترنت؟.|无法连接授权服务器。请检查网络，或使用“没有互联网？”。
+lic.refused|The licence server said no.|رفض خادم التراخيص الطلب.|授权服务器拒绝了请求。
+set.sites|Sites|المواقع|站点
+set.sitesp|Watch branches and other buildings from this one server. At each site, one small PC runs Net Pro as a probe. It checks that site's devices and sends the results here over the internet, encrypted. Nothing has to be opened at the site itself.|راقب الفروع والمباني الأخرى من هذا الخادم الواحد. في كل موقع يعمل Net Pro كجهاز مراقبة على حاسوب صغير واحد، فيفحص أجهزة ذلك الموقع ويرسل النتائج إلى هنا عبر الإنترنت بشكل مشفر. ولا يلزم فتح أي منفذ في الموقع نفسه.|用这一台服务器监控分支机构和其他楼宇。每个站点由一台小电脑以探针方式运行 Net Pro，检查当地设备，并通过互联网加密发送结果。站点本身无需开放任何端口。
+site.none|Only this site is watched.|يُراقب هذا الموقع فقط.|目前只监控本站点。
+site.add|Add a site|إضافة موقع|添加站点
+site.on|Connected|متصل|已连接
+site.off|Not reporting|لا يرسل بيانات|无上报
+site.wait|Waiting for the probe|بانتظار جهاز المراقبة|等待探针
+site.waitp|Install Net Pro at the site with Install-Site and paste the join code.|ثبّت Net Pro في الموقع باستخدام Install-Site والصق رمز الانضمام.|在该站点用 Install-Site 安装 Net Pro，并粘贴加入码。
+site.netsp|Leave empty to search the network the probe PC is on.|اتركه فارغًا للبحث في الشبكة التي يتصل بها حاسوب المراقبة.|留空则搜索探针电脑所在的网络。
+site.url|Address of this server, as the site reaches it|عنوان هذا الخادم كما يصل إليه الموقع|站点访问本服务器的地址
+site.urlp|Through your VPN, or a public address with port 8443 passed on to this server.|عبر VPN لديك، أو عنوان عام مع توجيه المنفذ 8443 إلى هذا الخادم.|通过您的 VPN，或将 8443 端口转发到本服务器的公网地址。
+site.newcode|New join code|رمز انضمام جديد|新加入码
+site.newcodep|The old code stops working at once.|يتوقف الرمز القديم عن العمل فورًا.|旧加入码会立即失效。
+site.code|Join code|رمز الانضمام|加入码
+site.codep|Copy it now. It is shown only once. Whoever has it can report as this site, so send it safely.|انسخه الآن، فهو يُعرض مرة واحدة فقط. من يملكه يستطيع إرسال البيانات باسم هذا الموقع، لذا أرسله بأمان.|请立即复制，它只显示一次。持有者可以该站点身份上报，请安全发送。
+site.by|Checked from|يُفحص من|检查位置
+site.here|This server|هذا الخادم|本服务器
+two.title|Two-step sign-in|تسجيل الدخول بخطوتين|两步登录
+two.p|Scan this picture with an authenticator app on your phone, such as Google or Microsoft Authenticator. Then type the six digits it shows.|امسح هذه الصورة بتطبيق مصادقة على هاتفك، مثل Google Authenticator أو Microsoft Authenticator. ثم اكتب الأرقام الستة الظاهرة.|用手机上的身份验证器应用（如 Google 或 Microsoft Authenticator）扫描此图，然后输入显示的六位数字。
+two.must|Your company requires two-step sign-in. Scan this picture with an authenticator app on your phone, then type the six digits it shows.|تشترط شركتك تسجيل الدخول بخطوتين. امسح هذه الصورة بتطبيق مصادقة على هاتفك، ثم اكتب الأرقام الستة الظاهرة.|贵公司要求使用两步登录。请用手机上的身份验证器应用扫描此图，然后输入显示的六位数字。
+two.hand|Or type this by hand:|أو اكتب هذا يدويًا:|或手动输入：
+two.code|Six-digit code from your phone|الرمز المكوّن من ستة أرقام من هاتفك|手机上的六位验证码
+two.or|No phone? Type one of your recovery codes.|لا يوجد هاتف؟ اكتب أحد رموز الاسترداد.|没有手机？请输入一个恢复码。
+two.keep|Recovery codes|رموز الاسترداد|恢复码
+two.keepp|Keep these on paper. Each one signs you in once if you lose your phone. They are shown only now.|احتفظ بها على ورق. كل رمز يسجّل دخولك مرة واحدة إذا فقدت هاتفك. تُعرض الآن فقط.|请写在纸上保存。手机丢失时，每个恢复码可登录一次。它们只在此时显示。
+two.on|two-step sign-in on|الدخول بخطوتين مفعّل|已启用两步登录
+two.onb|Switch on two-step sign-in|تفعيل الدخول بخطوتين|启用两步登录
+two.offb|Switch off two-step sign-in|إيقاف الدخول بخطوتين|关闭两步登录
+two.reset|Phone lost|فُقد الهاتف|手机丢失
+two.resetq|Switch off two-step sign-in for this person? They can then sign in with the password alone and set it up again.|هل تريد إيقاف الدخول بخطوتين لهذا الشخص؟ يمكنه بعدها الدخول بكلمة المرور فقط وإعداده من جديد.|为此人关闭两步登录？之后他可仅用密码登录并重新设置。
+two.all|Everybody must use two-step sign-in|يجب على الجميع استخدام الدخول بخطوتين|所有人必须使用两步登录
+two.allp|People without it are asked to set it up at their next click.|يُطلب من غير المفعّلين إعداده عند النقرة التالية.|尚未设置的人会在下次操作时被要求设置。
+set.brand|Branding|العلامة التجارية|品牌
+set.brandp|For partners: a branding file from Hipersign puts your own name, logo and colour on the console, reports and warnings.|للشركاء: يضع ملف العلامة التجارية من Hipersign اسمك وشعارك ولونك على لوحة التحكم والتقارير والتحذيرات.|合作伙伴专用：Hipersign 提供的品牌文件可将您的名称、标志和颜色用于控制台、报告和警告。
+brand.none|No branding file is installed.|لا يوجد ملف علامة تجارية مثبّت.|未安装品牌文件。
+brand.pick|Choose a branding file|اختيار ملف العلامة التجارية|选择品牌文件
+brand.on|In use|قيد الاستخدام|使用中
+brand.off|Not in use|غير مستخدم|未使用
+brand.offp|The licence on this server is not for the partner "{id}".|الترخيص على هذا الخادم ليس للشريك "{id}".|本服务器的授权不属于合作伙伴“{id}”。
+brand.bad|This is not a branding file.|هذا ليس ملف علامة تجارية.|这不是品牌文件。
+brand.unsigned|This branding file was changed, or was not made by Hipersign.|تم تغيير ملف العلامة التجارية أو لم تصنعه Hipersign.|该品牌文件已被修改，或不是由 Hipersign 制作。
+set.update|Updates|التحديثات|更新
+upd.now|This server runs version {v}.|يعمل هذا الخادم بالإصدار {v}.|本服务器运行版本 {v}。
+upd.p|Choose the update file that Hipersign sent you. Its signature is checked before anything is installed. If the new version does not run well, the earlier one comes back by itself.|اختر ملف التحديث الذي أرسلته Hipersign. يُفحص توقيعه قبل تثبيت أي شيء. وإذا لم يعمل الإصدار الجديد جيدًا، يعود الإصدار السابق تلقائيًا.|请选择 Hipersign 发送的更新文件。安装前会检查签名。如果新版本运行异常，会自动恢复旧版本。
+upd.pick|Choose an update file|اختيار ملف تحديث|选择更新文件
+upd.q|Install version {v}? Watching pauses for a few seconds.|هل تريد تثبيت الإصدار {v}؟ تتوقف المراقبة بضع ثوانٍ.|安装版本 {v}？监控会暂停几秒钟。
+upd.go|Install|تثبيت|安装
+upd.wait|Installing. This page opens again by itself.|جارٍ التثبيت. ستُفتح هذه الصفحة من جديد تلقائيًا.|正在安装，页面会自动重新打开。
+upd.failed|The new version did not start in time. Look at Who did what in a few minutes.|لم يبدأ الإصدار الجديد في الوقت المحدد. راجع من فعل ماذا بعد بضع دقائق.|新版本未能及时启动，请几分钟后查看“操作记录”。
+upd.bad|This is not a Net Pro update file.|هذا ليس ملف تحديث لـ Net Pro.|这不是 Net Pro 的更新文件。
+upd.unsigned|This update file was changed, or was not made by Hipersign. Nothing was installed.|تم تغيير ملف التحديث أو لم تصنعه Hipersign. لم يُثبّت شيء.|该更新文件已被修改，或不是由 Hipersign 制作。未安装任何内容。
+upd.old|This version is not newer than the one that is running.|هذا الإصدار ليس أحدث من الإصدار الحالي.|该版本并不比当前版本新。
+upd.support|This update came out after your support plan ended. Renew the plan to install it.|صدر هذا التحديث بعد انتهاء خطة الدعم لديك. جدّد الخطة لتثبيته.|该更新发布于您的支持计划到期之后，请续订后再安装。
+upd.system|This file has no program for this kind of server.|لا يحتوي هذا الملف على برنامج لهذا النوع من الخوادم.|该文件中没有适用于此类服务器的程序。
+upd.nostart|The new version does not start on this server. Nothing was changed.|لا يبدأ الإصدار الجديد على هذا الخادم. لم يتغير شيء.|新版本无法在本服务器上启动，未做任何更改。
+act.licence|Licence|الترخيص|授权
+act.brand|Changed the branding|غيّر العلامة التجارية|更改品牌
+act.update|Installed an update|ثبّت تحديثًا|安装更新
+act.updok|The update runs well|يعمل التحديث جيدًا|更新运行正常
+act.updfail|The update was taken back|أُلغي التحديث|更新已撤回
+act.site|Saved a site|حفظ موقعًا|保存站点
+act.delsite|Removed a site|أزال موقعًا|移除站点
+act.twostepon|Switched on two-step sign-in|فعّل الدخول بخطوتين|启用两步登录
+act.twostepoff|Switched off two-step sign-in|أوقف الدخول بخطوتين|关闭两步登录
+err.locked|The licence has ended, so nothing can be changed. See Settings, Licence.|انتهى الترخيص، لذلك لا يمكن تغيير أي شيء. راجع الإعدادات، الترخيص.|授权已结束，无法进行更改。请查看“设置 > 授权”。
+err.licdevices|The licence does not cover more devices.|لا يغطي الترخيص مزيدًا من الأجهزة.|授权不包含更多设备。
+err.twostep|Set up two-step sign-in first.|أعدّ الدخول بخطوتين أولًا.|请先设置两步登录。
+err.needcode|Type the code from your phone.|اكتب الرمز من هاتفك.|请输入手机上的验证码。
+err.wrongcode|The code is not right, or was used already. Wait for the next one.|الرمز غير صحيح أو استُخدم من قبل. انتظر الرمز التالي.|验证码不正确或已使用，请等待下一个。
+err.toolarge|The file is too large.|الملف كبير جدًا.|文件过大。
+err.siteurl|Write the address with https:// and the port.|اكتب العنوان مع https:// والمنفذ.|请填写带 https:// 和端口的地址。
+err.sitecopy|Copies at other sites are made at night by the probe.|تُنشأ النسخ في المواقع الأخرى ليلًا بواسطة جهاز المراقبة.|其他站点的备份由探针在夜间完成。
+help.sites.t|Watching several sites|مراقبة عدة مواقع|监控多个站点
+help.sites.b|One server can watch all your branches. Each branch needs one PC that is always on. It runs Net Pro as a probe.¶Open Settings, Sites and press Add a site. Give its name, and the address by which the branch reaches this server. You get a join code.¶At the branch, run Install-Site from the same Net Pro package and paste the code. The probe searches the branch network by itself and its devices appear here.¶The probe connects outwards only, so nothing has to be opened at the branch. The server needs a VPN, or port 8443 passed on to it.¶If the line fails, you get one warning for the whole site. The probe keeps its notes and sends them when the line is back.¶Branches may use the same private addresses. Net Pro keeps them apart.¶Attackers from the internet are blocked at every firewall connected to this server. A firewall at a branch can read the block list from its own probe, at port 8095. A machine inside a branch is never blocked by itself: you get a warning.|يمكن لخادم واحد مراقبة جميع فروعك. يحتاج كل فرع إلى حاسوب واحد يعمل دائمًا ويشغّل Net Pro كجهاز مراقبة.¶افتح الإعدادات، المواقع واضغط إضافة موقع. أدخل اسمه والعنوان الذي يصل به الفرع إلى هذا الخادم. ستحصل على رمز انضمام.¶في الفرع شغّل Install-Site من حزمة Net Pro نفسها والصق الرمز. يبحث جهاز المراقبة في شبكة الفرع بنفسه وتظهر أجهزته هنا.¶يتصل جهاز المراقبة إلى الخارج فقط، فلا يلزم فتح شيء في الفرع. ويحتاج الخادم إلى VPN أو توجيه المنفذ 8443 إليه.¶إذا انقطع الخط تحصل على تحذير واحد للموقع كله. ويحتفظ جهاز المراقبة بملاحظاته ويرسلها عند عودة الخط.¶قد تستخدم الفروع العناوين الخاصة نفسها، ويفصل Net Pro بينها.¶يُحظر المهاجمون من الإنترنت على كل جدار حماية متصل بهذا الخادم. ويمكن لجدار الحماية في الفرع قراءة قائمة الحظر من جهاز المراقبة المحلي على المنفذ 8095. ولا يُحظر جهاز داخل الفرع تلقائيًا، بل تحصل على تحذير.|一台服务器可以监控所有分支。每个分支需要一台始终开机的电脑，以探针方式运行 Net Pro。¶打开“设置 > 站点”，点击“添加站点”。填写名称，以及分支访问本服务器的地址。您会得到一个加入码。¶在分支运行同一安装包中的 Install-Site，并粘贴加入码。探针会自动搜索分支网络，设备随后显示在这里。¶探针只向外连接，分支无需开放任何端口。服务器端需要 VPN，或将 8443 端口转发到本服务器。¶线路中断时，整个站点只产生一个警告。探针会保存记录，并在线路恢复后补发。¶不同分支可以使用相同的内网地址，Net Pro 会将它们区分开。¶来自互联网的攻击者会在连接到本服务器的每台防火墙上被封锁。分支的防火墙可从当地探针的 8095 端口读取封锁名单。分支内部的设备不会被自动封锁，您会收到警告。
+help.twostep.t|Two-step sign-in|تسجيل الدخول بخطوتين|两步登录
+help.twostep.b|With two-step sign-in, a stolen password is not enough. You also need a code from your phone.¶Press the three dots at the top, then Switch on two-step sign-in. Scan the picture with an authenticator app and type the six digits.¶Keep the recovery codes on paper. If the phone is lost, each code signs you in once.¶An administrator can require it for everybody in Settings, People, and can press Phone lost to help a colleague.|مع الدخول بخطوتين لا تكفي كلمة المرور المسروقة. تحتاج أيضًا إلى رمز من هاتفك.¶اضغط النقاط الثلاث في الأعلى ثم تفعيل الدخول بخطوتين. امسح الصورة بتطبيق مصادقة واكتب الأرقام الستة.¶احتفظ برموز الاسترداد على ورق. إذا فُقد الهاتف، يسجّل كل رمز دخولك مرة واحدة.¶يمكن للمسؤول إلزام الجميع به من الإعدادات، المستخدمون، ويمكنه الضغط على فُقد الهاتف لمساعدة زميل.|启用两步登录后，仅窃取密码是不够的，还需要手机上的验证码。¶点击顶部的三个点，选择“启用两步登录”。用身份验证器应用扫描图片并输入六位数字。¶请将恢复码写在纸上保存。手机丢失时，每个恢复码可登录一次。¶管理员可在“设置 > 人员”中要求所有人使用，也可点击“手机丢失”帮助同事。
+help.licence.t|Licence and trial|الترخيص والفترة التجريبية|授权与试用
+help.licence.b|Net Pro works fully for 30 days without a licence. After that it needs one.¶Open Settings, Licence and press Activate online. Type the code from your supplier. Changes and renewals then arrive by themselves once a day.¶For a server without internet, press No internet? and follow the steps with the file.¶One licence key can hold several Hipersign products. The Machine ID is the same for all of them on one PC.¶When a licence ends, checking, attack detection and warnings stop. You can still read everything and release blocks. Blocks already made end at their own time.|يعمل Net Pro كاملًا لمدة 30 يومًا دون ترخيص. وبعد ذلك يحتاج إلى ترخيص.¶افتح الإعدادات، الترخيص واضغط تفعيل عبر الإنترنت. اكتب الرمز من المورّد. تصل التغييرات والتجديدات بعدها تلقائيًا مرة في اليوم.¶لخادم بلا إنترنت، اضغط لا يوجد إنترنت؟ واتبع الخطوات مع الملف.¶يمكن لمفتاح ترخيص واحد أن يضم عدة منتجات من Hipersign. ومعرّف الجهاز واحد لها جميعًا على الحاسوب نفسه.¶عند انتهاء الترخيص يتوقف الفحص وكشف الهجمات والتحذيرات. ويبقى بإمكانك قراءة كل شيء وإلغاء الحظر. وتنتهي عمليات الحظر القائمة في وقتها.|Net Pro 无需授权即可完整使用 30 天，之后需要授权。¶打开“设置 > 授权”，点击“在线激活”，输入供应商提供的激活码。之后的变更和续期会每天自动获取。¶服务器没有互联网时，请点击“没有互联网？”并按文件步骤操作。¶一个授权密钥可包含多个 Hipersign 产品，同一台电脑上所有产品的机器 ID 相同。¶授权结束后，检查、攻击检测和警告都会停止。您仍可查看所有内容并解除封锁。已有的封锁会按各自时间结束。
+help.update.t|Updates|التحديثات|更新
+help.update.b|Hipersign sends an update as one file. Open Settings, Updates, choose the file and press Install. Watching pauses for a few seconds.¶The file's signature is checked first, so a changed or false file is refused.¶If the new version does not run well, Net Pro goes back to the earlier version and its data by itself.¶Update the probes at other sites with the installer at the site.|ترسل Hipersign التحديث كملف واحد. افتح الإعدادات، التحديثات واختر الملف واضغط تثبيت. تتوقف المراقبة بضع ثوانٍ.¶يُفحص توقيع الملف أولًا، لذلك يُرفض أي ملف معدّل أو مزيف.¶إذا لم يعمل الإصدار الجديد جيدًا، يعود Net Pro إلى الإصدار السابق وبياناته تلقائيًا.¶حدّث أجهزة المراقبة في المواقع الأخرى باستخدام برنامج التثبيت في الموقع.|Hipersign 以单个文件发送更新。打开“设置 > 更新”，选择文件并点击“安装”。监控会暂停几秒钟。¶首先检查文件签名，被修改或伪造的文件会被拒绝。¶如果新版本运行异常，Net Pro 会自动恢复旧版本及其数据。¶其他站点的探针请在当地使用安装程序更新。
+# ---- the box, the check-up and backups (0.3) ----
+set.box|This box|هذا الجهاز|本机
+set.backup|Backup|النسخ الاحتياطي|备份
+box.net|Connection|التوصيل|连接方式
+box.mode|How is the box connected?|كيف وُصّل الجهاز؟|本机如何接入网络？
+box.watch|Beside the network: it watches, and your firewall blocks|بجانب الشبكة: يراقب، وجدار الحماية لديك يحظر|旁路接入：本机监视，由您的防火墙封锁
+box.guard|In the line between router and switch: it watches and blocks by itself|على الخط بين الراوتر والسويتش: يراقب ويحظر بنفسه|串联在路由器与交换机之间：本机自行监视并封锁
+box.watchp|Safest choice. If the box stops, your network goes on working.|الخيار الأكثر أمانًا. إذا توقف الجهاز تستمر شبكتك في العمل.|最安全的选择。即使本机停止，您的网络仍照常运行。
+box.guardp|No firewall settings needed. If the box has no power or fails, the internet stops until you join the two cables again.|لا حاجة إلى إعداد جدار الحماية. إذا انقطعت الكهرباء عن الجهاز أو تعطل، يتوقف الإنترنت حتى توصل الكابلين معًا من جديد.|无需设置防火墙。如果本机断电或故障，互联网会中断，直到您把两根网线重新直接相连。
+box.manage|Port with the box's address|المنفذ الذي عليه عنوان الجهاز|本机地址所在端口
+box.mirror|Port that gets a copy of the traffic|المنفذ الذي يستقبل نسخة من الحركة|接收流量副本的端口
+box.mirrorp|Set a mirror port (SPAN) on your switch and connect it here.|اضبط منفذ نسخ (SPAN) على السويتش ووصّله هنا.|请在交换机上设置镜像端口（SPAN）并接到这里。
+box.out|Port to the router|المنفذ إلى الراوتر|连接路由器的端口
+box.in|Port to the switch|المنفذ إلى السويتش|连接交换机的端口
+box.no|Not used|غير مستخدم|不使用
+box.port|Port {n}|المنفذ {n}|端口 {n}
+box.cable|connected|موصول|已连接
+box.nocable|no cable|بلا كابل|未接网线
+box.dhcp|Get the address from the router by itself|الحصول على العنوان من الراوتر تلقائيًا|自动从路由器获取地址
+box.ip|Fixed address, such as 192.168.1.5/24|عنوان ثابت، مثل 192.168.1.5/24|固定地址，例如 192.168.1.5/24
+box.gw|Router address|عنوان الراوتر|路由器地址
+box.dns|Name servers (DNS)|خوادم الأسماء (DNS)|域名服务器（DNS）
+box.dnsp|Empty: the router's own.|فارغ: خوادم الراوتر.|留空则使用路由器提供的。
+box.name|Name of the box|اسم الجهاز|本机名称
+box.namep|Open it at https://{name}.local in the same network.|افتحه على https://{name}.local من الشبكة نفسها.|在同一网络中可用 https://{name}.local 打开。
+box.zone|Time zone|المنطقة الزمنية|时区
+box.use|Use these settings|استخدم هذه الإعدادات|使用这些设置
+box.useq|The network connection of the box changes now. Open the console again within 3 minutes. If nobody does, the earlier setting comes back by itself.|سيتغير اتصال الجهاز بالشبكة الآن. افتح لوحة التحكم من جديد خلال 3 دقائق. إن لم يفعل أحد ذلك يعود الإعداد السابق تلقائيًا.|本机的网络连接现在会改变。请在 3 分钟内重新打开控制台，否则会自动恢复原设置。
+box.trial|New connection on trial, {n} seconds left. It stays when you can read this page at the new address.|التوصيل الجديد قيد التجربة، بقي {n} ثانية. سيبقى إذا استطعت قراءة هذه الصفحة على العنوان الجديد.|新连接试用中，剩余 {n} 秒。若您能在新地址看到本页，设置将保留。
+box.health|Health|الحالة|运行状况
+box.model|Model|الطراز|型号
+box.serial|Serial number|الرقم التسلسلي|序列号
+box.temp|Temperature|درجة الحرارة|温度
+box.load|Processor|المعالج|处理器
+box.disk|Storage|التخزين|存储
+box.free|{n} free|{n} متاح|剩余 {n}
+box.smart|State of the disk|حالة القرص|磁盘状态
+box.smartok|good|جيدة|良好
+box.smartbad|failing, replace it soon|يتعطل، استبدله قريبًا|即将损坏，请尽快更换
+box.uptime|Running for|يعمل منذ|已运行
+box.patched|Last security update of the system|آخر تحديث أمني للنظام|系统最近一次安全更新
+box.patchwait|not yet|ليس بعد|尚未进行
+box.reboot|A system update waits for a restart.|تحديث للنظام ينتظر إعادة التشغيل.|系统更新等待重启。
+box.support|Remote help|المساعدة عن بُعد|远程协助
+box.supportp|Off by default. When you switch it on, our engineer can sign in to the box from your network with a password made for this time only. It switches itself off.|متوقفة افتراضيًا. عند تفعيلها يمكن لمهندسنا الدخول إلى الجهاز من شبكتك بكلمة مرور لهذه المرة فقط. وتتوقف تلقائيًا.|默认关闭。开启后，我们的工程师可在您的网络内用一次性密码登录本机，到时自动关闭。
+box.supporton|Switch on for 4 hours|تفعيل لمدة 4 ساعات|开启 4 小时
+box.supportoff|Switch off now|إيقاف الآن|立即关闭
+box.supportuntil|On until {t}|مفعّلة حتى {t}|开启至 {t}
+box.supportpw|Give this to the engineer. It is shown only once.|أعطِ هذه للمهندس. تظهر مرة واحدة فقط.|请将其告知工程师。只显示一次。
+box.power|Switching off|إيقاف التشغيل|关机与重置
+box.restart|Restart|إعادة التشغيل|重启
+box.off|Switch off|إيقاف التشغيل|关机
+box.restartq|The box restarts. That takes about two minutes.|سيُعاد تشغيل الجهاز. يستغرق ذلك نحو دقيقتين.|本机将重启，大约需要两分钟。
+box.offq|The box switches off. Somebody has to press its power button to start it again.|سيتوقف الجهاز. ولتشغيله من جديد يجب أن يضغط شخص زر التشغيل.|本机将关机。需要有人按电源键才能再次启动。
+box.guardoff|The box is in the line: the internet stops as well.|الجهاز على الخط: سيتوقف الإنترنت أيضًا.|本机处于串联位置：互联网也会中断。
+box.reset|Delete everything|حذف كل شيء|清除全部数据
+box.resetq|All devices, incidents, reports, users and settings are deleted and the box starts like new. The licence and the network address stay. Make a backup first.|ستُحذف كل الأجهزة والحوادث والتقارير والمستخدمين والإعدادات ويبدأ الجهاز كأنه جديد. يبقى الترخيص وعنوان الشبكة. أنشئ نسخة احتياطية أولًا.|所有设备、事件、报告、用户和设置都将删除，本机恢复如新。授权和网络地址会保留。请先备份。
+box.wait|Please wait. This page opens again by itself.|يرجى الانتظار. ستفتح هذه الصفحة من جديد تلقائيًا.|请稍候，本页会自动重新打开。
+box.newaddr|The box now uses the new connection. Open it here:|يستخدم الجهاز الآن التوصيل الجديد. افتحه من هنا:|本机正在使用新的连接。请从这里打开：
+backup.p|A backup file holds the settings, users, devices, incidents and blocks, and the last settings copy of each device. It is locked with a password that you choose now. Measurements and messages are not in it.|يحتوي ملف النسخة على الإعدادات والمستخدمين والأجهزة والحوادث والحظر وآخر نسخة إعدادات لكل جهاز. وهو مقفل بكلمة مرور تختارها الآن. لا يحتوي على القياسات والرسائل.|备份文件包含设置、用户、设备、事件、封锁记录以及每台设备最近的配置副本，并用您现在选择的密码加密。不含测量数据和日志消息。
+backup.make|Make a backup|إنشاء نسخة احتياطية|创建备份
+backup.pass|Password for the backup|كلمة مرور النسخة|备份密码
+backup.passp|10 characters or more. Without it nobody can open the file, not even we.|10 أحرف أو أكثر. بدونها لا يستطيع أحد فتح الملف، ولا حتى نحن.|至少 10 个字符。没有它任何人都无法打开文件，包括我们。
+backup.last|Last backup: {t}|آخر نسخة احتياطية: {t}|上次备份：{t}
+backup.never|No backup has been made yet.|لم تُنشأ نسخة احتياطية بعد.|尚未创建过备份。
+backup.use|Use a backup|استخدام نسخة احتياطية|恢复备份
+backup.usep|Everything here is replaced by what is in the file, also the users. The licence of this machine stays.|سيُستبدل كل ما هنا بما في الملف، بما في ذلك المستخدمون. ويبقى ترخيص هذا الجهاز.|此处的所有内容（包括用户）都将被文件中的内容替换。本机授权保留。
+step.t|First steps|الخطوات الأولى|入门步骤
+step.address|Give the box a fixed address|أعطِ الجهاز عنوانًا ثابتًا|为本机设置固定地址
+step.warn|Say who gets the warnings|حدّد من يستقبل التحذيرات|设置谁接收警告
+step.devices|Look through the devices found and approve them|راجع الأجهزة التي عُثر عليها واعتمدها|查看并批准已发现的设备
+step.see|Let it see the traffic|اسمح له برؤية حركة البيانات|让本机看到网络流量
+step.block|Let it block|اسمح له بالحظر|让本机能够封锁
+step.twostep|Protect the sign-in with a second step|احمِ الدخول بخطوة ثانية|用两步登录保护账户
+step.checkup|Run the security check-up|شغّل فحص الأمان|运行安全体检
+step.backup|Make a backup|أنشئ نسخة احتياطية|创建备份
+step.off|Hide this list|إخفاء هذه القائمة|隐藏此列表
+sec.run|Check now|افحص الآن|立即检查
+sec.running|Checking the router and the shared folders. This takes a few seconds.|يجري فحص الراوتر والمجلدات المشتركة. يستغرق ذلك بضع ثوانٍ.|正在检查路由器和共享文件夹，需要几秒钟。
+sec.last|Last full check: {t}|آخر فحص كامل: {t}|上次完整检查：{t}
+sec.never|The full check has not run yet.|لم يُجرَ الفحص الكامل بعد.|尚未进行完整检查。
+sec.doors|Doors open to the internet|منافذ مفتوحة على الإنترنت|对互联网开放的端口
+sec.doorsp|Programs or devices asked your router to open these. Anyone in the world can knock there.|طلبت برامج أو أجهزة من الراوتر فتح هذه المنافذ. ويمكن لأي شخص في العالم أن يطرقها.|这些端口是程序或设备要求路由器打开的。世界上任何人都可以尝试访问。
+sec.good|In order|سليم|正常项目
+sec.report|Report for the owner|تقرير للمالك|给负责人的报告
+weak.doors|Doors open to the internet: {n}|منافذ مفتوحة على الإنترنت: {n}|对互联网开放的端口：{n}
+fix.doors|Close those you do not need in the router, and switch off UPnP there. Use a VPN to reach things from outside.|أغلق ما لا تحتاجه منها في الراوتر، وأوقف UPnP فيه. استخدم VPN للوصول من الخارج.|请在路由器中关闭不需要的端口，并停用 UPnP。从外部访问请使用 VPN。
+weak.upnp|Programs may open doors in your router|يمكن للبرامج فتح منافذ في الراوتر|程序可以在您的路由器上自行开放端口
+fix.upnp|Switch off UPnP in the router. A virus uses it to let its master in.|أوقف UPnP في الراوتر. يستخدمه الفيروس لإدخال صاحبه.|请在路由器中停用 UPnP。病毒会利用它让攻击者进入。
+weak.smb1|Old Windows sharing (SMB 1) is on. Devices: {n}|مشاركة ويندوز القديمة (SMB 1) مفعّلة على {n} جهاز|{n} 台设备启用了旧版 Windows 共享（SMB 1）
+fix.smb1|Ransomware such as WannaCry spread through it. Switch SMB 1 off, or replace the device.|انتشرت من خلاله برامج فدية مثل WannaCry. أوقف SMB 1 أو استبدل الجهاز.|WannaCry 等勒索软件曾借此传播。请停用 SMB 1 或更换设备。
+weak.notwostep|Administrators without two-step sign-in: {n}|مديرون بلا دخول بخطوتين: {n}|未启用两步登录的管理员：{n}
+fix.notwostep|Switch it on in the menu at the top right. A stolen password is then not enough.|فعّله من القائمة في الأعلى. عندها لا تكفي كلمة مرور مسروقة.|请在页面上方的菜单中启用。这样仅凭被盗的密码无法登录。
+weak.nobackup|No recent backup of Net Pro|لا توجد نسخة احتياطية حديثة من Net Pro|Net Pro 近期没有备份
+fix.nobackup|Make one in Settings, Backup, and keep the file somewhere else.|أنشئ واحدة من الإعدادات، النسخ الاحتياطي، واحفظ الملف في مكان آخر.|请在“设置 > 备份”中创建，并将文件保存到其他地方。
+good.telnet|No device offers Telnet|لا جهاز يعرض Telnet|没有设备开启 Telnet
+good.snmpdefault|No factory SNMP words in use|لا كلمات SNMP افتراضية مستخدمة|没有使用出厂默认 SNMP 口令
+good.rdp|No server offers remote desktop|لا خادم يعرض سطح المكتب البعيد|没有服务器开放远程桌面
+good.db|No database is open to the network|لا قاعدة بيانات مفتوحة على الشبكة|没有数据库对网络开放
+good.unknown|Every device is known and approved|كل الأجهزة معروفة ومعتمدة|所有设备均已识别并批准
+good.cert|No certificate ends soon|لا شهادة تنتهي قريبًا|没有即将到期的证书
+good.nofirewall|Net Pro can block|يستطيع Net Pro الحظر|Net Pro 可以执行封锁
+good.nochannel|Warnings reach somebody|تصل التحذيرات إلى شخص ما|有人接收警告
+good.noflow|Net Pro sees the traffic|يرى Net Pro حركة البيانات|Net Pro 能看到网络流量
+good.notwostep|Administrators use two-step sign-in|يستخدم المديرون الدخول بخطوتين|管理员已启用两步登录
+good.doors|No doors opened by programs in the router|لا منافذ فتحتها البرامج في الراوتر|路由器上没有程序开放的端口
+good.smb1|Old Windows sharing is off|مشاركة ويندوز القديمة متوقفة|旧版 Windows 共享已关闭
+ev.boxhot|The Net Pro box is too hot: {n} °C|جهاز Net Pro ساخن جدًا: {n} °م|Net Pro 主机温度过高：{n} °C
+why.boxhot|The processor of the box itself is at {n} °C. It slows down and ages faster.|حرارة معالج الجهاز نفسه {n} °م. فيبطؤ ويتقادم أسرع.|本机处理器温度为 {n} °C，会变慢并加速老化。
+do.boxhot|Give it free air on all sides and keep it away from other warm equipment.|اترك حوله هواء من كل الجوانب وأبعده عن الأجهزة الساخنة.|请确保四周通风，并远离其他发热设备。
+ev.boxfull|The storage of the Net Pro box is {n}% full|تخزين جهاز Net Pro ممتلئ بنسبة {n}%|Net Pro 主机存储已用 {n}%
+why.boxfull|When it is full, new readings and messages cannot be kept.|عندما يمتلئ لا يمكن حفظ قراءات ورسائل جديدة.|存满后将无法保存新的数据和消息。
+do.boxfull|Keep messages and readings for fewer days in Settings, Monitoring.|قلّل أيام حفظ الرسائل والقراءات من الإعدادات، المراقبة.|请在“设置 > 监控”中缩短数据和消息的保留天数。
+ev.boxdisk|The disk of the Net Pro box is failing|قرص جهاز Net Pro يتعطل|Net Pro 主机的磁盘即将损坏
+why.boxdisk|The disk reports by itself that it will not last long.|يبلّغ القرص بنفسه أنه لن يدوم طويلًا.|磁盘自检报告其寿命将尽。
+do.boxdisk|Make a backup today and ask your supplier for a new disk or box.|أنشئ نسخة احتياطية اليوم واطلب من المورّد قرصًا أو جهازًا جديدًا.|请今天就备份，并联系供应商更换磁盘或主机。
+act.boxnet|Changed the connection of the box|غيّر توصيل الجهاز|更改本机连接
+act.boxback|The earlier connection came back|عاد التوصيل السابق|已恢复原连接
+act.boxrestart|Restarted the box|أعاد تشغيل الجهاز|重启本机
+act.boxoff|Switched the box off|أوقف الجهاز|关闭本机
+act.boxsupport|Switched on remote help|فعّل المساعدة عن بُعد|开启远程协助
+act.boxsupportend|Switched off remote help|أوقف المساعدة عن بُعد|关闭远程协助
+act.backup|Made a backup|أنشأ نسخة احتياطية|创建备份
+act.restore|Used a backup|استخدم نسخة احتياطية|恢复备份
+err.boxname|The name may have small letters, digits and a dash only.|يمكن أن يحتوي الاسم على أحرف إنجليزية صغيرة وأرقام وشرطة فقط.|名称只能包含小写字母、数字和连字符。
+err.boxports|Choose two different ports of the box.|اختر منفذين مختلفين من الجهاز.|请选择本机的两个不同端口。
+err.boxzone|This time zone is not known.|هذه المنطقة الزمنية غير معروفة.|无法识别该时区。
+err.boxip|Write the address with its size, such as 192.168.1.5/24.|اكتب العنوان مع حجمه، مثل 192.168.1.5/24.|请填写带前缀长度的地址，例如 192.168.1.5/24。
+err.boxgw|The router address must be in the same network as the box.|يجب أن يكون عنوان الراوتر في شبكة الجهاز نفسها.|路由器地址必须与本机处于同一网络。
+err.boxdns|One of the name servers is not an address.|أحد خوادم الأسماء ليس عنوانًا صحيحًا.|其中一个域名服务器不是有效地址。
+err.boxbusy|The last change is still on trial. Wait three minutes.|التغيير الأخير ما زال قيد التجربة. انتظر ثلاث دقائق.|上次更改仍在试用中，请等待三分钟。
+err.notbackup|This file is not a Net Pro backup.|هذا الملف ليس نسخة احتياطية من Net Pro.|该文件不是 Net Pro 备份。
+err.backuppw|The password does not fit this backup, or the file is damaged.|كلمة المرور لا تناسب هذه النسخة، أو أن الملف تالف.|密码与该备份不符，或文件已损坏。
+err.joincode|The join code is not complete. Copy it again from the head office box.|رمز الربط غير مكتمل. انسخه من جديد من جهاز المقر الرئيسي.|加入码不完整。请从总部主机重新复制。
+in.branch|This box is for a branch and reports to another Net Pro|هذا الجهاز لفرع ويرسل بياناته إلى Net Pro آخر|本机用于分支机构，向另一台 Net Pro 汇报
+in.join|Join code from the head office (Settings, Sites)|رمز الربط من المقر الرئيسي (الإعدادات، المواقع)|总部提供的加入码（设置 > 站点）
+in.joined|Done. This box now reports to the head office. Look there under Settings, Sites.|تم. يرسل هذا الجهاز بياناته الآن إلى المقر الرئيسي. انظر هناك في الإعدادات، المواقع.|完成。本机现在向总部汇报，请在总部的“设置 > 站点”中查看。
+in.boxcode|The setup code is on the monitor connected to the box.|رمز الإعداد يظهر على الشاشة الموصولة بالجهاز.|安装码显示在连接本机的显示器上。
+rep.checkup|Security check-up|فحص الأمان|安全体检报告
+rep.chklead|Security score {n} of 100. Points to improve: {w}. In order: {g}.|درجة الأمان {n} من 100. نقاط للتحسين: {w}. سليم: {g}.|安全评分 {n}（满分 100）。待改进 {w} 项，正常 {g} 项。
+act.checkup|Ran the security check-up|شغّل فحص الأمان|进行安全体检
+guide.t|User guide and live guide|دليل المستخدم والدليل المباشر|用户指南和现场指南
+guide.p|The complete guide with pictures, and hands-on lessons on these pages with a certificate.|الدليل الكامل بالصور، ودروس عملية على هذه الصفحات مع شهادة.|带图片的完整指南，以及在这些页面上进行的实操课程和证书。
+guide.open|📘 User guide|📘 دليل المستخدم|📘 用户指南
+guide.live|🎬 Live guide|🎬 الدليل المباشر|🎬 现场指南
+guide.pdf|⬇ PDF|⬇ ملف PDF|⬇ PDF 文件

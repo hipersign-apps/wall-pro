@@ -47,15 +47,28 @@ def way_tr(lang, base):
     i = 0 if lang == 'ar' else 1
     return lambda s: (_W[s][i] if s in _W and _W[s][i] else base(s))
 
+# 28 Dec 2026: Net Pro is a program of its own; its words are in its web/strings.txt (key|English|Arabic|Chinese), copied
+# here as tools/guide/net/netpro-strings.txt by tools/guide/net/capture.sh. Its guide looks only there.
+_N = None
+def net_tr(lang, base):
+    global _N
+    if _N is None:
+        _N = {}
+        for line in open(os.path.join(ROOT, 'tools', 'guide', 'net', 'netpro-strings.txt'), encoding='utf-8'):
+            p = line.rstrip('\n').split('|')
+            if len(p) >= 4 and p[1] and p[1] not in _N: _N[p[1]] = [p[2], p[3]]
+    i = 0 if lang == 'ar' else 1
+    return lambda s: (_N[s][i] if s in _N and _N[s][i] else None)
+
 check = '--check' in sys.argv; bad = []; stale = []
 # 26 Dec 2026: every product's guide: tools/guide/src/content.<lang>.js → console/guide/, and
 # tools/guide/src/wall/content.<lang>.js → console/guide/wall/ (Wall Pro).
 # Also the Wall Pro live guide's words: tools/guide/src/wall/live-text.<lang>.js → console/guide/wall/live-text-<lang>.js.
-JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book', 'queue', 'way') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book', 'queue', 'way') for lang in ('ar', 'zh')]
+JOBS = [(sub, lang, f'content.{lang}.js', f'content.{lang}.js') for sub in ('', 'wall', 'meet', 'book', 'queue', 'way', 'net') for lang in ('ar', 'zh')] + [(sub, lang, f'live-text.{lang}.js', f'live-text-{lang}.js') for sub in ('wall', 'meet', 'book', 'queue', 'way', 'net') for lang in ('ar', 'zh')]
 for sub, lang, sname, dname in JOBS:
     src = os.path.join(SRC, sub, sname)
     if not os.path.exists(src): continue
-    s = open(src, encoding='utf-8').read(); tr = translator(lang); tr = queue_tr(lang, tr) if sub == 'queue' else way_tr(lang, tr) if sub == 'way' else tr; miss = []
+    s = open(src, encoding='utf-8').read(); tr = translator(lang); tr = queue_tr(lang, tr) if sub == 'queue' else way_tr(lang, tr) if sub == 'way' else net_tr(lang, tr) if sub == 'net' else tr; miss = []
     def rep(m):
         k = m.group(1).replace("\\'", "'"); t = tr(k)
         if t is None: miss.append(k); return k

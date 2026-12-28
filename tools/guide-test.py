@@ -266,6 +266,28 @@ with sync_playwright() as p:
         for z in ('A4', 'Letter'):
             f = f'/guide/way/pdf/Way-Pro-User-Guide-{z}{l}.pdf'; s, ct, body = get(f); ok(s == 200 and body[:4] == b'%PDF' and len(body) > 300_000, f'{f.rsplit("/", 1)[1]} downloads without signing in', (s, len(body)))
     r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'way'], capture_output=True, text=True); ok(r.returncode == 0, 'the Way Pro PDFs were made from the current guide', r.stdout + r.stderr)
+    # 28 Dec 2026: Net Pro (a program of its own) has its guide here too (/guide/?p=net), and a copy inside Net Pro
+    # (tools/guide/net/export-to-netpro.py). Its live guide runs only inside Net Pro: here it says so.
+    for l in ('en', 'ar', 'zh'):
+        wp = b.new_context().new_page(); werr = []; wp.on('pageerror', lambda e: werr.append(str(e)))
+        wp.goto(B + f'/guide/?p=net&lang={l}'); wp.wait_for_timeout(1500)
+        nids = wp.evaluate("() => ALL.map(t => t.id)"); broken = []
+        for i in nids:
+            wp.goto(B + f'/guide/?p=net&lang={l}#' + i); wp.wait_for_timeout(120); wp.evaluate("() => document.querySelectorAll('img').forEach(i => i.loading = 'eager')"); wp.wait_for_timeout(250)
+            broken += wp.evaluate("() => [...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))")
+            srcs = wp.evaluate("() => [...document.querySelectorAll('main img')].map(i => i.getAttribute('src'))")
+            broken += [x for x in srcs if not x.startswith('net/img/' + ('' if l == 'en' else l + '/'))]
+        ok(len(nids) >= 30 and not broken, f'Net Pro guide ({l}): every chapter and picture opens, pictures in that language', (len(nids), broken[:4]))
+        ok(wp.locator('.logo span').inner_text().startswith('Net Pro') and wp.locator('#pdfA4').get_attribute('href').startswith('net/pdf/Net-Pro-User-Guide-A4'), f'Net Pro guide ({l}): its own name and PDFs')
+        if l != 'en':
+            txt = wp.locator('body').inner_text(); eng = [w for w in ('Sign Pro', 'Way Pro', 'Back to', 'Step by step', 'Search the guide') if w in txt]
+            ok(not eng, f'Net Pro guide ({l}): no other product\'s or English words', eng)
+        wp.goto(B + f'/guide/print.html?size=A4&lang={l}&p=net'); wp.wait_for_function('window.GUIDE_READY === true', timeout=30000)
+        ok(wp.locator('section.tp').count() == len(nids) and 'Net Pro' in wp.locator('.cover').inner_text(), f'Net Pro guide ({l}): the print view has every chapter and the Net Pro cover')
+        wp.goto(B + f'/guide/net/live.html?lang={l}'); wp.wait_for_timeout(2500)
+        ok(wp.locator('#gate').is_visible() and 'Net Pro' in wp.locator('#gT').inner_text(), f'Net Pro live guide ({l}): on this server it says it runs inside Net Pro', wp.locator('#gT').inner_text())
+        ok(not werr, f'Net Pro guide ({l}): no script errors', werr[:3]); wp.context.close()
+    r = subprocess.run([sys.executable, 'tools/guide/make-pdf.py', '--check', '--product', 'net'], capture_output=True, text=True); ok(r.returncode == 0, 'the Net Pro PDFs were made from the current guide', r.stdout + r.stderr)
     ok(not errs, 'no script errors', errs)
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)
