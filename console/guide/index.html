@@ -121,6 +121,7 @@ html[lang=zh] h1,html[lang=zh] h2,html[lang=zh] h3{letter-spacing:0}
 <div class="lb" id="lb"><img alt=""></div>
 <div class="so" id="so"><div class="sbox"><input id="si" placeholder="What do you want to do? e.g. add a screen, schedule, group" autocomplete="off"><div class="sres" id="sr"></div></div></div>
 <script src="ui.js"></script>
+<script src="videos.js"></script>
 <script>
 const LANG = guideLang(), U = GUIDE_UI[LANG], IMG = n => guideImg(LANG, n);
 document.documentElement.lang = LANG; document.documentElement.dir = GUIDE_LANGS[LANG].dir;
@@ -166,10 +167,17 @@ function home() {
   const flow = U.flowHome;
   return `<section class="hero"><img class="hv" src="${IMG('screens')}" alt=""><div class="hx"><h1>${U.heroH}</h1><p>${U.heroP}</p>
     <div class="cta"><a class="b1" href="#quickstart">${U.start}</a><a class="b2" href="#console">${U.tour}</a><button class="b2" onclick="openS()">${U.searchBtn}</button>${P.live ? `<a class="b2" href="${P.live}">${({ en: '🎬 Live guide (try it)', ar: '🎬 الدليل المباشر (جرّبه)', zh: '🎬 实时向导（试一试）' })[LANG] || '🎬 Live guide (try it)'}</a>` : ''}</div></div></section>
+    ${videos()}
     <h2 class="sec">${U.how}</h2><p class="sub">${U.howSub}</p>
     <div class="flow">${flow.map((f, i) => `${i ? '<div class="arr">' + (LANG === 'ar' ? '←' : '→') + '</div>' : ''}<div class="fl" style="animation-delay:${i * .08}s"><div class="e">${f[0]}</div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('')}</div>
     ${GUIDE.map(g => `<h2 class="sec">${g.icon} ${esc(g.group)}</h2><div class="cards">${g.topics.map(t => `<a class="card" href="#${t.id}"><div class="i">${read.has(t.id) ? '✅' : g.icon}</div><h3>${esc(t.title)}</h3><p>${esc(strip(t.lead).slice(0, 110))}${strip(t.lead).length > 110 ? '…' : ''}</p></a>`).join('')}</div>`).join('')}
     <div class="foot">${U.foot}</div>`;
+}
+// 29 Dec 2026: the guide videos with a recorded voice, in the guide's language (played from the Hipersign website)
+function videos() {
+  const V = P.videos; if (!V) return '';
+  const T = { en: ['Watch the videos', 'Every lesson of the live guide, done step by step, with a voice. Needs the internet.'], ar: ['شاهد الفيديوهات', 'كل دروس الدليل المباشر، خطوة بخطوة، مع صوت. يحتاج إلى الإنترنت.'], zh: ['观看视频', '实时向导的每节课，一步一步演示，带语音讲解。需要联网。'] }[LANG] || ['Watch the videos', ''];
+  return `<h2 class="sec">🎬 ${T[0]}</h2><p class="sub">${/^https?:/.test(GUIDE_VIDEO_BASE) ? T[1] : T[1].replace(/[^.。]*[.。]\s*$/, '')}</p><div class="cards vids">${V.map(([k, name, pre]) => `<div class="card" style="padding:10px"><video controls preload="none" playsinline style="width:100%;border-radius:10px;background:#0b1020;aspect-ratio:16/10" src="${GUIDE_VIDEO_BASE}${pre}-${k}-${LANG}.mp4" poster="${P.dir}img/videos/${k}-${LANG}.webp"></video><h3 style="margin:8px 4px 2px">${esc(name[LANG] || name.en)}</h3></div>`).join('')}</div>`;
 }
 function topic(t) {
   const i = ALL.indexOf(t), prev = ALL[i - 1], next = ALL[i + 1];

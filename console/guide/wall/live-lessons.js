@@ -139,6 +139,9 @@ export const LESSONS = [
       S.watch('watch', 'wall', 8000),
       S.click('clear', '[data-act=alarmclear]', c => !(c.S?.alarms || []).some(a => a.ruleId === madeNamed(c, 'alarm', c.T.alarmName)?.id), { srv: true }),
     ] },
+  // 29 Dec 2026: more cameras per controller (Displays: camera pictures, second streams)
+  { id: 'cameras', room: 'ops', setup: { page: 'wall' }, final: 'wide',
+    steps: [S.nav('nav', 'displays'), S.look('shrink', '#dSh'), S.look('low', '#dLow')] },
   // ---------------- The IT office (administrators) ----------------
   { id: 'users', room: 'admin', makes: ['user'], setup: { page: 'wall' }, final: 'wide',
     steps: [
@@ -156,6 +159,9 @@ export const LESSONS = [
     steps: [S.nav('nav', 'logs'), S.type('search', '#lq', () => 'Guide', (c, v) => v.trim().length > 2), S.look('rows', '#lb')] },
   { id: 'system', room: 'admin', setup: { page: 'wall' }, final: 'wide',
     steps: [S.nav('nav', 'system'), S.look('engine', '#engineCard'), S.look('health', '#hwCard'), S.look('backup', '#view a[href="/api/backup"]')] },
+  // 29 Dec 2026: the redundant pair (a backup controller), on the System page
+  { id: 'pair', room: 'admin', setup: { page: 'wall' }, final: 'wide',
+    steps: [S.nav('nav', 'system'), S.look('card', '#pairCard'), S.look('code', '#prCode'), S.look('join', '#prJoinB')] },
   { id: 'api', room: 'admin', setup: { page: 'wall' }, final: 'wide',
     steps: [
       S.nav('nav', 'api'),

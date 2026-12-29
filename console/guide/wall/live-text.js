@@ -188,6 +188,17 @@ const EN = {
       done: 'An alarm puts a layout and a message on the wall, and the previous layout comes back when it is cleared.',
       quiz: { q: 'What happens when an alarm is cleared?', a: ['The previous layout comes back', 'The wall goes black', 'The alarm rule is deleted'], right: 0, yes: 'Right.', no: 'Not quite. The previous layout comes back.' },
     },
+    cameras: {
+      title: 'Show more cameras', min: 2,
+      intro: 'A camera picture used to be decoded at full size, even in a small window. Two settings on the Displays page let one controller show many more cameras.',
+      steps: {
+        nav: { short: 'Open Displays', say: 'In the menu, open “Displays”.', bubble: 'Open “Displays”' },
+        shrink: { short: 'Camera pictures', say: 'Camera pictures: “Only as large as their windows” makes each picture smaller before it reaches the graphics card, so a camera in a small window costs much less. Press Next.', bubble: 'Camera pictures' },
+        low: { short: 'Second streams', say: 'Most IP cameras also send a small second stream. The wall uses it while all of a camera\'s windows are narrower than this, and the main stream when one is larger. Press Next.', bubble: 'Second streams' },
+      },
+      done: 'Type a camera\'s small stream when you add or edit it. Find cameras fills it in by itself.',
+      quiz: { q: 'When does the wall use a camera\'s small second stream?', a: ['While all its windows are small', 'Always', 'Only at night'], right: 0, yes: 'Right.', no: 'Not quite. While all its windows are small.' },
+    },
     users: {
       title: 'Add an operator', min: 3,
       intro: 'Everyone signs in with their own account, so the event log shows who did what. You add an operator for the night shift.',
@@ -237,6 +248,18 @@ const EN = {
       },
       done: 'System → Diagnose checks the whole controller in one click, and makes a file for support.',
       quiz: { q: 'Where do you restart the wall engine?', a: ['On the System page', 'In Event log', 'In Routing'], right: 0, yes: 'Right.', no: 'Not quite. On the System page.' },
+    },
+    pair: {
+      title: 'A backup controller', min: 3,
+      intro: 'With a redundant pair, a second V-Server draws the same wall on each screen\'s second input. If the main controller stops drawing, the backup switches the screens and takes over within about ten seconds.',
+      steps: {
+        nav: { short: 'Open System', say: 'In the menu, open “System”.', bubble: 'Open “System”' },
+        card: { short: 'The Redundant pair card', say: 'This is the Redundant pair card. It shows the two controllers, both links between them, and when the setup was last copied. Press Next.', bubble: 'Redundant pair' },
+        code: { short: 'On the main controller', say: 'On the main controller, this button makes an eight-digit pairing code. It works once, for ten minutes. Press Next.', bubble: 'Make a pairing code' },
+        join: { short: 'On the backup', say: 'On the backup, this button asks for the main controller\'s address and the code. Then the backup copies everything, and Test takeover tries it out. Press Next.', bubble: 'Join a main controller' },
+      },
+      done: 'Set each screen\'s main and backup input under Displays, Screen power. The wall goes back to the main controller only when you press Return.',
+      quiz: { q: 'When does the wall go back to the main controller after a takeover?', a: ['When you press Return', 'By itself after a minute', 'At midnight'], right: 0, yes: 'Right.', no: 'Not quite. Only when you press Return.' },
     },
     api: {
       title: 'Send a command like a control system', min: 2,

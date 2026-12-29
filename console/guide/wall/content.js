@@ -227,6 +227,9 @@ window.GUIDE = [
     tips: [['🔐', 'Camera passwords are kept on the controller only. They never reach an operator\'s browser.']] },
   { id: 'many-cameras', title: 'Many cameras: small pictures and second streams', minutes: 3,
     lead: 'A camera picture used to be decoded and drawn at its full size, even in a small window. Two settings let one controller show many more cameras.',
+    shots: [{ img: 'camera-settings', cap: 'Displays: the two camera settings.', pins: [
+      '<b>Camera pictures.</b> Only as large as their windows (more cameras), or always the full picture.',
+      '<b>Second streams.</b> Cameras with a small second stream use it in windows narrower than this.'] }],
     steps: [
       ['Pictures only as large as their windows', 'On <b>Displays</b>, <b>Camera pictures</b> is set to <b>Only as large as their windows (more cameras)</b>. Each camera picture is made smaller before it reaches the graphics card, so a camera in a small window costs much less. <b>Always the full picture</b> turns this off.'],
       ['A second stream for small windows', 'Most IP cameras send two streams: the main one (for example 1920×1080) and a small one (for example 640×360). Type the small one in <b>Small second stream for small windows (optional)</b> when you add or edit the camera; <b>Find cameras</b> fills it in by itself. The wall shows the small stream while all the camera\'s windows are small, and the main stream as soon as one window is made larger. The old picture stays until the new one plays, so the window never goes black.'],
@@ -405,6 +408,15 @@ window.GUIDE = [
     tips: [['🏷', 'Sites are part of Wall Pro Plus.']] },
   { id: 'redundant-pair', title: 'Redundant pair: a backup controller', minutes: 5,
     lead: 'Two V-Servers drive the same wall. The main one feeds each screen\'s first input, the backup the second. If the main one stops drawing, the backup switches the screens to its own input within about 10 seconds and carries on.',
+    shots: [{ img: 'pair', cap: 'System: the Redundant pair card, before pairing.', pins: [
+      '<b>Redundant pair.</b> Shows the role, both links and when the setup was last copied, once paired.',
+      '<b>Make a pairing code.</b> Press it on the main controller.',
+      '<b>Join a main controller.</b> Press it on the backup and type the address and code.'] },
+      { img: 'screen-inputs', cap: 'A screen with its two inputs.', pins: [
+      '<b>Control.</b> Samsung MDC, LG or PJLink can switch inputs.',
+      '<b>Input of the main controller.</b> For example HDMI 1.',
+      '<b>Input of the backup controller.</b> For example HDMI 2.',
+      '<b>Controller output that feeds it.</b> Optional: lets the backup take over only this screen when that output fails.'] }],
     steps: [
       ['Connect both controllers to the screens', 'Cable every screen to both controllers: the main one to one input (for example HDMI 1), the backup to another (for example HDMI 2). Connect both to the network and, if you can, to each other over a second cable or network (the second link): then the backup does not take over when only one network fails.'],
       ['Set the screens\' inputs', 'On <b>Displays</b> → <b>Screen power</b>, edit each screen: choose Samsung MDC, LG or PJLink control, then <b>Input of the main controller</b> and <b>Input of the backup controller (redundant pair)</b>. With <b>Controller output that feeds it (optional)</b>, the backup takes over only that screen when one output of the main controller fails. The <b>Input</b> column shows the input each screen reports, with <b>Main</b> and <b>Backup</b> buttons to try it.'],

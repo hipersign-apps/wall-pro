@@ -13,9 +13,9 @@ def r(m, p, b=None):
     q = urllib.request.Request(B + p, data=json.dumps(b).encode() if b is not None else None, method=m, headers={'Content-Type': 'application/json'})
     with O.open(q) as x: t = x.read(); return json.loads(t) if t[:1] in (b'{', b'[') else t
 r('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
-ALL = ['recall', 'add', 'fill', 'quick', 'message', 'saveas', 'routing', 'addsrc', 'grid', 'border', 'schedule', 'tour', 'alarm', 'users', 'licence', 'eventlog', 'system', 'api']
+ALL = ['recall', 'add', 'fill', 'quick', 'message', 'saveas', 'routing', 'addsrc', 'grid', 'border', 'schedule', 'tour', 'alarm', 'cameras', 'users', 'licence', 'eventlog', 'system', 'pair', 'api']
 EN = sys.argv[1:] or ALL
-OTHER = {'ar': ['recall', 'message', 'grid', 'alarm', 'api'], 'zh': ['quick', 'routing', 'schedule', 'users']} if not sys.argv[1:] else {}
+OTHER = {'ar': ['recall', 'message', 'grid', 'alarm', 'api', 'cameras', 'pair'], 'zh': ['quick', 'routing', 'schedule', 'users', 'cameras', 'pair']} if not sys.argv[1:] else {}
 
 def run(pg, lid, lang):
     pg.goto(B + f'/guide/wall/live.html?lesson={lid}&lang={lang}'); pg.wait_for_function('window.LIVE_READY', timeout=20000); pg.wait_for_timeout(1200)
@@ -44,7 +44,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(B + '/'); pg.evaluate("() => fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})})")
     pg.goto(B + '/guide/wall/live.html?lang=en'); pg.wait_for_function('window.LIVE_READY', timeout=20000); pg.wait_for_timeout(4000)
-    ok(pg.locator('#venues .venue').count() == 3 and pg.evaluate("() => LIVE.LESSONS.length") == 18, 'three places, 18 lessons')
+    ok(pg.locator('#venues .venue').count() == 3 and pg.evaluate("() => LIVE.LESSONS.length") == 20, "three places, 20 lessons")
     ok(pg.locator('#scene canvas').count() == 1 and pg.locator('#scene iframe[src*="simulator.html?view=wall"]').count() == 1, 'a 3D control room whose wall is the Simulator\'s virtual wall')
     for _ in range(20):
         if r('GET', '/api/sim').get('virtualEngine'): break

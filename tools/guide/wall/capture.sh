@@ -12,7 +12,7 @@ rm -rf "$GUIDE_WORK/data"; [ -n "${GUIDE_ONLY:-}" ] || rm -rf "$GUIDE_WORK"; mkd
 srv="${GUIDE_SERVER:-server/bin/Release/net8.0}"
 (cd "$srv" && TZ=Asia/Dubai WALLPRO_DATA="$GUIDE_WORK/data" nohup dotnet WallPro.Server.dll --ConsolePath="$PWD/../../../../console" --HttpPort=8096 --HttpsPort=0 > "$GUIDE_WORK/server.log" 2>&1 &)
 # a second controller that reports to this one (the Sites page), and a pretend ONVIF PTZ camera
-mkdir -p "$GUIDE_WORK/data2"; (cd "$srv" && WALLPRO_DATA="$GUIDE_WORK/data2" nohup dotnet WallPro.Server.dll --ConsolePath="$PWD/../../../../console" --HttpPort=8097 --HttpsPort=0 > "$GUIDE_WORK/server2.log" 2>&1 &)
+mkdir -p "$GUIDE_WORK/data2"; (cd "$srv" && WALLPRO_DATA="$GUIDE_WORK/data2" nohup dotnet WallPro.Server.dll --ConsolePath="$PWD/../../../../console" --HttpPort=8097 --HttpsPort=0 --RemotePort=8091 > "$GUIDE_WORK/server2.log" 2>&1 &)
 (nohup python3 tools/onvif-mock.py --port 8099 > "$GUIDE_WORK/onvif.log" 2>&1 &)
 for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8096/guide/ && curl -sf -o /dev/null http://127.0.0.1:8097/guide/ && break; sleep 1; done
 python3 tools/guide/wall/seed.py

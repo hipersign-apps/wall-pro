@@ -180,6 +180,16 @@ with sync_playwright() as p:
         pg.fill('#sN', {'en': 'Display 1', 'ar': 'الشاشة 1', 'zh': '显示屏 1'}[LANG]); 
         if pg.locator('#sH').is_visible(): pg.fill('#sH', '10.20.6.11')
         modal_shot(pg, 'screen-power', [('Name', '#sN'), ('Control', '#sP'), ('Connection', '#sT'), ('Address', '#sH'), ('MAC address', '#sM'), ('Add screen', '#mok')]); close(pg)
+    if want('screen-inputs'):   # 29 Dec 2026: a screen's inputs for the redundant pair
+        go(pg, 'displays', 2000); pg.locator('#view button:has-text("' + T(pg, 'Add screen') + '")').last.click(); pg.wait_for_timeout(700)
+        pg.fill('#sN', {'en': 'Display 1', 'ar': 'الشاشة 1', 'zh': '显示屏 1'}[LANG]); pg.select_option('#sP', 'samsung'); pg.wait_for_timeout(300)
+        if pg.locator('#sH').is_visible(): pg.fill('#sH', '10.20.6.11')
+        pg.select_option('#sIn', 'hdmi1'); pg.select_option('#sIb', 'hdmi2')
+        if pg.locator('#sO option').count() > 1: pg.select_option('#sO', index=1)
+        modal_shot(pg, 'screen-inputs', [('Control', '#sP'), ('Input of the main controller', '#sIn'), ('Input of the backup controller', '#sIb'), ('Controller output that feeds it', '#sO')]); close(pg)
+    if want('camera-settings'):   # 29 Dec 2026: more cameras per controller
+        go(pg, 'displays', 2500); S(pg); pg.locator('label:has(#dLow)').scroll_into_view_if_needed(); pg.evaluate('window.scrollBy(0, 120)'); pg.wait_for_timeout(400)
+        clip_shot(pg, 'camera-settings', union(pg.locator('label:has(#dSh)'), pg.locator('label:has(#dLow)')), [('Camera pictures', '#dSh'), ('Second streams', '#dLow')], pad=30)
     if want('led-add'):
         go(pg, 'led', 2000); pg.locator('#view button:has-text("' + T(pg, 'Add processor') + '")').first.click(); pg.wait_for_timeout(700)
         pg.fill('#lpN', {'en': 'Lobby LED', 'ar': 'شاشة LED في الردهة', 'zh': '大厅 LED'}[LANG]); pg.fill('#lpH', '10.20.6.40')
@@ -223,6 +233,9 @@ with sync_playwright() as p:
     if want('system'):
         go(pg, 'system', 3500)
         page_shot(pg, 'system', [('Wall engine', '#engineCard'), ('Health', '#hwCard'), ('Updates', '#updCard'), ('Language and licence', '#langCard')])
+    if want('pair'):   # 29 Dec 2026: the redundant pair card
+        go(pg, 'system', 3500); S(pg); pg.locator('#pairCard').scroll_into_view_if_needed(); pg.wait_for_timeout(500)
+        clip_shot(pg, 'pair', pg.locator('#pairCard'), [('Redundant pair', '#pairCard h3'), ('Make a pairing code', '#prCode'), ('Join a main controller', '#prJoinB')])
     if want('api'):
         go(pg, 'api', 2500)
         page_shot(pg, 'api', [('The command console', '#view .term, #term, #cmdf'), ('Ready-made commands', '#view button:has-text("Run here") >> nth=0'), ('Developer kit', '#view a:has-text("API reference")'), ('Webhooks', '#view button:has-text("Add a webhook")')])

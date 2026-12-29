@@ -227,6 +227,9 @@ window.GUIDE = [
     tips: [['🔐', '摄像机密码只保存在控制器上，绝不会到达操作员的浏览器。']] },
   { id: 'many-cameras', title: '大量摄像机：小画面和第二路码流', minutes: 3,
     lead: '以前摄像机画面总是按完整尺寸解码和绘制，即使窗口很小。两项设置让一台控制器能显示多得多的摄像机。',
+    shots: [{ img: 'camera-settings', cap: '⟦Displays⟧：两项摄像机设置。', pins: [
+      '<b>⟦Camera pictures⟧。</b>仅与窗口一样大（可接更多摄像机），或始终使用完整画面。',
+      '<b>第二路码流。</b>有第二路小码流的摄像机在窗口窄于此值时使用它。'] }],
     steps: [
       ['画面只与窗口一样大', '在 <b>⟦Displays⟧</b> 中，<b>⟦Camera pictures⟧</b> 设为 <b>⟦Only as large as their windows (more cameras)⟧</b>。每个摄像机画面在送到显卡之前先缩小，因此小窗口中的摄像机占用少得多。<b>⟦Always the full picture⟧</b> 关闭此功能。'],
       ['用于小窗口的第二路码流', '大多数 IP 摄像机发送两路码流：主码流（例如 1920×1080）和小码流（例如 640×360）。添加或编辑摄像机时，在 <b>⟦Small second stream for small windows (optional)⟧</b> 中填写小码流；<b>⟦Find cameras⟧</b> 会自动填写。摄像机的所有窗口都较小时屏幕墙显示小码流，一旦有窗口放大就显示主码流。新码流播放前旧画面保持不变，窗口不会变黑。'],
@@ -405,6 +408,15 @@ window.GUIDE = [
     tips: [['🏷', '站点功能属于 Wall Pro Plus。']] },
   { id: 'redundant-pair', title: '冗余对：备用控制器', minutes: 5,
     lead: '两台 V-Server 驱动同一屏幕墙。主控制器接每块屏幕的第一个输入，备用控制器接第二个。主控制器一旦停止绘制，备用控制器在约 10 秒内把屏幕切换到自己的输入并继续工作。',
+    shots: [{ img: 'pair', cap: '⟦System⟧：配对前的 ⟦Redundant pair⟧ 卡片。', pins: [
+      '<b>⟦Redundant pair⟧。</b>配对后显示角色、两条链路和上次复制设置的时间。',
+      '<b>生成配对码。</b>在主控制器上按它。',
+      '<b>加入主控制器。</b>在备用控制器上按它，并输入地址和代码。'] },
+      { img: 'screen-inputs', cap: '一块屏幕及其两个输入。', pins: [
+      '<b>控制。</b>Samsung MDC、LG 或 PJLink 可以切换输入。',
+      '<b>⟦Input of the main controller⟧。</b>例如 HDMI 1。',
+      '<b>备用控制器的输入。</b>例如 HDMI 2。',
+      '<b>为它供信号的输出。</b>可选：该输出故障时，备用控制器只接管这块屏幕。'] }],
     steps: [
       ['把两台控制器都接到屏幕', '每块屏幕都连接两台控制器：主控制器接一个输入（例如 HDMI 1），备用控制器接另一个（例如 HDMI 2）。两台都接入网络，如有可能再通过第二根线缆或第二个网络互连（第二条链路）：这样仅一个网络故障时备用控制器不会接管。'],
       ['设置屏幕的输入', '在 <b>⟦Displays⟧</b> → <b>⟦Screen power⟧</b> 中编辑每块屏幕：选择 Samsung MDC、LG 或 PJLink 控制，然后设置 <b>⟦Input of the main controller⟧</b> 和 <b>⟦Input of the backup controller (redundant pair)⟧</b>。设置 <b>⟦Controller output that feeds it (optional)⟧</b> 后，主控制器某个输出故障时，备用控制器只接管那块屏幕。<b>⟦Input⟧</b> 列显示每块屏幕报告的输入，并有 <b>⟦Main⟧</b> 和 <b>⟦Backup⟧</b> 按钮用于试切。'],

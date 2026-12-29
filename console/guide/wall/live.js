@@ -37,7 +37,14 @@ async function api(method, url, body) {
 // ---------- voice (a female voice of the lesson's language; captions always) ----------
 let voiceOn = store.get('hsLiveVoice') !== false;
 const vbtn = $('#voice'); const vset = () => { vbtn.setAttribute('aria-pressed', voiceOn); vbtn.firstChild.textContent = voiceOn ? '🔊 ' : '🔇 '; }; vset();
-vbtn.onclick = () => { voiceOn = !voiceOn; store.set('hsLiveVoice', voiceOn); vset(); if (!voiceOn) window.speechSynthesis?.cancel(); };
+vbtn.onclick = () => { voiceOn = !voiceOn; store.set('hsLiveVoice', voiceOn); vset(); if (!voiceOn) { window.speechSynthesis?.cancel(); voStop(); } };
+// 29 Dec 2026: recorded voices (ElevenLabs, female, one per language) in voice/<lang>/<lesson>.<step>.mp3, listed in
+// voice/index.json. A line without a recording is read by the browser's own voice, as before.
+let VO = null, voA = null;
+const voReady = fetch('voice/index.json').then(r => r.ok ? r.json() : {}).then(j => { VO = new Set((j[lang] || [])); }).catch(() => { VO = new Set(); });
+function voStop() { if (voA) { voA.onended = null; voA.pause(); voA = null; } }
+const voPlaying = () => !!voA && !voA.paused && !voA.ended;
+window.__voPlaying = voPlaying;
 const FEMALE = /female|woman|zira|aria|jenny|sonia|libby|samantha|victoria|karen|moira|tessa|fiona|serena|hoda|salma|zariyah|amira|laila|mariam|huihui|xiaoxiao|xiaoyi|yaoyao|ting-?ting|mei-?jia|lili|google (uk english female|us english)/i;
 const MALE = /\bmale\b|david|mark|guy|ryan|george|daniel|alex|fred|naayf|hamed|kangkang|yunxi|yunyang/i;
 function pickVoice() {
@@ -45,9 +52,16 @@ function pickVoice() {
   return mine.find(v => FEMALE.test(v.name)) || mine.find(v => !MALE.test(v.name)) || mine[0] || null;
 }
 let capTimer = 0;
-function say(text) {
+function say(text, key) {
+  if (key && VO === null) { voReady.then(() => say(text, key)); return; }   // the list of recordings is still loading
   const cap = $('#cap'); cap.textContent = text; cap.style.display = 'block'; clearTimeout(capTimer);
   capTimer = setTimeout(() => cap.style.display = 'none', Math.max(4000, text.length * 75));
+  voStop(); window.speechSynthesis?.cancel();
+  if (voiceOn && key && VO.has(key)) {
+    const a = voA = new Audio(`voice/${lang}/${key}.mp3`); window.__voLog?.(key);
+    a.onended = () => { if (voA === a) voA = null; };
+    a.play().catch(() => { if (voA === a) voA = null; }); return;
+  }
   if (!voiceOn || !window.speechSynthesis) return;
   speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = pickVoice();
   if (v) u.voice = v; u.lang = { en: 'en-GB', ar: 'ar-SA', zh: 'zh-CN' }[lang]; u.rate = lang === 'zh' ? 0.95 : 1; u.pitch = 1.05;
@@ -199,7 +213,7 @@ function intro(l) {
   $('#lesson').innerHTML = `<button class="back2" id="toList" type="button">← ${esc(T.all)}</button><div class="kick">${esc(fill(T.lessonN, { n: lessonNo(l) }))} · ${esc(T.rooms[l.room])}</div><h1>${esc(LT.title)}</h1>
     <div class="say">${esc(LT.intro)}</div><div class="acts"><button class="b1" id="go" type="button">${esc(T.start)}</button></div><p class="note">${esc(T.safe)}</p>`;
   $('#toList').onclick = () => listRoom(l.room);
-  $('#go').onclick = begin; say(LT.intro);
+  $('#go').onclick = begin; say(LT.intro, l.id + '.intro');
 }
 const stepText = s => LT.steps[s.id] || T.common[s.id] || { short: s.id, say: '', bubble: '' };
 function drawStep() {
@@ -209,7 +223,7 @@ function drawStep() {
     <div class="say" id="sayBox">${esc(st.say)}</div>
     <div class="acts">${s.show ? `<button class="b1" id="show" type="button">▶ ${esc(T.showMe)}</button><button class="b2" id="try" type="button">✋ ${esc(T.letMe)}</button>` : ''}${s.manual ? `<button class="b1" id="manual" type="button">${esc(T.gotIt)} →</button>` : ''}<button class="b2" id="rep" type="button">🔁 ${esc(T.repeat)}</button></div>`;
   $('#toList').onclick = () => { stopLesson(); listRoom(L.room); };
-  $('#rep').onclick = () => say(st.say);
+  $('#rep').onclick = () => say(st.say, L.id + '.' + s.id);
   if ($('#show')) $('#show').onclick = async () => { const el = s.target?.(C); if (busy) return; if (s.target && !el) return say(T.tryTip); busy = true; await pointAndDo(el, () => { const now = s.target?.(C); s.show(C, now && now.isConnected ? now : el); }); busy = false; };   // the element again: the console may have drawn it anew meanwhile
   if ($('#try')) $('#try').onclick = () => say(T.tryTip);
   if ($('#manual')) $('#manual').onclick = () => go(step + 1);
@@ -227,15 +241,15 @@ function finish() {
   });
   $('#again').onclick = () => intro(L);
   if (nextL) $('#nextL').onclick = () => intro(nextL);
-  wireCert(); say(LT.done);
+  wireCert(); say(LT.done, L.id + '.done');
 }
 function go(i) {
   step = i; stepAt = Date.now(); needLost = 0;
   if (step >= L.steps.length) return finish();
-  drawStep(); const s = L.steps[step]; say(stepText(s).say);
+  drawStep(); const s = L.steps[step]; say(stepText(s).say, L.id + '.' + s.id);
   if (s.view) scene3d?.view(s.view);
 }
-function stopLesson() { step = -1; spot.style.display = bub.style.display = 'none'; window.speechSynthesis?.cancel(); }
+function stopLesson() { step = -1; spot.style.display = bub.style.display = 'none'; window.speechSynthesis?.cancel(); voStop(); }
 async function begin() {
   $('#go').disabled = true; busy = true; quizOk = false;
   try { C.S = await setUp(L); } catch (e) { busy = false; $('#go').disabled = false; return gate(e); }
@@ -291,7 +305,7 @@ setInterval(() => {
     return;
   }
   needLost = 0;
-  if (s.wait && Date.now() - stepAt > s.wait) return go(step + 1);
+  if (s.wait && Date.now() - stepAt > s.wait && !voPlaying()) return go(step + 1);   // and the voice has finished
   if (s.optional && !vis(s.target?.(C)) && Date.now() - stepAt > 2000) return go(step + 1);
   if (s.target) place(s.target(C), stepText(s).bubble); else spot.style.display = bub.style.display = 'none';
 }, 400);
