@@ -300,7 +300,26 @@ public class Licence
     readonly Store _store;
     static string? _machine;
 
-    public Licence(Store store) { _store = store; Instance = this; }
+    public Licence(Store store)
+    {
+        _store = store; Instance = this;
+        // 30 Dec 2026: on Sign Pro Cloud a customer's server is a container, recreated at every upgrade, so its own ID changed
+        // and the licence then said "for another PC". The ID is now kept in the customer's data (which survives upgrades):
+        // first the one already in the stored licence key, else the one worked out now.
+        if (ServerRole.Cloud)
+            try
+            {
+                var f = Path.Combine(store.DataDir, "machine-id.txt");
+                var kept = File.Exists(f) ? File.ReadAllText(f).Trim().ToUpperInvariant() : "";
+                if (!System.Text.RegularExpressions.Regex.IsMatch(kept, "^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$"))
+                {
+                    kept = store.Settings.LicenceKey is { Length: > 0 } t && Parse(t, out _) is { } k && k.Machine is { Length: 23 } km && km != "*" ? km.ToUpperInvariant() : MachineId();
+                    File.WriteAllText(f, kept);
+                }
+                _machine = kept;
+            }
+            catch { }
+    }
 
     /// <summary>This PC's ID, from the motherboard (SMBIOS UUID), so it survives a Windows reinstall.</summary>
     public static string MachineId()
