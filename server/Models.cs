@@ -1070,6 +1070,8 @@ public class DsPlayer
     public List<DsHours> Hours { get; set; } = new();
     /// <summary>30 Dec 2026: "" = the original video files, 4K and 8K included; "hd" = the lighter Full HD copy, for a weak box.</summary>
     public string Quality { get; set; } = "";
+    /// <summary>30 Dec 2026: "" = videos play in the page; "native" = the Android app's own video player (a trial).</summary>
+    public string Player { get; set; } = "";
     /// <summary>Sound level 0–100 for items that are not muted.</summary>
     public int Volume { get; set; } = 80;
     /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>

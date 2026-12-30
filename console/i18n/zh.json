@@ -1,5 +1,13 @@
 {
 "exact": {
+"Video player on this screen": "此屏幕的视频播放器",
+"Hipersign video player (trial)": "Hipersign 视频播放器（试用）",
+"The trial player uses the box’s own video chip for videos that fill the screen. Videos already on the box are downloaded once more when you switch it on.": "试用播放器使用播放盒自带的视频芯片播放全屏视频。开启后，盒上已有的视频会重新下载一次。",
+"Video player: standard, or native.": "视频播放器：标准或原生。",
+"Hipersign video player": "Hipersign 视频播放器",
+"no picture within 8 s": "8 秒内没有画面",
+"not taken by the app": "应用未接受",
+"video chip:": "视频芯片：",
 "+ New licence": "+ 新建许可证",
 "1 year": "1 年",
 "2 years": "2 年",
@@ -6397,6 +6405,8 @@
 "🔒 Redundant pair: a backup controller that takes over by itself": "🔒 冗余对：可自动接管的备用控制器"
 },
 "patterns": {
+"{x}: not smooth on this box ({x}% of its pictures left out)": "{1}：在此播放盒上不流畅（丢弃了 {2}% 的画面）",
+"{x}: the app's video player could not play it ({x}); the page plays it": "{1}：应用的视频播放器无法播放（{2}）；改由页面播放",
 "Hipersign licence for {x} Licence code: {x} {x} To activate: open the software → System → Licence → type the code → Activate (the PC needs the internet once). No internet? Use “No internet?” on the same page.": "{1} 的 Hipersign 许可证 许可证代码：{2} {3} 激活方法：打开软件 → 系统 → 许可证 → 输入代码 → 激活（电脑需联网一次）。没有网络？请使用同一页面上的“没有网络？”。",
 "PCs already activated with {x} pick up the change at their next licence check (within a day), or at once with “Check now” in their licence page.": "已用 {1} 激活的电脑会在下次许可证检查时（一天内）获得更改，或在其许可证页面点击“立即检查”马上生效。",
 "Withdraw {x} for {x}? Its PCs stop at their next licence check.": "撤回 {2} 的 {1}？其电脑将在下次许可证检查时停止工作。",

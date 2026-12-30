@@ -45,4 +45,5 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.media3:media3-exoplayer:1.5.1")   // 30 Dec 2026: the app's own video player (Apache 2.0), as in :node
 }

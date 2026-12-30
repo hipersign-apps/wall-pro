@@ -3580,7 +3580,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.Quality, dl = l?.Dl, slow = l?.Slow.Values, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz, p.Sim };
+            p.Hours, p.Volume, p.Quality, p.Player, dl = l?.Dl, slow = l?.Slow.Values, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz, p.Sim };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
@@ -3763,6 +3763,7 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
         if (ql == "hd" && p.Quality != "hd") app.Services.GetRequiredService<LightVideos>().Retry();
         p.Quality = ql;
     }
+    if (b["player"] != null) { var vp = (string?)b["player"] ?? ""; if (vp is not ("" or "native")) return Bad("Video player: standard, or native."); p.Player = vp; }
     if (b["nudge"] != null) p.Nudge = Math.Clamp((int?)b["nudge"] ?? 0, -3000, 3000);
     if (b["chase"] != null) p.Chase = Math.Clamp((int?)b["chase"] ?? -1, -1, 63);
     if (b["watchdog"] != null) p.Watchdog = Math.Clamp((int?)b["watchdog"] ?? 60, 0, 3600);

@@ -8,6 +8,8 @@
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none}
 #clip{position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden}
 #stage{position:absolute;left:0;top:0;overflow:hidden;background:#000;transform-origin:0 0}
+/* 30 Dec 2026: the Android app's own video player draws behind the page: the page leaves a hole for it. */
+html.nv,.nv body,.nv #stage,.nv .nvz{background:transparent!important}
 .kiosk{position:absolute;top:0;right:0;bottom:0;left:0;cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation;overflow:hidden}
 /* 19 Dec 2026 (Adipoly: more kiosk designs, and portrait): everything sits in a frame of the kiosk's shape; sizes use
    --u, a hundredth of the frame's shorter side, so a portrait page centred on a landscape screen keeps its proportions. */
@@ -272,15 +274,55 @@ let cached = 0, needed = 0, cacheBytes = 0, syncing = false, syncSoon = 0;
 // again from nothing, for ever). A stored file is one entry: its data, or { parts: n } with its pieces beside it.
 const PIECE = 4 * 1048576;
 let STORED = new Set(), PARTS = new Set(), storeOk = false, dl = null;   // what this screen has; dl = the download under way
+// 30 Dec 2026 (Adipoly: a video player of our own inside the Android app; a trial, switched on per screen): the app keeps
+// the videos as files, and its player draws them with the box's own decoder behind the page. Only for a video that fills
+// the screen; anything else (a part of a layout, a kiosk page, screens in step, a picture turned by the page) plays in
+// the page as before, from the same files. A file the app's player cannot play is played by the page from then on.
+let nvSet = new Set(), nvWebBad = {}, nvTok = 0, nvKey = '', nvOnEv = null;
+const nvBad = (() => { try { return new Set(JSON.parse(LS.get('nvBad') || '[]')); } catch (e) { return new Set(); } })();
+const nvApp = () => !PREVIEW && !USB && !!(BR && BR.nvVersion && BR.nvFiles);
+const nvOn = () => nvApp() && !!(B && B.screen && B.screen.player === 'native');
+const nvRead = () => { if (nvApp()) try { nvSet = new Set(JSON.parse(BR.nvFiles())); } catch (e) { } };
+window.hsNv = o => {
+  if ((o.ev === 'ended' || o.ev === 'stats') && o.key && (o.shown > 100 || o.dropped > 20)) {
+    const id = o.key.slice(0, o.key.lastIndexOf('@')), pct = Math.round(o.dropped / Math.max(1, o.dropped + o.shown) * 100), name = (B && B.media && B.media[id] || {}).name || id, why = pct >= 15 ? 'box' : '';
+    if (why && (smooth[id] || {}).why !== why) plog(`${name}: not smooth on this box (${pct}% of its pictures left out)`);
+    smooth[id] = { id, name, why, pct };
+  }
+  if (nvOnEv) nvOnEv(o);
+};
+// Can this video go to the app's player here and now? It must fill the screen and lie at the very back.
+function nvFits(el, k) {
+  if (!nvOn() || !k || !nvSet.has(k) || nvBad.has(k) || !BR.nvPlay) return false;
+  const st = $('stage'), r = el.getBoundingClientRect(); if (el !== st.firstElementChild || (st.style.transform && st.style.transform !== 'none')) return false;
+  return r.left <= 1 && r.top <= 1 && r.right >= innerWidth - 1 && r.bottom >= innerHeight - 1;
+}
+// Stands in for a <video>: the app plays, this tells the playlist when it ends. start() waits for the first picture.
+function nvVideo(el, k, it) {
+  const tok = ++nvTok, v = { onended: null, onerror: null, _early: '', play: () => Promise.resolve(), pause() { } };
+  v.start = () => new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('no picture within 8 s')), 8000);
+    nvOnEv = o => {
+      if (tok !== nvTok) return;
+      if (o.ev === 'first' && o.key === k) { clearTimeout(t); el.classList.add('nvz'); document.documentElement.classList.add('nv'); res(); }
+      else if (o.ev === 'ended' && o.key === k) { if (v.onended) v.onended(); else v._early = 'ended'; }
+      else if (o.ev === 'error') { clearTimeout(t); nvGiveUp(o.key || k, o.why); rej(new Error(o.why || 'error')); if (v.onerror) v.onerror(); }   // o.key: this video, or the one queued after it
+    };
+    nvKey = k; BR.nvPlay(JSON.stringify({ key: k, fit: spanFit(it.fit) || '', mute: it.mute !== false }));
+  });
+  v.stop = () => { if (tok !== nvTok) return; nvTok++; nvKey = ''; nvOnEv = null; document.documentElement.classList.remove('nv'); el.classList.remove('nvz'); BR.nvStop(); };
+  return v;
+}
+function nvGiveUp(k, why) { if (nvBad.has(k)) return; nvBad.add(k); LS.set('nvBad', JSON.stringify([...nvBad].slice(-200))); const m = B && B.media && B.media[k.slice(0, k.lastIndexOf('@'))]; plog(`${(m && m.name) || k}: the app's video player could not play it (${why || 'error'}); the page plays it`); }
 const baseKey = k => String(k).split('#')[0], mkey = id => id + '@' + B.media[id].tag;
 async function loadStored() {
   if (!DB.db) { storeOk = false; return false; }
   const ks = await DB.keys(); if (!ks) return false;   // no answer: nothing may be judged missing
-  STORED = new Set(ks.filter(k => !k.includes('#'))); PARTS = new Set(ks.filter(k => k.includes('#'))); storeOk = true; return true;
+  STORED = new Set(ks.filter(k => !k.includes('#'))); PARTS = new Set(ks.filter(k => k.includes('#'))); storeOk = true; nvRead(); for (const k of nvSet) STORED.add(k); return true;
 }
 // The stored copy to play: this version, or the one before it while the new one is still on its way.
 function storedKey(id) { const m = B && B.media && B.media[id]; if (!m) return null; const k = mkey(id); if (STORED.has(k)) return k; for (const x of STORED) if (x.startsWith(id + '@')) return x; return null; }
-async function dropKey(k) { await DB.del(k); STORED.delete(k); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+async function dropKey(k) { if (nvSet.has(k)) { BR.nvDrop(k); nvSet.delete(k); } await DB.del(k); STORED.delete(k); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
 async function readStored(k) {
   const v = await DB.get(k); if (!v || !v.parts) return v;
   const ps = []; for (let i = 0; i < v.parts; i++) { const x = await DB.get(k + '#' + i); if (!x) return null; ps.push(x); }
@@ -293,6 +335,7 @@ async function tidyStored(all) {
     const id = k.slice(0, k.lastIndexOf('@')), m = want[id]; if (m && k === id + '@' + m.tag) continue;
     if (!all && m && STORED.has(k) && !STORED.has(id + '@' + m.tag)) continue;
     if (DB.urls[k] && busy.has(DB.urls[k])) continue;
+    if (nvSet.has(k) && (nvKey === k || busy.has(nvUrl(k)))) continue;
     await dropKey(k); gone++;
   }
   return gone;
@@ -310,7 +353,23 @@ async function fetchPiece(m, i) {
 }
 // One entry saved; when the box is full, files kept from before go first, then it is tried once more.
 async function keepIt(k, v, set) { if (await DB.put(k, v) || (await tidyStored(true) && await DB.put(k, v))) { set.add(k); return; } const e = new Error('no room on this box'); e.full = true; throw e; }
+const nvUrl = k => 'https://video.hipersign.local/' + encodeURIComponent(k);
+// A video goes to the app's own files when its player is on for this screen.
+async function nvGet(id, m, k) {
+  if (!BR.nvFetch(k, new URL(m.url, location.href).href, String(m.size))) throw new Error('not taken by the app');
+  for (;;) {
+    await new Promise(r => setTimeout(r, 500));
+    const s = JSON.parse(BR.nvFetchState() || '{}'); if (s.key !== k) throw new Error('changed'); dl = { name: m.name || id, pct: s.pct || 0 };
+    if (s.state === 'done') { nvSet.add(k); STORED.add(k); await DB.del(k); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } if (DB.urls[k] && ![...document.querySelectorAll('video')].some(v => v.src === DB.urls[k])) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } return; }
+    if (s.state === 'error') { const e = new Error(s.why === 'full' ? 'no room on this box' : s.why); e.full = s.why === 'full'; throw e; }
+    if (s.state === 'stopped') throw new Error('changed');
+    if (syncSoon || !B || !B.media || !B.media[id] || mkey(id) !== k) { BR.nvCancel(); throw new Error('changed'); }
+    if (!Object.values(showing).some(Boolean)) status(`Downloading ${m.name || 'media'} (${s.pct || 0}%)`);
+  }
+}
+const nvWants = (id, k) => nvOn() && B.media[id].type === 'video' && !nvSet.has(k);
 async function getFile(id, m, k) {
+  if (nvWants(id, k)) return nvGet(id, m, k);
   const n = Math.max(1, Math.ceil(m.size / PIECE)); let type = m.type === 'video' ? 'video/mp4' : '';
   if (n === 1) { const { b } = await fetchPiece(m, 0); await keepIt(k, b, STORED); return; }
   for (let i = 0; i < n; i++) {
@@ -327,6 +386,7 @@ async function getFile(id, m, k) {
 async function syncMedia() {
   if (!B || PREVIEW) return; if (syncing) { syncSoon = 1; return; } syncing = true; clearTimeout(syncMedia.t);
   let failed = 0;
+  if (nvApp() && !nvOn() && nvBad.size) { nvBad.clear(); LS.set('nvBad', '[]'); }   // switched off: tried afresh next time
   try {
     if (!await loadStored()) { needed = Object.keys(B.media || {}).length; if (USB) return; failed = 1; return; }
     await tidyStored();
@@ -336,7 +396,7 @@ async function syncMedia() {
     const count = () => { cached = 0; cacheBytes = 0; for (const [id, m] of Object.entries(want)) if (STORED.has(id + '@' + m.tag)) { cached++; cacheBytes += m.size; } };
     count();
     for (const id of list) {
-      const m = want[id], k = id + '@' + m.tag; if (STORED.has(k) || Date.now() - (storeFull[k] || 0) < 3600000) continue; if (syncSoon) break;
+      const m = want[id], k = id + '@' + m.tag; if ((STORED.has(k) && !nvWants(id, k)) || Date.now() - (storeFull[k] || 0) < 3600000) continue; if (syncSoon) break;
       try {
         if (!Object.values(showing).some(Boolean)) status(`Downloading ${m.name || 'media'} (${cached + 1} of ${needed})`);
         dl = { name: m.name || id, pct: 0 }; const t0 = Date.now(); await getFile(id, m, k); count();
@@ -356,10 +416,11 @@ const onItsWay = id => { const m = B && B.media && B.media[id]; return !!m && m.
 async function mediaUrl(id) {
   const m = B && B.media && B.media[id]; if (!m) return null;
   const k = storedKey(id) || mkey(id);
+  if (nvSet.has(k) && !nvWebBad[k]) return nvUrl(k);
   if (DB.urls[k]) return DB.urls[k];
   const blob = PREVIEW ? null : await readStored(k);
   if (blob) return (DB.urls[k] = URL.createObjectURL(blob));
-  if (STORED.has(k) && DB.db && dbSlowAt < Date.now() - 60000) { await dropKey(k); syncMedia(); }   // damaged: fetched again
+  if (STORED.has(k) && !nvSet.has(k) && DB.db && dbSlowAt < Date.now() - 60000) { await dropKey(k); syncMedia(); }   // damaged: fetched again
   return m.url;   // not downloaded yet: straight from the server (on a USB player: from the copied stick)
 }
 
@@ -1315,9 +1376,17 @@ function playlistZone(el, z, content) {
           // A PDF: each page for the item's seconds, then the next item.
           const cv = document.createElement('canvas'); cv.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'; layer.appendChild(cv);
           pdfShow = { cv, url, secs: Math.max(3, it.secs || 10) };
+        } else if (m.type === 'video' && !S && nvFits(el, storedKey(it.src))) {
+          const nk = storedKey(it.src), v = nvVideo(el, nk, it);
+          try { await v.start(); video = v; layer._stop = () => v.stop(); } catch (e) { v.stop(); nvGiveUp(nk, e.message); }
+          if (stopped) { v.stop(); return; }
+          if (!video) { timer = setTimeout(() => { i--; if (pl.shuffle) order.unshift(it); next(); }, 0); return; }   // again, in the page
+          // The video after this one is made ready, so the two follow without a gap.
+          const nx = !pl.shuffle && live[(i + 1) % live.length], qk = nx && nx.kind === 'media' && !(nx.rot && nx.rot.length > 1) && (B.media[nx.src] || {}).type === 'video' ? storedKey(nx.src) : null;
+          BR.nvQueue(qk && nvSet.has(qk) && !nvBad.has(qk) ? JSON.stringify({ key: qk, fit: spanFit(nx.fit) || '', mute: nx.mute !== false }) : '');
         } else if (m.type === 'video') {
           video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; if (!video.muted && B && B.screen) video.volume = Math.max(0, Math.min(1, B.screen.volume / 100));
-          video.onerror = () => plog('Video could not play: ' + (it.title || it.src)); watchVideo(video, it.src, url);
+          video.onerror = () => plog('Video could not play: ' + (it.title || it.src)); if (url.startsWith('https://video.')) video.addEventListener('error', () => { nvWebBad[storedKey(it.src)] = 1; }); watchVideo(video, it.src, url);
           fitInto(layer, video, spanFit(it.fit), el);
         } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, spanFit(it.fit), el); }
       } else if (it.kind === 'web') { const f = document.createElement('iframe'); webFrame(f, it.url); webOpts(layer, f, it, el); layer.appendChild(f); }
@@ -1382,6 +1451,7 @@ function playlistZone(el, z, content) {
       let done = false; const go = () => { if (!done) { done = true; next(); } };
       video.onended = go; video.onerror = () => setTimeout(go, 2000);
       video.play().catch(() => { video.muted = true; video.play().catch(() => setTimeout(go, 3000)); });
+      if (video._early === 'ended') go();
       if (it.secs > 0) timer = setTimeout(go, it.secs * 1000);
       else timer = setTimeout(go, 6 * 3600 * 1000);
     } else if (!S) timer = setTimeout(next, Math.max(2, secs) * 1000);

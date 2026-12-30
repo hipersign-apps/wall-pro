@@ -1,5 +1,13 @@
 {
 "exact": {
+"Video player on this screen": "مشغّل الفيديو على هذه الشاشة",
+"Hipersign video player (trial)": "مشغّل فيديو Hipersign (تجريبي)",
+"The trial player uses the box’s own video chip for videos that fill the screen. Videos already on the box are downloaded once more when you switch it on.": "يستخدم المشغّل التجريبي شريحة الفيديو في الجهاز لمقاطع الفيديو التي تملأ الشاشة. تُنزَّل الفيديوهات الموجودة على الجهاز مرة أخرى عند تشغيله.",
+"Video player: standard, or native.": "مشغّل الفيديو: القياسي أو الأصلي.",
+"Hipersign video player": "مشغّل فيديو Hipersign",
+"no picture within 8 s": "لا صورة خلال 8 ثوانٍ",
+"not taken by the app": "لم يقبله التطبيق",
+"video chip:": "شريحة الفيديو:",
 "+ New licence": "+ ترخيص جديد",
 "1 year": "سنة واحدة",
 "2 years": "سنتان",
@@ -6341,6 +6349,8 @@
 "🔒 Redundant pair: a backup controller that takes over by itself": "🔒 الزوج الاحتياطي: وحدة تحكم احتياطية تتولى التشغيل تلقائيًا"
 },
 "patterns": {
+"{x}: not smooth on this box ({x}% of its pictures left out)": "{1}: غير سلس على هذا الجهاز (أُسقط {2}% من صوره)",
+"{x}: the app's video player could not play it ({x}); the page plays it": "{1}: تعذّر على مشغّل التطبيق تشغيله ({2})؛ ستشغّله الصفحة",
 "Hipersign licence for {x} Licence code: {x} {x} To activate: open the software → System → Licence → type the code → Activate (the PC needs the internet once). No internet? Use “No internet?” on the same page.": "ترخيص Hipersign لـ {1} رمز الترخيص: {2} {3} للتفعيل: افتح البرنامج ← النظام ← الترخيص ← اكتب الرمز ← تفعيل (يحتاج الجهاز إلى الإنترنت مرة واحدة). لا يوجد إنترنت؟ استخدم «لا يوجد إنترنت؟» في الصفحة نفسها.",
 "PCs already activated with {x} pick up the change at their next licence check (within a day), or at once with “Check now” in their licence page.": "تتلقى الأجهزة المفعّلة بالرمز {1} التغيير عند فحص الترخيص التالي (خلال يوم)، أو فورًا عبر «تحقق الآن» في صفحة الترخيص.",
 "Withdraw {x} for {x}? Its PCs stop at their next licence check.": "سحب {1} الخاص بـ {2}؟ ستتوقف أجهزته عند فحص الترخيص التالي.",

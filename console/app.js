@@ -6858,11 +6858,13 @@ function dgEdit(p) {
     <p class="muted small" style="margin:0">Screens with the same sync name start each item at the same moment and keep videos to the frame. For one picture across several TVs, use <b>▦ Screens in step…</b> on the Screens page.</p>
     <label class="f" style="margin-top:8px"><span>Video quality on this screen</span><select id="peQ"><option value="">Original files, up to 4K and 8K</option><option value="hd"${p.quality === 'hd' ? ' selected' : ''}>Lighter copies in Full HD, for a box that cannot keep up</option></select></label>
     <p class="muted small" style="margin:0 0 6px">Your original files are never changed. The screen keeps playing the original until its lighter copy is ready.</p>
+    ${p.dev?.nv || p.player === 'native' ? `<label class="f" style="margin-top:8px"><span>Video player on this screen</span><select id="peP"><option value="">Standard</option><option value="native"${p.player === 'native' ? ' selected' : ''}>Hipersign video player (trial)</option></select></label>
+    <p class="muted small" style="margin:0 0 6px">The trial player uses the box’s own video chip for videos that fill the screen. Videos already on the box are downloaded once more when you switch it on.</p>` : ''}
     <label class="ck" style="margin-top:8px"><input type="checkbox" id="peA"${p.audience ? ' checked' : ''}> 👀 Count people watching (Private AI)</label>
     <p class="muted small" style="margin:0 0 6px 24px">A USB camera at the screen (on the HS-Media Box, or the PC). The controller counts the faces looking at the screen and keeps only the numbers, never a picture; the reports show views and seconds looked per item, and rules can play an advert when someone watches. Put up a small notice that the screen counts viewers.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
     async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
-      hours: H, volume: +$('#peV').value, quality: $('#peQ').value, restartAt: $('#peR').value, watchdog: +$('#peWd').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
+      hours: H, volume: +$('#peV').value, quality: $('#peQ').value, player: $('#peP') ? $('#peP').value : p.player || '', restartAt: $('#peR').value, watchdog: +$('#peWd').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
       span: { cols: +$('#peScols').value, rows: +$('#peSrows').value, col: +$('#peScol').value, row: +$('#peSrow').value, bezel: (p.span || {}).bezel || 0 } }); toast('Saved'); dgLoad(); }, 'Save');
   const H = JSON.parse(JSON.stringify(p.hours || []));
   const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
@@ -6912,6 +6914,8 @@ function dgDevLine(p) {
 
   // 14 Dec 2026: the browser engine the box draws with (Android System WebView); very old ones are flagged.
   const bv = parseInt(d.browser || '', 10); if (bv) bits.push('web view ' + bv);
+  if (d.video) bits.push('video chip: ' + d.video); if (d.output) bits.push('output ' + d.output);   // 30 Dec 2026: what the box says it can play
+  if (p.player === 'native') bits.push('Hipersign video player');
   // 19 Dec 2026: from 30 s the card says the box's clock is off; the player already uses the controller's time.
   // 30 Dec 2026: a virtual screen (Simulator, live guide) runs in the viewer's browser; its clock is that PC's, not a box to set.
   const co = p.sim ? 0 : Math.abs(d.clockOffSec || 0), coTxt = co >= 30 ? `box clock ${co >= 86400 ? (co / 86400).toFixed(1) + ' days' : co >= 3600 ? (co / 3600).toFixed(1) + ' h' : co >= 60 ? Math.round(co / 60) + ' min' : co + ' s'} off (corrected)` : '';

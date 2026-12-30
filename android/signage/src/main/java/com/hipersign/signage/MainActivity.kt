@@ -68,6 +68,10 @@ const val USB_ORIGIN = "https://$USB_HOST"
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    // 30 Dec 2026: the page sits in a frame; the app's own video player (NativeVideo.kt) puts its picture behind it.
+    private lateinit var root: android.widget.FrameLayout
+    private val nv by lazy { NativeVideo(this, root) { o -> try { web.evaluateJavascript("window.hsNv && hsNv($o)", null) } catch (_: Exception) { } } }
+    private var nvUsed = false
     private val prefs by lazy { getSharedPreferences("signage", Context.MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var server: String? = null
@@ -90,7 +94,8 @@ class MainActivity : Activity() {
         server = prefs.getString("server", null)
         Life.act = java.lang.ref.WeakReference(this)
         web = makeWeb()
-        setContentView(web)
+        root = android.widget.FrameLayout(this); root.setBackgroundColor(Color.BLACK)
+        root.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1)); setContentView(root)
         if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8"))
         else if (server == null) setup() else web.loadUrl(playerUrl())
         kiosk()
@@ -139,6 +144,7 @@ class MainActivity : Activity() {
             }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) { if (nvUsed) nv.stop() }
             override fun onPageFinished(view: WebView, url: String) { if (url.contains("/signage")) loadedOk = true; Life.setupOpen = url.contains("android_asset/setup") }
             // 18 Dec 2026: the page engine (Android System WebView) crashed or was closed for memory. Without this the
             // whole app ends; now it is written down and the player starts again.
@@ -174,6 +180,7 @@ class MainActivity : Activity() {
             }
             // 13 Dec 2026: content copied from a USB stick, served to the page as its own little web site.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.url.host == VIDEO_HOST) return NativeVideo.Files.serve(this@MainActivity, request)
                 if (request.url.host != USB_HOST) return null
                 return usbFile(request.url.path ?: "/")
             }
@@ -204,7 +211,8 @@ class MainActivity : Activity() {
         val old = web
         try { old.stopLoading(); (old.parent as? android.view.ViewGroup)?.removeView(old); old.removeJavascriptInterface("HipersignPlayer"); old.destroy() } catch (_: Exception) { }
         loadedOk = false
-        web = makeWeb(); setContentView(web); immersive()
+        if (nvUsed) nv.stop()
+        web = makeWeb(); root.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1)); immersive()
         if (prefs.getString("mode", "") == "usb" && File(usbDir, "bundle.json").exists()) web.loadUrl("$USB_ORIGIN/signage.html?usb=1&platform=" + URLEncoder.encode("Hipersign player (Android, USB)", "UTF-8"))
         else if (server != null) web.loadUrl(playerUrl()) else setup()
     }
@@ -377,8 +385,9 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); immersive() }
     // 18 Dec 2026: the watchdog knows whether the player is on screen; setup goes back to the show after 5 minutes
     // without a touch.
-    override fun onStart() { super.onStart(); Life.visible = true; Life.hiddenSince = 0; main.removeCallbacks(setupIdle); main.postDelayed(setupIdle, 30_000) }
-    override fun onStop() { super.onStop(); Life.visible = false; Life.hiddenSince = System.currentTimeMillis(); main.removeCallbacks(setupIdle) }
+    override fun onStart() { super.onStart(); if (nvUsed) nv.pause(false); Life.visible = true; Life.hiddenSince = 0; main.removeCallbacks(setupIdle); main.postDelayed(setupIdle, 30_000) }
+    override fun onDestroy() { if (nvUsed) nv.release(); super.onDestroy() }
+    override fun onStop() { super.onStop(); if (nvUsed) nv.pause(true); Life.visible = false; Life.hiddenSince = System.currentTimeMillis(); main.removeCallbacks(setupIdle) }
     private val setupIdle = object : Runnable {
         override fun run() {
             if (Life.setupOpen && System.currentTimeMillis() - Life.lastTouch > Life.SETUP_IDLE_MS && (server != null || prefs.getString("mode", "") == "usb")) {
@@ -471,7 +480,7 @@ class MainActivity : Activity() {
                         else shotUrl = "-"
                         full.recycle()
                     }
-                    if (Build.VERSION.SDK_INT >= 26) android.view.PixelCopy.request(window, full, { r -> done(r == android.view.PixelCopy.SUCCESS) }, main)
+                    if (Build.VERSION.SDK_INT >= 26) android.view.PixelCopy.request(window, full, { r -> if (nvUsed && r == android.view.PixelCopy.SUCCESS) nv.under(full, main) { done(true) } else done(r == android.view.PixelCopy.SUCCESS) }, main)
                     else { v.draw(android.graphics.Canvas(full)); done(true) }
                 } catch (_: Exception) { shotUrl = "-" }
             }
@@ -483,6 +492,20 @@ class MainActivity : Activity() {
             if (prefs.getString("mode", "") == "usb" || key.length !in 60..400 || !Regex("^[A-Za-z0-9+/=]+$").matches(key)) return
             if (prefs.getString("usbKey", "") != key) prefs.edit().putString("usbKey", key).apply()
         }
+        // 30 Dec 2026: the app's own video player and its files (NativeVideo.kt), used by the page when the console says so.
+        @JavascriptInterface fun nvVersion(): Int = 1
+        @JavascriptInterface fun nvFiles(): String = NativeVideo.Files.list(this@MainActivity)
+        @JavascriptInterface fun nvFetch(key: String, url: String, size: String): Boolean {
+            val srv = server ?: return false; if (!url.startsWith("$srv/")) return false
+            return NativeVideo.Files.fetch(this@MainActivity, key, url, size.toLongOrNull() ?: 0, prefs.getString("pin:" + Uri.parse(srv).host, null))
+        }
+        @JavascriptInterface fun nvFetchState(): String = NativeVideo.Files.state()
+        @JavascriptInterface fun nvCancel() = NativeVideo.Files.cancel()
+        @JavascriptInterface fun nvDrop(key: String) { main.post { if (!nvUsed || nv.playing != key) NativeVideo.Files.drop(this@MainActivity, key) } }
+        @JavascriptInterface fun nvTidy(keep: String) { NativeVideo.Files.tidy(this@MainActivity, keep.split(' ').toSet()) }
+        @JavascriptInterface fun nvPlay(json: String) { main.post { nvUsed = true; web.setBackgroundColor(Color.TRANSPARENT); try { nv.play(json) } catch (e: Exception) { web.evaluateJavascript("window.hsNv && hsNv(${JSONObject().put("ev", "error").put("why", e.message ?: "error")})", null) } } }
+        @JavascriptInterface fun nvQueue(json: String) { main.post { if (nvUsed) try { nv.queue(json) } catch (_: Exception) { } } }
+        @JavascriptInterface fun nvStop() { main.post { if (nvUsed) nv.stop() } }
         @JavascriptInterface fun homeApp(): Boolean = isHomeApp()
         /** 15 Dec 2026: may the player start itself from the background (after an update, from a schedule)? */
         @JavascriptInterface fun canComeBack(): Boolean = isHomeApp() || canDrawOverlay(this@MainActivity) || isOwner()
@@ -540,6 +563,7 @@ class MainActivity : Activity() {
                 .put("ramFreeMb", mem.availMem / 1048576).put("ramMb", mem.totalMem / 1048576)
                 .put("tempC", temperature())
                 .put("upMin", SystemClock.elapsedRealtime() / 60000)
+                .put("nv", 1).put("video", NativeVideo.caps).put("output", NativeVideo.output(this@MainActivity))
                 .put("home", isHomeApp()).put("overlay", canDrawOverlay(this@MainActivity)).put("owner", isOwner()).toString()
         }
         /** Screen hours: black and dimmed outside them (a TV on HDMI stays on but shows black). */
