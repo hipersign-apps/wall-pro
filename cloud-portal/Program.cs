@@ -364,6 +364,57 @@ app.MapPost("/api/clients/{name}/open", async (HttpContext c, string name) =>
     return Results.Ok(new { url = $"https://{name}.{domain}" + r["body"]!["path"]!.GetValue<string>() });
 });
 
+// ---------- 30 Dec 2026: Licences: Hipersign staff make and change licence orders for every Pro Suite product here,
+// through the licence server's admin API (the portal's LICENCE_ADMIN_API_KEY), with no separate sign-in.
+async Task<(bool ok, string text)> LicSend(HttpMethod m, string path, JsonElement? body = null)
+{
+    if (!LicenceOn()) return (false, "The licence server is not connected to the portal (LICENCE_URL and LICENCE_ADMIN_API_KEY in portal/.env).");
+    try
+    {
+        var req = new HttpRequestMessage(m, licenceUrl + path); req.Headers.Add("X-Admin-Key", licenceKey);
+        if (body is { } b) req.Content = JsonContent.Create(b);
+        var r = await lic.SendAsync(req); var txt = await r.Content.ReadAsStringAsync();
+        if (r.IsSuccessStatusCode) return (true, txt.Length > 0 ? txt : "{}");
+        string? err = null; try { err = JsonNode.Parse(txt)?["error"]?.GetValue<string>(); } catch { }
+        return (false, err ?? $"The licence server answered {(int)r.StatusCode}.");
+    }
+    catch (Exception ex) { return (false, "The licence server did not answer: " + ex.Message); }
+}
+async Task<IResult> LicProxy(HttpMethod m, string path, JsonElement? body = null)
+{ var (ok, t) = await LicSend(m, path, body); return ok ? Results.Content(t, "application/json") : Bad(t); }
+app.MapGet("/api/licences", () => LicProxy(HttpMethod.Get, "/admin/api/orders"));
+app.MapGet("/api/licences/{id}", (string id) => LicProxy(HttpMethod.Get, "/admin/api/orders/" + Uri.EscapeDataString(id)));
+app.MapPost("/api/licences", async (HttpContext c, JsonElement b) =>
+{
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can make licences." }, statusCode: 403);
+    var (ok, t) = await LicSend(HttpMethod.Post, "/admin/api/orders", b); if (!ok) return Bad(t);
+    Audit(me, $"Made a licence for {S(b, "customer")}"); return Results.Content(t, "application/json");
+});
+app.MapPut("/api/licences/{id}", async (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can change licences." }, statusCode: 403);
+    var (ok, t) = await LicSend(HttpMethod.Put, "/admin/api/orders/" + Uri.EscapeDataString(id), b); if (!ok) return Bad(t);
+    Audit(me, $"Changed licence {id}" + (b.TryGetProperty("revoked", out var rv) ? (rv.ValueKind == JsonValueKind.True ? " (withdrawn)" : " (restored)") : ""));
+    return Results.Content(t, "application/json");
+});
+// A licence with Sign Pro can be put on a Sign Pro Cloud customer: linked to its plan and activated on its server.
+app.MapPost("/api/licences/{id}/cloud", async (HttpContext c, string id, JsonElement b) =>
+{
+    var me = Me(c)!; if (!Mgr(me)) return Results.Json(new { error = "Only an owner or a manager can do this." }, statusCode: 403);
+    var name = S(b, "client") ?? ""; if (!clients.TryGetValue(name, out var plan)) return Bad("Choose a Sign Pro Cloud customer.");
+    var (ok, t) = await LicSend(HttpMethod.Get, "/admin/api/orders/" + Uri.EscapeDataString(id)); if (!ok) return Bad(t);
+    var o = JsonNode.Parse(t);
+    var code = o?["order"]?["code"]?.GetValue<string>() ?? ""; var sign = o?["products"]?.AsArray().FirstOrDefault(x => x?["p"]?.GetValue<string>() == "signage");
+    if (sign == null) return Bad("This licence has no Sign Pro line.");
+    var x = await Call(name, "POST", "/api/cloud/activate", new { code }); if (Err(x) is { } e) return Bad(e);
+    if ((int?)x!["status"] != 200) return Bad(x["body"]?["error"]?.GetValue<string>() ?? "Not activated.");
+    plan.OrderId = id; plan.Code = code; plan.Activated = DateTime.UtcNow.ToString("o");
+    var tier = sign["tier"]?.GetValue<string>(); if (tier is "standard" or "pro" or "enterprise") plan.Tier = tier;
+    if ((int?)sign["qty"] is int q && q > 0) plan.Screens = q; plan.Until = sign["until"]?.GetValue<string>();
+    SaveClients(); Audit(me, $"Licence {id} put on {name} and activated");
+    return Results.Ok(x["body"]);
+});
+
 // ---------- 18 Dec 2026 (R2): billing (phase D) ----------
 PClientView View(string name, PClient p, string company) => new(company, p.Contact, p.Email, p.Phone, p.Tier, p.Screens, p.Until, p.Currency, p.Cycle);
 async Task<string> Company(string name) { try { var r = await Agent(new { op = "list" }, 60); return r?["customers"]?.AsArray().FirstOrDefault(x => x?["name"]?.GetValue<string>() == name)?["company"]?.GetValue<string>() ?? name; } catch { return name; } }

@@ -74,7 +74,7 @@ function login() {
   $('#f').onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/login', { username: $('#u').value, password: $('#p').value }); boot(); } catch (x) { $('#e').textContent = x.message; } };
 }
 function shell() {
-  $('#app').innerHTML = `<header><b style="display:flex;align-items:center;gap:8px"><img src="/brand/hipersign-mark-192.png" alt="" style="height:28px;width:28px;border-radius:6px">Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="support">Support <span id="reqn" class="pill warn" style="display:none"></span></a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a>${S.licenceAdmin ? `<a href="${esc(S.licenceAdmin)}" target="_blank" rel="noopener" title="Licence server: orders and activation codes">Licences ↗</a>` : ''}</nav><span class="sp"></span>
+  $('#app').innerHTML = `<header><b style="display:flex;align-items:center;gap:8px"><img src="/brand/hipersign-mark-192.png" alt="" style="height:28px;width:28px;border-radius:6px">Hipersign · Sign Pro Cloud</b><nav class="row" style="gap:4px"><a href="#" data-v="clients">Customers</a><a href="#" data-v="licences">Licences</a><a href="#" data-v="billing">Billing</a><a href="#" data-v="support">Support <span id="reqn" class="pill warn" style="display:none"></span></a><a href="#" data-v="staff">Staff</a><a href="#" data-v="audit">Activity</a></nav><span class="sp"></span>
   <span class="small">${esc(S.me.name)}</span><button id="pw">Password</button><button id="out">Sign out</button></header><main id="main"></main>`;
   document.querySelectorAll('[data-v]').forEach(a => a.onclick = e => { e.preventDefault(); view = a.dataset.v; draw(); });
   $('#out').onclick = async () => { await api('POST', '/api/logout'); boot(); };
@@ -82,7 +82,7 @@ function shell() {
     m.querySelector('#ok').onclick = async () => { try { await api('POST', '/api/password', { old: m.querySelector('#o').value, password: m.querySelector('#n').value }); m.remove(); } catch (x) { m.querySelector('#e').textContent = x.message; } }; };
   draw();
 }
-function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, billing, support, staff, audit })[view](); }
+function draw() { document.querySelectorAll('[data-v]').forEach(a => a.classList.toggle('on', a.dataset.v === view)); ({ clients, licences, billing, support, staff, audit })[view](); }
 
 // ---------- customers ----------
 async function clients() {
@@ -239,8 +239,8 @@ function more(c) {
     try { await api('POST', `/api/clients/${c.name}/billing`, { currency: q('#bcur').value, cycle: q('#bcyc').value, autoRenew: q('#bauto').checked });
       const r = await api('POST', `/api/clients/${c.name}/invoices`, {}); await binvs(); if (r.linkError) E({ message: 'Invoice ' + r.invoice.no + ' made, but no payment link: ' + r.linkError }); }
     catch (x) { E(x); } ev.target.disabled = false; };
-  q('#plan').onclick = async () => { if (p.tier === 'free' && !confirm('Move this customer from the old free plan to ' + TIER_NAME(q('#ti').value) + '? Its server restarts once; then activate its licence below.')) return; try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); alert(r.note); clients(); } catch (x) { E(x); } };
-  q('#act').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/activate`, { code: q('#code').value.trim() }); m.remove(); alert('Activated: ' + (r.message || 'ok')); clients(); } catch (x) { E(x); } };
+  q('#plan').onclick = async () => { if (p.tier === 'free' && !confirm('Move this customer from the old free plan to ' + TIER_NAME(q('#ti').value) + '? Its server restarts once; then activate its licence below.')) return; try { const r = await api('POST', `/api/clients/${c.name}/plan`, { tier: q('#ti').value, screens: +q('#sc').value, until: q('#un').value }); m.remove(); toast(r.note); clients(); } catch (x) { E(x); } };
+  q('#act').onclick = async () => { try { const r = await api('POST', `/api/clients/${c.name}/activate`, { code: q('#code').value.trim() }); m.remove(); toast('Activated: ' + (r.message || 'ok')); clients(); } catch (x) { E(x); } };
   q('#pw').onclick = async () => { if (!confirm('Give the admin account a new password? The customer\'s admin then has to use it and choose their own at sign-in.')) return; try { const r = await api('POST', `/api/clients/${c.name}/admin-password`); m.remove(); modal(`<h2>New admin password</h2><p>For <b>${esc(c.url)}</b>, username <b>admin</b>:</p><pre class="copy">${esc(r.password)}</pre><p class="small muted">Shown only now. They choose their own at sign-in.</p><div class="row"><span class="sp"></span><button class="btn pri" data-close>Done</button></div>`); } catch (x) { E(x); } };
   if (q('#sus')) q('#sus').onclick = async () => { if (!confirm(`Suspend ${c.name}? Its console and screens stop until you resume it. Nothing is deleted.`)) return; try { await api('POST', `/api/clients/${c.name}/suspend`); m.remove(); clients(); } catch (x) { E(x); } };
   if (q('#res')) q('#res').onclick = async () => { try { await api('POST', `/api/clients/${c.name}/resume`); m.remove(); clients(); } catch (x) { E(x); } };
@@ -404,6 +404,131 @@ async function staff() {
   if ($('#add')) $('#add').onclick = () => pwBox('Add a person', `<div class="grid" style="grid-template-columns:1fr 1fr"><label class="f">Name<input id="n" maxlength="60"></label><label class="f">Username<input id="u" maxlength="30" autocomplete="off"></label><label class="f">Role<select id="r">${roleOpts('staff')}</select></label></div>`,
     (m, pw) => api('POST', '/api/users', { name: m.querySelector('#n').value, username: m.querySelector('#u').value, role: m.querySelector('#r').value, password: pw }));
 }
+// ---------- 30 Dec 2026: Licences (every Pro Suite product): make, change, copy and activate licence codes ----------
+// Adipoly: "very easy steps to fill up the licence qty, not a command prompt, all features of the entire suite, one by one".
+const LP = [
+  { p: 'videowall', n: 'Wall Pro', i: '🖥️', q: 'Video wall displays', t: ['standard', 'pro'], ai: 1, wall: 1 },
+  { p: 'rooms', n: 'Meet Pro', i: '🎥', q: 'Meeting rooms', t: ['standard', 'pro'], ai: 1 },
+  { p: 'booking', n: 'Book Pro', i: '📅', q: 'Door panels', t: ['standard', 'pro', 'workplace'] },
+  { p: 'signage', n: 'Sign Pro', i: '📺', q: 'Signage players', t: ['standard', 'pro', 'enterprise'] },
+  { p: 'queue', n: 'Queue Pro', i: '🎫', q: 'Service counters', t: ['standard', 'pro'] },
+  { p: 'wayfinding', n: 'Way Pro', i: '🧭', q: 'Kiosks', t: ['standard', 'pro', 'enterprise'] },
+  { p: 'network', n: 'Net Pro', i: '🛡️', q: 'Monitored devices', t: ['standard', 'pro', 'enterprise'] }];
+const LT = { standard: 'Standard', pro: 'Plus', enterprise: 'Enterprise', workplace: 'Workplace' };
+const LDATE = y => { const d = new Date(); d.setFullYear(d.getFullYear() + y); return d.toISOString().slice(0, 10); };
+function toast(msg, bad) { const t = document.createElement('div'); t.textContent = msg; t.style.cssText = `position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99;background:${bad ? '#b42318' : '#047857'};color:#fff;padding:10px 18px;border-radius:10px;font-weight:600;box-shadow:0 6px 24px #0003;max-width:90vw`; document.body.append(t); setTimeout(() => t.remove(), bad ? 6000 : 3500); }
+async function copyText(s) { try { await navigator.clipboard.writeText(s); toast('Copied'); } catch (e) { prompt('Copy this:', s); } }
+const linesOfOrder = o => (o.products && o.products.length) ? o.products : [];
+const lineText = l => { const x = LP.find(y => y.p === l.p); return `${x ? x.i + ' ' + x.n : l.p} · ${LT[l.tier] || l.tier} · ${l.qty ? l.qty + ' ' + (x ? x.q.toLowerCase() : '') : 'any number'} · ${l.until ? 'until ' + l.until : 'permanent'}${l.ai ? ' · AI' : ''}`; };
+
+async function licences() {
+  $('#main').innerHTML = '<p class="muted">Loading licences…</p>';
+  if (!S.licence) { $('#main').innerHTML = '<div class="card err">The licence server is not connected to the portal yet.</div>'; return; }
+  let d; try { d = await api('GET', '/api/licences'); } catch (x) { $('#main').innerHTML = `<div class="card err">${esc(x.message)}</div>`; return; }
+  const all = (d.orders || []).slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:14px"><h1 style="margin:0">Licences</h1><span class="sp"></span>
+    ${S.licenceAdmin ? `<a class="btn" href="${esc(S.licenceAdmin)}" target="_blank" rel="noopener">Licence server ↗</a>` : ''}${MGR() ? '<button class="btn pri" id="lnew">+ New licence</button>' : ''}</div>
+  <div class="card" style="padding:10px 14px"><input id="lq" placeholder="Search customer, code or product…" style="width:100%;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px"></div>
+  <div class="card" style="padding:4px 10px"><table><thead><tr><th>Customer</th><th>Products</th><th>Licence code</th><th>PCs</th><th></th></tr></thead><tbody id="lrows"></tbody></table></div>`;
+  const rows = () => {
+    const q = $('#lq').value.trim().toLowerCase();
+    const list = all.filter(o => !q || [o.customer, o.code, o.id, o.note, ...linesOfOrder(o).map(lineText)].join(' ').toLowerCase().includes(q));
+    $('#lrows').innerHTML = list.length ? list.map(o => `<tr data-id="${esc(o.id)}"${o.revoked ? ' style="opacity:.55"' : ''}>
+      <td><b>${esc(o.customer)}</b><div class="small muted">${esc(o.id)} · ${esc(String(o.created || '').slice(0, 10))}${o.note ? ' · ' + esc(o.note) : ''}</div>${o.revoked ? '<span class="pill dan">withdrawn</span>' : ''}</td>
+      <td class="small">${linesOfOrder(o).map(l => esc(lineText(l))).join('<br>') || esc(o.summary || '')}</td>
+      <td style="white-space:nowrap"><code style="font-size:13px">${esc(o.code)}</code> <button class="btn sm" data-a="copy">Copy</button></td>
+      <td class="small">${o.used || 0} of ${o.seats}</td>
+      <td style="white-space:nowrap">${MGR() ? '<button class="btn sm" data-a="edit">Change</button>' : ''}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">No licences yet. Press “+ New licence”.</td></tr>';
+    $('#lrows').querySelectorAll('tr[data-id]').forEach(tr => { const o = all.find(x => x.id === tr.dataset.id);
+      tr.querySelector('[data-a="copy"]').onclick = () => copyText(o.code);
+      const ed = tr.querySelector('[data-a="edit"]'); if (ed) ed.onclick = () => licenceWizard(o); });
+  };
+  $('#lq').oninput = rows; rows();
+  if ($('#lnew')) $('#lnew').onclick = () => licenceWizard(null);
+}
+
+// One window, three steps: 1 customer · 2 products (tick, edition, quantity, how long) · 3 check and make.
+async function licenceWizard(o) {
+  let cl = []; try { cl = (await api('GET', '/api/clients')).clients || []; } catch (e) { }
+  const st = { step: 1, customer: o?.customer || '', seats: o?.seats || 1, note: o?.note || '', lines: {} };
+  for (const l of (o ? linesOfOrder(o) : [])) st.lines[l.p] = { ...l, on: true };
+  const m = modal('<div id="lw"></div>'); m.firstElementChild.style.width = 'min(860px,100%)';
+  const q = s => m.querySelector(s), E = msg => { const e = q('#le'); if (e) e.textContent = msg || ''; };
+  const steps = () => `<div class="row small" style="gap:6px;margin-bottom:14px">${['Customer', 'Products', 'Check and make'].map((t, i) => `<span class="pill ${st.step === i + 1 ? 'ok' : ''}" style="padding:5px 12px">${i + 1}. ${t}</span>`).join('<span class="muted">›</span>')}</div>`;
+  const draw = () => {
+    if (st.step === 1) {
+      q('#lw').innerHTML = `<h2>${o ? 'Change licence ' + esc(o.id) : 'New licence'}</h2>${steps()}
+      <div class="grid" style="grid-template-columns:2fr 1fr"><label class="f">Customer (company name, shown on the licence) *<input id="lc" list="lcl" value="${esc(st.customer)}" maxlength="120" autofocus><datalist id="lcl">${cl.map(c => `<option value="${esc(c.company || c.name)}">`).join('')}</datalist></label>
+      <label class="f">PCs or servers allowed on this code<input id="ls" type="number" min="1" value="${st.seats}"></label>
+      <label class="f" style="grid-column:1/-1">Note for Hipersign (invoice, reseller…)<input id="ln" value="${esc(st.note)}" maxlength="300"></label></div>
+      <p class="small muted">One code can hold several products. Most customers install on one PC or server, so leave PCs at 1 unless they run the software on more.</p>
+      <div class="err" id="le"></div><div class="row"><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="lnext">Next: products ›</button></div>`;
+      q('#lnext').onclick = () => { st.customer = q('#lc').value.trim(); st.seats = Math.max(1, +q('#ls').value || 1); st.note = q('#ln').value.trim();
+        if (st.customer.length < 2) return E('Type the customer name.'); st.step = 2; draw(); };
+    } else if (st.step === 2) {
+      q('#lw').innerHTML = `<h2>${esc(st.customer)}: which products?</h2>${steps()}
+      <p class="small muted" style="margin-top:-6px">Tick each product the customer bought, then choose its edition, how many, and how long.</p>
+      <div id="lps" style="display:grid;gap:10px">${LP.map(x => { const l = st.lines[x.p] || {}; const on = !!l.on; const until = l.until || LDATE(1);
+        const per = on && !l.until ? 'perm' : !l.until ? '1' : l.until === LDATE(1) ? '1' : l.until === LDATE(2) ? '2' : l.until === LDATE(3) ? '3' : 'date';
+        return `<div class="card" data-p="${x.p}" style="margin:0;padding:12px 14px;${on ? 'border-color:#1d4ed8;box-shadow:0 0 0 1px #1d4ed8' : ''}">
+        <label class="row" style="cursor:pointer;font-weight:600;font-size:15px"><input type="checkbox" data-on${on ? ' checked' : ''} style="width:18px;height:18px"> <span>${x.i} ${x.n}</span></label>
+        <div data-body style="display:${on ? 'grid' : 'none'};grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:10px">
+          <label class="f">Edition<select data-f="tier">${x.t.map(t => `<option value="${t}"${(l.tier || x.t[x.t.length - 1]) === t ? ' selected' : ''}>${LT[t]}</option>`).join('')}</select></label>
+          <label class="f">${x.q} (0 = no limit)<input type="number" min="0" data-f="qty" value="${l.qty ?? 1}"></label>
+          <label class="f">How long<select data-f="len"><option value="1"${per === '1' ? ' selected' : ''}>1 year</option><option value="2"${per === '2' ? ' selected' : ''}>2 years</option><option value="3"${per === '3' ? ' selected' : ''}>3 years</option><option value="perm"${per === 'perm' ? ' selected' : ''}>Permanent</option><option value="date"${per === 'date' ? ' selected' : ''}>Choose a date…</option></select></label>
+          <label class="f" data-dl style="display:${per === 'date' ? 'flex' : 'none'}">Ends on<input type="date" data-f="until" value="${esc(l.until || until)}"></label>
+          ${x.ai ? `<label class="f">AI add-on<select data-f="ai"><option value="">No</option><option value="y"${l.ai ? ' selected' : ''}>Yes, same period</option></select></label>` : ''}
+          ${x.wall ? `<label class="f">Extra operator PCs (0 = none)<input type="number" min="-1" data-f="ops" value="${l.ops ?? 0}"></label><label class="f">Extra display nodes (0 = none)<input type="number" min="-1" data-f="nodes" value="${l.nodes ?? 0}"></label><label class="f">Wireless share<select data-f="share"><option value="">No</option><option value="y"${l.share ? ' selected' : ''}>Yes</option></select></label>` : ''}
+        </div></div>`; }).join('')}</div>
+      <div class="err" id="le"></div><div class="row"><button class="btn" id="lback">‹ Back</button><span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="lnext">Next: check ›</button></div>`;
+      m.querySelectorAll('[data-p]').forEach(card => {
+        const cb = card.querySelector('[data-on]'), body = card.querySelector('[data-body]');
+        cb.onchange = () => { body.style.display = cb.checked ? 'grid' : 'none'; card.style.borderColor = cb.checked ? '#1d4ed8' : ''; card.style.boxShadow = cb.checked ? '0 0 0 1px #1d4ed8' : ''; };
+        card.querySelector('[data-f="len"]').onchange = e => { card.querySelector('[data-dl]').style.display = e.target.value === 'date' ? 'flex' : 'none'; };
+      });
+      const read = () => { st.lines = {}; m.querySelectorAll('[data-p]').forEach(card => { if (!card.querySelector('[data-on]').checked) return;
+        const v = f => card.querySelector(`[data-f="${f}"]`)?.value ?? ''; const len = v('len');
+        const until = len === 'perm' ? null : len === 'date' ? (v('until') || null) : LDATE(+len);
+        const l = { on: true, p: card.dataset.p, tier: v('tier'), qty: Math.max(0, +v('qty') || 0), until };
+        if (v('ai') === 'y') l.ai = until || '2099-12-31'; if (+v('ops')) l.ops = +v('ops'); if (+v('nodes')) l.nodes = +v('nodes'); if (v('share') === 'y') l.share = true;
+        st.lines[l.p] = l; }); };
+      q('#lback').onclick = () => { read(); st.step = 1; draw(); };
+      q('#lnext').onclick = () => { read(); if (!Object.keys(st.lines).length) return E('Tick at least one product.'); st.step = 3; draw(); };
+    } else if (st.step === 3) {
+      const ls = Object.values(st.lines);
+      q('#lw').innerHTML = `<h2>Check and ${o ? 'save' : 'make the licence'}</h2>${steps()}
+      <div class="card" style="margin:0 0 10px"><b>${esc(st.customer)}</b> <span class="muted small">· ${st.seats} PC${st.seats > 1 ? 's' : ''}${st.note ? ' · ' + esc(st.note) : ''}</span>
+        <div style="margin-top:8px;display:grid;gap:4px">${ls.map(l => `<div>${esc(lineText(l))}${l.ops ? ` · ${l.ops < 0 ? 'any' : l.ops} operator PCs` : ''}${l.nodes ? ` · ${l.nodes < 0 ? 'any' : l.nodes} nodes` : ''}${l.share ? ' · wireless share' : ''}</div>`).join('')}</div></div>
+      ${o ? `<p class="small muted">PCs already activated with ${esc(o.code)} pick up the change at their next licence check (within a day), or at once with “Check now” in their licence page.</p>` : ''}
+      <div class="err" id="le"></div><div class="row"><button class="btn" id="lback">‹ Back</button>${o ? `<button class="btn dan" id="lrev">${o.revoked ? 'Restore this licence' : 'Withdraw this licence'}</button>` : ''}<span class="sp"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="lgo">${o ? 'Save changes' : '✓ Make the licence'}</button></div>`;
+      q('#lback').onclick = () => { st.step = 2; draw(); };
+      const body = () => ({ customer: st.customer, seats: st.seats, note: st.note, products: ls.map(({ on, ...l }) => ({ ...l, until: l.until || '' })) });
+      q('#lgo').onclick = async e => { e.target.disabled = true; try {
+          const r = o ? await api('PUT', '/api/licences/' + encodeURIComponent(o.id), body()) : await api('POST', '/api/licences', body());
+          done(r.order); } catch (x) { E(x.message); e.target.disabled = false; } };
+      if (q('#lrev')) q('#lrev').onclick = async () => { if (!o.revoked && !confirm(`Withdraw ${o.code} for ${o.customer}? Its PCs stop at their next licence check.`)) return;
+        try { await api('PUT', '/api/licences/' + encodeURIComponent(o.id), { revoked: !o.revoked }); m.remove(); toast(o.revoked ? 'Restored' : 'Withdrawn'); licences(); } catch (x) { E(x.message); } };
+    }
+  };
+  const done = ord => {
+    const ls = Object.values(st.lines), hasSign = ls.some(l => l.p === 'signage');
+    const msg = `Hipersign licence for ${st.customer}\n\nLicence code: ${ord.code}\n\n${ls.map(lineText).join('\n')}\n\nTo activate: open the software → System → Licence → type the code → Activate (the PC needs the internet once).\nNo internet? Use “No internet?” on the same page.`;
+    q('#lw').innerHTML = `<h2>✓ ${o ? 'Licence changed' : 'Licence made'}</h2>
+      <p class="muted">Licence code for <b>${esc(st.customer)}</b>:</p>
+      <div class="row" style="margin:6px 0 14px"><code style="font-size:22px;font-weight:700;letter-spacing:.04em;background:#eef2fa;padding:10px 16px;border-radius:10px">${esc(ord.code)}</code><button class="btn pri" id="lcp">Copy code</button></div>
+      <h3 style="font-size:14px;margin:0 0 6px">Message for the customer</h3><pre class="copy" id="lmsg">${esc(msg)}</pre><button class="btn" id="lcm">Copy message</button>
+      ${hasSign && cl.length ? `<div class="card" style="margin:14px 0 0"><b>Sign Pro Cloud customer?</b> <span class="small muted">Put this licence on their cloud server and activate it now.</span>
+        <div class="row" style="margin-top:8px"><select id="lcc" style="font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"><option value="">Choose…</option>${cl.map(c => `<option value="${esc(c.name)}"${(c.company || '') === st.customer ? ' selected' : ''}>${esc(c.company || c.name)}</option>`).join('')}</select><button class="btn pri" id="lact">Activate on the cloud</button></div></div>` : ''}
+      <div class="err" id="le"></div><div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" data-close>Close</button></div>`;
+    q('#lcp').onclick = () => copyText(ord.code); q('#lcm').onclick = () => copyText(msg);
+    if (q('#lact')) q('#lact').onclick = async e => { const n = q('#lcc').value; if (!n) return E('Choose the cloud customer.'); e.target.disabled = true;
+      try { await api('POST', `/api/licences/${encodeURIComponent(ord.id)}/cloud`, { client: n }); toast('Activated on the cloud'); e.target.textContent = '✓ Activated'; } catch (x) { E(x.message); e.target.disabled = false; } };
+    m.addEventListener('click', ev => { if (ev.target.closest('[data-close]')) licences(); });
+  };
+  draw();
+}
+
 async function audit() {
   const a = await api('GET', '/api/audit');
   $('#main').innerHTML = `<h1>Activity</h1><div class="card" style="padding:4px 10px"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>${a.map(x => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }))} IST</td><td>${esc(x.who)}</td><td>${esc(x.what)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
