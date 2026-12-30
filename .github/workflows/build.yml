@@ -134,6 +134,7 @@ jobs:
           command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg >/dev/null
           python3 tools/live-test.py --base http://127.0.0.1:8096 || rc=$?
           python3 tools/smooth-video-test.py --base http://127.0.0.1:8096 || rc=$?   # 30 Dec 2026: large videos on a slow line, lighter copies
+          python3 tools/native-video-page-test.py --base http://127.0.0.1:8096 || rc=$?   # 30 Dec 2026: the Android app's own video player, the page's side
           # 18 Dec 2026 (R3): single sign-on against a fake OpenID Connect and SAML provider.
           pip install -q signxml lxml cryptography || true
           python3 tools/sso-test.py --base http://127.0.0.1:8096 || rc=$?
