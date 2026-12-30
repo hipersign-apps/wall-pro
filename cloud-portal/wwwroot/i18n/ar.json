@@ -287,7 +287,8 @@
 "↺ from company name": "↺ من اسم الشركة",
 "⚠ The server is getting full. Before adding more customers, move to a bigger plan (or add a second server).": "⚠ الخادم يقترب من الامتلاء. قبل إضافة مزيد من العملاء انتقل إلى خطة أكبر (أو أضف خادمًا ثانيًا).",
 "⚠ This does not look like the company name.": "⚠ هذا لا يبدو اسم الشركة.",
-"⬆ Upgrade the cloud": "⬆ ترقية السحابة"
+"⬆ Upgrade the cloud": "⬆ ترقية السحابة",
+"Licences ↗": "التراخيص ↗"
 },
 "patterns": {
 "Create {x} at {x}.{x}": "إنشاء {1} على {2}.{3}",

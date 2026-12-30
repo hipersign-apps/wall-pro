@@ -287,7 +287,8 @@
 "↺ from company name": "↺ 取自公司名称",
 "⚠ The server is getting full. Before adding more customers, move to a bigger plan (or add a second server).": "⚠ 服务器即将满载。在添加更多客户之前，请升级到更大的套餐（或添加第二台服务器）。",
 "⚠ This does not look like the company name.": "⚠ 这看起来不像公司名称。",
-"⬆ Upgrade the cloud": "⬆ 升级云端"
+"⬆ Upgrade the cloud": "⬆ 升级云端",
+"Licences ↗": "许可证 ↗"
 },
 "patterns": {
 "Create {x} at {x}.{x}": "在 {2}.{3} 创建 {1}",

@@ -132,7 +132,7 @@ static string? DetailsBad(PClient p, string company)
 static bool DateOk(string? d) => d == null || DateTime.TryParseExact(d, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _);
 
 // ---------- sign-in ----------
-app.MapGet("/api/state", (HttpContext c) => { var u = Me(c); return Results.Ok(new { setup = users.Count == 0, me = u == null ? null : new { u.Name, u.Username, u.Role }, domain, licence = LicenceOn() }); });
+app.MapGet("/api/state", (HttpContext c) => { var u = Me(c); return Results.Ok(new { setup = users.Count == 0, me = u == null ? null : new { u.Name, u.Username, u.Role }, domain, licence = LicenceOn(), licenceAdmin = u == null || licenceUrl.Length == 0 ? null : licenceUrl + "/admin" }); });
 app.MapPost("/api/setup", (HttpContext c, JsonElement b) =>
 {
     var code = Env("PORTAL_SETUP_CODE"); var ip = Ip(c);
