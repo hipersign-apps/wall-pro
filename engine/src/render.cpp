@@ -814,11 +814,12 @@ void Renderer::noteWant(Slot& sl, ID2D1DeviceContext* dc, const WinDef& w, D2D1_
 // its own backup address is the main stream, so the camera still shows.
 void Renderer::streamFor(Slot& sl, const Scene& sc, double need, double now) {
     if (sl.def.uriLow.empty()) return;
-    const bool small = sc.lowBelow > 0 && need > 0 && need < 1e8 && need < sc.lowBelow;
-    const bool big = !small && need > 0;          // not drawn lately: leave it as it is
+    // not "small": Windows headers define that word as char, so the build failed (30 Dec 2026)
+    const bool isSmall = sc.lowBelow > 0 && need > 0 && need < 1e8 && need < sc.lowBelow;
+    const bool big = !isSmall && need > 0;          // not drawn lately: leave it as it is
     bool wantLow = sl.pend ? sl.pendLow : sl.onLow;
-    if (small) { if (sl.smallSince == 0) sl.smallSince = now; } else sl.smallSince = 0;
-    if (!wantLow && small && now - sl.smallSince >= 3 && now >= sl.lowBadUntil) wantLow = true;   // smaller: after 3 s
+    if (isSmall) { if (sl.smallSince == 0) sl.smallSince = now; } else sl.smallSince = 0;
+    if (!wantLow && isSmall && now - sl.smallSince >= 3 && now >= sl.lowBadUntil) wantLow = true;   // smaller: after 3 s
     if (wantLow && big) wantLow = false;                                                            // bigger: at once
     if (sl.pend && sl.pendLow != wantLow) { retireSource(std::move(sl.pend)); }                    // changed its mind
     if (!sl.pend && wantLow != sl.onLow) {
