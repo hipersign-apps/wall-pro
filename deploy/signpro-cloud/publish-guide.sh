@@ -10,6 +10,15 @@ src="${1:-../..}"; dir="${GUIDE_DIR:-/srv/signpro-guide}"
 tmp="$(mktemp -d "${dir%/}.new.XXXX")"
 cp -r "$src/console/guide" "$tmp/guide"
 mkdir -p "$tmp/guide/vendor/fonts"; cp "$src"/console/vendor/fonts/manrope-latin-*.woff2 "$src"/console/vendor/fonts/noto-sans-arabic-*.woff2 "$tmp/guide/vendor/fonts/" 2>/dev/null || true   # Arabic too, for the Arabic guide
+# 30 Dec 2026: the guide videos (about 350 MB, too big for the repository) are kept on this server in $dir/videos,
+# fetched once from the Hipersign website, and linked into the guide, so cloud customers play them from here.
+vids="$dir/videos"; mkdir -p "$vids"
+for f in $(grep -o "\['[a-z]*', {[^}]*}, '[A-Za-z-]*'\]" "$src/console/guide/videos.js" | sed -E "s/^\['([a-z]+)'.*'([A-Za-z-]+)'\]$/\2-\1/"); do
+  for l in en ar zh; do n="$f-$l.mp4"
+    [ -s "$vids/$n" ] || { curl -fsS --max-time 300 -o "$vids/$n.part" "https://hipersign.com/guides/videos/$n" && mv "$vids/$n.part" "$vids/$n" || { rm -f "$vids/$n.part"; echo "video $n: not fetched (the guide uses the website's copy)"; }; }
+  done
+done
+mkdir -p "$tmp/guide/videos"; cp -al "$vids/." "$tmp/guide/videos/" 2>/dev/null || cp -r "$vids/." "$tmp/guide/videos/"
 chmod -R a+rX "$tmp"
 # Swap in one step, so a visitor never sees half a guide.
 mkdir -p "$dir"; rm -rf "$dir.old"; [ -d "$dir/guide" ] && mv "$dir/guide" "$dir.old"; mv "$tmp/guide" "$dir/guide"; rm -rf "$tmp" "$dir.old"

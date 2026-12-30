@@ -177,7 +177,7 @@ function home() {
 function videos() {
   const V = P.videos; if (!V) return '';
   const T = { en: ['Watch the videos', 'Every lesson of the live guide, done step by step, with a voice. Needs the internet.'], ar: ['شاهد الفيديوهات', 'كل دروس الدليل المباشر، خطوة بخطوة، مع صوت. يحتاج إلى الإنترنت.'], zh: ['观看视频', '实时向导的每节课，一步一步演示，带语音讲解。需要联网。'] }[LANG] || ['Watch the videos', ''];
-  return `<h2 class="sec">🎬 ${T[0]}</h2><p class="sub">${/^https?:/.test(GUIDE_VIDEO_BASE) ? T[1] : T[1].replace(/[^.。]*[.。]\s*$/, '')}</p><div class="cards vids">${V.map(([k, name, pre]) => `<div class="card" style="padding:10px"><video controls preload="none" playsinline style="width:100%;border-radius:10px;background:#0b1020;aspect-ratio:16/10" src="${GUIDE_VIDEO_BASE}${pre}-${k}-${LANG}.mp4" poster="${P.dir}img/videos/${k}-${LANG}.webp"></video><h3 style="margin:8px 4px 2px">${esc(name[LANG] || name.en)}</h3></div>`).join('')}</div>`;
+  return `<h2 class="sec">🎬 ${T[0]}</h2><p class="sub">${/^https?:/.test(GUIDE_VIDEO_BASE) ? T[1] : T[1].replace(/[^.。]*[.。]\s*$/, '')}</p><div class="cards vids">${V.map(([k, name, pre]) => `<div class="card" style="padding:10px"><video controls preload="none" playsinline onerror="if(!this.dataset.f&&this.src.indexOf('//hipersign.com/')<0){this.dataset.f=1;this.src='https://hipersign.com/guides/videos/'+this.src.split('/').pop()}" style="width:100%;border-radius:10px;background:#0b1020;aspect-ratio:16/10" src="${GUIDE_VIDEO_BASE}${pre}-${k}-${LANG}.mp4" poster="${P.dir}img/videos/${k}-${LANG}.webp"></video><h3 style="margin:8px 4px 2px">${esc(name[LANG] || name.en)}</h3></div>`).join('')}</div>`;
 }
 function topic(t) {
   const i = ALL.indexOf(t), prev = ALL[i - 1], next = ALL[i + 1];
