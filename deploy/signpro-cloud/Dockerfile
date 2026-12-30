@@ -9,8 +9,9 @@ ARG VERSION=0.9.0
 RUN dotnet publish server/WallPro.Server.csproj -c Release -o /out -p:UseAppHost=false -p:Version=$VERSION
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
+# 30 Dec 2026: ffmpeg makes the lighter copies of videos for weak boxes (LightVideos) and shows RTSP cameras on screens.
 # tzdata: the account's time zone comes from TZ (set per customer by new-customer.sh).
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
 COPY --from=build /out/ /app/server/
 COPY console/ /app/console/

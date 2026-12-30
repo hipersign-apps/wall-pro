@@ -112,6 +112,7 @@ builder.Services.AddSingleton<AiWall>();
 builder.Services.AddSingleton<AiAsk>();
 builder.Services.AddSingleton<AiTriage>();  // 12 Dec 2026: control-room AI, alarm triage
 builder.Services.AddSingleton<AiSops>();    // and the SOP assistant
+builder.Services.AddSingleton<LightVideos>();   // 30 Dec 2026: lighter copies of videos for weak boxes
 builder.Services.AddSingleton<DigitalSignage>();   // 12 Dec 2026: Hipersign Sign Pro
 builder.Services.AddSingleton<SignageFeeds>();
 // 16 Dec 2026 (R1): emergency alert feeds (CAP).
@@ -457,7 +458,7 @@ object SourceView(Source s) => new
     s.Id, s.Name, s.Type, typeLabel = SourceTypes.Label(s.Type), s.Addr, s.Backup, s.AddrLow, s.Transport, s.LowLatency, s.Loop, s.ReconnectSec,
     s.Reload, s.Zoom, s.User, hasSecret = !string.IsNullOrEmpty(s.Secret), s.State, s.Fmt, s.Width, s.Height, s.AudioDevice,
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, s.Visca, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
-    tags = s.Tags ?? new(), expires = s.Expires ?? "", mw = s.MediaW, mh = s.MediaH, dur = s.Duration, bytes = s.Bytes,
+    tags = s.Tags ?? new(), expires = s.Expires ?? "", mw = s.MediaW, mh = s.MediaH, dur = s.Duration, bytes = s.Bytes, light = app.Services.GetRequiredService<LightVideos>().View(s),
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null,
     sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null
 };
@@ -3450,7 +3451,7 @@ app.MapPost("/signage/api/report", (HttpContext c, JsonObject b) =>
 app.MapGet("/signage/media/{id}", (HttpContext c, string id) =>
 {
     var p = ds.ByKey(PKey(c)); if (p == null) return Results.NotFound();
-    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null || ds.MediaFile(s) is not string path) return Results.NotFound();
+    var s = store.Sources.FirstOrDefault(x => x.Id == id); if (s == null || ds.FileFor(p, s) is not string path) return Results.NotFound();
     var ext = Path.GetExtension(path).ToLowerInvariant();
     var type = ext switch { ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime", ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".jpg" or ".jpeg" => "image/jpeg", ".pdf" => "application/pdf", _ => "application/octet-stream" };
     c.Response.Headers.CacheControl = "private, max-age=604800";
@@ -3579,7 +3580,7 @@ object DsView(Actor a) => new
         var l = ds.LiveOf(p.Id); var (mark, _) = ds.Mark(p);
         return new { p.Id, p.Name, p.Groups, p.Orientation, p.Default, p.Notes, p.Ip, p.Platform, p.Version, p.Width, p.Height, paired = p.Paired.ToString("o"), lastSeen = p.LastSeen?.ToString("o"),
             online = l?.Online ?? false, showing = l?.Showing, now = l?.Now, content = l?.Content, error = l?.Error, shotAt = l?.ShotAt?.ToString("o"), cached = l?.Cached, needed = l?.Needed, mark,
-            p.Hours, p.Volume, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz, p.Sim };
+            p.Hours, p.Volume, p.Quality, dl = l?.Dl, slow = l?.Slow.Values, p.RestartAt, p.Watchdog, p.Nudge, p.Chase, p.Audience, watching = ds.Audience(p.Id), p.Sync, p.Span, dev = l?.Dev, asleep = l?.Asleep ?? false, logAt = l?.LogAt?.ToString("o"), cacheMb = l?.CacheMb, why = ds.Why(p), p.Tz, p.Sim };
     }),
     // 13 Dec 2026: the Sign Pro player app on this controller, so the console can offer an update to older boxes.
     playerApp = File.Exists(signApk) ? "1.0." + DigitalSignage.AppsBuild : null,
@@ -3755,6 +3756,13 @@ app.MapPut("/api/ds/players/{id}", (HttpContext c, string id, JsonObject b) =>
     if (b["default"] != null) { var d = (string?)b["default"] ?? ""; if (!DsContentOk(d)) return Bad("That layout or playlist no longer exists."); p.Default = d; }
     if (b["notes"] != null) p.Notes = Clean((string?)b["notes"], 300);
     if (b["volume"] != null) { try { p.Volume = Math.Clamp((int?)b["volume"] ?? 80, 0, 100); } catch { return Bad("Volume is 0 to 100."); } }
+    if (b["quality"] != null)
+    {
+        var ql = (string?)b["quality"] ?? ""; if (ql is not ("" or "hd")) return Bad("Video quality: the original files, or hd.");
+        if (ql == "hd" && !LightVideos.Able) return Bad("This controller has no ffmpeg to make lighter copies.");
+        if (ql == "hd" && p.Quality != "hd") app.Services.GetRequiredService<LightVideos>().Retry();
+        p.Quality = ql;
+    }
     if (b["nudge"] != null) p.Nudge = Math.Clamp((int?)b["nudge"] ?? 0, -3000, 3000);
     if (b["chase"] != null) p.Chase = Math.Clamp((int?)b["chase"] ?? -1, -1, 63);
     if (b["watchdog"] != null) p.Watchdog = Math.Clamp((int?)b["watchdog"] ?? 60, 0, 3600);
@@ -4519,7 +4527,7 @@ app.MapGet("/api/ds/usb", async (HttpContext c, string? player, string? content,
     if (json["media"] is JsonObject m)
         foreach (var kv in m.ToList())
         {
-            var src = store.Sources.FirstOrDefault(x => x.Id == kv.Key); var f = src == null ? null : ds.MediaFile(src);
+            var src = store.Sources.FirstOrDefault(x => x.Id == kv.Key); var f = src == null ? null : ds.FileFor(p, src);
             if (f == null) { m.Remove(kv.Key); continue; }
             var name = "media/" + kv.Key + Path.GetExtension(f).ToLowerInvariant();
             if (kv.Value is JsonObject mo) mo["url"] = "/" + name;

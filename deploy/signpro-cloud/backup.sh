@@ -5,7 +5,7 @@
 set -euo pipefail; cd "$(dirname "$0")"; set -a; . ./host.env; set +a
 d="$BACKUP_DIR/$(date -u +%F)"; mkdir -p "$d"
 for c in $(docker ps -a --filter label=hipersign.customer --format '{{.Names}}'); do
-  docker run --rm -v "$c-data:/data:ro" -v "$d:/out" alpine tar czf "/out/${c#signpro-}.tgz" -C /data . && echo "backed up $c"
+  docker run --rm -v "$c-data:/data:ro" -v "$d:/out" alpine tar czf "/out/${c#signpro-}.tgz" --exclude=./medialight -C /data . && echo "backed up $c"
 done
 # The licence server's database (orders, activations, trials). Copied while it runs, at 03:00 IST when almost nothing
 # writes to it; the monthly restore test opens the copy to make sure it is whole.

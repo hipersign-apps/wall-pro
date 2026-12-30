@@ -699,7 +699,8 @@ function renderMedia(v) {
       <div class="mmeta"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="muted small">${esc(info(x))}</span>
         <div class="mtags">${x.folder ? `<span class="pill off">📁 ${esc(x.folder)}</span>` : ''}${(x.tags || []).map(t => `<span class="pill off"># ${esc(t)}</span>`).join('')}
         ${ex ? `<span class="pill bad" title="Stopped playing in Sign Pro after ${esc(x.expires)}">Expired ${esc(x.expires)}</span>` : x.expires ? `<span class="pill${exs ? ' warn' : ' off'}">Until ${esc(x.expires)}</span>` : ''}
-        ${heavy(x) ? '<span class="pill warn" title="Over 4K or over 40 Mbit/s: it may stutter on an HS-Media Box or a small PC. The video wall controller plays it fine.">Heavy for small players</span>' : ''}</div>
+        ${heavy(x) ? '<span class="pill warn" title="Over 4K or over 40 Mbit/s: it may stutter on an HS-Media Box or a small PC. The video wall controller plays it fine.">Heavy for small players</span>' : ''}
+        ${!x.light || x.light.state === 'light' ? '' : x.light.state === 'ready' ? `<span class="pill" title="For the screens set to lighter copies. The original is kept.">Lighter copy ready</span>` : x.light.state === 'failed' ? `<span class="pill bad" title="${esc(x.light.why)}">No lighter copy</span>` : `<span class="pill warn"><span>Making a lighter copy</span>${x.light.pct ? ` <span data-noi18n>${+x.light.pct}%</span>` : ''}</span>`}</div>
         <span class="muted small" title="${esc(u.join('\n'))}">${M.usage ? (u.length ? `Used in ${u.length} place${u.length === 1 ? '' : 's'}` : 'Not used anywhere') : ''}</span></div>
       ${ed ? `<div class="row"><button class="btn sm" data-act="medit" data-id="${esc(x.id)}">Edit</button><button class="btn sm dan" data-act="delsrc" data-id="${esc(x.id)}">Delete</button></div>` : ''}</article>`; }).join('') || `<p class="muted">${all.length ? 'Nothing matches.' : 'Nothing uploaded yet.'}</p>`}</div>`;
   const rd = () => renderMedia(v);
@@ -5589,6 +5590,7 @@ function dgScreens() {
       ${dgStepBadge(p)}
       <div class="muted small">${dgPfIcon(p)}${[p.platform, p.width ? p.width + '×' + p.height : '', p.orientation !== 'landscape' ? 'portrait' : '', p.needed ? `media ${p.cached}/${p.needed} stored` : '', p.dev && p.dev.capture ? '🔴 live input: ' + p.dev.capture : ''].filter(Boolean).map(x => '<span>' + esc(x) + '</span>').join(' · ')}</div>
       ${dgDevLine(p)}
+      ${dgVideoLine(p)}
       <label class="small dgplays">Plays when nothing is scheduled <select data-dgpdef="${esc(p.id)}"${can(2) ? '' : ' disabled'}>${dgContentOpts(p.default, 'the default for all screens')}</select></label>
       ${p.mark ? `<div class="small" style="color:var(--bad)">${esc(p.mark)}</div>` : ''}${p.error ? `<div class="small" style="color:var(--warn)">${esc(p.error)}</div>` : ''}
       ${CALM() ? `<div class="row dgacts">${can(2) ? `<button class="btn sm pri" data-dg="pnscreen" data-id="${esc(p.id)}" title="Play something now on ${esc(p.name)}">▶ Play now…</button>` : ''}${p.asleep && can(1) ? `<button class="btn sm" data-dg="wake" data-id="${esc(p.id)}">Wake for an hour</button>` : ''}${can(2) && dgAppOld(p) ? `<button class="btn sm pri" data-dg="appupd" data-id="${esc(p.id)}" title="This screen has ${esc(p.dev.app)}">Update app to ${esc(dgNewApp(p))}</button>` : ''}<details class="more dgmore" data-pid="${esc(p.id)}"${dgMoreOpen === p.id ? ' open' : ''}><summary class="btn sm" aria-label="More for ${esc(p.name)}">⋯ More</summary><div class="menu">` : ''}<div class="row${CALM() ? ' dgmenu' : ''}" style="flex-wrap:wrap;gap:6px"><button class="btn sm" data-dg="shot" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Screenshot</button><button class="btn sm" data-dg="ident" data-id="${esc(p.id)}"${p.online ? '' : ' disabled'}>Identify</button>
@@ -6853,11 +6855,13 @@ function dgEdit(p) {
     <div class="g2" style="margin-top:8px"><label class="f"><span>Play in step with (sync name)</span><input type="text" id="peSy" maxlength="40" list="peSyl" value="${esc(p.sync || '')}" placeholder="None"><datalist id="peSyl">${[...new Set(DG.players.map(x => x.sync).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
       <div class="f"><span>Part of one big picture (columns × rows, this screen's place)</span><div class="row" style="gap:4px;align-items:center;flex-wrap:wrap">${['cols', 'rows', 'col', 'row'].map((k, i) => `${i === 2 ? '<span class="muted small">at column</span>' : i === 3 ? '<span class="muted small">row</span>' : i === 1 ? '×' : ''}<input type="number" id="peS${k}" min="1" max="8" value="${(p.span || {})[k] || 1}" style="width:58px">`).join('')}</div></div></div>
     <p class="muted small" style="margin:0">Screens with the same sync name start each item at the same moment and keep videos to the frame. For one picture across several TVs, use <b>▦ Screens in step…</b> on the Screens page.</p>
+    <label class="f" style="margin-top:8px"><span>Video quality on this screen</span><select id="peQ"><option value="">Original files, up to 4K and 8K</option><option value="hd"${p.quality === 'hd' ? ' selected' : ''}>Lighter copies in Full HD, for a box that cannot keep up</option></select></label>
+    <p class="muted small" style="margin:0 0 6px">Your original files are never changed. The screen keeps playing the original until its lighter copy is ready.</p>
     <label class="ck" style="margin-top:8px"><input type="checkbox" id="peA"${p.audience ? ' checked' : ''}> 👀 Count people watching (Private AI)</label>
     <p class="muted small" style="margin:0 0 6px 24px">A USB camera at the screen (on the HS-Media Box, or the PC). The controller counts the faces looking at the screen and keeps only the numbers, never a picture; the reports show views and seconds looked per item, and rules can play an advert when someone watches. Put up a small notice that the screen counts viewers.</p>
     <p class="muted small" style="margin:0">${esc([p.platform, p.version && 'player ' + p.version, p.ip, p.width ? p.width + '×' + p.height : '', 'added ' + fmtTime(p.paired)].filter(Boolean).join(' · '))}</p>`,
     async () => { syncH(); await api('PUT', '/api/ds/players/' + p.id, { name: $('#peN').value, groups: $('#peG').value.split(',').map(x => x.trim()).filter(Boolean), orientation: $('#peO').value, default: $('#peD').value, notes: $('#peNo').value,
-      hours: H, volume: +$('#peV').value, restartAt: $('#peR').value, watchdog: +$('#peWd').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
+      hours: H, volume: +$('#peV').value, quality: $('#peQ').value, restartAt: $('#peR').value, watchdog: +$('#peWd').value, audience: $('#peA').checked, sync: $('#peSy').value.trim(), tz: $('#peTz').value,
       span: { cols: +$('#peScols').value, rows: +$('#peSrows').value, col: +$('#peScol').value, row: +$('#peSrow').value, bezel: (p.span || {}).bezel || 0 } }); toast('Saved'); dgLoad(); }, 'Save');
   const H = JSON.parse(JSON.stringify(p.hours || []));
   const syncH = () => $$('#peH .peh').forEach((r, i) => { H[i].on = r.querySelector('[data-h=on]').value; H[i].off = r.querySelector('[data-h=off]').value; H[i].days = [...r.querySelectorAll('[data-h=d]:checked')].map(c => +c.value); });
@@ -6889,6 +6893,14 @@ function dgStepBadge(p) {
 // The screen's clock now, as "14:05", from its zone offset (sent with why).
 function dgClock(p) { const w = p.why || {}; if (w.off == null) return ''; const t = new Date(Date.now() + w.off * 60000); return String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0'); }
 // 13 Dec 2026: what the box says about itself.
+// 30 Dec 2026: the file on its way to this screen, and videos that do not play smoothly on it, with what to do.
+function dgVideoLine(p) {
+  const out = [], sl = p.slow || [], names = w => sl.filter(x => x.why === w).map(x => x.name);
+  if (p.online && p.dl) out.push(`<div class="muted small">⬇ <span>Downloading</span> <span data-noi18n>${esc(p.dl.name)} · ${+p.dl.pct}%</span></div>`);
+  if (names('net').length) out.push(`<div class="small" style="color:var(--warn)"><span>Slow network: these videos stopped while playing.</span> <span data-noi18n>${esc(names('net').join(', '))}</span></div>`);
+  if (names('box').length) out.push(`<div class="small" style="color:var(--warn)"><span>Not smooth on this box:</span> <span data-noi18n>${esc(names('box').join(', '))}</span>${p.quality !== 'hd' && can(2) ? ` <button type="button" class="btn sm" data-dg="edit" data-id="${esc(p.id)}">Video quality…</button>` : ''}</div>`);
+  return out.join('');
+}
 function dgDevLine(p) {
   const d = p.dev; if (!d || !p.online) return '';
   const bits = [d.device, d.app ? dgAppLine(p) : '', d.freeMb >= 0 && d.totalMb > 0 ? `${(d.freeMb / 1024).toFixed(1)} of ${(d.totalMb / 1024).toFixed(0)} GB free` : d.freeMb >= 0 ? `${(d.freeMb / 1024).toFixed(1)} GB free` : '',

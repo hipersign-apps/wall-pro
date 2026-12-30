@@ -1068,6 +1068,8 @@ public class DsPlayer
     public int Height { get; set; }
     /// <summary>13 Dec 2026 (screen control): when the screen shows content (outside: black and dimmed); none = always.</summary>
     public List<DsHours> Hours { get; set; } = new();
+    /// <summary>30 Dec 2026: "" = the original video files, 4K and 8K included; "hd" = the lighter Full HD copy, for a weak box.</summary>
+    public string Quality { get; set; } = "";
     /// <summary>Sound level 0–100 for items that are not muted.</summary>
     public int Volume { get; set; } = 80;
     /// <summary>HH:mm: the player starts afresh every day at this time; empty = never.</summary>

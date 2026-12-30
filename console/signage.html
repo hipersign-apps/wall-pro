@@ -263,36 +263,103 @@ const DB = { db: null, urls: {},
   tx(mode) { return this.db.transaction('m', mode).objectStore('m'); },
   get(k) { return dbWait(new Promise(res => { if (!this.db) return res(null); const r = this.tx('readonly').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }), null, 'read'); },
   put(k, v) { return dbWait(new Promise(res => { if (!this.db) return res(false); const r = this.tx('readwrite').put(v, k); r.onsuccess = () => res(true); r.onerror = () => res(false); }), false, 'save'); },
-  keys() { return dbWait(new Promise(res => { if (!this.db) return res([]); const r = this.tx('readonly').getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }), [], 'list'); },
+  keys() { return dbWait(new Promise(res => { if (!this.db) return res(null); const r = this.tx('readonly').getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => res(null); }), null, 'list'); },
   del(k) { return dbWait(new Promise(res => { if (!this.db) return res(); const r = this.tx('readwrite').delete(k); r.onsuccess = r.onerror = () => res(); }), undefined, 'remove'); },
 };
-let cached = 0, needed = 0, cacheBytes = 0, syncing = false;
-async function syncMedia() {
-  if (!B || syncing || PREVIEW) return; syncing = true;
-  try {
-    const want = B.media || {}; needed = Object.keys(want).length;
-    const keep = new Set(Object.entries(want).map(([id, m]) => id + '@' + m.tag));
-    for (const k of await DB.keys()) if (!keep.has(k)) { await DB.del(k); if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
-    let n = 0, bytes = 0;
-    for (const [id, m] of Object.entries(want)) {
-      const k = id + '@' + m.tag;
-      if (await DB.get(k)) { n++; bytes += m.size; continue; }
-      try {
-        status(`Downloading ${m.name || 'media'} (${n + 1} of ${needed})`);
-        const r = await fetchT(m.url, {}, 20 * 60000); if (!r.ok) throw new Error('HTTP ' + r.status);
-        const blob = await r.blob();
-        if (await DB.put(k, blob)) { n++; bytes += m.size; }
-      } catch (e) { lastError = 'Download failed: ' + (m.name || id) + ' (' + e.message + ')'; }
-    }
-    cached = n; cacheBytes = bytes; status('');
-  } finally { syncing = false; }
+let cached = 0, needed = 0, cacheBytes = 0, syncing = false, syncSoon = 0;
+// 30 Dec 2026 (videos lagged at a customer on a slow line): large files, 4K and 8K too, are fetched in pieces that are
+// kept as they come, so a cut or slow line goes on where it stopped (before, a file that took over 20 minutes started
+// again from nothing, for ever). A stored file is one entry: its data, or { parts: n } with its pieces beside it.
+const PIECE = 4 * 1048576;
+let STORED = new Set(), PARTS = new Set(), storeOk = false, dl = null;   // what this screen has; dl = the download under way
+const baseKey = k => String(k).split('#')[0], mkey = id => id + '@' + B.media[id].tag;
+async function loadStored() {
+  if (!DB.db) { storeOk = false; return false; }
+  const ks = await DB.keys(); if (!ks) return false;   // no answer: nothing may be judged missing
+  STORED = new Set(ks.filter(k => !k.includes('#'))); PARTS = new Set(ks.filter(k => k.includes('#'))); storeOk = true; return true;
 }
+// The stored copy to play: this version, or the one before it while the new one is still on its way.
+function storedKey(id) { const m = B && B.media && B.media[id]; if (!m) return null; const k = mkey(id); if (STORED.has(k)) return k; for (const x of STORED) if (x.startsWith(id + '@')) return x; return null; }
+async function dropKey(k) { await DB.del(k); STORED.delete(k); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+async function readStored(k) {
+  const v = await DB.get(k); if (!v || !v.parts) return v;
+  const ps = []; for (let i = 0; i < v.parts; i++) { const x = await DB.get(k + '#' + i); if (!x) return null; ps.push(x); }
+  return new Blob(ps, { type: v.type });
+}
+// Old files of this screen go: those it no longer plays, and an earlier version once the new one is here and it is not playing.
+async function tidyStored(all) {
+  const want = B.media || {}, busy = new Set([...document.querySelectorAll('video,img')].map(e => e.src)); let gone = 0;
+  for (const k of new Set([...STORED, ...[...PARTS].map(baseKey)])) {
+    const id = k.slice(0, k.lastIndexOf('@')), m = want[id]; if (m && k === id + '@' + m.tag) continue;
+    if (!all && m && STORED.has(k) && !STORED.has(id + '@' + m.tag)) continue;
+    if (DB.urls[k] && busy.has(DB.urls[k])) continue;
+    await dropKey(k); gone++;
+  }
+  return gone;
+}
+async function fetchPiece(m, i) {
+  const from = i * PIECE, to = Math.min(m.size, from + PIECE) - 1, whole = m.size <= PIECE;
+  for (let n = 0; ; n++) {
+    try {
+      const r = await fetchT(m.url, whole ? { cache: 'no-store' } : { cache: 'no-store', headers: { Range: `bytes=${from}-${to}` } }, 10 * 60000);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!whole && r.status === 206 && +((r.headers.get('Content-Range') || '').split('/')[1] || m.size) !== m.size) throw new Error('the file changed');
+      const b = await r.blob(); if (r.status !== 200 && b.size !== to - from + 1) throw new Error('cut off'); return { b, full: r.status === 200 };
+    } catch (e) { if (n >= 2) throw e; await new Promise(x => setTimeout(x, 2000 * (n + 1))); }
+  }
+}
+// One entry saved; when the box is full, files kept from before go first, then it is tried once more.
+async function keepIt(k, v, set) { if (await DB.put(k, v) || (await tidyStored(true) && await DB.put(k, v))) { set.add(k); return; } const e = new Error('no room on this box'); e.full = true; throw e; }
+async function getFile(id, m, k) {
+  const n = Math.max(1, Math.ceil(m.size / PIECE)); let type = m.type === 'video' ? 'video/mp4' : '';
+  if (n === 1) { const { b } = await fetchPiece(m, 0); await keepIt(k, b, STORED); return; }
+  for (let i = 0; i < n; i++) {
+    dl = { name: m.name || id, pct: Math.round(i / n * 100) };
+    if (syncSoon || !B || !B.media || !B.media[id] || mkey(id) !== k) throw new Error('changed');   // edited meanwhile: the next round takes the new one
+    if (PARTS.has(k + '#' + i)) continue;
+    const { b, full } = await fetchPiece(m, i);
+    if (full) { await keepIt(k, b, STORED); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } return; }   // a server without ranges
+    if (b.type) type = b.type; await keepIt(k + '#' + i, b, PARTS);
+    if (!Object.values(showing).some(Boolean)) status(`Downloading ${m.name || 'media'} (${Math.round((i + 1) / n * 100)}%)`);
+  }
+  await keepIt(k, { parts: n, type }, STORED);
+}
+async function syncMedia() {
+  if (!B || PREVIEW) return; if (syncing) { syncSoon = 1; return; } syncing = true; clearTimeout(syncMedia.t);
+  let failed = 0;
+  try {
+    if (!await loadStored()) { needed = Object.keys(B.media || {}).length; if (USB) return; failed = 1; return; }
+    await tidyStored();
+    const want = B.media || {}; needed = Object.keys(want).length;
+    // What plays now comes first, and small files before large ones, so the screen has something of its own soon.
+    const now = new Set(mediaOf(B, contentNow)), list = Object.keys(want).sort((a, b) => (now.has(b) - now.has(a)) || want[a].size - want[b].size);
+    const count = () => { cached = 0; cacheBytes = 0; for (const [id, m] of Object.entries(want)) if (STORED.has(id + '@' + m.tag)) { cached++; cacheBytes += m.size; } };
+    count();
+    for (const id of list) {
+      const m = want[id], k = id + '@' + m.tag; if (STORED.has(k) || Date.now() - (storeFull[k] || 0) < 3600000) continue; if (syncSoon) break;
+      try {
+        if (!Object.values(showing).some(Boolean)) status(`Downloading ${m.name || 'media'} (${cached + 1} of ${needed})`);
+        dl = { name: m.name || id, pct: 0 }; const t0 = Date.now(); await getFile(id, m, k); count();
+        if (m.size > 20 * 1048576) plog(`Stored ${m.name || id}: ${Math.round(m.size / 1048576)} MB in ${Math.max(1, Math.round((Date.now() - t0) / 1000))} s`);
+      } catch (e) {
+        if (e.message === 'changed') { syncSoon = 1; break; }
+        if (!e.full) failed++; lastError = (e.full ? 'Not stored: ' : 'Download failed: ') + (m.name || id) + ' (' + e.message + ')'; plog(lastError);
+        if (e.full) { storeFull[k] = Date.now(); for (const x of [...PARTS]) if (baseKey(x) === k) { await DB.del(x); PARTS.delete(x); } }
+      }
+    }
+    await tidyStored(); count();
+  } finally { syncing = false; dl = null; status(''); if (syncSoon) { syncSoon = 0; syncMedia.t = setTimeout(syncMedia, 200); } else if (failed) syncMedia.t = setTimeout(syncMedia, 60000); }
+}
+const storeFull = {};   // files this box had no room for: these play from the server
+// A video that is still on its way to this box: it waits its turn, so nobody sees it stop and start.
+const onItsWay = id => { const m = B && B.media && B.media[id]; return !!m && m.type === 'video' && storeOk && !PREVIEW && !USB && !storedKey(id) && !(Date.now() - (storeFull[mkey(id)] || 0) < 3600000); };
 async function mediaUrl(id) {
   const m = B && B.media && B.media[id]; if (!m) return null;
-  const k = id + '@' + m.tag;
+  const k = storedKey(id) || mkey(id);
   if (DB.urls[k]) return DB.urls[k];
-  const blob = await DB.get(k);
+  const blob = PREVIEW ? null : await readStored(k);
   if (blob) return (DB.urls[k] = URL.createObjectURL(blob));
+  if (STORED.has(k) && DB.db && dbSlowAt < Date.now() - 60000) { await dropKey(k); syncMedia(); }   // damaged: fetched again
   return m.url;   // not downloaded yet: straight from the server (on a USB player: from the copied stick)
 }
 
@@ -1191,8 +1258,25 @@ function renderLive(layer, it, el) {
 }
 let liveDev = '';
 const rotN = {};
+// 30 Dec 2026: does a video play smoothly here? Pictures the box could not draw in time, and stops while it waited for
+// data, go to the console ("net" = it came over the network too slowly, "box" = the file is too much for this box).
+const smooth = {};
+function watchVideo(v, id, url) {
+  if (PREVIEW || USB) return; const net = !String(url).startsWith('blob:'); let waits = 0, began = 0, skipped = false;
+  v.addEventListener('playing', () => { if (!began) began = Date.now(); });
+  v.addEventListener('seeking', () => { skipped = true; setTimeout(() => { skipped = false; }, 1500); });
+  v.addEventListener('waiting', () => { if (began && !skipped && !v.ended && v.currentTime > .5 && v.currentTime < (v.duration || 1e9) - .5) waits++; });
+  v._done = () => {
+    v._done = null; if (!began || Date.now() - began < 4000) return; let pct = 0;
+    try { const q = v.getVideoPlaybackQuality(); if (q.totalVideoFrames > 100) pct = Math.round(q.droppedVideoFrames / q.totalVideoFrames * 100); } catch (e) { }
+    const why = waits >= 2 ? (net ? 'net' : 'box') : pct >= 15 ? 'box' : '', name = (B && B.media && B.media[id] || {}).name || id;
+    if (why && (smooth[id] || {}).why !== why) plog(why === 'net' ? `${name}: stopped ${waits} times waiting for the network` : `${name}: not smooth on this box (${pct}% of its pictures left out${waits ? `, ${waits} stops` : ''})`);
+    smooth[id] = { id, name, why, pct };
+  };
+}
 function playlistZone(el, z, content) {
   const pl = B.playlists[z.playlist];
+  const waitFrom = Date.now(), passed = new Set();
   let i = -1, timer = null, stopped = false, cur = null, order = null, rec = null;
   if (!pl || !pl.items.length) { const d = document.createElement('div'); d.className = 'ztext'; d.style.fontSize = '2vmin'; d.style.opacity = '.5'; d.textContent = pl ? W('This playlist is empty') : ''; el.appendChild(d); return { stop() { } }; }
   const items = pl.items;
@@ -1207,6 +1291,13 @@ function playlistZone(el, z, content) {
     let it = S ? S.it : pl.shuffle ? order.shift() : live[i];
     // 18 Dec 2026 (R4): a slot of the ad break rotates through its campaign's pictures and videos.
     if (it.rot && it.rot.length > 1) { rotN[it.id] = ((rotN[it.id] ?? -1) + 1) % it.rot.length; it = Object.assign({}, it, { src: it.rot[rotN[it.id]] }); }
+    // 30 Dec 2026: a video not stored on this box yet is passed over while something else can play. When it is all there
+    // is, it gets 20 s to arrive and then plays from the server. Screens in step keep their common order.
+    if (!S && it.kind === 'media' && onItsWay(it.src)) {
+      const other = live.some(x => !(x.kind === 'media' && onItsWay(x.src)));
+      if (other || Date.now() - waitFrom < 20000) { if (!passed.has(it.src)) { passed.add(it.src); plog('Waiting until it is stored on this box: ' + ((B.media[it.src] || {}).name || it.src)); }
+        timer = setTimeout(next, other && !pl.shuffle ? 0 : other ? 50 : 1000); return; }
+    }
     const layer = document.createElement('div'); layer.className = 'layer ' + (['slide', 'none', 'slide-right', 'slide-up', 'slide-down', 'push', 'zoom', 'zoom-out', 'wipe', 'flip'].includes(it.transition) ? it.transition : '');
     let video = null, secs = it.secs || 10, pdfShow = null;
     try {
@@ -1218,7 +1309,7 @@ function playlistZone(el, z, content) {
           pdfShow = { cv, url, secs: Math.max(3, it.secs || 10) };
         } else if (m.type === 'video') {
           video = document.createElement('video'); video.src = url; video.muted = it.mute !== false; video.playsInline = true; video.autoplay = true; if (!video.muted && B && B.screen) video.volume = Math.max(0, Math.min(1, B.screen.volume / 100));
-          video.onerror = () => plog('Video could not play: ' + (it.title || it.src));
+          video.onerror = () => plog('Video could not play: ' + (it.title || it.src)); watchVideo(video, it.src, url);
           fitInto(layer, video, spanFit(it.fit), el);
         } else { const img = document.createElement('img'); img.src = url; fitInto(layer, img, spanFit(it.fit), el); }
       } else if (it.kind === 'web') { const f = document.createElement('iframe'); webFrame(f, it.url); webOpts(layer, f, it, el); layer.appendChild(f); }
@@ -1237,7 +1328,7 @@ function playlistZone(el, z, content) {
     el.appendChild(layer);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       layer.classList.add('on');
-      if (cur) { const old = cur; old.classList.remove('on'); old.classList.add('off'); if (old.classList.contains('wipe')) old.style.zIndex = 0; setTimeout(() => { if (old._stop) old._stop(); old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
+      if (cur) { const old = cur; old.classList.remove('on'); old.classList.add('off'); old.querySelectorAll('video').forEach(v => { if (v._done) v._done(); v.pause(); }); if (old.classList.contains('wipe')) old.style.zIndex = 0; setTimeout(() => { if (old._stop) old._stop(); old.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); }, 900); }
       cur = layer;
     }));
     endRec();
@@ -1603,7 +1694,7 @@ async function report() {
   const sending = plays.splice(0, 500);
   try {
     const body = { showing: Object.values(showing).filter(Boolean).join(' · ').slice(0, 200), now: Object.values(showingIds).join(',').slice(0, 400), content: contentNow || '', platform: PLATFORM, version: VERSION,
-      w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError };
+      w: innerWidth * (devicePixelRatio || 1) | 0, h: innerHeight * (devicePixelRatio || 1) | 0, plays: sending, cached, needed, cacheMb: Math.round(cacheBytes / 1048576), error: lastError, dl, smooth: Object.values(smooth) };
     // 14 Dec 2026: the Android app takes a real picture of the screen; the page's own drawing is the fallback.
     if (wantShot) { let real = ''; try { if (BR && BR.shotGet) { real = BR.shotGet(); if (real === '-') real = ''; } } catch (e) { } body.shot = real || screenshot(); wantShot = false; }
     const popsSent = pops.splice(0, 3); if (popsSent.length) body.pops = popsSent;
@@ -1624,8 +1715,7 @@ async function report() {
       // screen plays now is downloaded again.
       else if (c === 'cleanup') { (async () => { const was = Math.round(cacheBytes / 1048576); plog('Storage clean-up from the console (' + was + ' MB stored)');
           // 18 Dec 2026: keep the media this screen plays now and has scheduled (so nothing downloads again); remove the rest.
-          const want = (B && B.media) || {}, keep = new Set(Object.entries(want).map(([id, m]) => id + '@' + m.tag)); let gone = 0;
-          for (const k of await DB.keys()) if (!keep.has(k)) { await DB.del(k); gone++; if (DB.urls[k]) { URL.revokeObjectURL(DB.urls[k]); delete DB.urls[k]; } }
+          await loadStored(); const gone = await tidyStored(true);
           try { if (BR && BR.clearCache) BR.clearCache(); } catch (e) { } await syncMedia();
           plog('Storage cleaned: ' + gone + ' old file' + (gone === 1 ? '' : 's') + ' removed, ' + Math.round(cacheBytes / 1048576) + ' MB kept for what this screen plays'); report(); })(); }
       else if (c === 'wake') { wakeUntil = Date.now() + 3600e3; plog('Woken from the console for an hour'); screenTick(); }
@@ -1659,6 +1749,12 @@ function contentSig(b, c) {
   // 15 Dec 2026: leaving (or joining) a picture across several screens redraws too, so every part is sized again.
   return JSON.stringify([lay, pls, media, b.player && b.player.orientation, b.screen && b.screen.span, b.screen && b.screen.sync]);
 }
+// The media of a content (its layout's playlists, or its playlist).
+function mediaOf(b, c) {
+  if (!b || !c) return []; const lay = c.startsWith('layout:') ? (b.layouts || {})[c.slice(7)] : null;
+  const ids = lay ? lay.zones.filter(z => z.kind === 'playlist').map(z => z.playlist) : c.startsWith('playlist:') ? [c.slice(9)] : [];
+  return ids.flatMap(id => ((b.playlists || {})[id] || { items: [] }).items.filter(i => i.kind === 'media').flatMap(i => [i.src, ...(i.rot || [])]));
+}
 async function refresh() {
   const before = contentSig(B, contentNow);
   try { await loadBundle(); } catch (e) { if (lastError !== e.message) plog('Server: ' + e.message); lastError = e.message; return; }
@@ -1685,7 +1781,7 @@ async function pair() {
 
 // ---------- start ----------
 async function start() {
-  await DB.open();
+  await DB.open(); if (!PREVIEW) await loadStored();
   if (USB) {
     // Played from the stick's copy: the bundle once, then a look every minute for a newer stick.
     const load = async () => { try { const r = await fetchT('/bundle.json', { cache: 'no-store' }); const nb = await r.json(); if (!B || nb.v !== B.v) { B = nb; B.tz = -new Date().getTimezoneOffset(); skew = 0; fitStage(); show(pickContent()); plog('Playing content from a USB stick made ' + new Date(nb.usb).toLocaleString()); } } catch (e) { if (!B) status('No content from the USB stick'); } };

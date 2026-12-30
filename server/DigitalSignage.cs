@@ -15,8 +15,8 @@ namespace WallPro;
 /// </summary>
 public class DigitalSignage
 {
-    readonly Store _store; readonly Licence _lic;
-    public DigitalSignage(Store store, Licence lic) { _store = store; _lic = lic; Directory.CreateDirectory(Dir); Directory.CreateDirectory(ShotDir); }
+    readonly Store _store; readonly Licence _lic; readonly LightVideos _light;
+    public DigitalSignage(Store store, Licence lic, LightVideos light) { _store = store; _lic = lic; _light = light; Directory.CreateDirectory(Dir); Directory.CreateDirectory(ShotDir); }
     public string Dir => Path.Combine(_store.DataDir, "signage");
     string ShotDir => Path.Combine(Dir, "shots");
 
@@ -77,7 +77,9 @@ public class DigitalSignage
     // ---------- live state (memory) ----------
     public class Live { public DateTime Seen; public string Showing = ""; public string Now = ""; public string Content = ""; public string Error = ""; public bool Online => DateTime.UtcNow - Seen < TimeSpan.FromSeconds(90); public DateTime? ShotAt; public int Cached; public int Needed; public long CacheMb;
         // 13 Dec 2026: what the box says about itself, whether it is in its off hours, and its last log.
-        public JsonObject? Dev; public bool Asleep; public string[] Log = Array.Empty<string>(); public DateTime? LogAt; }
+        public JsonObject? Dev; public bool Asleep; public string[] Log = Array.Empty<string>(); public DateTime? LogAt;
+        // 30 Dec 2026: the file being downloaded now, and the videos that did not play smoothly on this screen (kept until they do).
+        public JsonObject? Dl; public ConcurrentDictionary<string, JsonObject> Slow = new(); }
     readonly ConcurrentDictionary<string, Live> _live = new();
     readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _cmds = new();
     public Live? LiveOf(string id) => _live.TryGetValue(id, out var l) ? l : null;
@@ -135,6 +137,14 @@ public class DigitalSignage
         l.Cached = (int?)b["cached"] ?? 0; l.Needed = (int?)b["needed"] ?? 0; l.CacheMb = (long?)b["cacheMb"] ?? 0;
         var wasAsleep = l.Asleep; l.Asleep = b["asleep"] is JsonValue av && av.TryGetValue<bool>(out var ab) && ab;
         if (b["dev"] is JsonObject dv && dv.ToJsonString().Length < 2000) l.Dev = JsonNode.Parse(dv.ToJsonString()) as JsonObject;
+        l.Dl = b["dl"] is JsonObject dl ? new JsonObject { ["name"] = Str(dl, "name", 120), ["pct"] = Math.Clamp(Int(dl, "pct"), 0, 100) } : null;
+        if (b["smooth"] is JsonArray sm)
+            foreach (var x in sm.Take(20).OfType<JsonObject>())
+            {
+                var id = Str(x, "id", 40); if (id.Length == 0) continue; var why = Str(x, "why", 10);
+                if (why is not ("net" or "box")) l.Slow.TryRemove(id, out _);
+                else if (l.Slow.Count < 50 || l.Slow.ContainsKey(id)) l.Slow[id] = new JsonObject { ["id"] = id, ["name"] = Str(x, "name", 120), ["why"] = why, ["pct"] = Math.Clamp(Int(x, "pct"), 0, 100), ["at"] = now.ToString("o") };
+            }
         if (b["log"] is JsonArray lg) { l.Log = lg.Take(300).Select(x => x is JsonValue xv && xv.TryGetValue<string>(out var xs) ? (xs.Length > 300 ? xs[..300] : xs) : "").ToArray(); l.LogAt = now; _store.Touch("signage"); }
         if (wasAsleep != l.Asleep) _store.Touch("signage");
         var changed = p.Ip != ip || p.Platform != Str(b, "platform", 80) || p.Version != Str(b, "version", 40) || p.Width != ((int?)b["w"] ?? 0) || p.Height != ((int?)b["h"] ?? 0);
@@ -176,6 +186,7 @@ public class DigitalSignage
         return new { cmds, v = Version(p) };
     }
     readonly object _playLock = new();
+    static int Int(JsonObject b, string k) => b[k] is JsonValue v && v.TryGetValue<double>(out var x) ? (int)Math.Clamp(x, -1e9, 1e9) : 0;
     static string Str(JsonObject b, string k, int max) { var s = b[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : ""; return s.Length > max ? s[..max] : s; }
 
     // Minutes online per player and day (one per minute at most), for the uptime report.
@@ -390,10 +401,10 @@ public class DigitalSignage
     void AddMedia(string id, Dictionary<string, object> media, string key)
     {
         if (string.IsNullOrEmpty(id) || media.ContainsKey(id)) return;
-        if (_store.Sources.FirstOrDefault(s => s.Id == id) is Source s && MediaFile(s) is string f)
+        if (_store.Sources.FirstOrDefault(s => s.Id == id) is Source s && FileFor(_bp, s) is string f)
         {
             var fi = new FileInfo(f);
-            media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name, dur = s.Duration };
+            media[s.Id] = new { url = $"/signage/media/{s.Id}?k={Uri.EscapeDataString(key)}&t={fi.LastWriteTimeUtc.Ticks:x}", type = s.Type == SourceTypes.Media ? "video" : s.Type == SourceTypes.Document ? "pdf" : "image", size = fi.Length, tag = fi.LastWriteTimeUtc.Ticks.ToString("x"), s.Name, dur = s.Duration };
         }
     }
 
@@ -435,6 +446,9 @@ public class DigitalSignage
         }
     }
 
+    /// <summary>30 Dec 2026: the file this screen plays: the original, or the lighter copy when the screen is set to it and
+    /// the copy is ready.</summary>
+    public string? FileFor(DsPlayer? p, Source s) => MediaFile(s) is not string f ? null : p?.Quality == "hd" && _light.For(s) is string l ? l : f;
     public string? MediaFile(Source s)
     {
         if (s.Type is not (SourceTypes.Image or SourceTypes.Media or SourceTypes.Document)) return null;   // 12 Dec 2026: PDFs too (page by page)

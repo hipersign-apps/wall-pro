@@ -1,6 +1,7 @@
 {
 "note": "English phrases that stay as they are in every language: names, addresses, code, search keywords, sample data. Checked by tools/i18n-check.py.",
 "exact": [
+"Content-Range",
 "Queue Pro",
 "Hipersign Queue Pro",
 "+ esc(m.lastSent) +",
