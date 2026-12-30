@@ -8,7 +8,7 @@ One Linux server runs many Sign Pro Cloud customers. Each customer gets:
 Caddy in front gets a Let's Encrypt certificate for each one.
 
 For the time being (decided by Adipoly, 15 Dec 2026), the same server also runs:
-- **the licence server**, at `licence.hipersignerp.cloud`, on its own private network;
+- **the licence server**, at `licence.hipersign.com`, on its own private network;
 - **the support service** later, when it is built.
 
 One server serves every region for now. A Gulf server can be added later, and customers moved to it.
@@ -58,7 +58,7 @@ Then run `sudo chown -R 1654 licence/data licence/keys`, because the container r
 
 Controllers keep working while it is unreachable, because they check their licence offline and contact the server only once a day. A short move does no harm.
 
-1. **A day before:** lower the TTL of the DNS record `licence.hipersignerp.cloud` to 300 seconds.
+1. **A day before:** lower the TTL of the DNS record `licence.hipersign.com` to 300 seconds.
 2. **On the new server:**
    - set up as above, with `licence/.env` and the online key;
    - leave `licence/data` empty for now;
@@ -67,9 +67,9 @@ Controllers keep working while it is unreachable, because they check their licen
    - stop the licence server: `docker compose stop` in its folder, so nothing writes during the copy;
    - copy `data/licences.db` to the new server's `licence/data/`, then `sudo chown 1654` it;
    - restart the new licence container: `docker compose restart licence`.
-4. **DNS:** point `licence.hipersignerp.cloud` at the new server. Caddy gets the certificate by itself within a minute.
+4. **DNS:** point `licence.hipersign.com` at the new server. Caddy gets the certificate by itself within a minute.
 5. **Check:**
-   - Open `https://licence.hipersignerp.cloud/admin`. The orders should be there.
+   - Open `https://licence.hipersign.com/admin`. The orders should be there.
    - On a controller, press System → Licence → **Check now**. It should say the licence is up to date.
 6. **Keep the old server's licence data** (stopped, not deleted) for 30 days. Then delete it, including the old copy of the online key.
 

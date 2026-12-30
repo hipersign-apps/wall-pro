@@ -18,7 +18,7 @@ systemctl is-active --quiet hs-agent || { echo "hs-agent did not start: journalc
 install -d -m 700 portal; install -d portal/data; chown 1654:1654 portal/data
 if [ ! -f portal/.env ]; then
   code="$(rnd 6)-$(rnd 6)-$(rnd 6)"
-  ( umask 077; printf 'PORTAL_SETUP_CODE=%s\nCUSTOMER_DOMAIN=%s\nLICENCE_URL=https://%s\nLICENCE_ADMIN_API_KEY=\n' "$code" "$dom" "${LICENCE_HOST:-licence.hipersignerp.cloud}" > portal/.env )
+  ( umask 077; printf 'PORTAL_SETUP_CODE=%s\nCUSTOMER_DOMAIN=%s\nLICENCE_URL=https://%s\nLICENCE_ADMIN_API_KEY=\n' "$code" "$dom" "${LICENCE_HOST:-licence.hipersign.com}" > portal/.env )
 fi
 cat > sites/_portal.caddy <<SITE
 $dom {

@@ -8,7 +8,7 @@
 //   PORTAL_SETUP_CODE      one-time code to create the first owner account (then ignored)
 //   AGENT_SOCK             /run/hipersign/agent.sock          AGENT_TOKEN_FILE  /run/hipersign/agent.token
 //   CUSTOMER_DOMAIN        signpro.hipersign.com (customers are https://<name>.<CUSTOMER_DOMAIN>)
-//   LICENCE_URL            e.g. https://licence.hipersignerp.cloud   LICENCE_ADMIN_API_KEY  (both optional: without them
+//   LICENCE_URL            e.g. https://licence.hipersign.com   LICENCE_ADMIN_API_KEY  (both optional: without them
 //                          the licence is added by hand, as before)
 //   PORTAL_INSECURE_COOKIE 1 only for local tests over plain http
 using System.Collections.Concurrent;

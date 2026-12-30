@@ -32,7 +32,7 @@ Wall Pro trusts both. Keep the master key offline; if this server is ever compro
 Wall Pro update that trusts the new one.
 
 ## Running it (Docker)
-On the server that will answer `licence.hipersignerp.cloud`:
+On the server that will answer `licence.hipersign.com`:
 
     git clone https://github.com/hipersign-apps/wall-pro && cd wall-pro/licence-server
     mkdir -p keys data && cp /safe/place/hipersign-online-private.pem keys/ && chmod 600 keys/*.pem && sudo chown -R 1654 data keys
@@ -42,13 +42,13 @@ On the server that will answer `licence.hipersignerp.cloud`:
 It listens on 127.0.0.1:8095. Put HTTPS in front, for example nginx:
 
     server {
-        server_name licence.hipersignerp.cloud;
+        server_name licence.hipersign.com;
         listen 443 ssl;   # certificate from certbot
         location / { proxy_pass http://127.0.0.1:8095; proxy_set_header Host $host;
                      proxy_set_header X-Forwarded-For $remote_addr; proxy_set_header X-Forwarded-Proto https; }
     }
 
-Admin page: https://licence.hipersignerp.cloud/admin. Offline page for customers: https://licence.hipersignerp.cloud/offline.
+Admin page: https://licence.hipersign.com/admin. Offline page for customers: https://licence.hipersign.com/offline.
 
 **Back up `data/licences.db`** (all orders and activations) and keep a copy of the online key somewhere safe.
 

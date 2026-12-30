@@ -921,7 +921,7 @@ app.MapPut("/api/licence/server", (HttpContext c, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
     var u = (Str(b, "url") ?? "").Trim();
-    if (u.Length > 0 && !(Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")) return Bad("Give the licence server's address, like https://licence.hipersignerp.cloud");
+    if (u.Length > 0 && !(Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")) return Bad("Give the licence server's address, like https://licence.hipersign.com");
     store.Settings.LicenceServer = u.Length == 0 || u.TrimEnd('/') == Licence.DefaultServer ? null : u.TrimEnd('/'); store.SaveSettings(store.Settings);
     return Results.Ok(new { server = licence.Server });
 });

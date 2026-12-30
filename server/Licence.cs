@@ -21,7 +21,7 @@ public class Licence
 {
     // 1.4: keys from the online licence server are signed with a separate online key, so the master key stays offline.
     const string OnlinePublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElRXJ58O4RkQR1L63HVUTLTrP19FFoVMdJvfiYxvX2Mp3kcKfyXOhkCdmgh+MP/NzW6gZVCS1UhBtIpddxBGgSQ==";
-    public const string DefaultServer = "https://licence.hipersignerp.cloud";
+    public const string DefaultServer = "https://licence.hipersign.com";
     const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbumdbFWVDwYj3qY1u//BIDRKojx2uebkhNlxQ7XIByo17P6aqz5fTNQ5BYUv3EZETqFw3lyTnfv+nRxp/B9Vnw==";
     public const int TrialDays = 30;
 
