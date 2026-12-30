@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="extra.css">
 <link rel="stylesheet" href="calm.css">
-<script>/* 21 Dec 2026: the new look unless "Classic look" was chosen */try{if(localStorage.getItem('wp.look')!=='classic')document.documentElement.classList.add('look-calm')}catch(e){document.documentElement.classList.add('look-calm')}</script>
+<script>/* 21 Dec 2026: the new look unless "Classic look" was chosen. 30 Dec 2026: beside a live guide's lesson the console is always in the new look (the lessons point at its buttons); the saved choice is left alone. */try{window.HS_IN_GUIDE=false;try{window.HS_IN_GUIDE=window.parent!==window&&/^\/guide\//.test(window.parent.location.pathname)}catch(e){}if(window.HS_IN_GUIDE||localStorage.getItem('wp.look')!=='classic')document.documentElement.classList.add('look-calm')}catch(e){document.documentElement.classList.add('look-calm')}</script>
 </head>
 <body>
 <div id="login" class="login" hidden>

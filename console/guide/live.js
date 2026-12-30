@@ -411,7 +411,7 @@ setInterval(() => {
   needLost = 0;
   if (s.wait && Date.now() - stepAt > s.wait && !voPlaying()) return go(step + 1);   // and the voice has finished
   if (s.optional && !vis(s.target?.(C)) && Date.now() - stepAt > 2000) return go(step + 1);   // not on this server (a card it does not have)
-  if (s.target) place(s.target(C), stepText(s).bubble); else spot.style.display = bub.style.display = 'none';
+  if (s.target) place(s.target(C), stepText(s).bubble + (s.tip ? ' · ' + s.tip(C) : ''));   // 30 Dec 2026: the times to set, on the screen's clock else spot.style.display = bub.style.display = 'none';
 }, 400);
 addEventListener('resize', () => scene3d?.resize());
 

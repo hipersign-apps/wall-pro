@@ -92,5 +92,18 @@ with sync_playwright() as p:
     c2 = b.new_context(); q = c2.new_page(); q.add_init_script("HTMLCanvasElement.prototype.getContext = function () { return null; }")
     q.goto(B + '/'); q.evaluate(LOGIN); q.goto(B + '/guide/live.html?lang=en'); q.wait_for_function('window.LIVE_READY === true', timeout=20000); q.click('.venue[data-v="restaurant"]'); q.wait_for_timeout(800)
     ok(q.locator('#scene .flat .tv iframe').count() == 4, 'without WebGL, the room is a flat row of the same screens (the kiosk too)')
+    # 30 Dec 2026: a learner who chose "Classic look" in the console. Beside the lesson the console is still in the new
+    # look (the lessons point at its buttons), the Classic/New look switch is not offered there, and the saved choice is
+    # kept. In the console itself the Classic screen card has "Play now" too.
+    c3 = b.new_context(viewport={'width': 1440, 'height': 900}); k = c3.new_page()
+    k.goto(B + '/'); k.evaluate(LOGIN); k.evaluate("() => localStorage.setItem('wp.look', 'classic')")
+    done, seen = lesson(k, 'lobby1', 'en'); ok(done, 'Classic look saved: lesson 1 (Play now on the Lobby TV) is still done with "Show me"', seen)
+    fr = k.frame_locator('#console')
+    ok('look-calm' in (fr.locator('html').get_attribute('class') or ''), 'Classic look saved: the console beside the lesson is in the new look')
+    ok(fr.locator('#lookBtn').count() == 1 and not fr.locator('#lookBtn').is_visible(), 'the look switch is not offered beside a lesson')
+    ok(k.evaluate("() => localStorage.getItem('wp.look')") == 'classic', 'the learner\'s saved Classic look is kept')
+    k.goto(B + '/#signage'); k.wait_for_selector('.dgcard, article', timeout=15000); k.wait_for_timeout(1500)
+    ok('look-calm' not in (k.locator('html').get_attribute('class') or ''), 'the console itself still opens in the Classic look')
+    ok(k.locator('[data-dg="pnscreen"]').count() >= 1 and k.locator('[data-dg="pnscreen"]').first.is_visible(), 'Classic look: every screen card has "Play now" as well')
     b.close()
 print('ALL OK' if not fails else f'FAILED {len(fails)}'); sys.exit(1 if fails else 0)

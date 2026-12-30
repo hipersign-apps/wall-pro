@@ -37,8 +37,13 @@ const S = {
   pause: (id, view, wait) => ({ id, view, srv: true, done: () => false, wait }),
 };
 const hhmm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-const nowSlot = () => { const n = new Date(), f = new Date(n); f.setMinutes(0, 0, 0); const t = new Date(n.getTime() + 2 * 3600e3); return [hhmm(f), t.getDate() !== n.getDate() ? '23:59' : hhmm(new Date(t.setMinutes(0, 0, 0)))]; };
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// 30 Dec 2026: a schedule and a screen's hours run on the screen's clock (the server's time zone, or the screen's own),
+// not on the learner's PC clock. A learner in another time zone than the server could never finish these steps: the
+// times they set were right on their PC and wrong on the screen. "Now" is taken from the screen's own plan.
+const scrNow = (c, k) => { const m = /^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(c.plan(k)?.serverTime || ''); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : new Date(); };
+const nowSlot = n => { const f = new Date(n); f.setMinutes(0, 0, 0); const t = new Date(n.getTime() + 2 * 3600e3); return [hhmm(f), t.getDate() !== n.getDate() ? '23:59' : hhmm(new Date(t.setMinutes(0, 0, 0)))]; };
+const hoursSlot = n => { const h = n.getHours(); return [String((h + 1) % 24).padStart(2, '0') + ':00', String((h + 2) % 24).padStart(2, '0') + ':00']; };
+const today = d => { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export const LESSONS = [
   // ---------------- Hotel lobby ----------------
@@ -92,7 +97,7 @@ export const LESSONS = [
       S.click('new', '[data-dg="newev"]', c => c.vis(c.q('#evC'))),
       S.select('what', '#evC', content('lunch')),
       S.chosen('who', 'evW', '.evP', c => ['b1', 'b2', 'b3'].map(c.sid)),
-      { id: 'time', target: c => c.q('#evF'), need: c => c.vis(c.q('#evC')), done: c => { const f = c.q('#evF')?.value, t = c.q('#evT')?.value, n = hhmm(new Date()); return !!f && !!t && f <= n && n < t; }, show: c => { const [f, t] = nowSlot(); c.set(c.q('#evF'), f); c.set(c.q('#evT'), t); } },
+      { id: 'time', target: c => c.q('#evF'), need: c => c.vis(c.q('#evC')), done: c => { const f = c.q('#evF')?.value, t = c.q('#evT')?.value, n = hhmm(scrNow(c, 'b1')); return !!f && !!t && f <= n && n < t; }, tip: c => nowSlot(scrNow(c, 'b1')).join(' – '), show: c => { const [f, t] = nowSlot(scrNow(c, 'b1')); c.set(c.q('#evF'), f); c.set(c.q('#evT'), t); } },
       S.click('save', '#mok', c => c.vis(c.q('.askbox')) || playingIs(c, 'b1', 'schedule', 'lunch'), { srv: true, need: c => c.vis(c.q('#evC')) || c.vis(c.q('.askbox')) }),
       S.confirm('confirm', c => playingIs(c, 'b1', 'schedule', 'lunch')),
       S.watch('watch', 'wide', c => showsOn(c, 'b2', 'lunch')),
@@ -165,7 +170,7 @@ export const LESSONS = [
       S.click('new', '[data-dg="newev"]', c => c.vis(c.q('#evC'))),
       S.select('what', '#evC', content('townhall')),
       S.chosen('who', 'evW', '.evP', c => [c.sid('reception'), c.sid('meeting')]),
-      { id: 'days', target: c => c.q('#evS'), need: c => c.vis(c.q('#evC')), done: c => c.q('#evS')?.value === today() && c.q('#evE')?.value === today(), show: c => { c.set(c.q('#evS'), today()); c.set(c.q('#evE'), today()); } },
+      { id: 'days', target: c => c.q('#evS'), need: c => c.vis(c.q('#evC')), done: c => c.q('#evS')?.value === today(scrNow(c, 'reception')) && c.q('#evE')?.value === today(scrNow(c, 'reception')), show: c => { const d = today(scrNow(c, 'reception')); c.set(c.q('#evS'), d); c.set(c.q('#evE'), d); } },
       S.click('save', '#mok', c => c.vis(c.q('.askbox')) || playingIs(c, 'reception', 'schedule', 'townhall'), { srv: true, need: c => c.vis(c.q('#evC')) || c.vis(c.q('.askbox')) }),
       S.confirm('confirm', c => playingIs(c, 'reception', 'schedule', 'townhall')),
       S.watch('watch', 'wide', c => showsOn(c, 'reception', 'townhall') && showsOn(c, 'meeting', 'townhall')),
@@ -269,8 +274,8 @@ export const LESSONS = [
     steps: [
       { id: 'open', target: c => { const e = c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`); return c.vis(e) ? e : c.q(`details.dgmore[data-pid="${c.sid('meeting')}"] > summary`); }, done: c => c.vis(c.q('#peHa')), show: (c, el) => { el.click(); if (el.tagName === 'SUMMARY') setTimeout(() => c.q(`[data-dg="edit"][data-id="${c.sid('meeting')}"]`)?.click(), 600); } },
       S.click('add', '#peHa', c => c.qa('#peH .peh').length > 0, { need: c => c.vis(c.q('#peHa')), show: (c, el) => { if (!c.qa('#peH .peh').length) el.click(); } }),
-      { id: 'times', target: c => c.q('#peH [data-h=on]'), need: c => c.vis(c.q('#peHa')), done: c => { const on = c.q('#peH [data-h=on]')?.value, off = c.q('#peH [data-h=off]')?.value, n = hhmm(new Date()); return !!on && !!off && !(on <= off ? (on <= n && n < off) : (n >= on || n < off)); },
-        show: c => { const h = new Date().getHours(); c.set(c.q('#peH [data-h=on]'), String((h + 1) % 24).padStart(2, '0') + ':00'); c.set(c.q('#peH [data-h=off]'), String((h + 2) % 24).padStart(2, '0') + ':00'); } },
+      { id: 'times', target: c => c.q('#peH [data-h=on]'), need: c => c.vis(c.q('#peHa')), done: c => { const on = c.q('#peH [data-h=on]')?.value, off = c.q('#peH [data-h=off]')?.value, n = hhmm(scrNow(c, 'meeting')); return !!on && !!off && !(on <= off ? (on <= n && n < off) : (n >= on || n < off)); },
+        tip: c => hoursSlot(scrNow(c, 'meeting')).join(' – '), show: c => { const [on, off] = hoursSlot(scrNow(c, 'meeting')); c.set(c.q('#peH [data-h=on]'), on); c.set(c.q('#peH [data-h=off]'), off); } },
       { id: 'save', srv: true, target: c => c.q('#mok'), need: c => c.vis(c.q('#peHa')) || (playerOf(c, 'meeting')?.hours || []).length > 0, done: c => (playerOf(c, 'meeting')?.hours || []).length > 0, show: (c, el) => el.click() },
       S.watch('watch', 'meeting', c => !!playerOf(c, 'meeting')?.asleep, 45000),
     ] },
