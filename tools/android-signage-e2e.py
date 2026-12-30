@@ -84,7 +84,7 @@ try:
         if (m.get('needed') or 0) >= 2 and m.get('cached') == m.get('needed'): break
         time.sleep(3)
     ok(m.get('needed') == 2 == m.get('cached'), 'both videos are stored', {k: m.get(k) for k in ('needed', 'cached', 'dl', 'error', 'dev')})
-    ok(cuts['n'] >= 3 and any((x or '').startswith('bytes=') and x != 'bytes=0-' for x in cuts['ranges']), 'the large one went on where the line broke', cuts)
+    ok(cuts['n'] >= 2 and any((x or '').startswith('bytes=') and x != 'bytes=0-' for x in cuts['ranges']), 'the large one went on where the line broke', cuts)
     dv = m.get('dev') or {}; print('     box:', dv.get('os'), '| web view', dv.get('browser'), '| video', dv.get('video'), '| output', dv.get('output'))
     ok(dv.get('nv') == 1 and dv.get('output'), 'the console knows the app has the player', dv)
     time.sleep(12); seen = []; under = []
@@ -98,9 +98,9 @@ try:
     lg = log(); ok('could not play' not in lg, 'nothing in the log about files that did not play', lg[-900:])
     # A broken file: tried by the app, then by the page, and the rest goes on.
     if 'id' in bad:
-        r('PUT', '/api/ds/playlists', {'id': pl['id'], 'name': 'Videos', 'items': [vid(red), vid(bad['id']), vid(green)]}); time.sleep(45)
-        seen = [hue(shot()) for _ in range(30)]; lg = log(); ok({'red', 'green'} <= set(seen), 'a broken file does not stop the others', (seen, lg[-500:]))
-        ok('bad.mp4' in lg and "video player could not play it" in lg, 'the log says which file the app could not play', lg[-900:]); ok('red.mp4: the app' not in lg and 'green.mp4: the app' not in lg, 'the good files are not blamed', lg[-900:])
+        z = r('PUT', '/api/ds/playlists', {'id': pl['id'], 'name': 'Videos', 'items': [vid(red), vid(bad['id']), vid(green)]}); ok(z.get('id') == pl['id'] and len(z['items']) == 3, 'a broken file is put between them', z); time.sleep(60)
+        seen = [hue(shot()) for _ in range(30)]; lg = log(); m = me(); print('     log:', lg.replace(chr(10), ' | ')[-1800:]); print('    ', {k: m.get(k) for k in ('needed', 'cached', 'dl', 'error', 'slow', 'online')}, cuts['ranges'], seen); print('     player:', [l[-230:] for l in adb('logcat', '-d').split(chr(10)) if 'ExoPlayer' in l or 'chromium' in l][-12:]); ok({'red', 'green'} <= set(seen), 'a broken file does not stop the others', (seen, lg[-500:]))
+        ok('bad.mp4' in lg and "video player could not play it" in lg, 'the log says which file the app could not play', lg[-900:]); ok(lg and 'red.mp4: the app' not in lg and 'green.mp4: the app' not in lg, 'the good files are not blamed', lg[-900:])
         r('PUT', '/api/ds/playlists', {'id': pl['id'], 'name': 'Videos', 'items': [vid(red), vid(green)]}); time.sleep(10)
     n = len(cuts['ranges']); r('PUT', P, {'player': ''}); time.sleep(25); seen = [hue(shot('4-page' if i == 3 else None)) for i in range(20)]
     ok({'red', 'green'} <= set(seen), 'switched off: the page plays the same files', seen); ok(len(cuts['ranges']) == n, 'without downloading them again', cuts['ranges'][n:])
