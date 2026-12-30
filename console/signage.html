@@ -470,8 +470,16 @@ function webFrame(f, url) {
 // 18 Dec 2026 (Adipoly): one picture across a wall of screens can be stretched (or filled) to use the whole wall,
 // whatever each item's own fit says.
 function spanFit(f) { const sp = !PREVIEW && B && B.screen && B.screen.span; return sp && sp.cols * sp.rows > 1 && (sp.fit === 'stretch' || sp.fit === 'cover') ? sp.fit : f; }
+// 30 Dec 2026 (Adipoly: a portrait kiosk lay on its side): "Portrait" means the screen hangs upright. The picture is turned
+// only when the box still gives a wide picture (a landscape panel turned on its side). A box or a touch screen that is
+// upright already (1080 × 1920) shows it as it is. Decided again only when the width changes: a keyboard on the screen
+// makes the page lower, not narrower. &upright=1: the Simulator's "Full size" on a wide monitor, upright in the middle.
+const UPRIGHT = !!Q.get('upright'); let tallW = -1, tall = false;
 function fitStage() {
-  const st = $('stage'), W = innerWidth, H = innerHeight, o = (B && B.player && B.player.orientation) || 'landscape';
+  const st = $('stage'), W = innerWidth, H = innerHeight, set = (B && B.player && B.player.orientation) || 'landscape';
+  if (W !== tallW) { tallW = W; tall = H > W; } else if (H > W) tall = true;
+  const o = set !== 'landscape' && (tall || UPRIGHT) ? 'landscape' : set;   // no turning
+  if (UPRIGHT && set !== 'landscape' && !tall) { const w = Math.round(H * 9 / 16); st.style.width = w + 'px'; st.style.height = H + 'px'; st.style.transform = `translateX(${Math.round((W - w) / 2)}px)`; return; }
   // 13 Dec 2026 (Sign Pro 3): a screen in a wall of separate screens shows only its part of one big picture: the stage
   // is as big as the whole wall (with the bezels between screens hidden) and moved so this screen's part is in view.
   const sp = !PREVIEW && B && B.screen && B.screen.span, sw = o === 'landscape' ? W : H, sh = o === 'landscape' ? H : W;
@@ -1131,7 +1139,7 @@ setInterval(audienceTick, 3000);
 (function () {
   const el = document.documentElement, can = el.requestFullscreen || el.webkitRequestFullscreen;
   const isFull = () => document.fullscreenElement || document.webkitFullscreenElement || (innerHeight >= screen.height - 2 && innerWidth >= screen.width - 2);
-  if (PREVIEW || BR || !can || ['win', 'linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) return;   // the Windows player app is full screen
+  if (PREVIEW || BR || !can || (SIMKEY && window.parent !== window) || ['win', 'linux', 'tizen', 'webos', 'brightsign'].includes(Q.get('app'))) return;   // the Windows player app is full screen
   const hint = document.createElement('div'); hint.id = 'fshint';
   hint.style.cssText = 'position:fixed;right:2vmin;bottom:2vmin;z-index:99999;background:rgba(0,0,0,.7);color:#fff;font:600 2.2vmin system-ui,sans-serif;padding:.6em 1em;border-radius:999px;pointer-events:none';
   hint.textContent = '⛶ Click, tap or press OK for full screen'; document.body.appendChild(hint);

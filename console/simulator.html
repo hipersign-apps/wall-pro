@@ -346,7 +346,7 @@ function drawScreens(resizeOnly) {
       d.querySelector('[data-a=power]').onclick = () => { const f = d.querySelector('.fr'); if (off.has(s.id)) { off.delete(s.id); f.querySelector('.off')?.remove(); f.querySelector('iframe').src = '/signage?simkey=' + encodeURIComponent(d._key); d.querySelector('[data-a=power]').textContent = '⏻ Off'; }
         else { off.add(s.id); f.querySelector('iframe').src = 'about:blank'; f.insertAdjacentHTML('beforeend', '<div class="off">OFF</div>'); d.querySelector('[data-a=power]').textContent = '⏻ On'; } drawScreens(true); };
       d.querySelector('[data-a=turn]').onclick = async () => { const cur = (SIM.screens.find(x => x.id === s.id) || s).orientation; await api('PUT', '/api/ds/players/' + s.id, { orientation: cur === 'landscape' ? 'portrait' : 'landscape' }); await load(); box.querySelector(`[data-id="${s.id}"]`)?.remove(); drawScreens(); };
-      d.querySelector('[data-a=open]').onclick = () => open('/signage?simkey=' + encodeURIComponent(d._key), '_blank');
+      d.querySelector('[data-a=open]').onclick = () => open('/signage?upright=1&simkey=' + encodeURIComponent(d._key), '_blank');
       d.querySelector('[data-a=rm]').onclick = async () => { await api('DELETE', '/api/sim/screens/' + s.id); d.remove(); await load(); drawScreens(); };
     }
     d._key = s.key; d.querySelector('.nm b').textContent = s.name.replace(/^🧪 /, ''); const pl = d.querySelector('.pill');

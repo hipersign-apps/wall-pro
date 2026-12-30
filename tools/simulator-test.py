@@ -80,6 +80,22 @@ with sync_playwright() as p:
     d.locator('[data-a=power]').click(); pg.wait_for_timeout(300)
     d.locator('[data-a=turn]').click(); pg.wait_for_timeout(1500); s, sim = r('GET', '/api/sim')
     ok([x for x in sim['screens'] if x['id'] == tv['id']][0]['orientation'] == 'portrait', 'Turn makes it a portrait screen')
+    # 30 Dec 2026: an upright screen is not turned once more: a kiosk stands up, and a touch lands on its button.
+    s, kp = r('PUT', '/api/ds/kiosks', {'name': 'Upright', 'title': 'Welcome', 'bg': '#111827', 'fg': '#ffffff', 'accent': '#dc2626', 'idleSecs': 60, 'buttons': [{'label': 'Menu', 'icon': '🍽', 'target': 'web:' + B + '/signage?preview=none'}, {'label': 'Offers', 'icon': '🏷', 'target': 'web:' + B + '/signage?preview=none'}, {'label': 'Find us', 'icon': '🗺', 'target': 'web:' + B + '/signage?preview=none'}], 'design': {'shape': 'portrait', 'columns': 1}})
+    r('PUT', '/api/ds/players/' + tv['id'], {'default': 'kiosk:' + kp['id']} if s == 200 else {})
+    UP = "() => { const b = [...document.querySelectorAll('.kbtn')].map(x => x.getBoundingClientRect()), f = document.querySelector('.kframe')?.getBoundingClientRect(); return b.length < 3 ? null : { stacked: b[0].top + b[0].height / 2 < b[1].top && b[1].top + b[1].height / 2 < b[2].top && Math.abs(b[0].left + b[0].width / 2 - b[2].left - b[2].width / 2) < 3, w: Math.round(f.width), h: Math.round(f.height), W: innerWidth, H: innerHeight }; }"
+    def upright(fr, secs=25):
+        for _ in range(secs * 2):
+            x = fr.evaluate(UP) if fr else None
+            if x: fr.wait_for_timeout(900); return fr.evaluate(UP)
+            pg.wait_for_timeout(500)
+    fr = next((f for f in pg.frames if 'simkey=' + tv['key'] in f.url), None); x = upright(fr)
+    ok(x and x['stacked'] and x['w'] == 1080 and x['h'] == 1920, 'a kiosk on a portrait screen stands upright and fills it', (kp if s != 200 else '', x))
+    if x: fr.locator('.kbtn').first.click(timeout=5000); pg.wait_for_timeout(700)
+    ok(x and fr.locator('.khome-btn').count() == 1, 'a touch on its first button opens that button')
+    for size, extra, want in (((1080, 1920), '', 'up'), ((1920, 1080), '', 'side'), ((1920, 1080), '&upright=1', 'up')):
+        c3 = b.new_context(viewport={'width': size[0], 'height': size[1]}); p3 = c3.new_page(); p3.goto(B + '/signage?simkey=' + tv['key'] + extra); x = upright(p3)
+        ok(x and (x['stacked'] if want == 'up' else not x['stacked'] and x['w'] == 1920), {'up': 'upright', 'side': 'turned for a landscape panel hung on its side'}[want] + f' in a {size[0]} × {size[1]} window{" (Full size)" if extra else ""}', x); c3.close()
     # Book Pro: a virtual door panel on the demo room.
     pg.click('#tabs [data-t=book]'); pg.wait_for_timeout(800); pg.locator('[data-b=demo]').click(); pg.wait_for_timeout(5000)
     s, sim = r('GET', '/api/sim'); pn = sim['panels'][0] if sim['panels'] else None

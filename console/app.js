@@ -6054,7 +6054,7 @@ function dgKiThumb(k) {
   const d = Object.assign({}, DG_KD0, k.design || {}), bg = d.bg2 ? `linear-gradient(160deg,${esc(k.bg)},${esc(d.bg2)})` : esc(k.bg);
   const btn = b => { const c = esc(b.color || k.accent); return d.style === 'outline' ? `background:transparent;border:2px solid ${c};color:inherit` : d.style === 'glass' ? 'background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);color:inherit' : d.style === 'card' ? `background:#fff;color:#111827;border-bottom:3px solid ${c}` : `background:${c}`; };
   const r = d.corners === 'round' ? '12px' : d.corners === 'square' ? '1px' : '6px';
-  return `<div class="dgki${d.shape === 'portrait' ? ' por' : ''}${d.style === 'list' ? ' lst' : ''}" style="background:${bg};color:${esc(k.fg)}"><b>${esc(k.title || k.name)}</b><div class="dgkig">${k.buttons.slice(0, 8).map(b => `<span style="${btn(b)};border-radius:${r}">${esc(b.icon || '')} ${esc(b.label)}</span>`).join('')}</div>${d.shape === 'portrait' ? '<i class="dgkis">▯ Portrait</i>' : ''}</div>`;
+  return `<div class="dgki${d.shape === 'portrait' ? ' por' : ''}${d.style === 'list' ? ' lst' : ''}" style="background:${bg};color:${esc(k.fg)}"><b>${esc(k.title || k.name)}</b><div class="dgkig">${k.buttons.slice(0, 8).map(b => `<span style="${btn(b)};border-radius:${r}">${esc(b.icon || '')} ${esc(b.label)}</span>`).join('')}</div></div>`;
 }
 function dgKiosks() {
   const K = DG.kiosks || [];

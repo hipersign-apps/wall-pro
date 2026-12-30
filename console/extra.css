@@ -578,7 +578,6 @@ body.dking .dknew{display:inline-flex}
 /* 19 Dec 2026: kiosk editor (design panel and live preview) and kiosk cards */
 .dgki{position:relative}.dgki.por{aspect-ratio:auto;height:180px;width:101px;margin:0 auto;font-size:9px}.dgki.por .dgkig{grid-template-columns:1fr}
 .dgki.lst .dgkig{grid-template-columns:1fr}.dgki.lst .dgkig span{justify-content:flex-start}
-.dgkis{position:absolute;top:4px;inset-inline-end:4px;font-style:normal;font-size:9px;background:#0007;color:#fff;padding:1px 5px;border-radius:6px}
 .kied{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
 @media (max-width:900px){.kied{grid-template-columns:1fr}}
 .kipvw{position:sticky;top:0}
