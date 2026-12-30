@@ -21,8 +21,8 @@ public static class ServerRole
     public const int FreeScreens = 3;
     public const long FreeBytes = 1L << 30;           // 1 GB of content
     public const long FreeFileBytes = 100L << 20;     // 100 MB per file
-    /// <summary>Paid cloud plans: 5 GB of content per screen.</summary>
-    public const long CloudBytesPerScreen = 5L << 30;
+    /// <summary>Paid cloud plans: 1 GB of content per licensed screen (30 Dec 2026, Adipoly; was 5 GB).</summary>
+    public const long CloudBytesPerScreen = 1L << 30;
     static readonly string[] Blocked = { "/api/updates", "/api/engine", "/api/maintenance", "/api/rollouts", "/api/central", "/api/firewall", "/api/hw", "/api/snmp", "/api/system/power", "/api/security/cert", "/api/brand" };
     public static bool CloudBlocked(string path) => Blocked.Any(b => path.StartsWith(b, StringComparison.OrdinalIgnoreCase));
 }

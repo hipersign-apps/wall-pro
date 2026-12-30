@@ -5339,7 +5339,7 @@ app.MapPost("/api/media", async (HttpContext c) =>
     if (!c.Request.HasFormContentType) return Bad("Send the file as a form upload.");
     var form = await c.Request.ReadFormAsync();
     var f = form.Files.FirstOrDefault(); if (f == null || f.Length == 0) return Bad("Choose a file.");
-    // 16 Dec 2026 (R1): Sign Pro Cloud storage: 1 GB and 100 MB a file on the free plan, 5 GB per screen on paid plans.
+    // 16 Dec 2026 (R1): Sign Pro Cloud storage: 1 GB and 100 MB a file on the free plan, 1 GB per licensed screen on paid plans (30 Dec 2026; was 5 GB).
     if (CloudStorage() is var (used, limit, perFile) && limit > 0)
     {
         if (perFile > 0 && f.Length > perFile) return Results.Json(new { error = $"The free plan takes files up to {perFile >> 20} MB; this one is {f.Length / 1048576.0:0} MB. " + Licence.FreeUpgrade, upgrade = true }, statusCode: 402);
