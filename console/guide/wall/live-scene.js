@@ -31,8 +31,8 @@ export function room(host, { room: kind, wall, src, reduced, T }) {
   const css = new CSS3DRenderer(); css.domElement.className = 'css'; host.appendChild(css.domElement);
   const cssScene = new THREE.Scene();
   const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); gl.setPixelRatio(Math.min(devicePixelRatio, 2));
-  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = kind === 'control' ? 0.95 : 1.05;
-  gl.setClearColor(0x141724, 1); host.appendChild(gl.domElement);
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = kind === 'control' ? 1.25 : 1.05;   // 31 Dec 2026: the control room was too dark
+  gl.setClearColor(kind === 'control' ? 0x1e2333 : 0x141724, 1); host.appendChild(gl.domElement);
   const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x141724, 14, 28);
   const cam = new THREE.PerspectiveCamera(45, 1, 0.05, 60);
   const add = (geo, mat, x, y, z, o = {}) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = o.cast ?? true; m.receiveShadow = o.recv ?? true; if (o.ry) m.rotation.y = o.ry; if (o.rx) m.rotation.x = o.rx; (o.to || scene).add(m); return m; };
@@ -41,14 +41,14 @@ export function room(host, { room: kind, wall, src, reduced, T }) {
 
   // ---- the shell ----
   const dark = kind === 'control';
-  const floorTex = canvasTex(1024, 1024, (g, w, h) => { g.fillStyle = dark ? '#262a36' : '#a7adb6'; g.fillRect(0, 0, w, h); g.strokeStyle = dark ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.08)'; g.lineWidth = 3; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 128, 0); g.lineTo(i * 128, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 128); g.lineTo(w, i * 128); g.stroke(); } });
+  const floorTex = canvasTex(1024, 1024, (g, w, h) => { g.fillStyle = dark ? '#3a4152' : '#a7adb6'; g.fillRect(0, 0, w, h); g.strokeStyle = dark ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.08)'; g.lineWidth = 3; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 128, 0); g.lineTo(i * 128, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 128); g.lineTo(w, i * 128); g.stroke(); } });
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(4, 4);
   add(new THREE.PlaneGeometry(18, 18), M(0xffffff, { map: floorTex, roughness: .6 }), 0, 0, 0, { rx: -Math.PI / 2, cast: false });
-  const wallCol = dark ? 0x1f2330 : kind === 'ops' ? 0xe8ecf2 : 0xf3f4f6, sideCol = dark ? 0x252a38 : 0xeef1f5;
+  const wallCol = dark ? 0x3a4258 : kind === 'ops' ? 0xe8ecf2 : 0xf3f4f6, sideCol = dark ? 0x434b62 : 0xeef1f5;
   add(new THREE.PlaneGeometry(18, 5), M(wallCol), 0, 2.5, -4, { cast: false });
   add(new THREE.PlaneGeometry(10, 5), M(sideCol), -6, 2.5, 1, { ry: Math.PI / 2, cast: false });
   add(new THREE.PlaneGeometry(10, 5), M(sideCol), 6, 2.5, 1, { ry: -Math.PI / 2, cast: false });
-  add(new THREE.PlaneGeometry(18, 10), M(dark ? 0x171a24 : 0xf8fafc), 0, 4.9, 1, { rx: Math.PI / 2, cast: false });
+  add(new THREE.PlaneGeometry(18, 10), M(dark ? 0x2a3040 : 0xf8fafc), 0, 4.9, 1, { rx: Math.PI / 2, cast: false });
 
   // ---- the video wall: its shape is the controller's wall ----
   const ww = wall.cols * wall.dw, wh = wall.rows * wall.dh;
@@ -89,7 +89,7 @@ export function room(host, { room: kind, wall, src, reduced, T }) {
     desk(-2.5, 0.2, 0.18, 3); desk(0, -0.1, 0, 3); desk(2.5, 0.2, -0.18, 3);
     desk(-1.3, 2.3, 0.08, 2); desk(1.3, 2.3, -0.08, 2);
     add(new THREE.PlaneGeometry(3.4, 0.36), new THREE.MeshStandardMaterial({ map: label(T.room.control, 1400, 150, '#1f2330', '#cbd5e1', '700 74px system-ui') }), 0, 4.45, -3.97, { cast: false });
-    for (const x of [-3, 0, 3]) add(new THREE.BoxGeometry(1.6, 0.04, 0.24), glow(0xdfe7ff, .45), x, 4.86, 0.6, { cast: false });
+    for (const x of [-3, 0, 3]) { add(new THREE.BoxGeometry(1.6, 0.04, 0.24), glow(0xdfe7ff, .9), x, 4.86, 0.6, { cast: false }); const cl = new THREE.PointLight(0xdfe7ff, 5, 9, 1.5); cl.position.set(x, 4.6, 1.2); scene.add(cl); }   // ceiling lights that light the desks
   } else {
     desk(-1.6, 0.6, 0.1, 2); desk(1.6, 0.6, -0.1, 2);
     add(new THREE.BoxGeometry(3.6, 0.05, 1.1), M(0xffffff, { roughness: .3 }), 0, 0.74, 2.7); add(new THREE.BoxGeometry(0.12, 0.72, 0.12), M(0x6b7280), 0, 0.37, 2.7);   // a meeting table
@@ -98,8 +98,8 @@ export function room(host, { room: kind, wall, src, reduced, T }) {
     for (const p of [[-4.8, -3.2], [4.0, 3.2]]) { add(new THREE.CylinderGeometry(0.3, 0.24, 0.6, 24), M(0xd9cfc0), p[0], 0.3, p[1]); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; add(new THREE.SphereGeometry(0.26, 16, 12), M(i % 2 ? 0x3f7d4e : 0x2f6b40), p[0] + Math.cos(a) * 0.17, 0.85 + (i % 3) * 0.22, p[1] + Math.sin(a) * 0.17); } }
     for (const x of [-3, 0, 3]) add(new THREE.BoxGeometry(1.6, 0.04, 0.24), glow(0xffffff, .7), x, 4.86, 0.6, { cast: false });
   }
-  scene.add(new THREE.HemisphereLight(dark ? 0xc8d2ff : 0xfff6ea, dark ? 0x141724 : 0x5b4a3a, dark ? 0.55 : 1.1));
-  const key = new THREE.DirectionalLight(dark ? 0xdbe4ff : 0xfff1dc, dark ? 0.8 : 1.4); key.position.set(3, 6, 5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+  scene.add(new THREE.HemisphereLight(dark ? 0xd6deff : 0xfff6ea, dark ? 0x2a3040 : 0x5b4a3a, dark ? 1.15 : 1.1));
+  const key = new THREE.DirectionalLight(dark ? 0xe6ecff : 0xfff1dc, dark ? 1.3 : 1.4); key.position.set(3, 6, 5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 6, bottom: -4 }); key.shadow.bias = -0.0008; scene.add(key);
   if (dark) { const wl = new THREE.PointLight(0x6d8cff, 6, 9, 1.6); wl.position.set(0, cy, -2.6); scene.add(wl); }
 

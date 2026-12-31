@@ -133,7 +133,7 @@ document.getElementById('pdfA4').href = guidePdf(LANG, 'A4'); document.getElemen
 document.querySelector('.logo span').firstChild.textContent = P.name + ' '; document.getElementById('back').href = P.back;
 // The language switch: the same setting as the console's language
 const lng = document.getElementById('lng'); lng.innerHTML = Object.entries(GUIDE_LANGS).map(([k, v]) => `<option value="${k}"${k === LANG ? ' selected' : ''}>${v.name}</option>`).join('');
-lng.onchange = () => { try { localStorage.setItem('wp-lang', lng.value); } catch (e) { } const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString(); };
+lng.onchange = () => { try { localStorage.setItem('wp-lang', lng.value); } catch (e) { } const u = new URL(location.href); u.searchParams.set('lang', lng.value); location.href = u.toString(); };   // 31 Dec 2026: the address changes, so the page always loads again (it only jumped to the chapter before)
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ST = { get(k, d) { try { const v = localStorage.getItem(GUIDE_PROD.store + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(GUIDE_PROD.store + k, JSON.stringify(v)); } catch (e) { } } };
 let META = {}, read = new Set(ST.get('read', [])), qs = new Set(ST.get('qs', []));

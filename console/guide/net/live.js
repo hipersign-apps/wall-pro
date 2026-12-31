@@ -111,7 +111,7 @@ const C = {   // what lessons see
 function place(el, text) {
   if (!vis(el)) { spot.style.display = bub.style.display = 'none'; return; }
   let r = el.getBoundingClientRect(); const pad = 6;
-  if (r.bottom < 0 || r.top > frame.clientHeight) { el.scrollIntoView({ block: 'center' }); r = el.getBoundingClientRect(); }
+  if (r.bottom < 0 || r.top > frame.clientHeight || r.left < 0 || r.right > frame.clientWidth) { el.scrollIntoView({ block: 'center', inline: 'center' }); r = el.getBoundingClientRect(); }   // 31 Dec 2026: also sideways (a layout tab past the edge of the tab row was not pointed at)
   Object.assign(spot.style, { display: 'block', left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
   spot.classList.toggle('pulse', !REDUCED);
   if (text) {
@@ -123,6 +123,7 @@ function place(el, text) {
 }
 async function pointAndDo(el, act) {
   if (el) {
+    { const q = el.getBoundingClientRect(); if (q.bottom < 0 || q.top > frame.clientHeight || q.left < 0 || q.right > frame.clientWidth) el.scrollIntoView({ block: 'center', inline: 'center' }); }
     const r = el.getBoundingClientRect(); ptr.style.display = 'block';
     if (!ptr.style.left) Object.assign(ptr.style, { left: con.clientWidth / 2 + 'px', top: con.clientHeight - 40 + 'px' });
     await sleep(30); Object.assign(ptr.style, { left: r.left + Math.min(r.width / 2, 40) + 'px', top: r.top + r.height / 2 + 'px' });
