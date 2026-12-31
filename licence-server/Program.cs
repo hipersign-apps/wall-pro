@@ -303,6 +303,10 @@ Order? FromBody(JsonElement b, Order? old)
         var lines = new List<Line>();
         // 31 Dec 2026: a Sign Pro line sold before the edition split keeps every feature, also when its order is changed.
         var oldSign = old == null ? null : Lines(old).FirstOrDefault(x => x.P == "signage");
+        // A new order for a customer who bought Sign Pro before the split (same name) keeps every feature too, e.g. a renewal;
+        // "all": true on the line does the same for a customer written differently.
+        static string Same(string n) => new(n.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        var before = oldSign == null && Same(o.Customer).Length > 0 && db.Orders().Any(x => Same(x.Customer) == Same(o.Customer) && Lines(x).Any(l => l.P == "signage" && l.Ed is null or 0));
         foreach (var ln in pv.EnumerateArray())
         {
             var p = S(ln, "p") ?? ""; if (!ProductIds.Contains(p) || lines.Any(x => x.P == p)) return null;
@@ -311,7 +315,7 @@ Order? FromBody(JsonElement b, Order? old)
             string? D(string n) => S(ln, n) is { } x && x.Trim().Length > 0 ? x.Trim() : null;
             int? N(string n) => p == "videowall" && ln.TryGetProperty(n, out var nv) && nv.TryGetInt32(out var ni) && ni >= -1 ? ni : null;
             bool? Sh() => p == "videowall" && ln.TryGetProperty("share", out var sv) && sv.ValueKind == JsonValueKind.True ? true : null;
-            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh(), D("sup"), p != "signage" ? null : oldSign != null ? oldSign.Ed : 1);
+            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh(), D("sup"), p != "signage" ? null : ln.TryGetProperty("all", out var al) && al.ValueKind == JsonValueKind.True ? null : oldSign != null ? oldSign.Ed : before ? null : 1);
             if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _) || l.Sup != null && !DateTime.TryParse(l.Sup, out _)) return null;
             lines.Add(l);
         }
