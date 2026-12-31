@@ -89,7 +89,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_CLOSE: g_quit = true; return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    // 31 Dec 2026: only the main window ends the engine. With two graphics cards each other card has a window of its own,
+    // closed when the output mode changes or a monitor comes or goes; that used to stop the engine, over and over.
+    case WM_DESTROY: if (h == g_hwnd) PostQuitMessage(0); return 0;
     case WM_ERASEBKGND: return 1;
     }
     return DefWindowProcW(h, m, w, l);

@@ -1,0 +1,2 @@
+#define WALL_RC_NUM @WALL_RC_NUM@
+#define WALL_RC_STR "@WALL_RC_STR@"

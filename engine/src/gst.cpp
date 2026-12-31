@@ -1,6 +1,7 @@
 // Live video through GStreamer, loaded at run time so the engine starts even where GStreamer is missing.
 // GStreamer is LGPL and is used as separate DLLs from the official Windows runtime installer.
 #include "engine.h"
+#include "capdev.h"
 #include <cwctype>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -160,6 +161,79 @@ std::string quote(const std::string& s) {  // value for a gst-launch description
 
 bool startsWith(const std::string& s, const char* p) { return _strnicmp(s.c_str(), p, strlen(p)) == 0; }
 
+std::vector<CapDev> mediaFoundationDevices() {
+    std::vector<CapDev> out;
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return out;
+    IMFAttributes* attr = nullptr;
+    if (SUCCEEDED(MFCreateAttributes(&attr, 1)) &&
+        SUCCEEDED(attr->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID))) {
+        IMFActivate** devs = nullptr; UINT32 n = 0;
+        if (SUCCEEDED(MFEnumDeviceSources(attr, &devs, &n))) {
+            for (UINT32 i = 0; i < n; ++i) {
+                WCHAR* name = nullptr; WCHAR* link = nullptr; UINT32 len = 0;
+                if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &len))) {
+                    CapDev d; d.name = narrow(name); CoTaskMemFree(name);
+                    if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, &link, &len))) { d.path = narrow(link); CoTaskMemFree(link); }
+                    out.push_back(std::move(d));
+                }
+                devs[i]->Release();
+            }
+            CoTaskMemFree(devs);
+        }
+    }
+    if (attr) attr->Release();
+    MFShutdown();
+    return out;
+}
+
+// Cards that only have a DirectShow driver (Blackmagic DeckLink, some Datapath and Matrox models) are not seen by Media
+// Foundation. DeckLink inputs are opened through Blackmagic's SDK ("decklink:N"), so they are only counted here.
+std::vector<CapDev> directShowDevices(int& decks) {
+    std::vector<CapDev> out; decks = 0;
+    ICreateDevEnum* de = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_SystemDeviceEnum, nullptr, CLSCTX_INPROC_SERVER, IID_ICreateDevEnum, reinterpret_cast<void**>(&de)))) return out;
+    IEnumMoniker* em = nullptr;
+    if (de->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, &em, 0) == S_OK) {
+        IMoniker* mk = nullptr;
+        while (em->Next(1, &mk, nullptr) == S_OK) {
+            IPropertyBag* bag = nullptr;
+            if (SUCCEEDED(mk->BindToStorage(nullptr, nullptr, IID_IPropertyBag, reinterpret_cast<void**>(&bag)))) {
+                auto text = [&](const wchar_t* key) {
+                    std::string r; VARIANT v; VariantInit(&v);
+                    if (SUCCEEDED(bag->Read(key, &v, nullptr)) && v.vt == VT_BSTR && v.bstrVal) r = narrow(v.bstrVal);
+                    VariantClear(&v); return r;
+                };
+                CapDev d; d.name = text(L"FriendlyName"); d.path = text(L"DevicePath");
+                if (capLower(d.name).find("decklink") != std::string::npos) ++decks;
+                else if (!d.name.empty()) out.push_back(std::move(d));
+                bag->Release();
+            }
+            mk->Release();
+        }
+        em->Release();
+    }
+    de->Release();
+    return out;
+}
+
+// The capture channels of this PC, from both lists (see capdev.h). Kept for 5 s: fourteen inputs opening together ask once.
+std::vector<CapEntry> captureEntries(int* decksOut = nullptr) {
+    static std::mutex mu; static std::vector<CapEntry> kept; static int decks = 0; static double at = -100; static std::string told;
+    std::lock_guard<std::mutex> g(mu);
+    if (nowSeconds() - at > 5) {
+        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+        const auto mf = mediaFoundationDevices();
+        const auto ds = directShowDevices(decks);
+        if (com) CoUninitialize();
+        kept = capList(mf, ds); at = nowSeconds();
+        std::string note;
+        for (const CapEntry& e : kept) if (e.byPath) note += (note.empty() ? "" : ", ") + e.name;
+        if (note != told) { told = note; logLine(note.empty() ? "Capture inputs: Windows lists every channel by its own name again" : "Capture inputs: Windows lists these under another name, opened by their device path: " + note); }
+    }
+    if (decksOut) *decksOut = decks;
+    return kept;
+}
+
 class GstSource : public LiveSource {
 public:
     explicit GstSource(SourceDef d) : def_(std::move(d)) { th_ = std::thread([this] { run(); }); }
@@ -172,7 +246,11 @@ public:
         // 28 Dec 2026 (more cameras, step 2): the one reader takes the picture itself instead of a copy. The buffers
         // are swapped, so the next picture is written into the reader's old one and nothing is allocated. A capture
         // input shown by several sources (SharedCapture) still hands out copies.
-        if (shared_) { out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; return true; }
+        if (shared_) {
+            // Right after a second reader joins, the buffer here can still be the first reader's old one: wait for the next.
+            if (frame_.pixels.size() < size_t(frame_.w) * frame_.h * 4) return false;
+            out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; return true;
+        }
         if (!fresh_) return false;
         std::swap(out.pixels, frame_.pixels); out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; fresh_ = false;
         return true;
@@ -218,6 +296,16 @@ private:
         return true;
     }
 
+    // 31 Dec 2026: the capture element for a channel name. Usually Media Foundation by name; by the device's path when
+    // Windows lists the channel under another name; through DirectShow when only DirectShow has it (see capdev.h).
+    std::string captureElement(const std::string& name) const {
+        const auto list = captureEntries();
+        const CapEntry* e = capFind(list, name);
+        if (e && e->byPath) return "mfvideosrc device-path=" + quote(e->path);
+        if (e && e->dshow) return "dshowvideosrc device-name=" + quote(e->name);
+        return "mfvideosrc device-name=" + quote(name);
+    }
+
     std::string pipeline(const std::string& uri) const {
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
@@ -239,7 +327,7 @@ private:
             const bool deck = startsWith(uri, "decklink:");
             if (deck) p = "decklinkvideosrc device-number=" + std::to_string(std::max(0, atoi(uri.c_str() + 9))) + " mode=auto connection=auto";
             else if (startsWith(uri, "dshow:")) p = "dshowvideosrc device-name=" + quote(uri.substr(6));
-            else p = "mfvideosrc device-name=" + quote(uri);
+            else p = captureElement(uri);
             // 22 Dec 2026: without a size, Media Foundation takes the first format the driver lists; the Magewell Pro
             // Capture Quad gave 2048x2048 (the driver scales to any size). Ask for the card's normal size first
             // (3840x2160 on 4K cards, else 1920x1080); every third attempt takes whatever the driver offers, so a
@@ -416,7 +504,8 @@ private:
                         frame_.pixels.assign(mi.data, mi.data + need);
                         frame_.w = w; frame_.h = h; ++frame_.seq; fresh_ = true;
                         if (blank) { state_ = "nosignal"; detail_ = "No signal (blank picture)"; }
-                        else { state_ = "playing"; detail_ = std::to_string(w) + "\xC3\x97" + std::to_string(h); }
+                        // A capture input made smaller for its window still reports the size of its signal.
+                        else { const bool own = def_.type == "hdmi" && nativeW > 0 && nativeH > 0; state_ = "playing"; detail_ = std::to_string(own ? nativeW : w) + "\xC3\x97" + std::to_string(own ? nativeH : h); }
                     }
                     a.buffer_unmap(buf, &mi);
                 }
@@ -616,7 +705,15 @@ std::string gstStatus() { return api().why; }
 namespace {
 struct Reaper {
     std::mutex mu; std::condition_variable cv; std::vector<std::shared_ptr<LiveSource>> q;
-    struct Shared { std::shared_ptr<LiveSource> src; int users = 0; double idleSince = 0; };
+    struct Shared {
+        std::shared_ptr<LiveSource> src; int users = 0; double idleSince = 0;
+        std::map<const void*, int> wants;   // 31 Dec 2026: the width each reader needs (-1 = the source's own size)
+        void apply() {
+            int w = 0;
+            for (auto& [who, v] : wants) { if (v <= 0) { w = -1; break; } w = std::max(w, v); }
+            if (src && !wants.empty()) src->setWant(w);
+        }
+    };
     std::map<std::string, Shared> caps;
     Reaper() { std::thread([this] { loop(); }).detach(); }
     void loop() {
@@ -639,14 +736,29 @@ Reaper& reaper() { static Reaper* r = new Reaper(); return *r; }   // never dest
 
 class SharedCapture : public LiveSource {
 public:
-    SharedCapture(std::string key, std::shared_ptr<LiveSource> s) : key_(std::move(key)), s_(std::move(s)) { s_->shareOut(); }   // several readers: copies
+    // Made with the reaper's lock held (makeGstSource).
+    // 31 Dec 2026 (14 inputs, engine at 9 to 20 pictures a second): pictures are copied only while a channel really has
+    // several readers (it was always), and the size the wall needs now reaches the capture channel. Before, every small
+    // preview on the Sources page was converted at full size, sixty times a second.
+    SharedCapture(std::string key, Reaper::Shared& sh) : key_(std::move(key)), s_(sh.src) {
+        if (++sh.users > 1) s_->shareOut();
+        sh.wants[this] = -1; sh.apply();
+    }
     ~SharedCapture() override {
         Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
         auto it = r.caps.find(key_);
-        if (it != r.caps.end() && it->second.src == s_ && --it->second.users == 0) it->second.idleSince = nowSeconds();
+        if (it != r.caps.end() && it->second.src == s_) {
+            it->second.wants.erase(this); it->second.apply();
+            if (--it->second.users == 0) it->second.idleSince = nowSeconds();
+        }
         r.q.push_back(std::move(s_)); r.cv.notify_one();
     }
     bool latest(Frame& out, uint64_t haveSeq) override { return s_->latest(out, haveSeq); }
+    void setWant(int width) override {
+        Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
+        auto it = r.caps.find(key_);
+        if (it != r.caps.end() && it->second.src == s_) { it->second.wants[this] = width; it->second.apply(); }
+    }
     std::string state() const override { return s_->state(); }
     std::string detail() const override { return s_->detail(); }
     void setAudio(bool on, double level) override { s_->setAudio(on, level); }
@@ -673,8 +785,7 @@ std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d) {
     Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu);
     auto& sh = r.caps[key];
     if (!sh.src) sh.src = std::make_shared<GstSource>(d);
-    ++sh.users;
-    return std::make_unique<SharedCapture>(key, sh.src);
+    return std::make_unique<SharedCapture>(key, sh);
 }
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why) { return std::make_unique<UnsupportedSource>(why); }
 
@@ -706,50 +817,10 @@ std::vector<std::string> listWindowTitles() {
 
 // Capture inputs as Windows sees them (Magewell cards appear here, as does a webcam on an office PC).
 std::vector<std::string> listCaptureDevices() {
+    int decks = 0;
     std::vector<std::string> out;
-    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return out;
-    IMFAttributes* attr = nullptr;
-    if (SUCCEEDED(MFCreateAttributes(&attr, 1)) &&
-        SUCCEEDED(attr->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID))) {
-        IMFActivate** devs = nullptr; UINT32 n = 0;
-        if (SUCCEEDED(MFEnumDeviceSources(attr, &devs, &n))) {
-            for (UINT32 i = 0; i < n; ++i) {
-                WCHAR* name = nullptr; UINT32 len = 0;
-                if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &len))) {
-                    out.push_back(narrow(name)); CoTaskMemFree(name);
-                }
-                devs[i]->Release();
-            }
-            CoTaskMemFree(devs);
-        }
-    }
-    if (attr) attr->Release();
-    MFShutdown();
-    // Cards that only have a DirectShow driver (Blackmagic DeckLink, some Datapath and Matrox models) are not
-    // seen by Media Foundation. DeckLink inputs are opened through Blackmagic's SDK ("decklink:N").
-    ICreateDevEnum* de = nullptr;
-    if (SUCCEEDED(CoCreateInstance(CLSID_SystemDeviceEnum, nullptr, CLSCTX_INPROC_SERVER, IID_ICreateDevEnum, reinterpret_cast<void**>(&de)))) {
-        IEnumMoniker* em = nullptr;
-        if (de->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, &em, 0) == S_OK) {
-            IMoniker* mk = nullptr; int deck = 0;
-            while (em->Next(1, &mk, nullptr) == S_OK) {
-                IPropertyBag* bag = nullptr;
-                if (SUCCEEDED(mk->BindToStorage(nullptr, nullptr, IID_IPropertyBag, reinterpret_cast<void**>(&bag)))) {
-                    VARIANT v; VariantInit(&v);
-                    if (SUCCEEDED(bag->Read(L"FriendlyName", &v, nullptr)) && v.vt == VT_BSTR) {
-                        std::string n = narrow(v.bstrVal), low = n;
-                        for (auto& c : low) c = char(tolower((unsigned char)c));
-                        if (low.find("decklink") != std::string::npos) out.push_back("decklink:" + std::to_string(deck++));
-                        else if (std::find(out.begin(), out.end(), n) == out.end()) out.push_back("dshow:" + n);
-                    }
-                    VariantClear(&v); bag->Release();
-                }
-                mk->Release();
-            }
-            em->Release();
-        }
-        de->Release();
-    }
+    for (const CapEntry& e : captureEntries(&decks)) out.push_back((e.dshow ? "dshow:" : "") + e.name);
+    for (int i = 0; i < decks; ++i) out.push_back("decklink:" + std::to_string(i));
     return out;
 }
 

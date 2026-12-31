@@ -263,6 +263,17 @@ $lit = 0; $tot = 0
 foreach ($fx in 0.1, 0.3, 0.45, 0.55, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8) { $c = $bmp.GetPixel([int]($vs.Width * $fx), [int]($vs.Height * $fy)); $tot++; if ($c.R + $c.G + $c.B -gt 60) { $lit++ } } }
 Write-Host ("desktop {0}x{1}: {2} of {3} sample points show the wall (left and right halves drawn by separate devices)" -f $vs.Width, $vs.Height, $lit, $tot)
 $bmp.Dispose()
+# 31 Dec 2026: with two graphics cards, changing the output mode stopped the engine, and it restarted for ever.
+$ep = (Get-Process WallEngine).Id
+foreach ($m in 'window', 'span', 'window', 'span') {
+  Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body (@{ engineMode = $m } | ConvertTo-Json) | Out-Null
+  Start-Sleep -Seconds 6
+  $en = Get-Process WallEngine -ErrorAction SilentlyContinue
+  $md = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status.mode
+  Write-Host ("output mode {0}: engine process {1} (was {2}), mode {3}" -f $m, $en.Id, $ep, $md)
+  if (-not $en -or $en.Id -ne $ep) { throw "two graphics cards: the engine stopped when the output mode changed to $m" }
+  if ($md -ne $m) { throw "the output mode did not change to $m" }
+}
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
 Write-Host "=== 0.9: touch panel"
 $pair = Invoke-RestMethod -Method Post "$base/panel/pair"

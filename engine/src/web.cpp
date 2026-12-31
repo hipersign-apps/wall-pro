@@ -151,7 +151,9 @@ struct WebState {
 
 class WebHost {
 public:
-    static WebHost& get() { static WebHost h; return h; }
+    // 31 Dec 2026: never destroyed (lives as long as the engine). Its thread runs until the end, and destroying a running
+    // std::thread is a fatal error: every normal stop with a web page on the wall was reported as a crash (0xC0000409).
+    static WebHost& get() { static WebHost* h = new WebHost(); return *h; }
     void add(const std::shared_ptr<WebState>& s) {
         std::lock_guard<std::mutex> g(mu_);
         incoming_.push_back(s);

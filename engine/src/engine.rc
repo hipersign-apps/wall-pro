@@ -1,8 +1,9 @@
 #include <winver.h>
+#include "wall_version.h"
 1 ICON "wallpro.ico"
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,4,0,0
- PRODUCTVERSION 0,4,0,0
+ FILEVERSION WALL_RC_NUM
+ PRODUCTVERSION WALL_RC_NUM
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -12,9 +13,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Hipersign"
       VALUE "FileDescription", "Hipersign Wall Engine"
-      VALUE "FileVersion", "0.4.0"
+      VALUE "FileVersion", WALL_RC_STR
       VALUE "ProductName", "Hipersign Wall Pro"
-      VALUE "ProductVersion", "0.4.0"
+      VALUE "ProductVersion", WALL_RC_STR
     END
   END
   BLOCK "VarFileInfo"

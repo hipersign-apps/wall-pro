@@ -26,6 +26,7 @@ def restart():
 def login(): r('POST', '/api/login', {'username': 'admin', 'password': 'admin'})
 def state(): return r('GET', '/api/state')[1]
 def hdmi(): return [s for s in state()['sources'] if s['type'] == 'hdmi']
+def hdmi_rows(db): return [j for j in (json.loads(x[0]) for x in db.execute("select json from docs where kind='source'")) if (j.get('Type') or j.get('type')) == 'hdmi']
 login()
 CH = ['00-0 Pro Capture Quad HDMI', '00-1 Pro Capture Quad HDMI', '00-2 Pro Capture Quad HDMI', '00-3 Pro Capture Quad HDMI']
 dev = lambda names: (json.dumps({'type': 'devices', 'list': [{'name': n} for n in names], 'audioIn': [], 'audioOut': [], 'windows': []}) + '\n').encode()
@@ -129,6 +130,28 @@ st, body = r('DELETE', f"/api/sources/{cam['id']}")
 ok(st == 200 and not any(x['id'] in (old['id'], cam['id']) for x in hdmi()), 'and so can the unplugged webcam', (st, body))
 e.sendall(dev(NOW)); time.sleep(1.2)
 ok(len(hdmi()) == len(hs) - 2, 'deleted entries do not come back while their device stays away')
+# --- 31 Dec 2026: this controller after a restart had given card 01 a DirectShow copy of each channel and one generic entry ---
+subprocess.run(['pkill', '-f', 'WallPro.Server.dll']); e.close(); time.sleep(2)
+db = sqlite3.connect(os.path.join(DATA, 'wallpro.db')); extra = []
+card = [n for n in NOW if n.startswith('Video (01-') or n.startswith('01-')] or NOW[4:8]
+base_id = next(x for x in hdmi_rows(db) if x['Addr' if 'Addr' in x else 'addr'] in card)
+ka = 'Addr' if 'Addr' in base_id else 'addr'; ki = 'Id' if 'Id' in base_id else 'id'; kn = 'Name' if 'Name' in base_id else 'name'
+for i, a in enumerate(['dshow:' + n for n in card] + ['Video (Pro Capture)']):
+    d = dict(base_id); d[ki] = f'hx{i}'; d[ka] = a; d[kn] = f'Input {15 + i}'; extra.append(d[ki])
+    db.execute("insert into docs(kind,id,json) values('source',?,?)", (d[ki], json.dumps(d)))
+db.commit(); db.close(); restart(); login()
+e = socket.create_connection(('127.0.0.1', EP)); time.sleep(0.5); e.sendall(dev(NOW)); time.sleep(1.5)
+hs = hdmi(); ok(sorted(x['id'] for x in hs if x.get('gone') and x['id'] in extra) == sorted(extra) and len([x for x in hs if not x.get('gone')]) == 14,
+   'the 5 extra entries are not counted: 14 inputs', [(x['addr'], x.get('gone')) for x in hs if x['id'] in extra])
+L = next(l for l in state()['layouts'] if l['id'] == 'L-test'); w = dict(L['wins'][0]); w['id'] = 'wds'; w['src'] = 'hx1'; L['wins'].append(w); r('PUT', '/api/layouts/L-test', L)
+res = [r('DELETE', f'/api/sources/{i}')[0] for i in extra]
+plain = next(x for x in hs if x['addr'] == card[1])['id']
+wins = next(l for l in state()['layouts'] if l['id'] == 'L-test')['wins']
+ok(res == [200] * 5 and len(hdmi()) == len(hs) - 5, 'all five can be deleted', res)
+ok(any(x['id'] == 'wds' and x['src'] == plain for x in wins), 'a window that showed a copy now shows the same channel', [x['src'] for x in wins])
+only = 'dshow:' + card[0]
+e.sendall(dev([n for n in NOW if n != card[0]] + [only])); time.sleep(1.5)
+ok(not next(x for x in hdmi() if x['addr'] == card[0]).get('gone'), 'a channel that only DirectShow lists still counts as connected')
 e.close(); time.sleep(1.0)
 ok(not any(x.get('gone') for x in hdmi()), 'with no engine connected nothing is marked not connected (unknown is not gone)')
 print('ALL OK' if not fails else f'{fails} FAILED'); sys.exit(1 if fails else 0)

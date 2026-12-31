@@ -412,7 +412,8 @@ public class SupportWatch : BackgroundService
                         if (was == s) continue;
                         _srcState[id] = s;
                         if (was == null && s == "playing") continue;
-                        var detail = v?["fmt"]?.ToString();
+                        // 31 Dec 2026: a page address can carry the room's key (?t=...); the support log is sent to others.
+                        var detail = Regex.Replace(v?["fmt"]?.ToString() ?? "", @"(https?://[^\s?]+)\?\S*", "$1");
                         SupportLog.Write("INPUT", s is "playing" or "connecting" ? "INFO" : "WARN", $"{name}: {was ?? "new"} → {s}{(string.IsNullOrEmpty(detail) ? "" : " (" + detail + ")")}");
                     }
                 }

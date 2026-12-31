@@ -55,6 +55,11 @@ public class EngineLink : BackgroundService
     public bool DeviceGone(Source s)
     {
         if (s.Type != SourceTypes.Hdmi || string.IsNullOrWhiteSpace(s.Addr) || !Connected || Devices is not JsonArray list) return false;
+        bool Listed(string? a) => list.Any(d => string.Equals((string?)d?["name"], a, StringComparison.OrdinalIgnoreCase));
+        if (Listed(s.Addr)) return false;
+        // The extra "dshow:<name>" entry of a channel that is in the list, and has its own entry, under its normal name.
+        if (s.Addr.StartsWith("dshow:", StringComparison.OrdinalIgnoreCase) && Listed(Channel(s.Addr)))
+            return _store.Sources.Any(x => x.Id != s.Id && x.Type == SourceTypes.Hdmi && string.Equals(x.Addr, Channel(s.Addr), StringComparison.OrdinalIgnoreCase));
         return !list.Any(d => SameChannel((string?)d?["name"], s.Addr));
     }
     public DateTime? ConnectedAt { get; private set; }
