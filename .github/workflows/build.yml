@@ -158,6 +158,14 @@ jobs:
           python3 tools/ads-test.py --base http://127.0.0.1:8096 || rc=$?
           python3 tools/ai-image-test.py --base http://127.0.0.1:8096 || rc=$?   # R4: AI pictures on site (fake image model)
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
+          # 31 Dec 2026: what each Sign Pro edition contains.
+          for ed in standard pro all; do
+            mkdir -p /tmp/ed-$ed
+            (cd server/bin/Release/net8.0 && HIPERSIGN_TEST_SIGN_EDITION=$ed WALLPRO_DATA=/tmp/ed-$ed ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-edserver.log 2>&1 &)
+            for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
+            python3 tools/sign-editions-test.py --edition $ed || rc=$?
+            pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true; sleep 1
+          done
           # 18 Dec 2026: rules in every plan; a controller without the AI add-on keeps all but the audience rules.
           mkdir -p /tmp/noai-data
           (cd server/bin/Release/net8.0 && WALLPRO_TEST_NO_AI=1 WALLPRO_DATA=/tmp/noai-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-noaiserver.log 2>&1 &)

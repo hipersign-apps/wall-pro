@@ -444,7 +444,7 @@ if (Directory.Exists(consoleDir))
 }
 
 // ---------- helpers ----------
-Actor? Who(HttpContext c) { var w = c.Items.TryGetValue("hs.actor", out var ha) && ha is Actor hx ? hx : auth.Resolve(c); return w is { Role: Roles.Api } && licence.SignFree ? null : w; }   // 13 Dec 2026: an approved change runs in the approver's name; 16 Dec 2026 (R1): no API on the free plan
+Actor? Who(HttpContext c) { var w = c.Items.TryGetValue("hs.actor", out var ha) && ha is Actor hx ? hx : auth.Resolve(c); return w is { Role: Roles.Api } && licence.FreeBlock("api") != null ? null : w; }   // 13 Dec 2026: an approved change runs in the approver's name; 16 Dec 2026 (R1): no API on the free plan
 var owners = app.Services.GetRequiredService<WallOwners>();
 // 1.4 control room: a wall taken by someone else answers 423 with who has it.
 IResult Taken(string why) => Results.Json(new { error = why, taken = true }, statusCode: 423);
@@ -3183,6 +3183,7 @@ app.MapGet("/api/ds/ads", (HttpContext c) =>
 app.MapPut("/api/ds/ads/settings", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 3 }) return Deny(a);
+    if (FreeOff("ads") is IResult foAds) return foAds;
     var st = store.Settings.DsAds;
     try
     {
@@ -3210,6 +3211,7 @@ app.MapPut("/api/ds/ads/settings", (HttpContext c, JsonObject b) =>
 app.MapPost("/api/ds/ads/advertisers", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("ads") is IResult foAds) return foAds;
     var id = (string?)b["id"]; var ad = id == null ? new DsAdvertiser { Id = Store.NewId("adv") } : store.Settings.DsAdvertisers.FirstOrDefault(x => x.Id == id);
     if (ad == null) return Results.NotFound();
     ad.Name = Clean((string?)b["name"] ?? ad.Name, 120); if (ad.Name.Length == 0) return Bad("Name the advertiser.");
@@ -3257,6 +3259,7 @@ string? SoldOut(DsCampaign x)
 app.MapPost("/api/ds/ads/quote", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("ads") is IResult foAds) return foAds;
     var old = (string?)b["id"] is string id ? store.Settings.DsCampaigns.FirstOrDefault(x => x.Id == id) : null;
     var (x, err) = CampFrom(b, old); if (x == null) return Bad(err!);
     if (old != null) x.Id = old.Id;
@@ -3266,6 +3269,7 @@ app.MapPost("/api/ds/ads/quote", (HttpContext c, JsonObject b) =>
 app.MapPost("/api/ds/ads/campaigns", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("ads") is IResult foAds) return foAds;
     var id = (string?)b["id"]; var old = id == null ? null : store.Settings.DsCampaigns.FirstOrDefault(x => x.Id == id);
     if (id != null && old == null) return Results.NotFound();
     var (x, err) = CampFrom(b, old); if (x == null) return Bad(err!);
@@ -4490,6 +4494,7 @@ app.MapGet("/api/ds/reportmail", (HttpContext c) => Who(c) is not { Level: >= 2 
 app.MapPut("/api/ds/reportmail", (HttpContext c, JsonObject b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if ((bool?)b["on"] == true && FreeOff("reports") is IResult foRm) return foRm;
     var m = store.Settings.DsReportMail;
     m.On = (bool?)b["on"] ?? m.On; try { m.Day = Math.Clamp((int?)b["day"] ?? m.Day, 0, 6); } catch { }
     var to = Clean((string?)b["to"], 500); var bad = to.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"));
@@ -4502,6 +4507,7 @@ app.MapPut("/api/ds/reportmail", (HttpContext c, JsonObject b) =>
 app.MapPost("/api/ds/reportmail/send", async (HttpContext c) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    if (FreeOff("reports") is IResult foRs) return foRs;
     var m = store.Settings.DsReportMail; if (m.To.Length == 0) return Bad("Type who gets the report first.");
     var r = await app.Services.GetRequiredService<SignageWatch>().SendReport(m); store.Log(a, "Signage", "Sent the proof-of-play report now: " + r);
     return Results.Ok(new { result = r });
@@ -5792,6 +5798,7 @@ app.MapPut("/api/security", (HttpContext c, JsonElement b) =>
     // 18 Dec 2026 (R3): single sign-on
     if (b.TryGetProperty("sso", out var so) && so.ValueKind == JsonValueKind.Object)
     {
+        if (!s.SsoOn && so.TryGetProperty("on", out var on0) && on0.ValueKind == JsonValueKind.True && FreeOff("sso") is IResult foSso) return foSso;
         string SS(string k, int max, string cur) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? (k == "samlCert" ? (v.GetString() ?? "").Trim()[..Math.Min((v.GetString() ?? "").Trim().Length, max)] : Clean(v.GetString(), max)) : cur;
         s.SsoKind = SS("kind", 10, s.SsoKind) == "saml" ? "saml" : "oidc";
         s.SsoPreset = SS("preset", 10, s.SsoPreset) is "entra" or "google" ? SS("preset", 10, s.SsoPreset) : "";

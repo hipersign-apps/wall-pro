@@ -69,6 +69,7 @@ def make(a):
             elif extra == "share":
                 if p != "videowall": sys.exit("share goes on the videowall line (Meeting Rooms includes it).")
                 line["share"] = True
+            elif extra == "all" and p == "signage": line["ed"] = 0   # every feature in every edition, as sold before 31 Dec 2026
             elif extra: datetime.date.fromisoformat(extra); line["until"] = extra
         if "ai" in line and p not in ("videowall", "rooms"): sys.exit("Only videowall and rooms have the AI add-on.")
         # 15 Dec 2026: the support and updates plan included with a purchase: 1 year for Standard, Plus and Workplace, 3 years for
@@ -79,6 +80,7 @@ def make(a):
             try: end = t.replace(year=t.year + y)
             except ValueError: end = t.replace(year=t.year + y, day=28)   # 29 Feb
             line["sup"] = (end - datetime.timedelta(days=1)).isoformat()
+        if p == "signage" and "ed" not in line: line["ed"] = 1   # 31 Dec 2026: the Sign Pro edition split
         lines[p] = line
     if a.expires: datetime.date.fromisoformat(a.expires)
     if a.ai: datetime.date.fromisoformat(a.ai)

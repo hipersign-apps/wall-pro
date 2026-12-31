@@ -31,7 +31,7 @@ public class Licence
     /// <summary>10 Dec 2026, licence key v2: one product of a key (qty: displays, rooms, door panels or players; 0 = any).</summary>
     /// <summary>10 Dec 2026: operator PCs, display nodes and wireless share are paid add-ons on the Wall Pro line
     /// (ops/nodes: how many, -1 = any; share: wireless share). Nothing is included with Standard or Plus, and trials do not include them.</summary>
-    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false, string? Sup = null);
+    public record Line(string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool Share = false, string? Sup = null, int Ed = 0);
     /// <summary>Tier: "standard" or "pro". Pro: whether the Plus features are on (always during the trial, and while the wall
     /// shows an unlicensed/expired mark, so a control room never stops working; only a Standard key switches them off).</summary>
     public record Info(string State, string Message, string? Watermark, string Edition, string? Customer, int Displays,
@@ -112,7 +112,7 @@ public class Licence
             string? S(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null;
             int? I(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Max(-1, v.GetInt32()) : null;
             bool B(string n) => e.Value.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
-            d[e.Name] = new Line(S("tier") ?? "pro", Math.Max(0, I("qty") ?? 0), S("until"), S("ai"), I("ops"), I("nodes"), B("share"), S("sup"));
+            d[e.Name] = new Line(S("tier") ?? "pro", Math.Max(0, I("qty") ?? 0), S("until"), S("ai"), I("ops"), I("nodes"), B("share"), S("sup"), I("ed") ?? 0);
         }
         return d;
     }
@@ -133,14 +133,14 @@ public class Licence
     List<Key> TrialKeys() => _store.Settings.TrialKeys.Select(t => Parse(t, out _)).Where(k => k != null && k.Trial && ForThisPc(k)).Select(k => k!).ToList();
 
     /// <summary>One product's licence on this PC: licensed, expired, trial, trial-ended, off (or soon, for Signage).</summary>
-    public record SuiteProduct(string Id, string State, string? Note, string? Tier = null, int Qty = 0, string? Until = null, int? DaysLeft = null, string? Ai = null, bool CanTry = false);
+    public record SuiteProduct(string Id, string State, string? Note, string? Tier = null, int Qty = 0, string? Until = null, int? DaysLeft = null, string? Ai = null, bool CanTry = false, int Ed = 0);
     public SuiteProduct ProductState(string id)
     {
         var main = MainKey();
         if (main != null && LinesOf(main).TryGetValue(id, out var l))
         {
             var dl = DaysTo(l.Until);
-            if (dl is null or > 0) return new(id, "licensed", null, l.Tier, l.Qty, l.Until, dl, l.Ai);
+            if (dl is null or > 0) return new(id, "licensed", null, l.Tier, l.Qty, l.Until, dl, l.Ai, Ed: l.Ed);
             // An ended product falls back to a running trial of it, if there is one.
             if (TrialLine(id) is not { } tl) return new(id, "expired", $"Ended on {DateTime.Parse(l.Until!):d MMM yyyy}", l.Tier, l.Qty, l.Until, 0, l.Ai);
         }
@@ -216,7 +216,7 @@ public class Licence
     public bool SignFree => ProductState("signage").Tier == "free";
     public const string FreeUpgrade = "Upgrade from the free plan to Standard or higher to use it (Licence & features, or ask Hipersign).";
     /// <summary>What the free plan leaves out: a message for the person, or null when the feature may be used.</summary>
-    public string? FreeBlock(string feature) => SignFree ? feature switch
+    public string? FreeBlock(string feature) => !SignFree ? EditionBlock(feature) : feature switch
     {
         "sync" => "Screens playing in step are not in the free plan. " + FreeUpgrade,
         "wall" => "One picture across several screens (video wall) is not in the free plan. " + FreeUpgrade,
@@ -227,7 +227,42 @@ public class Licence
         "approval" => "Approval before publishing is not in the free plan. " + FreeUpgrade,
         "api" => "The API is not in the free plan. " + FreeUpgrade,
         _ => null
-    } : null;
+    };
+
+    // ---------- 31 Dec 2026 (Adipoly): what each Sign Pro edition contains ----------
+    // Only licences sold from now on are split: their signage line carries "ed": 1. A line without it (every licence sold
+    // before) keeps every feature in every edition, and so do trials. What exists keeps playing; only making new things or
+    // switching a feature on is refused.
+    public static readonly (string Id, string Name, string Detail, string Edition)[] SignEditions =
+    {
+        ("kiosk", "Touch kiosks", "Touch pages, folders and search on the screens", "pro"),
+        ("sync", "Screens in step and video walls", "Several screens play together, or show one picture across them", "pro"),
+        ("reports", "Proof of play", "What played where and how long, and screen uptime, with CSV export", "pro"),
+        ("approval", "Approval before publishing", "What editors publish waits for an approver", "pro"),
+        ("sso", "Single sign-on", "Microsoft Entra ID, Google Workspace, OpenID Connect and SAML", "enterprise"),
+        ("ads", "Ad sales", "Advertisers, campaigns, booking calendar and invoices", "enterprise"),
+        ("api", "API and webhooks", "Other systems control the screens and hear about events", "enterprise"),
+    };
+    static int EditionRank(string? tier) => tier switch { "standard" => 1, "pro" => 2, _ => 3 };
+    /// <summary>The Sign Pro edition whose limits apply, or null when nothing is limited. The build test sets
+    /// HIPERSIGN_TEST_SIGN_EDITION to try an edition during the trial; it can only take features away.</summary>
+    public string? SignEdition()
+    {
+        var p = ProductState("signage");
+        if (p.State == "licensed" && p.Ed > 0) return p.Tier;
+        return p.State == "trial" && Environment.GetEnvironmentVariable("HIPERSIGN_TEST_SIGN_EDITION") is "standard" or "pro" ? Environment.GetEnvironmentVariable("HIPERSIGN_TEST_SIGN_EDITION") : null;
+    }
+    /// <summary>The API and single sign-on belong to the whole controller: another licensed product keeps them on.</summary>
+    bool OtherProductOn() => ProductIds.Any(id => id != "signage" && ProductState(id).State is var st && (st == "licensed" || st == "trial" && ProductState("signage").State == "licensed"));
+    string? EditionBlock(string feature)
+    {
+        if (feature == "wall") feature = "sync";
+        var f = SignEditions.FirstOrDefault(x => x.Id == feature); if (f.Id == null) return null;
+        if (SignEdition() is not { } ed || EditionRank(ed) >= EditionRank(f.Edition)) return null;
+        if (feature is "api" or "sso" && OtherProductOn()) return null;
+        return f.Edition == "pro" ? $"{f.Name}: in Sign Pro Plus and Enterprise. Ask your supplier to upgrade this licence (Licence & features)."
+            : $"{f.Name}: in Sign Pro Enterprise. Ask your supplier to upgrade this licence (Licence & features).";
+    }
     public static string LockedMessage(string name) => $"The {name} licence has ended, so changes are locked. Renew it under System → Licence, or ask Hipersign.";
 
     /// <summary>10 Dec 2026: how many operator PCs ("operator") or display nodes ("nodes") may be used at once. They are

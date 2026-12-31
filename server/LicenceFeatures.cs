@@ -118,11 +118,18 @@ public static class LicenceFeatures
                         ("alerts", "Alerts", "Emergency, warning and notice messages over everything, within seconds"),
                         ("offline", "Offline playback", "Screens keep playing from their own storage when the network is down"),
                         ("reports", "Proof of play", "What played where and how long, and screen uptime, with CSV export"),
-                    }) included.Add(fid is "alerts" or "reports" && p.Tier == "free" ? new(fid, name, "not", det + ". Not in the free plan: upgrade to Standard or higher.", true) : new(fid, name, Inc(), det));
+                    }) if (fid != "reports" || p.Tier == "free" || lic.SignEdition() == null) included.Add(fid is "alerts" or "reports" && p.Tier == "free" ? new(fid, name, "not", det + ". Not in the free plan: upgrade to Standard or higher.", true) : new(fid, name, Inc(), det));
                     // 16 Dec 2026 (R1): what the Sign Pro Cloud free plan leaves out.
                     if (p.Tier == "free")
                         foreach (var (fid, name) in new[] { ("sync", "Screens in step and video walls"), ("kiosks", "Touch kiosks"), ("users", "More console users and branches"), ("approval", "Approval before publishing"), ("api", "API"), ("storage", "More than 1 GB of content") })
                             included.Add(new(fid, name, "not", "Not in the free plan: upgrade to Standard or higher.", true));
+                    // 31 Dec 2026: what Plus and Enterprise add, on licences sold with the edition split.
+                    else if (lic.SignEdition() != null)
+                        foreach (var f in Licence.SignEditions)
+                        {
+                            var off = lic.FreeBlock(f.Id) != null;
+                            proList.Add(new(f.Id, f.Name, !on ? "locked" : off ? "not" : p.State == "trial" ? "trial" : "included", off ? (f.Edition == "pro" ? "In Plus and Enterprise" : "In Enterprise") : f.Detail, on && off));
+                        }
                     break;
             }
             // 24 Dec 2026: Way Pro. Standard has the 2D map, Plus adds 3D.

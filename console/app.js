@@ -815,7 +815,7 @@ async function renderFeatures(v) {
       return `<section class="panel card ftsec"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap"><div><h2 style="margin:0">Hipersign ${esc(sec.name)}</h2>
         <div class="muted">${esc(sec.stateText)}${sec.tier ? ' · ' + esc(sec.tier) : ''}${sec.amount ? ' · ' + esc(sec.amount) : ''}</div></div><div class="row"><span class="pill ${pc}">${pl}</span>${sec.quote && sec.state !== 'soon' ? `<button class="btn sm pri noprint" data-quote="${esc(sec.id)}|${sec.state === 'trial' ? 'Licence after the trial' : sec.state === 'expired' ? 'Renewal' : 'Licence'}">Request a quote</button>` : ''}</div></div>
         <h3>Included${sec.tier ? ' in ' + esc(sec.tier) : ''}</h3><table class="stack fttab"><tbody>${sec.included.map(it => row(sec, it)).join('')}</tbody></table>
-        ${sec.pro.length ? `<h3>Plus tier</h3><table class="stack fttab"><tbody>${sec.pro.map(it => row(sec, it)).join('')}</tbody></table>` : ''}
+        ${sec.pro.length ? `<h3>${sec.id === 'signage' ? 'Plus and Enterprise' : 'Plus tier'}</h3><table class="stack fttab"><tbody>${sec.pro.map(it => row(sec, it)).join('')}</tbody></table>` : ''}
         ${sec.addons.length ? `<h3>Add-ons (sold separately)</h3><table class="stack fttab"><tbody>${sec.addons.map(it => row(sec, it)).join('')}</tbody></table>` : ''}</section>`; }).join('')}
     <p class="muted small">Trials include the Plus tier but none of the add-ons except what comes with a product (wireless sharing with Meet Pro) and trying the AI. Anything marked Trial stops when its trial ends unless it is purchased.</p>`;
   $$('[data-quote]').forEach(b => b.onclick = () => { const [id, what] = b.dataset.quote.split('|'); quoteDialog(id, what); });

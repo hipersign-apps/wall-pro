@@ -74,6 +74,8 @@ void PutProducts(JsonObject body, List<Line> lines, bool trial)
         if (l.Ops is { } ops && ops != 0) j["ops"] = ops;
         if (l.Nodes is { } nodes && nodes != 0) j["nodes"] = nodes;
         if (l.Share == true) j["share"] = true;
+        // 31 Dec 2026: Sign Pro licences sold from now on follow the edition split (Standard, Plus, Enterprise).
+        if (l.Ed is > 0) j["ed"] = l.Ed;
         if (trial) j["trial"] = 1;
         prods[l.P] = j;
     }
@@ -299,6 +301,8 @@ Order? FromBody(JsonElement b, Order? old)
     if (b.TryGetProperty("products", out var pv) && pv.ValueKind == JsonValueKind.Array)
     {
         var lines = new List<Line>();
+        // 31 Dec 2026: a Sign Pro line sold before the edition split keeps every feature, also when its order is changed.
+        var oldSign = old == null ? null : Lines(old).FirstOrDefault(x => x.P == "signage");
         foreach (var ln in pv.EnumerateArray())
         {
             var p = S(ln, "p") ?? ""; if (!ProductIds.Contains(p) || lines.Any(x => x.P == p)) return null;
@@ -307,7 +311,7 @@ Order? FromBody(JsonElement b, Order? old)
             string? D(string n) => S(ln, n) is { } x && x.Trim().Length > 0 ? x.Trim() : null;
             int? N(string n) => p == "videowall" && ln.TryGetProperty(n, out var nv) && nv.TryGetInt32(out var ni) && ni >= -1 ? ni : null;
             bool? Sh() => p == "videowall" && ln.TryGetProperty("share", out var sv) && sv.ValueKind == JsonValueKind.True ? true : null;
-            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh(), D("sup"));
+            var l = new Line(p, tier, qty, D("until"), p is "videowall" or "rooms" ? D("ai") : null, N("ops"), N("nodes"), Sh(), D("sup"), p != "signage" ? null : oldSign != null ? oldSign.Ed : 1);
             if (l.Until != null && !DateTime.TryParse(l.Until, out _) || l.Ai != null && !DateTime.TryParse(l.Ai, out _) || l.Sup != null && !DateTime.TryParse(l.Sup, out _)) return null;
             lines.Add(l);
         }
@@ -379,7 +383,7 @@ button,.btn{margin-top:18px;background:#1d4ed8;color:#fff;border:0;border-radius
 // contact is what a locked product's page offers for renewal (never Hipersign's own).
 record Order(string Id, string Code, string Customer, string Edition, string Tier, int Displays, string? Expires, int Seats, string Note, string? Brand, bool Revoked, string Created, string? Ai = null, int Doors = 0, string? Products = null, string? Partner = null);
 /// <summary>10 Dec 2026: one product of an order: videowall (qty = displays), rooms (rooms), booking (door panels), signage (players).</summary>
-record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool? Share = null, string? Sup = null);
+record Line(string P, string Tier, int Qty, string? Until, string? Ai, int? Ops = null, int? Nodes = null, bool? Share = null, string? Sup = null, int? Ed = null);
 record Trial(string Machine, string Product, string Started, string Until, string Key, string Note, string How);
 record Activation(long Id, string OrderId, string Machine, string KeyId, string Key, string Terms, string Name, string Version, string Activated, string LastSeen, string? Released);
 
