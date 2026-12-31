@@ -97,4 +97,38 @@ restart(); login()
 ok(len([x for x in hdmi() if x['addr'] == CH[1]]) == 1, 'a duplicate written while stopped is merged at the next start too')
 hw = r('GET', '/api/hwcheck')[1]
 ok(isinstance(hw, dict) and not any(i.get('name') == 'Capture input entries' for i in hw.get('items', [])), 'the System check shows no duplicates once merged')
+# --- 31 Dec 2026 (first 14-input controller showed 19 inputs): inputs that are no longer in the controller ---
+# Three Quad cards and one Dual, numbered 00 to 03 with their rotary switches. Before the switches were set the cards
+# had other numbers, a channel was once listed through DirectShow, and a webcam was plugged in for a while.
+NOW = [f'Video ({c:02d}-{ch} Pro Capture Quad HDMI)' for c in range(3) for ch in range(4)] + [f'Video (03-{ch} Pro Capture Dual HDMI)' for ch in range(2)]
+OLD = ['Video (04-0 Pro Capture Quad HDMI)', 'Video (04-1 Pro Capture Quad HDMI)', 'USB Webcam']
+e = socket.create_connection(('127.0.0.1', EP)); time.sleep(0.5)
+e.sendall(dev(list(reversed(NOW)) + OLD + ['dshow:' + NOW[5]])); time.sleep(1.5)
+hs = hdmi(); mine = [x for x in hs if x['addr'] in NOW or x['addr'] in OLD]
+ok(len([x for x in hs if x['addr'] in NOW]) == 14 and not any(x['addr'].startswith('dshow:') for x in hs), 'a channel also listed through DirectShow gets one entry, not two', [x['addr'] for x in hs])
+nums = [int(x['name'].split()[-1]) for x in sorted([x for x in hs if x['addr'] in NOW], key=lambda x: x['addr'])]
+ok(nums == sorted(nums), 'new inputs are numbered in card and channel order', nums)
+ok(not any(x.get('gone') for x in mine), 'every input the engine lists counts as connected')
+e.sendall(dev(NOW)); time.sleep(1.5)                      # the cards are renumbered and the webcam is unplugged
+hs = hdmi(); gone = [x for x in hs if x.get('gone')]
+ok(sorted(x['addr'] for x in gone if x['addr'] in OLD) == sorted(OLD), 'inputs whose device is no longer listed are marked not connected', [x['addr'] for x in gone])
+ok(len([x for x in hs if x['addr'] in NOW and not x.get('gone')]) == 14, 'the 14 inputs in the controller stay connected')
+live = next(x for x in hs if x['addr'] == NOW[0]); old = next(x for x in hs if x['addr'] == OLD[0]); cam = next(x for x in hs if x['addr'] == OLD[2])
+st, body = r('DELETE', f"/api/sources/{live['id']}")
+ok(st == 400 and 'only entry' in json.dumps(body), 'a connected input still cannot be deleted', (st, body))
+L = next(l for l in state()['layouts'] if l['id'] == 'L-test'); keep = json.loads(json.dumps(L))
+w = dict(L['wins'][0]); w['id'] = 'wgone'; w['src'] = old['id']; L['wins'].append(w)
+st, _ = r('PUT', '/api/layouts/L-test', L)
+if st == 200:
+    st, body = r('DELETE', f"/api/sources/{old['id']}")
+    ok(st == 400 and 'layout' in json.dumps(body), 'a not-connected input that a layout still uses is not deleted', (st, body))
+    r('PUT', '/api/layouts/L-test', keep)
+st, body = r('DELETE', f"/api/sources/{old['id']}")
+ok(st == 200, 'a not-connected input can be deleted', (st, body))
+st, body = r('DELETE', f"/api/sources/{cam['id']}")
+ok(st == 200 and not any(x['id'] in (old['id'], cam['id']) for x in hdmi()), 'and so can the unplugged webcam', (st, body))
+e.sendall(dev(NOW)); time.sleep(1.2)
+ok(len(hdmi()) == len(hs) - 2, 'deleted entries do not come back while their device stays away')
+e.close(); time.sleep(1.0)
+ok(not any(x.get('gone') for x in hdmi()), 'with no engine connected nothing is marked not connected (unknown is not gone)')
 print('ALL OK' if not fails else f'{fails} FAILED'); sys.exit(1 if fails else 0)

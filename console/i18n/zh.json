@@ -6418,7 +6418,11 @@
 "Cameras with a second stream use it in windows narrower than, pixels (0 = never)": "有第二路码流的摄像机在窗口窄于此像素时使用它（0 = 从不）",
 "Redundant pair: a backup controller that takes over by itself": "冗余对：可自动接管的备用控制器",
 "✓ Redundant pair: a backup controller that takes over by itself": "✓ 冗余对：可自动接管的备用控制器",
-"🔒 Redundant pair: a backup controller that takes over by itself": "🔒 冗余对：可自动接管的备用控制器"
+"🔒 Redundant pair: a backup controller that takes over by itself": "🔒 冗余对：可自动接管的备用控制器",
+"No output connected": "未连接输出",
+"not connected (can be deleted)": "未连接（可删除）",
+"This input is no longer in the controller: this entry can go": "此输入已不在控制器中：可以删除此条目",
+"The screens are not lined up exactly in Windows display settings: there are steps or gaps of a few pixels between them. Drag them there until they snap together in the same grid as the wall.": "显示屏在 Windows 显示设置中没有完全对齐：它们之间有几个像素的错位或间隙。请在那里拖动它们，直到按墙面的同样网格吸附对齐。"
 },
 "patterns": {
 "{x}: not smooth on this box ({x}% of its pictures left out)": "{1}：在此播放盒上不流畅（丢弃了 {2}% 的画面）",
@@ -7250,6 +7254,11 @@
 "Paired touch panel {x} ({x})": "已配对触摸面板 {1}（{2}）",
 "Meeting \"{x}\" starts at {x}: room ready": "会议“{1}”于 {2} 开始：会议室已就绪",
 "Turned off {n} screens ({n} did not answer)": "已关闭 {1} 块屏幕（{2} 块无响应）",
-"Turned on {n} screens ({n} did not answer)": "已打开 {1} 块屏幕（{2} 块无响应）"
+"Turned on {n} screens ({n} did not answer)": "已打开 {1} 块屏幕（{2} 块无响应）",
+"({x} outputs)": "（{1} 个输出）",
+"This wall needs {x} outputs and the controller has {x} connected. Connect {x} more, or make the wall smaller.": "此墙面需要 {1} 个输出，控制器已连接 {2} 个。请再连接 {3} 个，或缩小墙面。",
+"{x} graphics cards drive this wall: {x}.": "{1} 块显卡驱动此墙面：{2}。",
+"Card {x}": "显卡 {1}",
+"{x} graphics cards, each drawing its own screens:": "{1} 块显卡，各自绘制自己的屏幕："
 }
 }

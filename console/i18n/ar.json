@@ -6362,7 +6362,11 @@
 "Cameras with a second stream use it in windows narrower than, pixels (0 = never)": "تستخدم الكاميرات ذات البث الثاني هذا البث في النوافذ الأضيق من، بالبكسل (0 = أبدًا)",
 "Redundant pair: a backup controller that takes over by itself": "الزوج الاحتياطي: وحدة تحكم احتياطية تتولى التشغيل تلقائيًا",
 "✓ Redundant pair: a backup controller that takes over by itself": "✓ الزوج الاحتياطي: وحدة تحكم احتياطية تتولى التشغيل تلقائيًا",
-"🔒 Redundant pair: a backup controller that takes over by itself": "🔒 الزوج الاحتياطي: وحدة تحكم احتياطية تتولى التشغيل تلقائيًا"
+"🔒 Redundant pair: a backup controller that takes over by itself": "🔒 الزوج الاحتياطي: وحدة تحكم احتياطية تتولى التشغيل تلقائيًا",
+"No output connected": "لا يوجد مخرج متصل",
+"not connected (can be deleted)": "غير متصل (يمكن حذفه)",
+"This input is no longer in the controller: this entry can go": "هذا المدخل لم يعد موجوداً في وحدة التحكم: يمكن حذف هذا الإدخال",
+"The screens are not lined up exactly in Windows display settings: there are steps or gaps of a few pixels between them. Drag them there until they snap together in the same grid as the wall.": "الشاشات غير مصطفّة تماماً في إعدادات العرض في Windows: توجد فروق أو فجوات من بضعة بكسلات بينها. اسحبها هناك حتى تلتصق ببعضها بنفس شبكة الجدار."
 },
 "patterns": {
 "{x}: not smooth on this box ({x}% of its pictures left out)": "{1}: غير سلس على هذا الجهاز (أُسقط {2}% من صوره)",
@@ -7190,6 +7194,11 @@
 "Paired touch panel {x} ({x})": "أُقرنت لوحة اللمس {1} ({2})",
 "Meeting \"{x}\" starts at {x}: room ready": "يبدأ الاجتماع «{1}» الساعة {2}: القاعة جاهزة",
 "Turned off {n} screens ({n} did not answer)": "أُطفئت {1} شاشة (لم تُجب {2})",
-"Turned on {n} screens ({n} did not answer)": "شُغّلت {1} شاشة (لم تُجب {2})"
+"Turned on {n} screens ({n} did not answer)": "شُغّلت {1} شاشة (لم تُجب {2})",
+"({x} outputs)": "({1} مخارج)",
+"This wall needs {x} outputs and the controller has {x} connected. Connect {x} more, or make the wall smaller.": "يحتاج هذا الجدار {1} مخرجاً ولدى وحدة التحكم {2} متصلة. صِل {3} أخرى، أو صغّر الجدار.",
+"{x} graphics cards drive this wall: {x}.": "{1} بطاقات رسوميات تشغّل هذا الجدار: {2}.",
+"Card {x}": "البطاقة {1}",
+"{x} graphics cards, each drawing its own screens:": "{1} بطاقات رسوميات، كل منها ترسم شاشاتها:"
 }
 }

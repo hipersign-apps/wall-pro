@@ -460,7 +460,9 @@ object SourceView(Source s) => new
     s.Color, s.Bg, s.Speed, s.Items, s.Interval, s.DefaultCrop, onvif = s.Onvif != null, s.Ptz, s.Visca, folder = s.Folder ?? "", s.Feed, s.FeedMin, s.FeedStatus,
     tags = s.Tags ?? new(), expires = s.Expires ?? "", mw = s.MediaW, mh = s.MediaH, dur = s.Duration, bytes = s.Bytes, light = app.Services.GetRequiredService<LightVideos>().View(s),
     page = s.Type == SourceTypes.Document ? s.Page : (int?)null, pages = s.Type == SourceTypes.Document ? Docs.Pages(s.Id) : (int?)null,
-    sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null
+    sender = s.Type == SourceTypes.Sender ? app.Services.GetRequiredService<Operators>().SenderView(s.Id) : null,
+    // 31 Dec 2026: a capture input whose device the engine no longer lists (not counted, and it can be deleted).
+    gone = link.DeviceGone(s)
 };
 
 object EngineView() => new
@@ -5329,9 +5331,20 @@ app.MapDelete("/api/sources/{id}", (HttpContext c, string id) =>
     // one of a channel stays, because it comes from the hardware. Its windows move to the input that stays.
     if (s.Type == SourceTypes.Hdmi)
     {
-        var twin = store.Sources.FirstOrDefault(x => x.Id != s.Id && x.Type == SourceTypes.Hdmi && string.Equals(x.Addr, s.Addr, StringComparison.OrdinalIgnoreCase));
-        if (twin == null) return Bad("Capture inputs come from the hardware and cannot be deleted. This is the only entry for this channel.");
-        foreach (var l in store.Layouts.Where(l => l.Wins.Any(w => w.Src == s.Id)).ToList()) { foreach (var w in l.Wins.Where(w => w.Src == s.Id)) w.Src = twin.Id; store.SaveLayout(l); }
+        // 31 Dec 2026: "dshow:<name>" and "<name>" are one channel; and an input whose device is no longer in the
+        // controller (a renumbered or removed card) can be deleted once no layout uses it.
+        var twin = store.Sources.FirstOrDefault(x => x.Id != s.Id && x.Type == SourceTypes.Hdmi && EngineLink.SameChannel(x.Addr, s.Addr));
+        if (twin != null) { foreach (var l in store.Layouts.Where(l => l.Wins.Any(w => w.Src == s.Id)).ToList()) { foreach (var w in l.Wins.Where(w => w.Src == s.Id)) w.Src = twin.Id; store.SaveLayout(l); } }
+        else if (!link.DeviceGone(s)) return Bad("Capture inputs come from the hardware and cannot be deleted. This is the only entry for this channel.");
+        else
+        {
+            var used = store.Layouts.Where(l => l.Wins.Any(w => w.Src == s.Id)).Select(l => l.Name).ToList();
+            if (used.Count > 0) return Bad($"This input is not connected, but it is still in the layout {string.Join(", ", used.Take(3))}. Take it out of the layout first.");
+            var st = store.Settings; var ch = false;
+            if (st.RoomHdmi == s.Id) { st.RoomHdmi = null; ch = true; }
+            if (st.RoomCamera == s.Id) { st.RoomCamera = null; ch = true; }
+            if (ch) store.SaveSettings(st);
+        }
     }
     if (SourceTypes.Room(s.Type)) return Bad("Room sources are built in and cannot be deleted.");
     if (s.Type is SourceTypes.Media or SourceTypes.Image or SourceTypes.Document) { try { File.Delete(Path.Combine(store.MediaDir, Path.GetFileName(s.Addr))); } catch { } }

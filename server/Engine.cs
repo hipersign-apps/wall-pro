@@ -39,6 +39,24 @@ public class EngineLink : BackgroundService
     public JsonNode? Adapters { get; private set; }
     public JsonNode? Elements { get; private set; }
     public JsonNode? Devices { get; private set; }
+
+    /// <summary>The capture channel of an input address: "dshow:<name>" (DirectShow) and "<name>" are one channel.</summary>
+    public static string Channel(string? addr)
+    {
+        var a = (addr ?? "").Trim();
+        return a.StartsWith("dshow:", StringComparison.OrdinalIgnoreCase) ? a[6..].Trim() : a;
+    }
+    public static bool SameChannel(string? a, string? b) => string.Equals(Channel(a), Channel(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 31 Dec 2026: true when the engine is connected, has sent its device list, and this capture input's device is not
+    /// in it (a card that was renumbered or removed, a webcam that was unplugged). Unknown counts as present.
+    /// </summary>
+    public bool DeviceGone(Source s)
+    {
+        if (s.Type != SourceTypes.Hdmi || string.IsNullOrWhiteSpace(s.Addr) || !Connected || Devices is not JsonArray list) return false;
+        return !list.Any(d => SameChannel((string?)d?["name"], s.Addr));
+    }
     public DateTime? ConnectedAt { get; private set; }
     public event Action? StatusChanged;
     public event Action? HelloReceived;
@@ -190,12 +208,14 @@ public class EngineLink : BackgroundService
                 // Capture devices the engine can see. New ones become HDMI sources automatically.
                 // 22 Dec 2026 (V-Server): the check and the save were two steps on threads that run at once, and four
                 // engine connections reporting together gave four "Input N" sources for one Magewell channel. Locked.
+                // 31 Dec 2026 (first 14-input controller, 19 entries): a channel listed through DirectShow ("dshow:<name>")
+                // is the same channel as "<name>", and new inputs are numbered in card and channel order.
                 if (msg["list"] is JsonArray devs)
                     lock (_detectLock)
-                    foreach (var d in devs)
+                    foreach (var name in devs.Select(d => (string?)d?["name"]).Where(n => !string.IsNullOrWhiteSpace(n)).OrderBy(n => n!.StartsWith("dshow:", StringComparison.OrdinalIgnoreCase)).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList())
                     {
-                        var name = (string?)d?["name"]; if (string.IsNullOrWhiteSpace(name)) continue;
-                        if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && string.Equals(s.Addr, name, StringComparison.OrdinalIgnoreCase))) continue;
+                        if (name == null) continue;
+                        if (_store.Sources.Any(s => s.Type == SourceTypes.Hdmi && SameChannel(s.Addr, name))) continue;
                         var n = _store.Sources.Count(s => s.Type == SourceTypes.Hdmi) + 1;
                         // Blackmagic DeckLink inputs come as "decklink:N"; their sound is in the signal.
                         var deck = name.StartsWith("decklink:");
