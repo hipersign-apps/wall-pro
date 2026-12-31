@@ -89,6 +89,9 @@
   }
   I.set = async lang => {
     try { if (LANGS[lang]) localStorage.setItem('wp-lang', lang); else localStorage.removeItem('wp-lang'); } catch (e) { }
+    // 31 Dec 2026: a ?lang= in the address (the live guides open the console so) won over the new choice, so the page
+    // came back in the old language; the address now carries the new one.
+    try { const u = new URL(location.href); if (u.searchParams.has('lang')) { if (LANGS[lang]) u.searchParams.set('lang', lang); else u.searchParams.delete('lang'); location.replace(u.toString()); return; } } catch (e) { }
     location.reload();
   };
   function brandLook() {
