@@ -311,12 +311,12 @@ private:
         // videoconvert straight after the decoder: it only accepts video, so delayed linking cannot
         // connect the audio pad to the picture branch (and audioconvert only accepts audio).
         // 28 Dec 2026 (more cameras, step 3): "fit" is where the picture gets the size of its window (see setWant).
-        const std::string fit = " ! videoscale ! capsfilter name=fit caps=video/x-raw";
+        const std::string fit = " ! videoscale name=scl ! capsfilter name=fit caps=video/x-raw";
         const std::string vtail = " ! videoconvert" + fit + " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         // 22 Dec 2026 (V-Server crash): files and streams are scaled to at most 3840x2160 before they reach the wall.
         // An 8K video (7680x4320) is 132 MB a frame in BGRA, sixty times a second: it stalled the engine loop and ran it
         // out of memory. No display of a wall window needs more than 4K; the aspect ratio is kept.
-        const std::string vtailBig = " ! videoconvert ! videoscale ! capsfilter name=fit caps=\"" + std::string(kBig) + "\""
+        const std::string vtailBig = " ! videoconvert ! videoscale name=scl ! capsfilter name=fit caps=\"" + std::string(kBig) + "\""
                                      " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=2 drop=true";
         // Live pictures someone controls (operator PCs, SRT streams): a slow conversion drops old frames instead of
         // letting the delay grow (with the queue above full, the stream backed up and control lagged by seconds).
@@ -460,6 +460,7 @@ private:
         GstElement* sink = a.bin_get_by_name(pipe, "sink");
         GstElement* vol = a.bin_get_by_name(pipe, "vol");
         GstElement* fitEl = a.bin_get_by_name(pipe, "fit");
+        GstElement* sclEl = a.bin_get_by_name(pipe, "scl");
         int appliedWant = -1, nativeW = 0, nativeH = 0;   // -1: the pipeline's own size
         const bool big = pipeline(uri).find(kBig) != std::string::npos;
         int appliedOn = -1; double appliedLevel = -1;
@@ -515,7 +516,7 @@ private:
                 a.mini_unref(smp);
                 lastFrame = std::chrono::steady_clock::now(); gotFrame = true;
             }
-            if (fitEl && gotFrame) applyWant(fitEl, big, appliedWant, nativeW, nativeH);
+            if (fitEl && gotFrame) applyWant(fitEl, sclEl, big, appliedWant, nativeW, nativeH);
             if (vol) {
                 int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
                 if (on != appliedOn || std::fabs(lv - appliedLevel) > 0.005) {
@@ -591,17 +592,20 @@ private:
         if (sink) a.object_unref(sink);
         if (vol) a.object_unref(vol);
         if (fitEl) a.object_unref(fitEl);
+        if (sclEl) a.object_unref(sclEl);
         a.object_unref(pipe);
         return why.empty() ? "stopped" : why;
     }
 
     // Gives the "fit" step the size the wall asks for (setWant). The source's own size is read from the step's input,
     // so the shape is kept; nothing is made larger than the source. A change is applied while the picture plays.
-    void applyWant(GstElement* fitEl, bool big, int& applied, int& nw, int& nh) {
+    // 1 Jan 2027: read before the scaling. It was read after it, so an input that had been made small for a preview
+    // (176x100) was taken for a small one: its size was shown wrong, and a medium window got it at full size again.
+    void applyWant(GstElement* fitEl, GstElement* sclEl, bool big, int& applied, int& nw, int& nh) {
         Api& a = api();
         const int want = want_;
         if (want == applied && nw > 0) return;
-        if (void* pad = a.get_static_pad(fitEl, "sink")) {
+        if (void* pad = a.get_static_pad(sclEl ? sclEl : fitEl, "sink")) {
             if (GstCaps* c = a.pad_current_caps(pad)) {
                 if (GstStructure* st = a.caps_structure(c, 0)) { int w = 0, h = 0; a.structure_int(st, "width", &w); a.structure_int(st, "height", &h); if (w > 0 && h > 0) { nw = w; nh = h; } }
                 a.mini_unref(c);
