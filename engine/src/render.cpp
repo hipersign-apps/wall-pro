@@ -2,6 +2,7 @@
 // Drawing with Direct2D on a Direct3D 11 device: every window of the scene, test patterns,
 // captions, borders and "no signal" slates. One swap chain covers the whole wall (or the preview window).
 #include "engine.h"
+#include "gridmap.h"
 #include <cmath>
 #include <cstdio>
 
@@ -154,7 +155,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
         else {
             dc_->SetTransform(D2D1::Matrix3x2F::Identity());
             dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
-            inFade_ = true; drawScene(dc_.get(), fadeFrom_, sz, false); inFade_ = false;
+            inFade_ = true; drawMain(dc_.get(), fadeFrom_, sz); inFade_ = false;
             dc_->SetTransform(D2D1::Matrix3x2F::Identity());
             dc_->PopLayer();
         }
@@ -178,10 +179,40 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
 }
 
+// 1 Jan 2027: screens a few pixels out of line in Windows. Each display's part of the wall is drawn exactly on its own
+// monitor; before, the wall was one picture over the whole desktop and a screen showed a strip of its neighbour.
+std::vector<RECT> Renderer::mainMonitors(const Scene& sc) const {
+    std::vector<RECT> out;
+    if (!span_ || sc.hasRegion() || !sc.walls.empty()) return out;
+    std::vector<GridRect> m;
+    for (const RECT& r : monitors_) m.push_back({int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)});
+    for (const GridRect& g : gridMonitors(std::move(m), sc.cols, sc.rows)) out.push_back(RECT{g.x, g.y, g.x + g.w, g.y + g.h});
+    return out;
+}
+
+void Renderer::drawMain(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz) {
+    const auto mons = mainMonitors(sc);
+    if (mons.empty()) { drawScene(dc, sc, sz, false); return; }
+    const D2D1_MATRIX_3X2_F surf = base_;
+    for (size_t i = 0; i < mons.size(); ++i) {
+        const RECT& r = mons[i];
+        const float w = float(r.right - r.left), h = float(r.bottom - r.top), x = float(r.left - wallRect_.left), y = float(r.top - wallRect_.top);
+        const float sx = x + surf._31, sy = y + surf._32;   // on this card's surface; a monitor of the other card is skipped
+        if (cull_.width > 0 && (sx >= cull_.width || sy >= cull_.height || sx + w <= 0 || sy + h <= 0)) continue;
+        dc->SetTransform(surf);
+        dc->PushAxisAlignedClip(D2D1::RectF(x, y, x + w, y + h), D2D1_ANTIALIAS_MODE_ALIASED);
+        base_ = D2D1::Matrix3x2F::Translation(x - float(int(i) % sc.cols) * w, y - float(int(i) / sc.cols) * h) * surf;
+        drawScene(dc, sc, D2D1::SizeF(w * sc.cols, h * sc.rows), false);
+        base_ = surf;
+        dc->SetTransform(surf);
+        dc->PopAxisAlignedClip();
+    }
+}
+
 // Several walls on one engine: each wall is drawn into its own part of the desktop. In the preview window (or
 // when no wall has a region) the main wall fills the target as before.
 void Renderer::drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz) {
-    if (!span_ || (!sc.hasRegion() && sc.walls.empty())) { drawScene(dc, sc, sz, false); return; }
+    if (!span_ || (!sc.hasRegion() && sc.walls.empty())) { drawMain(dc, sc, sz); return; }
     const D2D1_MATRIX_3X2_F surf = base_;
     auto one = [&](const Scene& w) {
         RECT r = w.hasRegion() ? w.region : wallRect_;
@@ -215,7 +246,7 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
         if (t < 1.0) {
             s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
             s->dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), float(1.0 - t)), nullptr);
-            inFade_ = true; drawScene(s->dc.get(), fadeFrom_, wallSize_, false); inFade_ = false;
+            inFade_ = true; drawMain(s->dc.get(), fadeFrom_, wallSize_); inFade_ = false;
             s->dc->SetTransform(D2D1::Matrix3x2F::Identity());
             s->dc->PopLayer();
         }
@@ -519,6 +550,15 @@ void Renderer::drawInk(ID2D1DeviceContext* dc, float W, float H) {
 
 bool Renderer::screenToWall(const Scene& sc, POINT p, float& nx, float& ny) {
     RECT r{};
+    if (const auto mons = mainMonitors(sc); !mons.empty()) {
+        for (size_t i = 0; i < mons.size(); ++i) if (PtInRect(&mons[i], p)) {
+            const RECT& m = mons[i];
+            nx = (float(int(i) % sc.cols) + float(p.x - m.left) / float(m.right - m.left)) / float(sc.cols);
+            ny = (float(int(i) / sc.cols) + float(p.y - m.top) / float(m.bottom - m.top)) / float(sc.rows);
+            return true;
+        }
+        return false;
+    }
     if (span_) {
         r = sc.hasRegion() ? sc.region : wallRect_;
         if (r.right <= r.left && hwnd_) GetWindowRect(hwnd_, &r);

@@ -186,6 +186,7 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/signage >/dev/null && break; sleep 1; done
           python3 tools/drag-test.py || rc=$?
           python3 tools/wallgrid-test.py || rc=$?   # 23 Dec 2026: Wall Pro grid round 1 (quick layouts, swap, tidy, fill)
+          python3 tools/resize-test.py || rc=$?   # 1 Jan 2027: windows follow the corner whatever the snap setting
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           mkdir -p /tmp/grid2-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/grid2-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-grid2server.log 2>&1 &)
@@ -287,6 +288,7 @@ jobs:
           pkill -f "WallPro.Server.dll --Urls http://127.0.0.1:8096" || true
           # 31 Dec 2026: which Windows device is which capture channel (the first 14-input controller).
           (g++ -std=c++17 -Wall -o /tmp/capdev-test tools/capdev-test.cpp && /tmp/capdev-test) || rc=$?
+          (g++ -std=c++17 -Wall -o /tmp/gridmap-test tools/gridmap-test.cpp && /tmp/gridmap-test) || rc=$?
           # 22 Dec 2026 (V-Server crash): one engine connection at a time, one source per capture channel, duplicates merged at start.
           mkdir -p /tmp/cap-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/cap-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-capserver.log 2>&1 &)

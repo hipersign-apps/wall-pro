@@ -154,6 +154,15 @@ void spanWindows() {
     destroyExtraWindows();
     RECT wall{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0};
     wall.right = wall.left + GetSystemMetrics(SM_CXVIRTUALSCREEN); wall.bottom = wall.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    std::vector<RECT> mons;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT r, LPARAM p) -> BOOL { reinterpret_cast<std::vector<RECT>*>(p)->push_back(*r); return TRUE; }, reinterpret_cast<LPARAM>(&mons));
+    // For testing on one monitor: pretend monitors, "x,y,w,h;x,y,w,h".
+    char mt[400] = "";
+    if (const DWORD n = GetEnvironmentVariableA("WALLPRO_MONITORS_TEST", mt, sizeof mt); n > 0 && n < sizeof mt) {
+        mons.clear();
+        for (const char* p = mt; p && *p;) { int x, y, w, h; if (sscanf(p, "%d,%d,%d,%d", &x, &y, &w, &h) == 4) mons.push_back(RECT{x, y, x + w, y + h}); p = strchr(p, ';'); if (p) ++p; }
+    }
+    g_r.setMonitors(mons);
     auto groups = outputGroups();
     char env[8] = "";
     const bool one = GetEnvironmentVariableA("WALLPRO_ONE_SURFACE", env, sizeof env) && env[0] == '1';

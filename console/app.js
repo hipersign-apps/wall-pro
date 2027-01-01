@@ -1944,7 +1944,7 @@ document.addEventListener('pointermove', e => {
     const ids = selIds(); $$('#vw .win').forEach(el => { el.classList.toggle('sel', ids.length === 1 && ids.includes(el.dataset.w)); el.classList.toggle('msel', ids.length > 1 && ids.includes(el.dataset.w)); });
     return;
   }
-  const { w, o } = drag, st = step(), W = WW(), H = HH(), thr = (U.snap === 'grid' && U.grid?.cells ? 18 : 8) / sc, free = e.altKey || st;
+  const { w, o } = drag, st = e.altKey ? null : step(), W = WW(), H = HH(), thr = (U.snap === 'grid' && U.grid?.cells ? 18 : 8) / sc, free = e.altKey || st;
   const gx = [], gy = [];
   if (drag.mode === 'mv') {
     // Bounding box of everything that moves.
@@ -1963,7 +1963,9 @@ document.addEventListener('pointermove', e => {
   } else {
     let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h; const d = drag.dir;
     const L = !st && !free ? guideLines(new Set([w.id])) : null;
-    const edge = (v, lines, out, s0) => { if (s0) return sn(v, s0); if (!L) return v; const m = magnet([v], lines, thr); if (m) { out.push(m[1]); return v + m[0]; } return v; };
+    // 1 Jan 2027: a corner follows the pointer and catches on the snap lines only when it is near one. It was rounded to
+    // whole steps, so with "Snap to displays" a window of one display jumped back to its old size every time.
+    const edge = (v, lines, out, s0) => { if (s0) { const q = sn(v, s0); if (Math.abs(q - v) <= 12 / sc) { out.push(q); return q; } return v; } if (!L) return v; const m = magnet([v], lines, thr); if (m) { out.push(m[1]); return v + m[0]; } return v; };
     if (d.includes('e')) x2 = edge(x2 + dx, L && L.xs, gx, st && st[0]); if (d.includes('w')) x1 = edge(x1 + dx, L && L.xs, gx, st && st[0]);
     if (d.includes('s')) y2 = edge(y2 + dy, L && L.ys, gy, st && st[1]); if (d.includes('n')) y1 = edge(y1 + dy, L && L.ys, gy, st && st[1]);
     x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(W, x2); y2 = Math.min(H, y2);

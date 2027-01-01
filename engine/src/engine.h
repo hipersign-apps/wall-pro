@@ -295,6 +295,7 @@ public:
     std::string setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras);
     LUID adapterLuid() const { return luid_; }
     void setSpan(bool on) { span_ = on; }
+    void setMonitors(std::vector<RECT> m) { monitors_ = std::move(m); }   // every monitor, in desktop coordinates
     Ink ink;                            // 0.9: drawn over the main wall
     // 1.4 control room: operators' mouse pointers on the wall (from the operator PC app), in wall pixels.
     struct WallPointer { std::string id, wall, name; float x = 0, y = 0; D2D1_COLOR_F color{}; double at = 0; };
@@ -389,6 +390,9 @@ private:
     bool drawSurface(Surface* s, const Scene& sc, bool linkUp);
     void drawWalls(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz);
     bool span_ = false;
+    std::vector<RECT> monitors_;
+    std::vector<RECT> mainMonitors(const Scene& sc) const;                // one monitor per display, when they are not in line (gridmap.h)
+    void drawMain(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F sz);
     void drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target, bool forSnapshot);
     void drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F target);
     void drawWindow(ID2D1DeviceContext* dc, const Scene& sc, const WinDef& w, D2D1_RECT_F r);
