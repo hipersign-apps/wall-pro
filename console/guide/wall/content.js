@@ -92,7 +92,7 @@ window.GUIDE = [
       <tr><td><kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Lock</td></tr>
       <tr><td><kbd>Delete</kbd></td><td>Remove the window (the source stays on Sources)</td></tr>
       <tr><td>Arrow keys (with <kbd>Shift</kbd>)</td><td>Nudge 10 pixels (100 pixels)</td></tr></table>
-      <p><b>Double-click</b> a window to fill the grid cells it covers (when a grid is set), again to fill its display, again for the whole wall. <b>Shift</b>- or <b>Ctrl</b>-click, or drag across the empty wall, selects several windows; the panel then offers align, same size and group.</p>`,
+      <p><b>Double-click</b> a window to fill the grid cells it covers (when a grid is set), again to fill its display, again for the whole wall. More double-clicks take it back to its display and then its cells. <b>Shift</b> + double-click fills the free space around it. <b>Shift</b>- or <b>Ctrl</b>-click, or drag across the empty wall, selects several windows; the panel then offers align, same size and group.</p>`,
     tips: [['💡', 'The full list of keys is always under <b>Shortcuts</b> at the bottom of the layout settings.']] },
   { id: 'window-settings', title: 'Window settings: picture, label, border, sound', minutes: 4,
     lead: 'Each window has its own settings. They change only this window in this layout; the source itself stays as it is.',

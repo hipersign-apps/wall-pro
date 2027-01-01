@@ -1816,7 +1816,7 @@ ${src(w.src)?.type === 'web' && can(1) ? `<div class="grp"><h4>Web page</h4>${we
   $('#pMVol').onchange = async e => { try { await api('PUT', '/api/audio', { volume: +e.target.value }); } catch (err) { fail(err); } };
 }
 const edKeys = () => `<details class="kbd"><summary><b style="color:var(--ink)">Shortcuts</b></summary>Drag to move, corners to resize; <kbd>Shift</kbd> keeps the shape. Windows line up with each other and the displays; hold <kbd>Alt</kbd> to place freely.<br>
-  Double-click a window to fill the grid cells it covers (when a grid is set), again for its display, again for the full wall. Double-click an input to put it in the emptiest display or grid cell. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
+  Double-click a window to fill the grid cells it covers (when a grid is set), again for its display, again for the full wall, then back the same way; with Shift it fills the free space around it. Double-click an input to put it in the emptiest display or grid cell. <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click or drag on the empty wall selects several.<br>
   <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy and paste (also into another layout) · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>A</kbd> select all · <kbd>Ctrl</kbd>+<kbd>G</kbd> group (<kbd>Shift</kbd> ungroup) · <kbd>Ctrl</kbd>+<kbd>L</kbd> lock · <kbd>Delete</kbd> remove · arrows nudge 10 px, <kbd>Shift</kbd> 100 px</details>`;
 function clampWin(w) { const W = WW(), H = HH(); w.w = Math.max(160, Math.min(W, w.w)); w.h = Math.max(90, Math.min(H, w.h)); w.x = Math.max(0, Math.min(W - w.w, w.x)); w.y = Math.max(0, Math.min(H - w.h, w.y)); }
 function step() {
@@ -2017,7 +2017,7 @@ document.addEventListener('pointerup', () => {
   if (!d.moved) { afterDrag(); return; }
   hist.push({ lay: U.active, w: d.snap }); fut = fut.filter(h => h.lay !== U.active);
   const n = d.mode === 'mv' ? d.others.length : 1;
-  if (d.w) prevSet(d.w, null);   // moved or resized by hand: its own new place is what counts now
+  if (d.w) { prevSet(d.w, null); stepsSet(d.w, null); }   // moved or resized by hand: its own new place is what counts now
   commit(n > 1 ? `Moved ${n} windows` : `${d.mode === 'mv' ? 'Moved' : 'Resized'} ${winName(d.w)} to ${Math.round(d.w.x)},${Math.round(d.w.y)} ${Math.round(d.w.w)}×${Math.round(d.w.h)}`);
   renderProps(); renderTools();
   afterDrag();
@@ -2092,7 +2092,7 @@ function fitTargets(w) {
   out.push({ x: cx * dw, y: cy * dh, w: dw, h: dh, name: 'its display' }, { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' });
   return out.filter((t, i) => !out.slice(0, i).some(o => o.x === t.x && o.y === t.y && o.w === t.w && o.h === t.h));
 }
-function fitTo(w, t) { if (w.locked) { toast('This window is locked'); return; } pushHist(); w.x = t.x; w.y = t.y; w.w = t.w; w.h = t.h; renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${t.name}`); }
+function fitTo(w, t, z) { if (w.locked) { toast('This window is locked'); return; } pushHist(); w.x = t.x; w.y = t.y; w.w = t.w; w.h = t.h; if (z != null) w.z = z; renderStage(); renderProps(); commit(`Fitted ${winName(w)} to ${t.name}`); }
 // 4 Dec 2026: where a window was before it was enlarged (double-click or the Fit buttons), so it can go back there,
 // like restoring a maximised window. Kept per layout and window in this browser.
 const PREV = (() => { try { return JSON.parse(localStorage.getItem('wp.prevpos') || '{}'); } catch (e) { return {}; } })();
@@ -2136,19 +2136,39 @@ function freeFill(w) {
   }
   return best;
 }
-// Double-click: 1st grows the window into the free grid cells around it, 2nd fills the whole wall, 3rd puts it back
-// where it was (or, when that is not known, round again).
+// 1 Jan 2027 (Adipoly): every double-click is one step: the grid cells the window covers, its display, the full wall, and
+// then back: its display, its cells. The steps are worked out once, where the window starts, so a window enlarged from
+// display 5 goes back to display 5 (the middle of a full-wall window says nothing). Kept per layout and window in this
+// browser; moving or resizing by hand starts afresh. While enlarged it is in front; back in its cells it is where it was.
+const STEPS = (() => { try { return JSON.parse(localStorage.getItem('wp.dblsteps') || '{}'); } catch (e) { return {}; } })();
+function stepsSet(w, v) { const k = prevKey(w); if (v) { STEPS[k] = v; const ks = Object.keys(STEPS); if (ks.length > 200) delete STEPS[ks[0]]; } else delete STEPS[k]; try { localStorage.setItem('wp.dblsteps', JSON.stringify(STEPS)); } catch (e) { } }
+function dblSteps(w) {
+  const { dw, dh, cols, rows } = D.wall, g = gridSpan(w), b = g || w, out = [];
+  if (g) out.push({ x: Math.round(g.x), y: Math.round(g.y), w: Math.round(g.w), h: Math.round(g.h), cell: true, name: g.n > 1 ? `the ${g.n} grid cells it covers` : 'its grid cell' });
+  // its display; the displays it covers when it is over several (one touched by a sliver does not count)
+  const span = (a0, a1, d, n) => { const hit = Array.from({ length: n }, (_, i) => i).filter(i => Math.min(a1, (i + 1) * d) - Math.max(a0, i * d) > d * 0.1 || (a0 >= i * d && a1 <= (i + 1) * d)); return hit.length ? [hit[0], hit[hit.length - 1]] : [0, 0]; };
+  const [c0, c1] = span(b.x, b.x + b.w, dw, cols), [r0, r1] = span(b.y, b.y + b.h, dh, rows), n = (c1 - c0 + 1) * (r1 - r0 + 1);
+  out.push({ x: c0 * dw, y: r0 * dh, w: (c1 - c0 + 1) * dw, h: (r1 - r0 + 1) * dh, name: n > 1 ? `the ${n} displays it covers` : 'its display' }, { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' });
+  return out.filter((t, i) => !out.slice(0, i).some(o => atTarget(t, [o]) === 0));
+}
 function onDbl(e) {
-  const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w || w.locked) { if (w?.locked) toast('This window is locked'); return; }
-  const f = freeFill(w), full = { x: 0, y: 0, w: WW(), h: HH(), name: 'the full wall' };
-  const ts = [];
-  if (f) ts.push({ x: f.x, y: f.y, w: f.w, h: f.h, name: f.n > 1 ? `the ${f.n} free ${gridOn() ? 'grid cells' : 'displays'} around it` : gridOn() ? 'its grid cell' : 'its display' });
-  ts.push(full);
-  const list = ts.filter((t, i) => !ts.slice(0, i).some(o => Math.abs(o.x - t.x) < 1 && Math.abs(o.y - t.y) < 1 && Math.abs(o.w - t.w) < 1 && Math.abs(o.h - t.h) < 1));
-  const at = atTarget(w, list);
-  if (at === list.length - 1 && backToPrev(w)) return;   // full wall: back where it was
-  if (at < list.length - 1) rememberPos(w);
-  fitTo(w, list[at < 0 ? 0 : (at + 1) % list.length]);
+  const el = e.target.closest('.win'); if (!el) return; const w = cur().wins.find(x => x.id === el.dataset.w); if (!w || layLocked()) return;
+  if (w.locked) { toast('This window is locked'); return; }
+  if (e.shiftKey) {   // the free space around it, as double-click did before; again: back where it was
+    const f = freeFill(w); if (!f) return; const t = { x: f.x, y: f.y, w: f.w, h: f.h, name: f.n > 1 ? `the ${f.n} free ${gridOn() ? 'grid cells' : 'displays'} around it` : gridOn() ? 'its grid cell' : 'its display' };
+    if (atTarget(w, [t]) === 0) { backToPrev(w); return; } rememberPos(w); fitTo(w, t); return;
+  }
+  const sig = JSON.stringify([U.grid || null, D.wall.cols, D.wall.rows, D.wall.dw, D.wall.dh]);
+  let s = STEPS[prevKey(w)], at = s && s.sig === sig ? atTarget(w, s.list) : -1;
+  if (at < 0) { s = { list: dblSteps(w), down: false, sig }; at = atTarget(w, s.list); }
+  const last = s.list.length - 1;
+  if (at === last) s.down = true; else if (at <= 0) s.down = false;
+  const to = at < 0 ? 0 : s.down ? at - 1 : at + 1; if (to < 0 || to > last) return;   // one step only, and it is there
+  if (at < 0 || !s.down) rememberPos(w);
+  let z = null;
+  if (s.list[to].cell) { if (w.z === s.front) z = s.z; }   // back in its cells: in the order it had
+  else { const top = Math.max(0, ...cur().wins.filter(x => x.id !== w.id).map(x => x.z)); if (w.z <= top) { s.z = w.z; z = s.front = top + 1; } }
+  stepsSet(w, s); fitTo(w, s.list[to], z);
 }
 
 // ---------- actions ----------
