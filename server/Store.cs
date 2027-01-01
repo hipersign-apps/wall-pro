@@ -218,6 +218,34 @@ public class Store
     }
 
     public void SaveSource(Source s) { lock (_lock) { Upsert(Sources, s, x => x.Id); Put("source", s.Id, s); } Done("sources"); }
+    /// <summary>1 Jan 2027: the sources in the order chosen on the Sources page (new ones at the end).</summary>
+    public List<Source> OrderedSources()
+    {
+        lock (_lock)
+        {
+            if (Settings.SourceOrder.Count == 0) return Sources.ToList();
+            var at = new Dictionary<string, int>(); foreach (var id in Settings.SourceOrder) at.TryAdd(id, at.Count);
+            return Sources.OrderBy(s => at.TryGetValue(s.Id, out var i) ? i : int.MaxValue).ToList();   // (stable)
+        }
+    }
+    /// <summary>Puts these sources in this order, in the places they have now between the others: a part of the list (one
+    /// folder, a search, what this user may see) can be arranged without moving the rest. Null = the original order.</summary>
+    public List<string> ArrangeSources(List<string>? ids)
+    {
+        List<string> all;
+        lock (_lock)
+        {
+            if (ids == null) Settings.SourceOrder = new();
+            else
+            {
+                all = OrderedSources().Select(s => s.Id).ToList(); var known = all.ToHashSet();
+                ids = ids.Where(known.Contains).Distinct().ToList(); var moving = ids.ToHashSet(); var n = 0;
+                Settings.SourceOrder = all.Select(id => moving.Contains(id) ? ids[n++] : id).ToList();
+            }
+            Put("settings", "main", Settings); all = OrderedSources().Select(s => s.Id).ToList();
+        }
+        Done("sourceorder"); return all;   // (only the lists on screen: the engine is not told, nothing on a wall changes)
+    }
     public void DeleteSource(string id)
     {
         lock (_lock)

@@ -1,5 +1,14 @@
 {
 "exact": {
+"Arrange": "ترتيب",
+"Back to the original order": "العودة إلى الترتيب الأصلي",
+"Capture inputs on top, in number order": "مدخلات الالتقاط في الأعلى، بترتيب الأرقام",
+"Drag to move it up or down": "اسحب لتحريكه إلى الأعلى أو الأسفل",
+"Move to bottom": "نقل إلى الأسفل",
+"Move to top": "نقل إلى الأعلى",
+"Order of the sources changed": "تم تغيير ترتيب المصادر",
+"The order could not be read.": "تعذرت قراءة الترتيب.",
+"↕ Move here in the list": "↕ انقل إلى هنا في القائمة",
 "Plus and Enterprise": "Plus و Enterprise",
 "In Plus and Enterprise": "ضمن Plus و Enterprise",
 "In Enterprise": "ضمن Enterprise",

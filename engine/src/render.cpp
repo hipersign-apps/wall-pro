@@ -352,8 +352,10 @@ void Renderer::drawScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F t,
                 drawText(dc, wm, r, fs, D2D1::ColorF(1, 1, 1, 0.55f), true, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_FAR);
             }
     }
-    // In the preview window, faint lines show where the physical displays meet.
-    if (!forSnapshot && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - W) > 1)) {
+    // In the preview window, faint lines show where the physical displays meet. Never on the wall itself: with the screens
+    // a few pixels out of line in Windows the desktop is not exactly the wall's size, and the lines showed at the screens'
+    // edges (first six-screen controller, 1 Jan 2027).
+    if (!forSnapshot && !span_ && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - W) > 1)) {
         brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
         for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.dw), 0), D2D1::Point2F(float(c * sc.dw), H), brush_.get(), 2 / s);
         for (int r = 1; r < sc.rows; ++r) dc->DrawLine(D2D1::Point2F(0, float(r * sc.dh)), D2D1::Point2F(W, float(r * sc.dh)), brush_.get(), 2 / s);
@@ -393,7 +395,7 @@ void Renderer::drawLedScene(ID2D1DeviceContext* dc, const Scene& sc, D2D1_SIZE_F
             dc->PopAxisAlignedClip();
         }
     // In the preview window, show where each output and its LED area are.
-    if (ox > 0.5f || oy > 0.5f || std::fabs(t.width - OW) > 1) {
+    if (!span_ && (ox > 0.5f || oy > 0.5f || std::fabs(t.width - OW) > 1)) {
         dc->SetTransform(m);
         brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.18f));
         for (int c = 1; c < sc.cols; ++c) dc->DrawLine(D2D1::Point2F(float(c * sc.outW), 0), D2D1::Point2F(float(c * sc.outW), OH), brush_.get(), 2 / s);

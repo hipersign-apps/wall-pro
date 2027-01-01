@@ -494,7 +494,7 @@ object StateFor(Actor a)
     walls = store.Walls.Where(w => a.CanWall(w.Id)).Select(w => new { w.Id, w.Name, w.Cols, w.Rows, w.Dw, w.Dh, w.Bg, w.Bezel, w.Monitors, w.Network, onWall = store.OnWallOf(w.Id), w.Grids }),
     onWall = store.Settings.OnWall,
     pair = store.Settings.Pair is { Role: not "off" } pp ? new { role = pp.Role, active = pp.Active, peer = pp.Peer, peerName = pp.PeerName } : null,   // 28 Dec 2026
-    sources = store.Sources.Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
+    sources = store.OrderedSources().Where(s => a.CanSource(s.Id) || shown.Contains(s.Id)).Select(s => a.CanSource(s.Id) ? SourceView(s) : LockedView(s)),
     mediaFolders = MediaFolderList(),   // 19 Dec 2026
     layouts = lays,
     groups = a.Level >= 3 ? store.Groups : null,
@@ -5301,6 +5301,21 @@ IResult SaveSourceFrom(Actor a, Source s, Source? old)
 }
 app.MapPost("/api/sources", (HttpContext c, Source s) => Who(c) is { Level: >= 2 } a ? SaveSourceFrom(a, s, null) : Deny(Who(c)));
 // 0.8: the crop new windows of this source start with (null or all zero = none).
+// 1 Jan 2027: the order of the sources in every list. {ids: [...]} puts those in that order; {reset: true} goes back.
+app.MapPut("/api/sources/order", (HttpContext c, JsonElement b) =>
+{
+    var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);
+    List<string>? ids = null;
+    if (!(b.ValueKind == JsonValueKind.Object && b.TryGetProperty("reset", out var rs) && rs.ValueKind == JsonValueKind.True))
+    {
+        try { ids = b.GetProperty("ids").Deserialize<List<string>>(); } catch { }
+        if (ids == null) return Bad("The order could not be read.");
+        ids = ids.Where(x => x != null && a.CanSource(x)).ToList();
+    }
+    var all = store.ArrangeSources(ids);
+    store.Log(a, "Source", ids == null ? "Sources back in their original order" : "Arranged the order of the sources");
+    return Results.Ok(new { ids = all.Where(a.CanSource) });
+});
 app.MapPost("/api/sources/{id}/crop", (HttpContext c, string id, JsonElement b) =>
 {
     var a = Who(c); if (a is not { Level: >= 2 }) return Deny(a);

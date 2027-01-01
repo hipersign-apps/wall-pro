@@ -815,6 +815,69 @@
     }
    }
   },
+  "/api/sources/order": {
+   "put": {
+    "tags": [
+     "Sources"
+    ],
+    "summary": "Arrange the order of the sources",
+    "description": "The sources in `ids` take this order among the places they have now; the others stay where they are. The same order shows in every list, for everyone. Nothing on a wall changes.\n\nNeeds: **Editor**.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ids": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "reset": {
+          "type": "boolean",
+          "description": "true: back to the original order"
+         }
+        }
+       },
+       "example": {
+        "ids": [
+         "s1a2b3c4d",
+         "s5e6f7a8b"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The whole order",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ids": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignIn"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    }
+   }
+  },
   "/api/sources/{id}": {
    "put": {
     "tags": [

@@ -435,7 +435,7 @@ public class Commands
             case "LAYOUTS":
                 return string.Join("\n", _store.Layouts.Where(l => who.CanLayout(l.Id) && who.CanWall(l.WallId)).Select((l, i) => $"{i + 1}. {l.Name} ({l.Wins.Count} windows){(_store.ExtraWalls.Count > 0 ? $" [{_store.WallOf(l).Name}]" : "")}{(_store.IsOnAnyWall(l.Id) ? "  <- on wall" : "")}"));
             case "SOURCES":
-                return string.Join("\n", _store.Sources.Where(s => who.CanSource(s.Id)).Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
+                return string.Join("\n", _store.OrderedSources().Where(s => who.CanSource(s.Id)).Select(s => $"{s.Id}  {s.Name}  [{SourceTypes.Label(s.Type)}, {s.State}]"));
             case "RECALL":
             {
                 if (who.Level < 1) return "ERR NotAllowed";

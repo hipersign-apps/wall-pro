@@ -539,6 +539,9 @@ public class Settings
     public List<string> MediaFolders { get; set; } = new();
     /// <summary>23 Dec 2026: window styles (label, border, fit, opacity and, if kept, the crop) to give many windows at once.</summary>
     public List<WinStyle> WinStyles { get; set; } = new();
+    /// <summary>1 Jan 2027 (Adipoly: "arrange the sources up and down"): source ids in the order they are listed, the same
+    /// for everyone; empty = as they were added. Sources not in it (new ones) come after.</summary>
+    public List<string> SourceOrder { get; set; } = new();
     public bool AutoStart { get; set; } = true;
     public bool Kiosk { get; set; } = true;
     public string Ntp { get; set; } = "pool.ntp.org";

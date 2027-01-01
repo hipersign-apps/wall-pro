@@ -169,6 +169,8 @@ const HSDrag = (() => {
   const rule = (type, kinds, drop, o = {}) => { rules.push({ type, kinds: [].concat(kinds), drop, ...o }); };
   const ruleFor = (src, el) => el && el.dataset && rules.find(r => r.type === el.dataset.dt && r.kinds.includes(src.kind) && (!r.ok || r.ok(src, el)));
   const sortable = (list, o) => { lists.set(list, o); list.classList.add('dksort'); };
+  // (group: a row moves only among the rows of its own group, e.g. a folder; gripOnly: only the ⋮⋮ grip drags)
+  const sibs = s => [...s.list.querySelectorAll(s.opt.items)].filter(e => e.parentElement === s.el.parentElement && (!s.opt.group || s.opt.group(e) === s.opt.group(s.el)));
   const rtl = () => document.documentElement.dir === 'rtl';
   const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) { } };
   const FLIP = (els, mutate) => { const r0 = new Map(els.map(e => [e, e.getBoundingClientRect()])); mutate();
@@ -187,7 +189,7 @@ const HSDrag = (() => {
     const s = S; s.started = true; clearTimeout(s.timer); s.el.classList.remove('dkpress');
     document.body.classList.add('dking'); getSelection && getSelection().removeAllRanges();
     s.g = ghostFor(s); s.tilt = 0; s.lx = s.x;
-    if (s.list) { s.items = [...s.list.querySelectorAll(s.opt.items)].filter(e => e.parentElement === s.el.parentElement); s.from = s.items.indexOf(s.el); s.el.classList.add('dkhole'); }
+    if (s.list) { s.items = sibs(s); s.from = s.items.indexOf(s.el); s.el.classList.add('dkhole'); }
     else { s.oks = new Set(); rules.filter(r => r.kinds.includes(s.kind)).forEach(r => document.querySelectorAll(`[data-dt="${r.type}"]`).forEach(t => { if (ruleFor(s, t)) { s.oks.add(t); t.classList.add('dkok'); } }));
       s.g.querySelector('.dkhint').textContent = s.oks.size ? s.hint : 'Nothing here takes this'; }
     requestAnimationFrame(() => s.g && s.g.classList.add('up')); buzz(8);
@@ -233,9 +235,9 @@ const HSDrag = (() => {
     if (!s.started) return;
     supUntil = Date.now() + 400; document.body.classList.remove('dking'); if (s.line) s.line.remove(); if (s.over) s.rule?.out?.(s, s.over);
     (s.oks || []).forEach(t => t.classList.remove('dkok', 'dkover'));
-    if (s.list) { const to = [...s.list.querySelectorAll(s.opt.items)].filter(e => e.parentElement === s.el.parentElement).indexOf(s.el);
+    if (s.list) { const to = sibs(s).indexOf(s.el);
       if (!drop && to !== s.from) FLIP(s.items, () => s.el.parentElement.insertBefore(s.el, s.items[s.from + (s.from > to ? 1 : 0)] || null));
-      fly(s, s.el.getBoundingClientRect(), true); setTimeout(() => { s.el.classList.remove('dkhole'); if (drop && to !== s.from) { buzz(12); s.opt.move(s.from, to); } }, 240); return; }
+      fly(s, s.el.getBoundingClientRect(), true); setTimeout(() => { s.el.classList.remove('dkhole'); if (drop && to !== s.from) { buzz(12); s.opt.move(s.from, to, s.el); } }, 240); return; }
     if (drop && s.over && s.rule) { const t = s.over, r = s.rule; fly(s, t.getBoundingClientRect(), true); t.classList.add('dkland'); setTimeout(() => t.classList.remove('dkland'), 700); buzz(14);
       Promise.resolve().then(() => r.drop(s, t, { x: s.x, y: s.y, index: s.index })).catch(fail); }
     else fly(s, s.el.isConnected ? s.el.getBoundingClientRect() : null, false);
@@ -248,7 +250,7 @@ const HSDrag = (() => {
     const grip = !!tg.closest('.dkgrip,' + ((opt && opt.handle) || '.dkgrip'));
     // A button that is itself the thing dragged (a Routing source tile) still drags; a click without moving stays a click.
     const ia = tg.closest('input,select,textarea,button,a,label,[contenteditable],.dgzr,.dgcrs'); if (!grip && ia && !(ia === el && ia.tagName === 'BUTTON')) return;
-    if (opt && opt.handle && !grip && e.pointerType === 'touch') return;
+    if (opt && opt.handle && !grip && (opt.gripOnly || e.pointerType === 'touch')) return;
     const ids = (el.dataset.dkIds || '').split(',').filter(Boolean);
     S = { el, list, opt, kind: list ? 'sort' : el.dataset.dk, id: el.dataset.dkId || '', label: el.dataset.dkLabel || el.textContent.trim().slice(0, 60), hint: el.dataset.dkHint || 'Drop it on a glowing place',
       ids: ids.length ? ids : [el.dataset.dkId || ''], x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch', grip, started: false };
@@ -407,6 +409,8 @@ async function start() {
   go(location.hash.slice(1) || (soleRole() || (PRODUCTS.find(x => x.id === curProduct()).nav[0])));
 }
 async function reload(what) {
+  // 1 Jan 2027: nor the source list under a source being dragged.
+  if (HSDrag.active && ['wall', 'sources'].includes(U.page)) { clearTimeout(U.dragWait); U.dragWait = setTimeout(() => reload('all').catch(() => { }), 500); return; }
   // 4 Dec 2026: never swap the data under a window being moved or resized (the drag kept changing the old copy, so
   // the first resize was lost); it reloads when the mouse is let go.
   if (drag) { U.reloadLater = what || 'all'; return; }
@@ -423,7 +427,7 @@ async function reload(what) {
   if (U.live) U.active = D.onWall;
   renderTop();
   if (drag) return;
-  if (U.page === 'wall') { if (what === 'sourcestate') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources') { renderSrcList(); renderPv(); renderProps(); } } }
+  if (U.page === 'wall') { if (what === 'sourcestate' || what === 'sourceorder') { renderSrcList(); renderPv(); } else { refreshWall(); if (what === 'sources' || what === 'all') { renderSrcList(); renderPv(); renderProps(); } } }
   else if (U.page === 'room' && U.sgDirty) return;
   // 10 Dec 2026 (note 11): the Meeting room page is rebuilt only when the whole state changes; room reports (sharing,
   // calendar, people count, AI) redraw just the live card, and only when it shows something new.
@@ -952,6 +956,31 @@ function undoToast(msg, undo) {
   document.body.appendChild(t); const k = setTimeout(() => t.remove(), 10000);
   t.querySelector('button').onclick = async () => { clearTimeout(k); t.remove(); try { await undo(); toast('Undone'); } catch (er) { toast(er.message, 'bad'); } };
 }
+
+// ---------- 1 Jan 2027: the order of the sources (Adipoly: "arrange the sources up and down … show the inputs on top") ----------
+// One order for everyone, kept on the controller. Only the sources sent change places with each other.
+async function srcArrange(ids, reset) {
+  const was = D.sources.map(x => x.id);
+  const put = async b => { const r = await api('PUT', '/api/sources/order', b), at = new Map(r.ids.map((id, i) => [id, i])), by = (a, z) => (at.get(a.id) ?? 1e9) - (at.get(z.id) ?? 1e9);
+    D.sources.sort(by); if (D.allSources && D.allSources !== D.sources) D.allSources.sort(by);
+    if (U.page === 'sources') renderSources($('#view')); else if (U.page === 'wall') renderSrcList(); };
+  try { await put(reset ? { reset: true } : { ids }); undoToast('Order of the sources changed', () => put({ ids: was })); } catch (e) { fail(e); render(); }
+}
+// The rows of the Sources page that a row can move among (its folder, or what is shown), as ids.
+const srcRowsOf = id => { const rs = $$('#stb tr[data-sid]'), r = rs.find(x => x.dataset.sid === id); return r ? rs.filter(x => x.dataset.sec === r.dataset.sec).map(x => x.dataset.sid) : []; };
+function srcMove(ids, to) {
+  if (to === 'top' || to === 'bottom') { const all = D.sources.map(x => x.id), mv = all.filter(x => ids.includes(x)), rest = all.filter(x => !ids.includes(x)); return srcArrange(to === 'top' ? [...mv, ...rest] : [...rest, ...mv]); }
+  const xs = srcRowsOf(ids[0]), i = xs.indexOf(ids[0]), j = i + (to === 'up' ? -1 : 1); if (i < 0 || j < 0 || j >= xs.length) return;
+  [xs[i], xs[j]] = [xs[j], xs[i]]; return srcArrange(xs);
+}
+function srcInputsTop() {
+  const inp = D.sources.filter(x => x.type === 'hdmi').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), rest = D.sources.filter(x => x.type !== 'hdmi');
+  return srcArrange([...inp, ...rest].map(x => x.id));
+}
+// On the Wall page a source dropped back in the list moves there; dropped on the wall it opens there, as before.
+HSDrag.rule('srclist', 'wsrc', (sr, t, at) => { const xs = $$('#srclist .src').map(x => x.dataset.pick), i = xs.indexOf(sr.id); let j = at.index; if (i < 0 || j == null) return; if (j > i) j--; if (j === i) return; const was = xs.join(); xs.splice(i, 1); xs.splice(j, 0, sr.id);
+  const f = isFav(sr.id), mine = l => l.filter(x => isFav(x) === f); return mine(xs).join() === mine(was.split(',')).join() ? null : srcArrange(mine(xs)); },   // (favourites stay first)
+  { insert: '.src', ok: () => can(2), label: () => '↕ Move here in the list' });
 
 // ---------- wall control ----------
 const winName = w => src(w.src)?.name || 'Missing source';
@@ -1521,7 +1550,7 @@ function renderWall(v) {
   v.innerHTML = `<div class="wallpage">
   <section class="panel srcpanel" aria-label="Sources"><div class="pv" id="pv"></div>
     <div class="srchead"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="search" id="srcq" placeholder="Search ${D.sources.length} sources" aria-label="Search sources" style="flex:1;min-width:0"><label class="ck small" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn"${U.thumbs === false ? '' : ' checked'}>Live</label></div><div class="chips" id="chips"></div></div>
-    <div class="srclist" id="srclist"></div></section>
+    <div class="srclist" id="srclist"${can(2) ? ' data-dt="srclist"' : ''}></div></section>
   <section class="center"><div class="wallstrip" id="wallstrip"></div><div class="tabs" id="tabs" role="tablist"></div><div class="tools" id="tools"></div>
     <div class="stagewrap"><div class="stage" id="stage"><div class="wall" id="vw" data-dt="wwall"></div></div>
       <div class="zoomctl" id="zoomctl"></div><div class="minimap" id="minimap" hidden></div><div class="livepip" id="livepip" hidden></div></div><div class="strip" id="strip"></div></section>
@@ -2215,6 +2244,8 @@ const ACT = {
     async () => { const f = $('#cF').files[0]; if (!f) throw new Error('Choose the certificate file.'); const fd = new FormData(); fd.append('file', f); fd.append('password', $('#cP').value); const r = await api('POST', '/api/security/cert', fd); toast('Certificate installed: ' + r.subject); await reload(); }, 'Install'),
   importf: () => importFile(),
   dupsrc: async id => { try { const r = await api('POST', `/api/sources/${encodeURIComponent(id)}/duplicate`); toast(r.name + ' added'); } catch (e) { fail(e); } },
+  srcup: id => srcMove([id], 'up'), srcdown: id => srcMove([id], 'down'), srctop: id => srcMove([id], 'top'), srcbottom: id => srcMove([id], 'bottom'),
+  seltop: () => srcMove([...U.srcSel], 'top'), srcinputs: () => srcInputsTop(), srcreset: () => srcArrange(null, true),
   foldsrc: id => folderModal('source', [id], src(id)?.folder),
   expsrc: id => exportFile('/api/sources/export?ids=' + encodeURIComponent(id)),
   foldsel: () => folderModal('source', [...U.srcSel], ''),
@@ -2439,8 +2470,9 @@ function srcOnWalls() { const on = new Set(), L = D.allLayouts || D.layouts || [
 function renderSources(v) {
   const ed = can(2), room = ['share', 'welcome', 'airplay', 'miracast'];
   U.srcSel = U.srcSel || new Set();
-  const more = s => ed ? `<details class="more"><summary class="btn sm" aria-label="More for ${esc(s.name)}">⋯</summary><div class="menu">${s.type !== 'hdmi' && !room.includes(s.type) && s.type !== 'document' ? `<button data-act="dupsrc" data-id="${esc(s.id)}">Duplicate</button>` : ''}<button data-act="foldsrc" data-id="${esc(s.id)}">Move to folder…</button><button data-act="expsrc" data-id="${esc(s.id)}">Export…</button></div></details>` : '';
-  const row = s => `<tr><td class="cb">${ed ? `<input type="checkbox" data-ssel="${esc(s.id)}"${U.srcSel.has(s.id) ? ' checked' : ''} aria-label="Select ${esc(s.name)}">` : ''}${favBtn(s.id)}</td><td>${thumbTile(s, true)}</td><td><b data-noi18n>${esc(s.name)}</b>${s.folder ? `<br><span class="muted small">📁 ${esc(s.folder)}</span>` : ''}</td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.type === 'sender' ? senderLabel(s) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${(s.type !== 'hdmi' || capTwin(s) || s.gone) && !room.includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}"${s.type === 'hdmi' ? (capTwin(s) ? ` title="Another entry uses the same capture channel (${esc(s.addr)}): this one can go"` : ' title="This input is no longer in the controller: this entry can go"') : ''}>Delete</button>` : ''}${more(s)}` : ''}</td></tr>`;
+  const mv = (act, label, s, off) => `<button data-act="${act}" data-id="${esc(s.id)}"${off ? ' disabled' : ''}>${label}</button>`;
+  const more = (s, i, n) => ed ? `<details class="more"><summary class="btn sm" aria-label="More for ${esc(s.name)}">⋯</summary><div class="menu">${n > 1 ? mv('srctop', 'Move to top', s, i === 0) + mv('srcup', 'Move up', s, i === 0) + mv('srcdown', 'Move down', s, i === n - 1) + mv('srcbottom', 'Move to bottom', s, i === n - 1) : ''}${s.type !== 'hdmi' && !room.includes(s.type) && s.type !== 'document' ? `<button data-act="dupsrc" data-id="${esc(s.id)}">Duplicate</button>` : ''}<button data-act="foldsrc" data-id="${esc(s.id)}">Move to folder…</button><button data-act="expsrc" data-id="${esc(s.id)}">Export…</button></div></details>` : '';
+  const row = (s, i, xs) => `<tr data-sid="${esc(s.id)}" data-sec="${esc(isFav(s.id) ? '★' : U.srcFold2 ? '' : s.folder || '')}"><td class="cb">${ed && xs.length > 1 ? '<span class="dgdrag" title="Drag to move it up or down">⋮⋮</span>' : ''}${ed ? `<input type="checkbox" data-ssel="${esc(s.id)}"${U.srcSel.has(s.id) ? ' checked' : ''} aria-label="Select ${esc(s.name)}">` : ''}${favBtn(s.id)}</td><td>${thumbTile(s, true)}</td><td><b data-noi18n>${esc(s.name)}</b>${s.folder ? `<br><span class="muted small">📁 ${esc(s.folder)}</span>` : ''}</td><td>${esc(s.typeLabel)}</td><td class="addr">${esc(FILES.includes(s.type) ? 'Media library' : s.type === 'desktop' ? deskLabel(s.addr) : s.type === 'sender' ? senderLabel(s) : s.addr)}${s.backup ? `<br>Backup: ${esc(s.backup)}` : ''}</td><td>${esc(s.fmt)}</td><td><span class="pill ${stateClass(s)}">${esc(stateLabel(s))}</span></td><td class="acts">${s.ptz && can(1) ? `<button class="btn sm" data-act="ptz" data-id="${esc(s.id)}">Camera</button> ` : ''}${KVM_TYPES.includes(s.type) && can(1) ? `<button class="btn sm" data-act="kvm" data-id="${esc(s.id)}">Control</button> ` : ''}<button class="btn sm" data-act="pvsrc" data-id="${esc(s.id)}">Use</button> ${ed ? `<button class="btn sm" data-act="editsrc" data-id="${esc(s.id)}">Edit</button> ${(s.type !== 'hdmi' || capTwin(s) || s.gone) && !room.includes(s.type) ? `<button class="btn sm dan" data-act="delsrc" data-id="${esc(s.id)}"${s.type === 'hdmi' ? (capTwin(s) ? ` title="Another entry uses the same capture channel (${esc(s.addr)}): this one can go"` : ' title="This input is no longer in the controller: this entry can go"') : ''}>Delete</button>` : ''}${more(s, i, xs.length)}` : ''}</td></tr>`;
   // 31 Dec 2026: the count is the inputs that are in the controller now; entries left from a removed or renumbered card are named apart.
   const hd = D.sources.filter(x => x.type === 'hdmi' && !x.gone), hdGone = D.sources.filter(x => x.type === 'hdmi' && x.gone).length;
   // 22 Dec 2026 (new look): state chips over the list: what is on a wall, what needs attention, what no wall uses.
@@ -2452,16 +2484,17 @@ function renderSources(v) {
   // Grouped by folder when showing everything; a flat list when one folder is chosen.
   const body = () => {
     const list = shown(); if (!list.length) return `<tr><td colspan="8" class="muted">No sources here.</td></tr>`;
-    if (U.srcFold2) return list.map(row).join('');
+    if (U.srcFold2) return list.filter(x => isFav(x.id)).map(row).join('') + list.filter(x => !isFav(x.id)).map(row).join('');
     const fl = folderList(list), favs0 = list.filter(x => isFav(x.id));
     const sect = (t, xs) => xs.length ? `<tr class="fold"><td colspan="8">${t} <span class="muted">${xs.length}</span></td></tr>` + xs.map(row).join('') : '';
     return (fl.length || favs0.length ? sect('★ Favourites', favs0) : '') + fl.map(f => sect('📁 ' + esc(f), list.filter(x => !isFav(x.id) && x.folder === f))).join('') + (fl.length || favs0.length ? sect('Not in a folder', list.filter(x => !isFav(x.id) && !x.folder)) : list.map(row).join(''));
   };
   v.innerHTML = `<div class="pghead"><div><h1>Sources</h1><p>${D.sources.length} sources · ${hd.length} capture input${hd.length === 1 ? '' : 's'} detected automatically${hdGone ? ` · ${hdGone} not connected (can be deleted)` : ''}</p></div>${ed ? '<div class="row"><label class="btn" for="upl">Upload video, image or PDF</label><input type="file" id="upl" accept="video/*,image/*,application/pdf,.pdf,.pptx,.ppt,.ppsx,.odp,.docx,.doc" hidden><button class="btn" data-act="importf" title="Add sources or a layout from a Wall Pro export file">Import…</button><button class="btn" data-act="findcams">Find cameras</button><button class="btn pri" data-act="addsrcm">Add source</button></div>' : ''}</div>
-  ${chips}<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>
-  ${ed ? `<span class="sp"></span><span class="row tight" id="sbulk"${U.srcSel.size ? '' : ' hidden'}><span class="muted small" id="scount">${U.srcSel.size} selected</span><button class="btn sm" data-act="foldsel">Move to folder…</button><button class="btn sm" data-act="expsel">Export</button><button class="btn sm" data-act="clrsel">Clear</button></span>` : ''}</div>
+  ${chips}<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input type="search" id="sq" placeholder="Search name, address or folder" style="max-width:280px" aria-label="Search sources">${folderSel('sfold', D.sources, U.srcFold2 || '')}<label class="ck" title="Show a small live picture of each source instead of its icon"><input type="checkbox" id="thOn2"${U.thumbs === false ? '' : ' checked'}>Live previews</label>${ed && D.sources.length > 1 ? `<details class="more"><summary class="btn sm">Arrange</summary><div class="menu"><button data-act="srcinputs"${D.sources.some(x => x.type === 'hdmi') ? '' : ' disabled'}>Capture inputs on top, in number order</button><button data-act="srcreset">Back to the original order</button></div></details>` : ''}
+  ${ed ? `<span class="sp"></span><span class="row tight" id="sbulk"${U.srcSel.size ? '' : ' hidden'}><span class="muted small" id="scount">${U.srcSel.size} selected</span><button class="btn sm" data-act="seltop">Move to top</button><button class="btn sm" data-act="foldsel">Move to folder…</button><button class="btn sm" data-act="expsel">Export</button><button class="btn sm" data-act="clrsel">Clear</button></span>` : ''}</div>
   <div class="panel scroll"><table class="stack"><thead><tr><th class="cb">${ed ? '<input type="checkbox" id="sall" aria-label="Select all shown">' : ''}</th><th>Type</th><th>Name</th><th>Kind</th><th>Input or address</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody id="stb">${body()}</tbody></table></div>
-  <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders are shared by everyone.</p>`;
+  <p class="muted" style="font-size:13px">Web pages use Microsoft Edge WebView2. VNC servers must allow "VNC password" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders and the order of the list are shared by everyone.</p>`;
+  const stb = $('#stb'); if (ed) HSDrag.sortable(stb, { items: 'tr[data-sid]', handle: '.dgdrag', gripOnly: true, group: r => r.dataset.sec, move: (from, to, el) => srcArrange([...stb.querySelectorAll('tr[data-sid]')].filter(r => r.dataset.sec === el.dataset.sec).map(r => r.dataset.sid)) });
   const bulk = () => { const b = $('#sbulk'); if (b) { b.hidden = !U.srcSel.size; $('#scount').textContent = U.srcSel.size + ' selected'; } };
   $('#sq').oninput = () => { $('#stb').innerHTML = body(); thumbTick(); };
   v.querySelectorAll('[data-srcst]').forEach(b => b.onclick = () => { U.srcSt = b.dataset.srcst; renderSources(v); });

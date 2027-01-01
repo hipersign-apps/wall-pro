@@ -1,5 +1,14 @@
 {
 "exact": {
+"Arrange": "排列",
+"Back to the original order": "恢复原来的顺序",
+"Capture inputs on top, in number order": "采集输入置顶，按编号排序",
+"Drag to move it up or down": "拖动可上移或下移",
+"Move to bottom": "移到底部",
+"Move to top": "移到顶部",
+"Order of the sources changed": "信号源顺序已更改",
+"The order could not be read.": "无法读取顺序。",
+"↕ Move here in the list": "↕ 移到列表中的此处",
 "Plus and Enterprise": "Plus 版和企业版",
 "In Plus and Enterprise": "Plus 版和企业版提供",
 "In Enterprise": "企业版提供",
