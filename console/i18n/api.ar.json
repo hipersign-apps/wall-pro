@@ -298,5 +298,8 @@
 "read only: idle, connecting, playing, nosignal, error": "للقراءة فقط: idle وconnecting وplaying وnosignal وerror",
 "read only: e.g. 1920x1080@60": "للقراءة فقط: مثل 1920x1080@60",
 "read only: added from an ONVIF camera": "للقراءة فقط: أُضيف من كاميرا ONVIF",
-"read only: the camera pans, tilts or zooms": "للقراءة فقط: الكاميرا تتحرك أو تميل أو تقرّب"
+"read only: the camera pans, tilts or zooms": "للقراءة فقط: الكاميرا تتحرك أو تميل أو تقرّب",
+"The sources in `ids` take this order among the places they have now; the others stay where they are. The same order shows in every list, for everyone. Nothing on a wall changes.\n\nNeeds: **Editor**.": "تأخذ المصادر الموجودة في `ids` هذا الترتيب ضمن الأماكن التي تشغلها الآن، وتبقى المصادر الأخرى في أماكنها. يظهر الترتيب نفسه في كل قائمة وللجميع. لا يتغير شيء على الجدار.\n\nيتطلب: **محرر**.",
+"Arrange the order of the sources": "ترتيب المصادر",
+"true: back to the original order": "true: العودة إلى الترتيب الأصلي"
 }

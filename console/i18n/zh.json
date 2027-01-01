@@ -6527,7 +6527,7 @@
 "Trial: {n} days left. Send the Machine ID to Hipersign for a licence key.": "试用：剩余 {1} 天。将机器 ID 发送给 Hipersign 以获取许可证密钥。",
 "Wall Pro objects are under {n}. Load": "Wall Pro 对象位于 {1} 下。加载",
 "Wall volume {n}% · output Windows default": "墙面音量 {1}% · 输出为 Windows 默认",
-"Web pages use Microsoft Edge WebView{n}. VNC servers must allow \"VNC password\" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders are shared by everyone.": "网页使用 Microsoft Edge WebView{1}。VNC 服务器必须允许“VNC 密码”登录。RDP 需要在目标电脑上启用远程桌面。收藏（★）是您自己的；文件夹由所有人共享。",
+"Web pages use Microsoft Edge WebView{n}. VNC servers must allow \"VNC password\" sign-in. RDP needs Remote Desktop enabled on the target PC. Favourites (★) are your own; folders and the order of the list are shared by everyone.": "网页使用 Microsoft Edge WebView{1}。VNC 服务器必须允许“VNC 密码”登录。RDP 需要在目标电脑上启用远程桌面。收藏（★）是您自己的；文件夹和列表顺序由所有人共享。",
 "While nobody uses the room, the room screen plays your pictures, videos, web pages and messages. It stops the moment someone shares, plugs in, connects a laptop or draws, and before booked meetings ({n} minutes ahead). Upload pictures and videos on the Sources page (MP{n} or WebM videos; they play without sound).": "会议室无人使用时，会议室屏幕播放您的图片、视频、网页和消息。一旦有人共享、插入线缆、连接笔记本电脑或绘图，以及在已预订会议之前（提前 {1} 分钟），就会停止。在信号源页面上传图片和视频（MP{2} 或 WebM 视频；无声播放）。",
 "Width, pixels ({n} = automatic)": "宽度，像素（{1} = 自动）",
 "Window label size, pixels ({n} = automatic)": "窗口标签大小，像素（{1} = 自动）",

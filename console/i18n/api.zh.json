@@ -298,5 +298,8 @@
 "read only: idle, connecting, playing, nosignal, error": "只读：idle、connecting、playing、nosignal、error",
 "read only: e.g. 1920x1080@60": "只读：例如 1920x1080@60",
 "read only: added from an ONVIF camera": "只读：从 ONVIF 摄像机添加",
-"read only: the camera pans, tilts or zooms": "只读：摄像机可云台或变焦"
+"read only: the camera pans, tilts or zooms": "只读：摄像机可云台或变焦",
+"The sources in `ids` take this order among the places they have now; the others stay where they are. The same order shows in every list, for everyone. Nothing on a wall changes.\n\nNeeds: **Editor**.": "`ids` 中的信号源会在它们现有的位置之间按此顺序排列；其他信号源保持原位。所有人在每个列表中看到的顺序相同。墙上的内容不会改变。\n\n需要：**编辑**。",
+"Arrange the order of the sources": "排列信号源顺序",
+"true: back to the original order": "true：恢复原来的顺序"
 }
