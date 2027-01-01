@@ -92,8 +92,12 @@ bool Renderer::createTarget() {
 void Renderer::resize() {
     if (!swap_) return;
     dc_->SetTarget(nullptr); target_.reset();
-    swap_->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
-    createTarget();
+    // 1 Jan 2027: a refused resize left the old (preview) size, so only a part of the wall was drawn. Let go of everything
+    // that still holds the old picture, try again, and say so in the log.
+    HRESULT hr = swap_->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
+    if (FAILED(hr)) { ctx_->ClearState(); ctx_->Flush(); hr = swap_->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0); }
+    const bool ok = createTarget();
+    if (FAILED(hr) || !ok) { char b[80]; snprintf(b, sizeof b, "The wall's picture could not take its new size (0x%08lX)", (unsigned long)hr); logLine(b); }
 }
 
 void Renderer::applyAudio(const Scene& sc) {

@@ -26,6 +26,7 @@ static void inkInput(const char* ev, UINT32 id, POINT screen) {
 }
 HWND g_hwnd = nullptr;
 bool g_resize = false, g_quit = false, g_displayChanged = false;
+std::vector<std::pair<HWND, RECT>> g_cover;   // 1 Jan 2027: every window of the full wall and the place it must fill (keepCovered)
 std::vector<HWND> g_extra;   // 0.8: one window per extra graphics card in span mode
 HINSTANCE g_inst = nullptr;
 std::string g_mode;     // what the window currently is: span or window
@@ -64,6 +65,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_SIZE: if (h == g_hwnd) g_resize = true; return 0;
     case WM_DISPLAYCHANGE: g_displayChanged = true; return 0;
     case WM_SETCURSOR: if ((g_mode == "span" || g_full) && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
+    // 1 Jan 2027: the full wall is never minimised, and Windows does not resize it for a screen with another scaling.
+    case WM_SYSCOMMAND: if (g_mode == "span" && ((w & 0xFFF0) == SC_MINIMIZE || (w & 0xFFF0) == SC_MAXIMIZE || (w & 0xFFF0) == SC_MOVE || (w & 0xFFF0) == SC_SIZE)) return 0; break;
+    case WM_DPICHANGED: if (g_mode == "span" || g_full) return 0; break;
     case WM_KEYDOWN:
         if (w == VK_F11) { toggleFull(!g_full); return 0; }
         if (w == VK_ESCAPE && g_full) { toggleFull(false); return 0; }
@@ -152,6 +156,7 @@ void destroyExtraWindows() {
 // WALLPRO_ONE_SURFACE=1 turns this off; WALLPRO_SPLIT_TEST=1 splits one card's desktop in two (for testing).
 void spanWindows() {
     destroyExtraWindows();
+    g_cover.clear();
     RECT wall{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0};
     wall.right = wall.left + GetSystemMetrics(SM_CXVIRTUALSCREEN); wall.bottom = wall.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
     std::vector<RECT> mons;
@@ -177,6 +182,7 @@ void spanWindows() {
     if (one || groups.size() < 2) {
         g_r.setSurfaces(wall, wall, {});
         SetWindowPos(g_hwnd, HWND_TOPMOST, wall.left, wall.top, wall.right - wall.left, wall.bottom - wall.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        g_cover.emplace_back(g_hwnd, wall);
         return;
     }
     // The primary window takes the monitors of the card the renderer runs on.
@@ -184,6 +190,7 @@ void spanWindows() {
     for (size_t i = 0; i < groups.size(); ++i) if (sameLuid(groups[i].luid, g_r.adapterLuid())) { pi = i; break; }
     const RECT pr = groups[pi].rect;
     SetWindowPos(g_hwnd, HWND_TOPMOST, pr.left, pr.top, pr.right - pr.left, pr.bottom - pr.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    g_cover.emplace_back(g_hwnd, pr);
     std::vector<std::pair<HWND, OutputGroup>> extras;
     for (size_t i = 0; i < groups.size(); ++i) {
         if (i == pi) continue;
@@ -192,9 +199,44 @@ void spanWindows() {
                                  r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
         if (!h) continue;
         g_extra.push_back(h);
+        g_cover.emplace_back(h, r);
         extras.emplace_back(h, groups[i]);
     }
     logLine("Graphics: " + g_r.setSurfaces(wall, pr, extras));
+}
+
+// 1 Jan 2027 (first six-screen controller: after the preview the entire wall was sometimes covered only partly, until the
+// engine was restarted): a preview window that had been minimised stayed minimised. Once a second every window of the full
+// wall must be shown, not minimised, in its place, and every graphics card must draw; anything else is put right at once.
+static std::string windowState(HWND h, const RECT& r) {
+    if (IsIconic(h)) return "minimised";
+    if (!IsWindowVisible(h)) return "hidden";
+    RECT now{}; GetWindowRect(h, &now);
+    if (!EqualRect(&now, &r)) return "at " + std::to_string(now.left) + "," + std::to_string(now.top) + " " + std::to_string(now.right - now.left) + "x" + std::to_string(now.bottom - now.top);
+    return "";
+}
+static int g_builds = 0;   // tries to make the windows again that did not help; back to 0 when the wall is right or is changed
+bool keepCovered() {       // true when something had to be put right
+    static double nextBuild = 0;
+    if (g_builds >= 5 && nowSeconds() < nextBuild) return false;   // it cannot be put right here: do not disturb the picture over and over
+    bool fixed = false, bad = g_cover.empty();
+    for (auto& [h, r] : g_cover) {
+        const std::string was = windowState(h, r);
+        if (was.empty()) continue;
+        if (IsIconic(h) || IsZoomed(h)) ShowWindow(h, SW_SHOWNORMAL);
+        SetWindowPos(h, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        const std::string now = windowState(h, r);
+        logLine("The wall's window over " + std::to_string(r.left) + "," + std::to_string(r.top) + " " + std::to_string(r.right - r.left) + "x" + std::to_string(r.bottom - r.top) + " was " + was + (now.empty() ? ": put back" : ": still " + now));
+        fixed = true; bad = bad || !now.empty();
+    }
+    if (g_r.surfaces().size() < g_cover.size()) bad = true;   // a graphics card without a picture
+    const double t = nowSeconds();
+    if (!bad) { g_builds = 0; return fixed; }
+    if (t >= nextBuild) {   // not right this way: make the windows again, at most every 3 s, less often when it does not help
+        nextBuild = ++g_builds >= 5 ? t + 600 : t + 3;
+        logLine("The full wall is not complete: making its windows again"); spanWindows(); fixed = true;
+    }
+    return fixed;
 }
 
 // After a restart (update, crash) the engine is started by a background process, and Windows then opens its window
@@ -216,14 +258,15 @@ void applyMode(const Scene& sc) {
         want = (monitors > 1 && monitors >= cells) ? "span" : "window";
     }
     if (want == g_mode) return;
-    g_full = false;
+    g_full = false; g_builds = 0;
     g_mode = want;
+    if (IsIconic(g_hwnd) || IsZoomed(g_hwnd)) ShowWindow(g_hwnd, SW_SHOWNORMAL);   // 1 Jan 2027: minimised or maximised first goes back to a normal window
     if (want == "span") {
         g_r.setSpan(true);
         spanWindows();
     } else {
         g_r.setSpan(false);
-        destroyExtraWindows();
+        destroyExtraWindows(); g_cover.clear();
         RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
         int w = std::min(1280, int(wa.right - wa.left) - 80), h = w * 9 / 16 + 40;
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -714,13 +757,24 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             }
         }
         if (g_displayChanged) {   // monitors plugged in or out: rebuild the windows for the new arrangement
-            g_displayChanged = false;
+            g_displayChanged = false; g_builds = 0;
             if (g_mode == "span") { spanWindows(); g_resize = true; logLine("Displays changed"); }
+        }
+        {
+            static double at = 0;
+            if (g_mode == "span" && now - at >= 1.0) { at = now; if (keepCovered()) g_resize = true; }
         }
         if (g_resize) { g_resize = false; g_r.resize(); }
         g_r.pumpSnaps();
         { std::vector<json> ps; { std::lock_guard<std::mutex> g(picsDone->mu); ps.swap(picsDone->q); } for (auto& x : ps) link.send(x); }
-        if (IsIconic(g_hwnd)) { Sleep(50); continue; }
+        if (IsIconic(g_hwnd)) {   // a minimised preview: nothing to draw, but the console must know (it showed the last figures for ever)
+            if (link.connected() && now - lastStatus >= 1.0) {
+                lastStatus = now;
+                link.send({{"type", "status"}, {"fps", 0}, {"mode", g_mode}, {"minimised", true}, {"gpu", g_r.adapterName()}, {"video", gstAvailable()}, {"web", webStatus()}, {"layout", scene.layout},
+                           {"outputs", outputs()}, {"sources", g_r.sourceStates()}, {"surfaces", g_r.surfaces()}, {"recordings", recJson()}, {"closing", closingJson()}, {"nodes", nodesJson()}});
+            }
+            Sleep(50); continue;
+        }
         if (!g_r.frame(scene, link.connected(), fps)) {
             logLine("Graphics device lost; restarting so the supervisor brings us back");
             break;

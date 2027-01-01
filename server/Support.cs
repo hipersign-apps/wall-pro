@@ -402,6 +402,7 @@ public class SupportWatch : BackgroundService
     {
         try
         {
+            if ((bool?)st?["minimised"] == true) return "; engine: its preview window is minimised, nothing is drawn";
             if (st?["perf"] is not System.Text.Json.Nodes.JsonObject p) return "";
             static string N(System.Text.Json.Nodes.JsonNode? n) => n == null ? "-" : n.ToString();
             var open = (st["sources"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().Where(x => (double?)x["made"] > 0 || (double?)x["pps"] > 0).ToList() ?? new();

@@ -274,6 +274,30 @@ foreach ($m in 'window', 'span', 'window', 'span') {
   if (-not $en -or $en.Id -ne $ep) { throw "two graphics cards: the engine stopped when the output mode changed to $m" }
   if ($md -ne $m) { throw "the output mode did not change to $m" }
 }
+# 1 Jan 2027: a preview window that was minimised stayed minimised when the entire wall was chosen: the wall was covered only
+# partly until the engine was restarted. A warning here, not a stop: read it after the build.
+Add-Type -Namespace CiWin -Name U -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+public struct RECT { public int L, T, R, B; }
+'@
+foreach ($how in @(@('minimised', 6), @('maximised', 3))) {
+  Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body (@{ engineMode = 'window' } | ConvertTo-Json) | Out-Null
+  Start-Sleep -Seconds 3
+  $h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'HipersignWallEngine', $null)
+  [CiWin.U]::ShowWindow($h, $how[1]) | Out-Null; Start-Sleep -Seconds 3
+  Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body (@{ engineMode = 'span' } | ConvertTo-Json) | Out-Null
+  Start-Sleep -Seconds 5
+  $h = [IntPtr]::Zero; $wins = @(); $area = 0
+  while (($h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, $h, 'HipersignWallEngine', $null)) -ne [IntPtr]::Zero) {
+    $r = New-Object CiWin.U+RECT; [CiWin.U]::GetWindowRect($h, [ref]$r) | Out-Null; $ic = [CiWin.U]::IsIconic($h)
+    $wins += "$($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T)$(if ($ic) { ' MINIMISED' })"; if (-not $ic) { $area += ($r.R - $r.L) * ($r.B - $r.T) }
+  }
+  Write-Host "preview $($how[0]), then the entire wall: $($wins -join ' | ') on a desktop of $($vs.Width)x$($vs.Height)"
+  if ($area -ne $vs.Width * $vs.Height) { Write-Host "::warning::After a $($how[0]) preview the entire wall is not covered" }
+}
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Graphics:|Display mode' | Select-Object -Last 4 | ForEach-Object { Write-Host $_.Line }
 Write-Host "=== 0.9: touch panel"
 $pair = Invoke-RestMethod -Method Post "$base/panel/pair"
