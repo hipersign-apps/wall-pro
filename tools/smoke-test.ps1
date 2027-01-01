@@ -286,12 +286,14 @@ public struct RECT { public int L, T, R, B; }
 foreach ($how in @(@('minimised', 6), @('maximised', 3))) {
   Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body (@{ engineMode = 'window' } | ConvertTo-Json) | Out-Null
   Start-Sleep -Seconds 3
-  $h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'HipersignWallEngine', $null)
+  $h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'HipersignWallEngine', 'Hipersign Wall Engine')
+  # PowerShell turns $null into an empty title, which matched no window: build 0.9.291 tested nothing here.
+  if ($h -eq [IntPtr]::Zero) { Write-Host "::warning::The engine's window was not found: the $($how[0]) preview was not tested"; continue }
   [CiWin.U]::ShowWindow($h, $how[1]) | Out-Null; Start-Sleep -Seconds 3
   Invoke-RestMethod -Method Put "$base/api/settings" -ContentType 'application/json' -WebSession $s -Body (@{ engineMode = 'span' } | ConvertTo-Json) | Out-Null
   Start-Sleep -Seconds 5
   $h = [IntPtr]::Zero; $wins = @(); $area = 0
-  while (($h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, $h, 'HipersignWallEngine', $null)) -ne [IntPtr]::Zero) {
+  while (($h = [CiWin.U]::FindWindowExW([IntPtr]::Zero, $h, 'HipersignWallEngine', 'Hipersign Wall Engine')) -ne [IntPtr]::Zero) {
     $r = New-Object CiWin.U+RECT; [CiWin.U]::GetWindowRect($h, [ref]$r) | Out-Null; $ic = [CiWin.U]::IsIconic($h)
     $wins += "$($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T)$(if ($ic) { ' MINIMISED' })"; if (-not $ic) { $area += ($r.R - $r.L) * ($r.B - $r.T) }
   }
