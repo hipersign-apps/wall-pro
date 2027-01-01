@@ -256,6 +256,7 @@ public:
         return true;
     }
     void shareOut() override { std::lock_guard<std::mutex> g(mu_); shared_ = true; }
+    void shareEnd() override { std::lock_guard<std::mutex> g(mu_); shared_ = false; }
     // 28 Dec 2026 (more cameras, step 3): the size the wall needs, as the width of the whole picture in pixels
     // (-1 = the source's own size). The picture is made smaller right after the decoder, before it is turned into
     // full colour, so a Full HD camera in a small window costs little. The shape of the picture is kept.
@@ -499,9 +500,11 @@ private:
                             else blankSince_ = 0;
                             blank = blankSince_ && nowSeconds() - blankSince_ > 5;
                         }
+                        // 1 Jan 2027: copied before the lock is taken. The wall waited for this copy (8 MB) to finish.
+                        back_.assign(mi.data, mi.data + need);
                         std::lock_guard<std::mutex> g(mu_);
                         ++made_; if (fresh_ && !shared_) ++missed_;   // the wall had not taken the last one yet
-                        frame_.pixels.assign(mi.data, mi.data + need);
+                        std::swap(frame_.pixels, back_);
                         frame_.w = w; frame_.h = h; ++frame_.seq; fresh_ = true;
                         if (blank) { state_ = "nosignal"; detail_ = "No signal (blank picture)"; }
                         // A capture input made smaller for its window still reports the size of its signal.
@@ -663,6 +666,7 @@ public:
 private:
     mutable std::mutex mu_;
     Frame frame_;
+    std::vector<uint8_t> back_;        // the next picture, filled by the source's own thread
     bool fresh_ = false, shared_ = false;
     uint64_t made_ = 0, missed_ = 0;   // a picture not taken yet; read by several sources (copies, not swaps)
     std::atomic<int> want_{-1};
@@ -750,6 +754,7 @@ public:
         if (it != r.caps.end() && it->second.src == s_) {
             it->second.wants.erase(this); it->second.apply();
             if (--it->second.users == 0) it->second.idleSince = nowSeconds();
+            else if (it->second.users == 1) s_->shareEnd();   // 1 Jan 2027: a channel read twice for a moment (a layout change) was copied for ever after
         }
         r.q.push_back(std::move(s_)); r.cv.notify_one();
     }

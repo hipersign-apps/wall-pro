@@ -8,6 +8,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include "loadpick.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -187,6 +188,7 @@ public:
     virtual void setWant(int width) { (void)width; }
     // Several readers take pictures from this source: hand out copies (see GstSource::latest).
     virtual void shareOut() {}
+    virtual void shareEnd() {}   // one reader again: no more copies
     // 28 Dec 2026 (load test): pictures the source made, and pictures replaced by a newer one before the wall took them.
     virtual void counters(uint64_t& made, uint64_t& missed) const { made = missed = 0; }
 };
@@ -311,16 +313,22 @@ public:
     // 0.9: a point on the screen (desktop pixels) as a position on the main wall (0..1); false when outside it.
     bool screenToWall(const Scene& sc, POINT p, float& nx, float& ny);
     // Snapshot of one wall (its own layout, its own size); empty id = the main wall.
-    std::vector<uint8_t> snapshotWall(const Scene& sc, const std::string& wallId, int width) {
-        for (const Scene& w : sc.walls) if (w.wallId == wallId) return snapshot(w, width);
-        return snapshot(sc, width);
+    // 1 Jan 2027: pictures for the console no longer hold up the wall. They are drawn here, read back on a later frame
+    // and made into a JPEG on another thread; `done` is called there (or here, with nothing, when it failed).
+    using PicDone = std::function<void(std::vector<uint8_t>)>;
+    void snapshotWall(const Scene& sc, const std::string& wallId, int width, PicDone done) {
+        for (const Scene& w : sc.walls) if (w.wallId == wallId) { snapshot(w, width, std::move(done)); return; }
+        snapshot(sc, width, std::move(done));
     }
+    void pumpSnaps();                   // once per loop: reads back the pictures whose copy has finished
+    // Average milliseconds per frame since the last call: getting and loading pictures, drawing, waiting for the screens.
+    void timings(double& load, double& draw, double& present);
     json surfaces() const;
     void resize();
     // Draws the scene into the window and presents. Returns false if the device was lost.
     bool frame(const Scene& sc, bool linkUp, double fps);
     // JPEG of the current scene, `width` pixels wide.
-    std::vector<uint8_t> snapshot(const Scene& sc, int width);
+    void snapshot(const Scene& sc, int width, PicDone done);
     std::string adapterName() const { return adapter_; }
     void dropSourcesNotIn(const Scene& sc);
     void applyAudio(const Scene& sc);
@@ -333,7 +341,7 @@ public:
     void input(const SourceDef& d, const json& events);
     // Cross-fade from the scene that was on the wall to the next one (sources of both keep running meanwhile).
     void beginFade(const Scene& from, int ms);
-    std::vector<uint8_t> sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info);
+    void sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info, const std::function<PicDone(const json&)>& done);
     // 1.3: still pictures as PNG instead of JPEG (snapshot, snapshotWall and sourceSnapshot).
     bool png = false;
     // 1.3 recording: one frame w×h, BGRA, handed to `use` while mapped. A wall (or a region of it, x/y/w/h as
@@ -341,7 +349,16 @@ public:
     struct RecTarget { std::string key, kind, wallId; SourceDef src; float rx = 0, ry = 0, rw = 1, rh = 1; };
     bool recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use);
 private:
-    std::vector<uint8_t> encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw);
+    void encodeLater(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, PicDone done);
+    struct Snap { Com<ID2D1Bitmap1> cpu; UINT32 w = 0, h = 0; uint64_t tick = 0; double at = 0; bool png = false; PicDone done; };
+    std::vector<Snap> snaps_, snapSpare_;
+    // 1 Jan 2027 (six Full HD windows: 22 pictures a second with the processor at 13 %): the newest pictures of all
+    // sources on the wall are loaded onto the graphics cards together, by several threads, before the wall is drawn.
+    // Each was loaded during the drawing, one after the other.
+    void loadPictures();
+    LoadPick pick_; uint64_t picsAt_ = 0, loaded_ = 0;   // together or one by one, whichever is faster here
+    bool upOff_ = false, offDraw_ = false;   // offDraw_: drawing a picture for the console, not the wall
+    double tLoad_ = 0, tDraw_ = 0, tPresent_ = 0; int tFrames_ = 0;
     // Off-screen drawing. `key` names a reusable buffer set (one per recording; "snap:WxH" for pictures). With `late`
     // the frame is read back one call later, so the CPU never waits for the graphics card (recording); otherwise at once.
     bool drawOffscreen(const std::string& key, UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw,
@@ -356,8 +373,10 @@ private:
     bool fading_ = false;
     void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
     // Per extra surface: the source's bitmap on that card and the frame it holds.
-    struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; };
-    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb;
+    // A picture on a card: the texture behind the bitmap and the buffers it is loaded through (see loadPictures).
+    struct Up { Com<ID3D11Texture2D> tex, stage[3]; int w = 0, h = 0, next = 0; uint64_t drawn = 0; void drop() { tex.reset(); for (auto& s : stage) s.reset(); w = h = 0; } };
+    struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; Up up; };
+    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; Up up;
         // 1.2 signal health: when the picture last changed and since when it has been black (seconds, nowSeconds()).
         double picAt = 0, changed = 0, blackSince = 0; uint8_t sig[64] = {}; bool hasSig = false;
         // 28 Dec 2026 (more cameras): the frame this slot last fetched, the frame on the first card, and the picture
@@ -378,7 +397,7 @@ private:
     D2D1_SIZE_F cull_{0, 0};   // while drawing a graphics card's own screens (several cards): skip windows outside it
     struct Surface {
         HWND hwnd = nullptr; RECT rect{}; std::string adapter; LUID luid{};
-        Com<ID3D11Device> dev; Com<IDXGISwapChain1> swap; Com<ID2D1Device> d2dev; Com<ID2D1DeviceContext> dc; Com<ID2D1Bitmap1> target;
+        Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGISwapChain1> swap; Com<ID2D1Device> d2dev; Com<ID2D1DeviceContext> dc; Com<ID2D1Bitmap1> target;
         Com<ID2D1SolidColorBrush> brush; std::map<std::string, Com<ID2D1Bitmap1>> images;
     };
     std::vector<std::unique_ptr<Surface>> extras_;

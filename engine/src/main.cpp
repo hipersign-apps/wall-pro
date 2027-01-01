@@ -419,6 +419,8 @@ static json perfJson(double now, double loopMax) {
         j["cpu"] = std::round((cpu - lastCpu) / dt / cores * 1000) / 10;
         j["pics"] = std::round((pics - lastPics) / dt * 10) / 10;
         j["uploadMBs"] = std::round((bytes - lastBytes) / dt / 1048576.0 * 10) / 10;
+        double load = 0, draw = 0, present = 0; g_r.timings(load, draw, present);   // 1 Jan 2027: where a frame's time goes
+        j["loadMs"] = std::round(load * 10) / 10; j["drawMs"] = std::round(draw * 10) / 10; j["waitMs"] = std::round(present * 10) / 10;
     }
     lastT = now; lastCpu = cpu; lastPics = pics; lastBytes = bytes;
     return j;
@@ -482,6 +484,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     struct Closing { std::string id, error; std::unique_ptr<VideoWriter> wr; std::thread th; std::shared_ptr<std::atomic<bool>> done; };
     std::vector<Closing> closing;
     std::mutex exportsMu; std::vector<json> exportsDone;   // finished exports, sent from the main loop
+    struct Pics {   // finished pictures for the console, made on another thread and sent from the main loop
+        std::mutex mu; std::vector<json> q;
+        void add(json j, const std::vector<uint8_t>& jpg) { j["jpeg"] = base64(jpg); std::lock_guard<std::mutex> g(mu); q.push_back(std::move(j)); }
+    };
+    auto picsDone = std::make_shared<Pics>();
     struct Opening { Rec rec; std::unique_ptr<VideoWriter> wr; std::string error; std::atomic<bool> done{false}; std::thread th; };
     std::map<std::string, std::shared_ptr<Opening>> opening;   // recordings whose writer is being opened
     auto closeRec = [&](Rec& r, const std::string& error) {
@@ -619,16 +626,19 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 }
             } else if (type == "snapshot") {
                 g_r.noInk = m.value("noink", false); g_r.png = m.value("png", false);
-                auto jpg = g_r.snapshotWall(scene, m.value("wall", std::string()), m.value("width", 960));
-                link.send({{"type", "snapshot"}, {"jpeg", base64(jpg)}, {"wall", m.value("wall", std::string())}, {"noink", g_r.noInk}, {"png", g_r.png}});
+                json j = {{"type", "snapshot"}, {"wall", m.value("wall", std::string())}, {"noink", g_r.noInk}, {"png", g_r.png}};
+                g_r.snapshotWall(scene, m.value("wall", std::string()), m.value("width", 960), [j, picsDone](std::vector<uint8_t> jpg) { picsDone->add(j, jpg); });
                 g_r.noInk = false; g_r.png = false;
             } else if (type == "input" && m.contains("src")) {
                 g_r.input(parseSourceDef(m["src"], scene.audioOut), m.value("events", json::array()));
             } else if (type == "srcsnap" && m.contains("src")) {
                 json info; g_r.png = m.value("png", false);
-                auto jpg = g_r.sourceSnapshot(scene, parseSourceDef(m["src"], scene.audioOut), m.value("width", 960), info);
-                info["type"] = "srcsnap"; info["id"] = m.value("id", ""); info["jpeg"] = base64(jpg); info["png"] = g_r.png; g_r.png = false;
-                link.send(info);
+                const std::string id = m.value("id", ""); const bool png = g_r.png;
+                g_r.sourceSnapshot(scene, parseSourceDef(m["src"], scene.audioOut), m.value("width", 960), info, [id, png, picsDone](const json& i) {
+                    json j = i; j["type"] = "srcsnap"; j["id"] = id; j["png"] = png;
+                    return [j, picsDone](std::vector<uint8_t> jpg) { picsDone->add(j, jpg); };
+                });
+                g_r.png = false;
             } else if (type == "rec-start") {
                 Rec r; r.id = m.value("id", std::string()); r.t.key = "rec:" + r.id;
                 r.t.kind = m.value("kind", std::string("wall"));
@@ -708,6 +718,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             if (g_mode == "span") { spanWindows(); g_resize = true; logLine("Displays changed"); }
         }
         if (g_resize) { g_resize = false; g_r.resize(); }
+        g_r.pumpSnaps();
+        { std::vector<json> ps; { std::lock_guard<std::mutex> g(picsDone->mu); ps.swap(picsDone->q); } for (auto& x : ps) link.send(x); }
         if (IsIconic(g_hwnd)) { Sleep(50); continue; }
         if (!g_r.frame(scene, link.connected(), fps)) {
             logLine("Graphics device lost; restarting so the supervisor brings us back");

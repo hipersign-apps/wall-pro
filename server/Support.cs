@@ -392,7 +392,23 @@ public class SupportWatch : BackgroundService
         var lvl = (h.CpuTemp >= 90 || g?.Temp >= 88 || h.MemUsedPct >= 92 || d?.FreeGb < 5) ? "WARN" : "INFO";
         SupportLog.Write("HEALTH", lvl, $"cpu {h.CpuLoad:0}%{(h.CpuTemp is double t ? $" {t:0}°C" : "")}, memory {h.MemUsedPct:0}% of {h.MemTotalGb:0.#} GB, " +
             $"gpu {(g == null ? "-" : $"{g.Load:0}% {g.Temp:0}°C {g.MemUsedMb:0}/{g.MemTotalMb:0} MB")}, engine {(_link.Connected ? $"{fps} fps" : "not running")}, " +
-            $"disk {(d == null ? "-" : $"{d.Name} {d.FreeGb:0} GB free")}, server {h.ServerMemMb:0} MB, up {TimeSpan.FromSeconds(h.UptimeSec):d\\.hh\\:mm}");
+            $"disk {(d == null ? "-" : $"{d.Name} {d.FreeGb:0} GB free")}, server {h.ServerMemMb:0} MB, up {TimeSpan.FromSeconds(h.UptimeSec):d\\.hh\\:mm}" + EngineLoad(_link.Connected ? _link.Status as System.Text.Json.Nodes.JsonObject : null));
+    }
+
+    /// <summary>1 Jan 2027 (first six-screen controller: 6 to 60 pictures a second, and the log did not say why): what the
+    /// engine itself was doing. Output mode, its share of the processor, its slowest loop, and the open sources with the
+    /// pictures they make per second; "x240" on a capture input would mean the card sends far more than the wall shows.</summary>
+    public static string EngineLoad(System.Text.Json.Nodes.JsonObject? st)
+    {
+        try
+        {
+            if (st?["perf"] is not System.Text.Json.Nodes.JsonObject p) return "";
+            static string N(System.Text.Json.Nodes.JsonNode? n) => n == null ? "-" : n.ToString();
+            var open = (st["sources"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().Where(x => (double?)x["made"] > 0 || (double?)x["pps"] > 0).ToList() ?? new();
+            var made = open.Sum(x => (double?)x["made"] ?? 0); var top = open.Count == 0 ? 0 : open.Max(x => (double?)x["made"] ?? 0);
+            return $"; engine: {N(st["mode"])}, cpu {N(p["cpu"])}%, slowest loop {N(p["loopMaxMs"])} ms, {open.Count} sources making {made:0} pictures/s (most {top:0}), {N(p["pics"])} drawn/s, {N(p["uploadMBs"])} MB/s to the graphics cards, per frame {N(p["loadMs"])} + {N(p["drawMs"])} ms work and {N(p["waitMs"])} ms wait";
+        }
+        catch { return ""; }
     }
 
     /// <summary>Inputs losing or getting their signal, and display outputs connected or lost (from the engine's status).</summary>

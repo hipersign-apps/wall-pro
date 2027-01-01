@@ -5,6 +5,7 @@
 #include "gridmap.h"
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
 
 #ifndef D2DERR_RECREATE_TARGET
 #define D2DERR_RECREATE_TARGET ((HRESULT)0x8899000CL)
@@ -69,7 +70,7 @@ bool Renderer::init(HWND hwnd) {
     D2D1_FACTORY_OPTIONS fo{}; fo.debugLevel = D2D1_DEBUG_LEVEL_NONE;
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &fo, reinterpret_cast<void**>(d2f_.put())))) return false;
     if (FAILED(d2f_->CreateDevice(dxdev.get(), d2dev_.put()))) return false;
-    fx_.clear(); off_.clear();   // 1.2: effects belong to the old drawing contexts
+    fx_.clear(); off_.clear(); snaps_.clear(); snapSpare_.clear();   // 1.2: effects belong to the old drawing contexts
     if (FAILED(d2dev_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc_.put()))) return false;
     dc_->SetDpi(96, 96);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_.put()));
@@ -141,6 +142,9 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     }
     if (!target_) return true;
     cur_ = 0;
+    const double tf0 = nowSeconds();
+    loadPictures();
+    const double tf1 = nowSeconds();
     base_ = extras_.empty() ? D2D1::Matrix3x2F::Identity()
                             : D2D1::Matrix3x2F::Translation(float(wallRect_.left - primaryRect_.left), float(wallRect_.top - primaryRect_.top));
     dc_->BeginDraw();
@@ -174,8 +178,15 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     for (size_t i = 0; i < extras_.size(); ++i) { cur_ = int(i) + 1; if (!drawSurface(extras_[i].get(), sc, linkUp)) { cur_ = 0; return false; } }
     cur_ = 0; base_ = D2D1::Matrix3x2F::Identity();
     applyWants(sc);
+    const double tf2 = nowSeconds();
     for (auto& x : extras_) x->swap->Present(0, 0);   // composed by Windows, no tearing; only the primary waits for vsync
     hr = swap_->Present(1, 0);
+    tLoad_ += tf1 - tf0; tDraw_ += tf2 - tf1; tPresent_ += nowSeconds() - tf2; ++tFrames_;
+    if (!upOff_ && pick_.frame(nowSeconds(), tf2 - tf0, nowSeconds() - tf0, int(loaded_ - picsAt_))) {
+        char b[160]; snprintf(b, sizeof b, "Loading pictures: one by one %.1f ms a frame, together %.1f ms: %s", pick_.plainMs(), pick_.togetherMs(), pick_.together() ? "together" : "one by one");
+        logLine(b);
+    }
+    picsAt_ = loaded_;
     return !(hr == HRESULT(DXGI_ERROR_DEVICE_REMOVED) || hr == HRESULT(DXGI_ERROR_DEVICE_RESET));
 }
 
@@ -276,8 +287,8 @@ std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const s
         }
         UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
         D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
-        HRESULT hr = ad ? D3D11CreateDevice(ad.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, nullptr)
-                        : D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, nullptr);
+        HRESULT hr = ad ? D3D11CreateDevice(ad.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, s->ctx.put())
+                        : D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, fl + 1, 3, D3D11_SDK_VERSION, s->dev.put(), nullptr, s->ctx.put());
         if (FAILED(hr)) { logLine("Second graphics card: could not create a device on " + g.adapter); continue; }
         Com<IDXGIDevice> dxdev; s->dev.as(dxdev);
         Com<IDXGIAdapter> a2; dxdev->GetAdapter(a2.put());
@@ -766,7 +777,7 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     Slot& sl = slots_[d.id];
     retireSource(std::move(sl.live));  // 22 Dec 2026: the old decoder stops on a background thread, not here
     retireSource(std::move(sl.pend)); sl.onLow = sl.pendLow = false; sl.smallSince = sl.pendAt = sl.lowBadUntil = 0;
-    sl.bmp.reset(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear(); sl.pseq = 0; sl.fetched = ~0ull; sl.wantSet = -1; sl.wantMax = 0; sl.lowSince = 0;
+    sl.bmp.reset(); sl.up = Up(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear(); sl.pseq = 0; sl.fetched = ~0ull; sl.wantSet = -1; sl.wantMax = 0; sl.lowSince = 0;
     sl.def = d;
     sl.live = makeSource(d);
     return sl;
@@ -808,26 +819,28 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
         // Another graphics card: its own copy of the picture, loaded once per new frame.
         if (sl.xb.size() < extras_.size()) sl.xb.resize(extras_.size());
         XBmp& x = sl.xb[size_t(cur_ - 1)];
+        x.up.drawn = tick_;
         if (x.seq != sl.frame.seq) {
             if (!x.bmp || x.w != sl.frame.w || x.h != sl.frame.h) {
-                x.bmp.reset();
+                x.bmp.reset(); x.up.drop();
                 D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
                 dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, x.bmp.put());
                 x.w = sl.frame.w; x.h = sl.frame.h;
             }
-            if (x.bmp) { x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); }
+            if (x.bmp) { x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); ++loaded_; }
             x.seq = sl.frame.seq;
         }
         return x.bmp.get();
     }
+    if (!offDraw_) sl.up.drawn = tick_;
     if (sl.pseq != sl.frame.seq) {
         if (!sl.bmp || sl.bw != sl.frame.w || sl.bh != sl.frame.h) {
-            sl.bmp.reset();
+            sl.bmp.reset(); sl.up.drop();
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
             dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, sl.bmp.put());
             sl.bw = sl.frame.w; sl.bh = sl.frame.h;
         }
-        if (sl.bmp) { sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); }
+        if (sl.bmp) { sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); ++loaded_; }
         sl.pseq = sl.frame.seq;
     }
     return sl.bmp.get();
@@ -1243,10 +1256,10 @@ json Renderer::sourceStates() const {
     return a;
 }
 
-std::vector<uint8_t> Renderer::snapshot(const Scene& sc, int width) {
+void Renderer::snapshot(const Scene& sc, int width, PicDone done) {
     UINT32 w = UINT32(std::max(160, std::min(width, 1920)));
     UINT32 h = UINT32(std::max(90.0, w * sc.height() / sc.width()));
-    return encodeOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawScene(dc, sc, D2D1::SizeF(float(w), float(h)), true); });
+    encodeLater(w, h, [&](ID2D1DeviceContext* dc) { drawScene(dc, sc, D2D1::SizeF(float(w), float(h)), true); }, std::move(done));
 }
 
 void Renderer::input(const SourceDef& d, const json& events) {
@@ -1259,7 +1272,7 @@ void Renderer::input(const SourceDef& d, const json& events) {
     for (const json& ev : events) if (ev.is_object()) sl.live->input(ev);
 }
 
-std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info) {
+void Renderer::sourceSnapshot(const Scene& sc, const SourceDef& d, int width, json& info, const std::function<PicDone(const json&)>& done) {
     float aw = 16, ah = 9;
     std::string state = "playing", detail;
     bool ctl = false;
@@ -1267,14 +1280,14 @@ std::vector<uint8_t> Renderer::sourceSnapshot(const Scene& sc, const SourceDef& 
         sideUse_[d.id] = std::max(sideUse_[d.id], nowSeconds());
         Slot& sl = slot(d);
         if (sl.live) { state = sl.live->state(); detail = sl.live->detail(); ctl = sl.live->controllable(); }
-        if (dc_) bitmapFor(dc_.get(), d);
+        offDraw_ = true; if (dc_) bitmapFor(dc_.get(), d); offDraw_ = false;
         if (sl.bw > 0 && sl.bh > 0) { aw = float(sl.bw); ah = float(sl.bh); }
     }
     info = {{"state", state == "reconnecting" ? "connecting" : state}, {"detail", detail}, {"controllable", ctl}, {"w", int(aw)}, {"h", int(ah)}};
     UINT32 w = UINT32(std::max(160, std::min(width, 1920)));
     UINT32 h = UINT32(std::max(90.f, w * ah / aw));
     WinDef wd; wd.id = "preview"; wd.src = d; wd.fit = "fit";
-    return encodeOffscreen(w, h, [&](ID2D1DeviceContext* dc) { drawWindow(dc, sc, wd, D2D1::RectF(0, 0, float(w), float(h))); });
+    encodeLater(w, h, [&](ID2D1DeviceContext* dc) { drawWindow(dc, sc, wd, D2D1::RectF(0, 0, float(w), float(h))); }, done(info));
 }
 
 bool Renderer::drawOffscreen(const std::string& key, UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw,
@@ -1319,28 +1332,174 @@ bool Renderer::drawOffscreen(const std::string& key, UINT32 w, UINT32 h, const s
     return true;
 }
 
-std::vector<uint8_t> Renderer::encodeOffscreen(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw) {
+// A JPEG or PNG from BGRA pixels. Any thread with COM.
+static std::vector<uint8_t> encodePixels(IWICImagingFactory* wic, const std::vector<uint8_t>& bits, UINT32 w, UINT32 h, bool asPng) {
     std::vector<uint8_t> out;
-    if (!wic_) return out;
-    const bool asPng = png;
-    drawOffscreen("snap:" + std::to_string(w) + "x" + std::to_string(h), w, h, draw, [&](const uint8_t* bits, UINT32 pitch) {
-        Com<IWICBitmap> wb; Com<IWICFormatConverter> conv; Com<IStream> stm; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> fr;
-        bool ok = SUCCEEDED(wic_->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGR, pitch, pitch * h, const_cast<BYTE*>(bits), wb.put()));
-        ok = ok && SUCCEEDED(wic_->CreateFormatConverter(conv.put())) &&
-             SUCCEEDED(conv->Initialize(wb.get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
-             SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) &&
-             SUCCEEDED(wic_->CreateEncoder(asPng ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg, nullptr, enc.put())) &&
-             SUCCEEDED(enc->Initialize(stm.get(), WICBitmapEncoderNoCache)) &&
-             SUCCEEDED(enc->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h));
-        if (ok) { WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR; ok = SUCCEEDED(fr->SetPixelFormat(&pf)); }
-        ok = ok && SUCCEEDED(fr->WriteSource(conv.get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
-        if (!ok) return;
-        STATSTG stat{}; stm->Stat(&stat, STATFLAG_NONAME);
-        LARGE_INTEGER zero{}; stm->Seek(zero, STREAM_SEEK_SET, nullptr);
-        out.resize(size_t(stat.cbSize.QuadPart));
-        ULONG got = 0; stm->Read(out.data(), ULONG(out.size()), &got); out.resize(got);
-    });
+    const UINT32 pitch = w * 4;
+    Com<IWICBitmap> wb; Com<IWICFormatConverter> conv; Com<IStream> stm; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> fr;
+    bool ok = wic && SUCCEEDED(wic->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGR, pitch, pitch * h, const_cast<BYTE*>(bits.data()), wb.put()));
+    ok = ok && SUCCEEDED(wic->CreateFormatConverter(conv.put())) &&
+         SUCCEEDED(conv->Initialize(wb.get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+         SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) &&
+         SUCCEEDED(wic->CreateEncoder(asPng ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg, nullptr, enc.put())) &&
+         SUCCEEDED(enc->Initialize(stm.get(), WICBitmapEncoderNoCache)) &&
+         SUCCEEDED(enc->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h));
+    if (ok) { WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR; ok = SUCCEEDED(fr->SetPixelFormat(&pf)); }
+    ok = ok && SUCCEEDED(fr->WriteSource(conv.get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+    if (!ok) return out;
+    STATSTG stat{}; stm->Stat(&stat, STATFLAG_NONAME);
+    LARGE_INTEGER zero{}; stm->Seek(zero, STREAM_SEEK_SET, nullptr);
+    out.resize(size_t(stat.cbSize.QuadPart));
+    ULONG got = 0; stm->Read(out.data(), ULONG(out.size()), &got); out.resize(got);
     return out;
+}
+
+namespace {
+// Makes the pictures for the console, in order, on a thread of its own. Lives as long as the engine.
+struct PicMaker {
+    struct Job { std::vector<uint8_t> bits; UINT32 w, h; bool png; Renderer::PicDone done; };
+    std::mutex mu; std::condition_variable cv; std::vector<Job> q;
+    PicMaker() { std::thread([this] { run(); }).detach(); }
+    void run() {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IWICImagingFactory* wic = nullptr;   // kept: the thread never ends
+        CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), reinterpret_cast<void**>(&wic));
+        for (;;) {
+            std::vector<Job> now;
+            { std::unique_lock<std::mutex> g(mu); cv.wait(g, [&] { return !q.empty(); }); now.swap(q); }
+            for (Job& j : now) { std::vector<uint8_t> out; try { out = encodePixels(wic, j.bits, j.w, j.h, j.png); } catch (...) {} j.done(std::move(out)); }
+        }
+    }
+};
+PicMaker& picMaker() { static PicMaker* p = new PicMaker(); return *p; }
+
+// Runs a few jobs side by side and returns when all are done; the calling thread takes part. No job may throw.
+struct Together {
+    std::mutex mu; std::condition_variable go, fin; const std::vector<std::function<void()>>* jobs = nullptr; size_t next = 0, left = 0; 
+    Together() { const unsigned n = std::max(1u, std::min(5u, std::thread::hardware_concurrency() / 3)); for (unsigned i = 0; i < n; ++i) std::thread([this] { work(); }).detach(); }
+    bool one(std::unique_lock<std::mutex>& g) {
+        if (!jobs || next >= jobs->size()) return false;
+        const auto& f = (*jobs)[next++];
+        g.unlock(); f(); g.lock();
+        if (--left == 0) fin.notify_all();
+        return true;
+    }
+    void work() { std::unique_lock<std::mutex> g(mu); for (;;) { go.wait(g, [&] { return jobs && next < jobs->size(); }); while (one(g)) {} } }
+    void run(const std::vector<std::function<void()>>& j) {
+        if (j.empty()) return;
+        if (j.size() == 1) { j[0](); return; }
+        std::unique_lock<std::mutex> g(mu);
+        jobs = &j; next = 0; left = j.size(); go.notify_all();
+        while (one(g)) {}
+        fin.wait(g, [&] { return left == 0; });
+        jobs = nullptr;
+    }
+};
+Together& together() { static Together* t = new Together(); return *t; }
+}  // namespace
+
+void Renderer::timings(double& load, double& draw, double& present) {
+    const double n = std::max(1, tFrames_) / 1000.0;
+    load = tLoad_ / n; draw = tDraw_ / n; present = tPresent_ / n;
+    tLoad_ = tDraw_ = tPresent_ = 0; tFrames_ = 0;
+}
+
+// 1 Jan 2027: see engine.h. Anything that does not work here is left to bitmapFor, which loads a picture the plain way.
+void Renderer::loadPictures() {
+    static const std::string force = [] { char b[16] = {0}; GetEnvironmentVariableA("WALLPRO_LOAD_TEST", b, sizeof b); return std::string(b); }();   // tests: together or plain
+    if (upOff_ || (force.empty() ? !pick_.together() : force != "together")) return;
+    // the newest picture of every source drawn on the wall in the last frames
+    std::vector<std::function<void()>> jobs;
+    std::vector<std::pair<Slot*, bool>> got; got.reserve(slots_.size());
+    auto recent = [&](const Up& u) { return u.drawn && tick_ - u.drawn <= 2; };
+    for (auto& [id, sl] : slots_) {
+        bool use = sl.live && recent(sl.up);
+        for (auto& x : sl.xb) use = use || (sl.live && recent(x.up));
+        if (use && sl.fetched != tick_) got.emplace_back(&sl, false);
+    }
+    for (auto& g : got) jobs.push_back([&g] { try { if (g.first->live->latest(g.first->frame, g.first->frame.seq)) { checkPicture(*g.first); g.second = true; } } catch (...) {} });
+    together().run(jobs);
+    for (auto& g : got) { g.first->fetched = tick_; if (g.second) { ++g.first->taken; ++picsTaken_; } }
+    jobs.clear();
+    struct Load { ID3D11DeviceContext* ctx; Up* up; ID3D11Texture2D* st; D3D11_MAPPED_SUBRESOURCE m; const Frame* f; uint64_t* seq; };
+    std::vector<Load> loads;
+    auto add = [&](Slot& sl, ID3D11Device* dev, ID3D11DeviceContext* ctx, ID2D1DeviceContext* dc, Up& up, Com<ID2D1Bitmap1>& bmp, int& bw, int& bh, uint64_t& seq) {
+        const Frame& f = sl.frame;
+        if (upOff_ || !dev || !ctx || !recent(up) || f.w <= 0 || f.pixels.size() < size_t(f.w) * f.h * 4 || seq == f.seq) return;
+        if (!up.tex || up.w != f.w || up.h != f.h) {
+            up.drop();
+            D3D11_TEXTURE2D_DESC td{}; td.Width = UINT(f.w); td.Height = UINT(f.h); td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            Com<ID3D11Texture2D> tex; Com<IDXGISurface> surf; Com<ID2D1Bitmap1> b;
+            D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            bool ok = SUCCEEDED(dev->CreateTexture2D(&td, nullptr, tex.put())) && SUCCEEDED(tex.as(surf)) && SUCCEEDED(dc->CreateBitmapFromDxgiSurface(surf.get(), &bp, b.put()));
+            td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            for (auto& s : up.stage) ok = ok && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, s.put()));
+            if (!ok) { up.drop(); upOff_ = true; logLine("Pictures are loaded one by one (this graphics card does not take them together)"); return; }
+            up.tex = tex; up.w = f.w; up.h = f.h; bmp = b; bw = f.w; bh = f.h; seq = 0;
+        }
+        for (int i = 0; i < 3; ++i) {   // a buffer the card has finished with
+            ID3D11Texture2D* st = up.stage[(up.next + i) % 3].get(); D3D11_MAPPED_SUBRESOURCE m{};
+            if (FAILED(ctx->Map(st, 0, D3D11_MAP_WRITE, i < 2 ? UINT(D3D11_MAP_FLAG_DO_NOT_WAIT) : 0u, &m))) continue;
+            up.next = (up.next + i + 1) % 3; loads.push_back({ctx, &up, st, m, &f, &seq}); return;
+        }
+    };
+    for (auto& [id, sl] : slots_) {
+        add(sl, dev_.get(), ctx_.get(), dc_.get(), sl.up, sl.bmp, sl.bw, sl.bh, sl.pseq);
+        for (size_t i = 0; i < sl.xb.size() && i < extras_.size(); ++i) add(sl, extras_[i]->dev.get(), extras_[i]->ctx.get(), extras_[i]->dc.get(), sl.xb[i].up, sl.xb[i].bmp, sl.xb[i].w, sl.xb[i].h, sl.xb[i].seq);
+    }
+    // each picture in two halves, so that one 4K picture does not hold up the others
+    for (Load& l : loads) for (int part = 0; part < 2; ++part) jobs.push_back([&l, part] {
+        const Frame& f = *l.f; const size_t row = size_t(f.w) * 4;
+        for (int y = part ? f.h / 2 : 0, e = part ? f.h : f.h / 2; y < e; ++y) memcpy(static_cast<uint8_t*>(l.m.pData) + size_t(y) * l.m.RowPitch, f.pixels.data() + size_t(y) * row, row);
+    });
+    together().run(jobs);
+    for (Load& l : loads) { l.ctx->Unmap(l.st, 0); l.ctx->CopyResource(l.up->tex.get(), l.st); *l.seq = l.f->seq; bytesUp_ += l.f->pixels.size(); ++loaded_; }
+}
+
+void Renderer::encodeLater(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, PicDone done) {
+    auto fmt = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
+    Snap s; s.w = w; s.h = h; s.png = png; s.tick = tick_; s.at = nowSeconds(); s.done = std::move(done);
+    if (!dc_ || snaps_.size() >= 60) { s.done({}); return; }
+    for (auto it = snapSpare_.begin(); it != snapSpare_.end(); ++it) if (it->w == w && it->h == h) { s.cpu = it->cpu; snapSpare_.erase(it); break; }
+    D2D1_BITMAP_PROPERTIES1 pr = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, fmt), pt = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, fmt);
+    if (!s.cpu && FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &pr, s.cpu.put()))) { s.done({}); return; }
+    cur_ = 0;
+    for (auto it = off_.begin(); it != off_.end();) it = s.at - it->second.used > 30 ? off_.erase(it) : std::next(it);
+    OffBuf& ob = off_["snap:" + std::to_string(w) + "x" + std::to_string(h)];
+    ob.used = s.at;
+    if (!ob.target && FAILED(dc_->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, &pt, ob.target.put()))) { s.done({}); return; }
+    offDraw_ = true;
+    dc_->SetTarget(ob.target.get());
+    dc_->BeginDraw();
+    dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc_->Clear(D2D1::ColorF(0, 0, 0, 1));
+    draw(dc_.get());
+    HRESULT hr = dc_->EndDraw();
+    dc_->SetTarget(target_.get());
+    offDraw_ = false;
+    D2D1_POINT_2U origin = D2D1::Point2U(0, 0); D2D1_RECT_U all = D2D1::RectU(0, 0, w, h);
+    if (FAILED(hr) || FAILED(s.cpu->CopyFromBitmap(&origin, ob.target.get(), &all))) { s.done({}); return; }
+    snaps_.push_back(std::move(s));
+}
+
+void Renderer::pumpSnaps() {
+    const double now = nowSeconds();
+    while (!snaps_.empty()) {
+        Snap& s = snaps_.front();
+        if (tick_ == s.tick && now - s.at < 0.1) return;   // the card may still be drawing it: after the next frame (or 0.1 s, minimised)
+        PicMaker::Job j; j.w = s.w; j.h = s.h; j.png = s.png; j.done = std::move(s.done);
+        D2D1_MAPPED_RECT mr{};
+        if (SUCCEEDED(s.cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) {
+            j.bits.resize(size_t(s.w) * s.h * 4);
+            for (UINT32 y = 0; y < s.h; ++y) memcpy(&j.bits[size_t(y) * s.w * 4], mr.bits + size_t(y) * mr.pitch, size_t(s.w) * 4);
+            s.cpu->Unmap();
+        }
+        if (snapSpare_.size() < 8) snapSpare_.push_back({s.cpu, s.w, s.h});
+        snaps_.erase(snaps_.begin());
+        if (j.bits.empty()) { j.done({}); continue; }
+        PicMaker& p = picMaker(); { std::lock_guard<std::mutex> g(p.mu); p.q.push_back(std::move(j)); } p.cv.notify_one();
+    }
 }
 
 bool Renderer::recordFrame(const Scene& sc, const RecTarget& t, UINT32 w, UINT32 h, const std::function<void(const uint8_t*, UINT32)>& use) {
