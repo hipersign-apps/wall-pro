@@ -5,18 +5,18 @@ window.GUIDE = [
     lead: 'Sign Pro puts your pictures, videos, menus, offers and messages on any number of screens, from one place in your web browser. Nothing to install on your computer.',
     body: `<p>Every screen in your business (a menu board, a shop window, a reception TV) runs a small <b>player</b>. The player connects to your Sign Pro account and plays whatever you send it. If the internet drops, it keeps playing what it has stored.</p>
       <p>You work in five simple building blocks. You don't need all of them on day one: a picture and a screen are enough to start.</p>`,
-    tips: [['💡', 'New here? Start with <a href="#quickstart">Your first screen in 10 minutes</a>. It walks you through everything once, in order.']] },
+    tips: [['💡', 'New here? Start with <a href="#quickstart">Your first screen in 10 minutes</a>. It walks you through everything once, in order.'], ['🧪', 'No screen at hand? Try everything on virtual screens with the <a href="#simulator">Simulator</a>.']] },
   { id: 'console', title: 'The console at a glance', minutes: 2,
     lead: 'The console is the web page where you run everything. It looks the same on every page, so you only learn it once.',
     shots: [{ img: 'console', cap: 'The Screens page, the first page you see after signing in.', pins: [
       '<b>Product switcher.</b> Shows the Hipersign product you are in (Sign Pro). If your company has other Hipersign products, you switch to them here.',
-      '<b>? Help.</b> Ask a question in your own words and get an answer straight away.',
+      '<b>? Help.</b> Ask a question in your own words. Also opens the user guide and the live guide.',
       '<b>Search.</b> Find any page, button, screen or playlist by typing. Shortcut: <kbd>Ctrl</kbd> + <kbd>K</kbd>.',
       '<b>Language.</b> English, العربية (Arabic) or 简体中文 (Chinese). Each person chooses their own.',
-      '<b>Your account.</b> Your name and role. Opens Customise menu, Classic look, Change password and Sign out.',
+      '<b>Your account.</b> Your name and role. Opens Customise menu, User guide, Simulator (administrators), Classic look, Change password and Sign out.',
       '<b>Main menu.</b> The Sign Pro pages on top, Settings below. You only see the pages your role allows.',
       '<b>Alert…</b> The red button on every Sign Pro page. Puts an urgent message on your screens within seconds.'] }],
-    tips: [['💡', 'Prefer the older layout? Open your account menu and choose <b>Classic look</b>. Every feature is the same in both looks.']] },
+    tips: [['📘', 'Every page has a <b>Guide</b> link beside its title. It opens the chapter about that page. Many windows have <b>How this works</b>.'], ['💡', 'Prefer the older layout? Open your account menu and choose <b>Classic look</b>. Every feature is the same in both looks.']] },
   { id: 'quickstart', title: 'Your first screen in 10 minutes', minutes: 10, quick: true,
     lead: 'Five steps from an empty account to a screen playing your own content. Tick each step as you finish it.',
     steps: [
@@ -83,15 +83,30 @@ window.GUIDE = [
       '<b>Plays when nothing is scheduled.</b> This screen\'s own default. Leave it on <b>the default for all screens</b> to follow the setting at the top of the page.',
       '<b>Play now…</b> Play something on this screen at once.',
       '<b>⋯ More.</b> Every other action for this screen (see below).'] },
-      { img: 'screen-more', cap: 'The ⋯ More menu of a screen.', pins: ['<b>⋯ More</b> menu.'] }],
+      { img: 'screen-more', cap: 'The ⋯ More menu of a screen.', pins: ['<b>⋯ More</b> menu.'] },
+      { img: 'screen-settings', cap: '⋯ More → Settings: everything about one screen.', pins: [
+      '<b>Groups.</b> With commas between them.',
+      '<b>Screen mounted.</b> Landscape or portrait. The picture is turned only when the box gives a wide picture; a screen that is upright already stays as it is.',
+      '<b>Time zone.</b> Its schedule, hours and daily restart follow it.',
+      '<b>Screen hours.</b> Outside them the screen goes black. None = always on.',
+      '<b>Sound.</b> The volume of this screen.',
+      '<b>Bring the player back.</b> If the player app is closed, it starts again after this time.',
+      '<b>Play in step with.</b> Screens with the same name here play together.',
+      '<b>Video quality.</b> The original files, or lighter Full HD copies for a box that cannot keep up.',
+      '<b>Save.</b>'] }],
     more: `<h3>What the ⋯ More menu does</h3><ul class="feat">
       <li><b>Screenshot</b>: asks the screen for a fresh picture of what it shows.</li>
       <li><b>Identify</b>: the screen shows its name for 10 seconds, so you know which one it is.</li>
-      <li><b>Settings</b>: name, groups, mounting, on/off hours, volume, daily restart, notes.</li>
+      <li><b>Settings</b>: name, groups, mounting, time zone, on/off hours, volume, daily restart, video quality, notes.</li>
       <li><b>Restart player</b>: starts the player again (the box itself stays on).</li>
       <li><b>Log</b>: the player's recent messages, useful for support.</li>
       <li><b>Clean up storage</b>: removes files the screen no longer needs.</li>
-      <li><b>Remove</b>: disconnects the screen from your account.</li></ul>` },
+      <li><b>Remove</b>: disconnects the screen from your account.</li></ul>
+      <h3>Videos on this screen</h3><ul class="feat">
+      <li><b>Downloading</b>: the card shows which file is on its way and how far it is. If the network is cut, the download goes on where it stopped.</li>
+      <li><b>Slow network</b>: these videos stopped while playing, because the network was too slow.</li>
+      <li><b>Not smooth on this box</b>: the video is too heavy for this box. Press <b>Video quality…</b> and choose <b>Lighter copies in Full HD</b>. Your original file is never changed, and it keeps playing until the lighter copy is ready.</li>
+      <li><b>Video player on this screen</b>: some Android boxes with the newest player app offer the <b>Hipersign video player (trial)</b> in Settings. It uses the box's own video chip for videos that fill the screen. It is off until you choose it.</li></ul>` },
   { id: 'groups', title: 'Display groups', minutes: 3,
     lead: 'Groups let you treat many screens as one: “all menu boards”, “Marina branch”, “lobby screens”.',
     shots: [{ img: 'new-group', cap: 'Screens → ＋ New group', pins: [
@@ -139,7 +154,8 @@ window.GUIDE = [
     more: `<ul class="feat"><li><b>Tags</b> (for example “winter”, “breakfast”) help you find files and let reports group an advertiser's files.</li>
       <li><b>Expiry date</b>: a file stops playing by itself after its last day, perfect for offers.</li>
       <li>The summary line shows how many files are <b>not used anywhere</b>, so you can tidy up.</li>
-      <li>PowerPoint and PDF files become one slide per page.</li></ul>` },
+      <li>PowerPoint and PDF files become one slide per page.</li>
+      <li><b>Heavy for small players</b>: this video is larger than 4K or has a very high data rate. It may stutter on a small box. <b>Lighter copy ready</b> means a Full HD copy exists for the screens set to lighter copies. See <a href="#screen-card">Reading a screen card</a>.</li></ul>` },
   { id: 'playlists', title: 'Playlists', minutes: 2,
     lead: 'A playlist is a list of things to show in turn: pictures, videos, web pages, designed slides and widgets.',
     shots: [{ img: 'playlists', pins: [
@@ -176,11 +192,13 @@ window.GUIDE = [
       { img: 'layout-new', cap: 'New layout: choose a starting point.', pins: [] },
       { img: 'layout-editor', cap: 'Editing a layout: each part plays a playlist, a scrolling text, a clock or a text.', pins: [] }],
     steps: [['Layouts → New layout', 'Pick a shape: Full screen, Main with a ticker, L-bar, Four quarters, Menu board in three columns, portrait shapes…'], ['Click a part', 'Choose what it plays: a playlist, a scrolling text, a clock or a text. Or drag a playlist onto a part.'], ['Adjust if you like', 'Drag a part to move it, drag its corner to resize. Positions are in percent, so the layout fits any screen of that shape.'], ['Save', 'Then choose the layout as a screen\'s default, in a schedule entry, or with Play now.']] },
-  { id: 'kiosks', title: 'Touch kiosks', minutes: 3,
-    lead: 'Touch screens with big buttons: menus, offers, directories. They go back to the home page when nobody touches them.',
-    shots: [{ img: 'kiosks', pins: ['<b>New kiosk.</b>', '<b>A kiosk card.</b> Its buttons, and where it is used.', '<b>Try it.</b> Opens the kiosk to test it with your mouse.'] },
-      { img: 'kiosk-editor', cap: 'Editing a kiosk: design on the left, live preview on the right.', pins: [] }],
-    steps: [['Touch kiosks → New kiosk', ''], ['Add buttons', 'Each opens a playlist, a layout or a web page.'], ['Choose a look', 'Ready-made looks, button style and shape, columns, colours, your logo.'], ['Set when it goes back home', 'After a number of seconds without a touch.'], ['Save, then put it on a touch screen', 'As the screen\'s default, in a schedule, or with Play now.']] }
+  { id: 'kiosks', title: 'Touch kiosks', minutes: 4,
+    lead: 'Touch screens with big buttons: menus, directories, product catalogues. A button opens another page of buttons, an information card, a playlist, a picture or a web page. The kiosk goes back to the start when nobody touches it.',
+    shots: [{ img: 'kiosks', pins: ['<b>New kiosk.</b> Start blank or from a ready-made kiosk.', '<b>A kiosk card.</b> Its buttons, its other pages, and where it is used.', '<b>Try it.</b> Opens the kiosk to test it with your mouse.'] },
+      { img: 'kiosk-new', cap: 'New kiosk: start blank, or from a ready-made kiosk for a real place (restaurant, mall, hotel, hospital, showroom).', pins: [] },
+      { img: 'kiosk-editor', cap: 'Editing a kiosk: design on the left, live preview on the right. Touch a button in the preview to open its page or card.', pins: [] }],
+    steps: [['Touch kiosks → New kiosk', 'Pick a ready-made kiosk to have a complete demo at once, then change the names, prices and links to your own. Or start blank.'], ['Add buttons', 'Each opens another page of buttons, an information card (text, picture, price, where it is, a QR code to scan with a phone), a playlist, a picture, a video or a web page.'], ['Add more pages', 'In the Buttons tab press <b>＋ New page</b>, or choose <b>＋ A new page of buttons</b> in a button’s “Opens…”. Visitors move with <b>Back</b> and <b>Home</b>.'], ['Choose a look', 'Ready-made looks, button style and shape, columns, colours, your logo, landscape or portrait.'], ['Set when it goes back to the start', 'After a number of seconds without a touch. It first asks “Still there?” with a 10-second countdown.'], ['Save, then put it on a touch screen', 'As the screen\'s default, in a schedule, or with Play now.']],
+    tips: [['♿', 'On a tall (portrait) screen, tick <b>buttons in the lower half</b> so children and wheelchair users can reach them.'], ['📊', 'Every touch of a button is counted in Reports, so you can see what visitors look for most.'], ['🌐', 'Two languages: choose “English and العربية” when you start from a demo, or set a kiosk’s language and add a language button that opens the other kiosk. Nobody touching it: back to the first language.'], ['🔍', 'Big directories: tick <b>Search on the home page</b>. Visitors type on a keyboard drawn on the screen and find any shop, dish or doctor, on any page.']] }
 ]},
 { group: 'Scheduling', icon: '📅', topics: [
   { id: 'schedule', title: 'Schedule', minutes: 4,
@@ -225,7 +243,12 @@ window.GUIDE = [
     tips: [['🔐', 'Everyone can change their own password from the account menu. <b>Set up my two-step sign-in</b> adds a code from a phone app.']] },
   { id: 'licence', title: 'Licence and features', minutes: 1,
     lead: 'What your licence includes, what is extra, and how long a trial has left.',
-    shots: [{ img: 'licence', pins: ['<b>Your licence.</b> Customer, Machine ID, licence key, supplier.', '<b>Request a quote</b> for anything not included.', '<b>Print / PDF</b> for your records.'] }] },
+    shots: [{ img: 'licence', pins: ['<b>Your licence.</b> Customer, Machine ID, licence key, supplier.', '<b>Request a quote</b> for anything not included.', '<b>Print / PDF</b> for your records.'] }],
+    more: `<h3>Standard, Plus and Enterprise</h3><ul class="feat">
+      <li><b>Every edition</b>: playlists, layouts, schedules, widgets, emergency alerts, and playing on without a network.</li>
+      <li><b>From Plus</b>: touch kiosks, screens in step and video walls, proof of play (Reports), approval before publishing.</li>
+      <li><b>Enterprise</b>: ad sales, single sign-on, API and webhooks.</li></ul>
+      <p>A trial has everything. A licence sold before the editions were divided like this keeps every feature. This page always shows what your own licence includes.</p>` },
   { id: 'eventlog', title: 'Event log', minutes: 1,
     lead: 'Every change, by people, schedules, control systems and the system itself. The answer to “who changed this, and when?”',
     shots: [{ img: 'eventlog', pins: ['<b>Search</b> for a name or a word.', '<b>Category</b> narrows the list.', '<b>Download CSV</b> keeps a copy.'] }] },
@@ -237,9 +260,24 @@ window.GUIDE = [
     lead: 'For control panels and your own software. Most users never need this page.',
     shots: [{ img: 'api', cap: 'The command console and ready examples. (The API key is hidden in this picture.)', pins: [] }],
     tips: [['🔑', 'Keep your API key private: it gives full control. Webhooks tell other systems (your ERP, help desk, Teams, Slack) when something happens.']] },
-  { id: 'help', title: 'Help, search and your account', minutes: 1,
+  { id: 'simulator', title: 'Try everything with the Simulator', minutes: 3,
+    lead: 'See your content play with no screens or players: virtual screens run in your browser. Good for a demo, for training, and for trying a change before it goes to real screens.',
+    shots: [{ img: 'simulator', cap: 'The Simulator with four virtual screens: a TV, a portrait totem, a touch kiosk and a menu board.', pins: [] }],
+    body: `<p>Administrators open it from the account menu: <b>🧪 Simulator</b>. It opens in a new tab.</p>
+      <ul><li><b>Add a virtual screen</b>: a TV, a portrait totem, a touch kiosk or a menu board. It is connected at once, with no code to type.</li>
+      <li><b>Use it like a real screen</b>: it appears on the Screens page in the group “Simulator” and plays what you send: schedules, Play now, alerts, kiosks and groups. Use the mouse as a finger on a touch kiosk.</li>
+      <li><b>↻ Turn</b> switches portrait and landscape. <b>Full size</b> shows the screen large. <b>Off</b> shows what happens when a screen is switched off.</li>
+      <li><b>⇆ Console beside</b> shows the console next to the virtual screens, so you see each change happen.</li></ul>
+      <p>If your licence has other Hipersign products, the Simulator has a tab for each of them too.</p>`,
+    tips: [['🧪', 'Everything the Simulator makes is marked 🧪 and does not use your licence. <b>Remove everything the simulator made</b> removes only those things.'], ['⚠', 'A change for <b>every screen</b> also reaches your real screens. To try something safely, choose the group “Simulator”.']] },
+  { id: 'help', title: 'Help, search and your account', minutes: 2,
     lead: 'Three helpers that are always at the top of the page.',
-    shots: [{ img: 'help', cap: '? Help: ask in your own words.', pins: [] }, { img: 'search', cap: 'Search (Ctrl K): type what you want to do, press Enter.', pins: [] }, { img: 'account', cap: 'Your account menu.', pins: [] }] }
+    shots: [{ img: 'help', cap: '? Help: the user guide, the live guide, and questions in your own words.', pins: [] }, { img: 'search', cap: 'Search (Ctrl K): type what you want to do, press Enter. It also finds chapters of the guide.', pins: [] }, { img: 'account', cap: 'Your account menu.', pins: [] }],
+    more: `<h3>Ways to learn</h3><ul class="feat">
+      <li><b>📘 Sign Pro user guide</b>: this guide, inside the console. Also as a PDF, in A4 or Letter.</li>
+      <li><b>🎬 Live guide</b>: learn by doing. Short lessons beside the real console, in a 3D hotel, restaurant, shop and office, with a voice and a certificate at the end. Sign in as an administrator. The lessons use their own virtual screens, never your real ones.</li>
+      <li><b>Videos</b>: on the first page of the user guide, under <b>Watch the videos</b>. They need the internet.</li></ul>
+      <p>The guide, the live guide and the videos are in English, Arabic and Chinese.</p>` }
 ]},
 { group: 'Reference', icon: '📚', topics: [
   { id: 'troubleshooting', title: 'Troubleshooting', minutes: 3, lead: 'The questions new users ask most, with the answer and where to click.', faq: [
@@ -248,9 +286,11 @@ window.GUIDE = [
     ['I changed a playlist but the screen did not change', 'Screens pick up changes within about 30 seconds. If Approvals is on, the change may be waiting for an approver (Approvals page).'],
     ['The code on the screen is not accepted', 'Codes last 30 minutes; the screen shows a new one when it runs out. Type the 6 digits exactly as shown.'],
     ['A video does not play', 'Use MP4 (H.264) where you can. Very large or unusual files can be too heavy for small boxes. Check the screen\'s <b>Log</b> under ⋯ More.'],
+    ['A video stops and starts, or is not smooth', 'Look at the screen\'s card. <b>Slow network</b>: wait until the video is stored on the box, and check the network. <b>Not smooth on this box</b>: open ⋯ More → <b>Settings</b> → <b>Video quality on this screen</b> and choose <b>Lighter copies in Full HD</b>.'],
     ['A screen\'s storage is full', '⋯ More → <b>Clean up storage</b> removes files it no longer needs. Remove unused files from the Media library too.'],
     ['Two schedule entries overlap', 'The one with the higher priority plays; with equal priority, the newest. Use <b>Show for</b> on the Schedule page to see one screen\'s plan.'],
     ['I cannot see a page in the menu', 'Your role or your licence does not include it. Ask your administrator.'],
+    ['A message says “in Sign Pro Plus and Enterprise” or “in Sign Pro Enterprise”', 'Your edition does not have this feature. What you made before keeps playing. See <a href="#licence">Licence and features</a>, or ask your supplier about an upgrade.'],
     ['I need help from Hipersign', 'Use <b>? Help</b> first. For support, System → Diagnose → download the diagnose file and send it to Hipersign support. Passwords and keys are always left out.']] },
   { id: 'glossary', title: 'Words used in Sign Pro', minutes: 2, lead: 'Every word you meet in the console, in one line each.', glossary: [
     ['Screen (player)', 'A display with a player, connected to your account.'], ['Pairing code', 'The 6-digit code a new screen shows, typed in Add a screen.'], ['Display group', 'A named set of screens you can target together.'],
@@ -259,5 +299,5 @@ window.GUIDE = [
     ['Default', 'What plays when nothing is scheduled, for all screens or one screen.'], ['Schedule entry', 'Content set to play on some screens at some times.'], ['Priority', 'Which entry wins when two overlap: higher wins.'],
     ['Play now', 'Content played at once, over the schedule, for a set time.'], ['Emergency alert', 'A message shown over everything, from the red Alert… button.'], ['Screen alerts', 'Messages to you when a screen goes offline, fills up or runs hot.'],
     ['Proof of play', 'The record of what played where and when (Reports).'], ['Ad break', 'A playlist item with slots that advertisers\' campaigns fill.'], ['Brand kit', 'Your logo, colours and font for designed slides.'],
-    ['Widget', 'A live item such as a clock, weather or news.'], ['Approver', 'A person who may approve what editors publish.'], ['Sign Pro Cloud', 'Sign Pro run by Hipersign for you, in the cloud.']] }
+    ['Information card', 'A kiosk page with a text, a picture, a price or a QR code.'], ['Lighter copy', 'A Full HD copy of a video, for a box that cannot play the original smoothly.'], ['Simulator', 'Virtual screens in your browser, to try things without hardware.'], ['Widget', 'A live item such as a clock, weather or news.'], ['Approver', 'A person who may approve what editors publish.'], ['Sign Pro Cloud', 'Sign Pro run by Hipersign for you, in the cloud.']] }
 ]}];

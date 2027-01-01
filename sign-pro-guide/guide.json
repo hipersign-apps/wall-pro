@@ -1,9 +1,9 @@
 {
  "format": 1,
  "product": "Sign Pro",
- "version": "0.9.256",
- "date": "2026-12-24",
- "commit": "633b6a2",
+ "version": "0.9.287",
+ "date": "2027-01-01",
+ "commit": "efdb7b4",
  "groups": [
   {
    "name": "Getting started",
@@ -18,6 +18,10 @@
       [
        "💡",
        "New here? Start with <a href=\"#quickstart\">Your first screen in 10 minutes</a>. It walks you through everything once, in order."
+      ],
+      [
+       "🧪",
+       "No screen at hand? Try everything on virtual screens with the <a href=\"#simulator\">Simulator</a>."
       ]
      ],
      "flow": true
@@ -33,16 +37,20 @@
        "cap": "The Screens page, the first page you see after signing in.",
        "pins": [
         "<b>Product switcher.</b> Shows the Hipersign product you are in (Sign Pro). If your company has other Hipersign products, you switch to them here.",
-        "<b>? Help.</b> Ask a question in your own words and get an answer straight away.",
+        "<b>? Help.</b> Ask a question in your own words. Also opens the user guide and the live guide.",
         "<b>Search.</b> Find any page, button, screen or playlist by typing. Shortcut: <kbd>Ctrl</kbd> + <kbd>K</kbd>.",
         "<b>Language.</b> English, العربية (Arabic) or 简体中文 (Chinese). Each person chooses their own.",
-        "<b>Your account.</b> Your name and role. Opens Customise menu, Classic look, Change password and Sign out.",
+        "<b>Your account.</b> Your name and role. Opens Customise menu, User guide, Simulator (administrators), Classic look, Change password and Sign out.",
         "<b>Main menu.</b> The Sign Pro pages on top, Settings below. You only see the pages your role allows.",
         "<b>Alert…</b> The red button on every Sign Pro page. Puts an urgent message on your screens within seconds."
        ]
       }
      ],
      "tips": [
+      [
+       "📘",
+       "Every page has a <b>Guide</b> link beside its title. It opens the chapter about that page. Many windows have <b>How this works</b>."
+      ],
       [
        "💡",
        "Prefer the older layout? Open your account menu and choose <b>Classic look</b>. Every feature is the same in both looks."
@@ -200,9 +208,24 @@
        "pins": [
         "<b>⋯ More</b> menu."
        ]
+      },
+      {
+       "img": "screen-settings",
+       "cap": "⋯ More → Settings: everything about one screen.",
+       "pins": [
+        "<b>Groups.</b> With commas between them.",
+        "<b>Screen mounted.</b> Landscape or portrait. The picture is turned only when the box gives a wide picture; a screen that is upright already stays as it is.",
+        "<b>Time zone.</b> Its schedule, hours and daily restart follow it.",
+        "<b>Screen hours.</b> Outside them the screen goes black. None = always on.",
+        "<b>Sound.</b> The volume of this screen.",
+        "<b>Bring the player back.</b> If the player app is closed, it starts again after this time.",
+        "<b>Play in step with.</b> Screens with the same name here play together.",
+        "<b>Video quality.</b> The original files, or lighter Full HD copies for a box that cannot keep up.",
+        "<b>Save.</b>"
+       ]
       }
      ],
-     "more": "<h3>What the ⋯ More menu does</h3><ul class=\"feat\">\n      <li><b>Screenshot</b>: asks the screen for a fresh picture of what it shows.</li>\n      <li><b>Identify</b>: the screen shows its name for 10 seconds, so you know which one it is.</li>\n      <li><b>Settings</b>: name, groups, mounting, on/off hours, volume, daily restart, notes.</li>\n      <li><b>Restart player</b>: starts the player again (the box itself stays on).</li>\n      <li><b>Log</b>: the player's recent messages, useful for support.</li>\n      <li><b>Clean up storage</b>: removes files the screen no longer needs.</li>\n      <li><b>Remove</b>: disconnects the screen from your account.</li></ul>"
+     "more": "<h3>What the ⋯ More menu does</h3><ul class=\"feat\">\n      <li><b>Screenshot</b>: asks the screen for a fresh picture of what it shows.</li>\n      <li><b>Identify</b>: the screen shows its name for 10 seconds, so you know which one it is.</li>\n      <li><b>Settings</b>: name, groups, mounting, time zone, on/off hours, volume, daily restart, video quality, notes.</li>\n      <li><b>Restart player</b>: starts the player again (the box itself stays on).</li>\n      <li><b>Log</b>: the player's recent messages, useful for support.</li>\n      <li><b>Clean up storage</b>: removes files the screen no longer needs.</li>\n      <li><b>Remove</b>: disconnects the screen from your account.</li></ul>\n      <h3>Videos on this screen</h3><ul class=\"feat\">\n      <li><b>Downloading</b>: the card shows which file is on its way and how far it is. If the network is cut, the download goes on where it stopped.</li>\n      <li><b>Slow network</b>: these videos stopped while playing, because the network was too slow.</li>\n      <li><b>Not smooth on this box</b>: the video is too heavy for this box. Press <b>Video quality…</b> and choose <b>Lighter copies in Full HD</b>. Your original file is never changed, and it keeps playing until the lighter copy is ready.</li>\n      <li><b>Video player on this screen</b>: some Android boxes with the newest player app offer the <b>Hipersign video player (trial)</b> in Settings. It uses the box's own video chip for videos that fill the screen. It is off until you choose it.</li></ul>"
     },
     {
      "id": "groups",
@@ -364,7 +387,7 @@
        "pins": []
       }
      ],
-     "more": "<ul class=\"feat\"><li><b>Tags</b> (for example “winter”, “breakfast”) help you find files and let reports group an advertiser's files.</li>\n      <li><b>Expiry date</b>: a file stops playing by itself after its last day, perfect for offers.</li>\n      <li>The summary line shows how many files are <b>not used anywhere</b>, so you can tidy up.</li>\n      <li>PowerPoint and PDF files become one slide per page.</li></ul>"
+     "more": "<ul class=\"feat\"><li><b>Tags</b> (for example “winter”, “breakfast”) help you find files and let reports group an advertiser's files.</li>\n      <li><b>Expiry date</b>: a file stops playing by itself after its last day, perfect for offers.</li>\n      <li>The summary line shows how many files are <b>not used anywhere</b>, so you can tidy up.</li>\n      <li>PowerPoint and PDF files become one slide per page.</li>\n      <li><b>Heavy for small players</b>: this video is larger than 4K or has a very high data rate. It may stutter on a small box. <b>Lighter copy ready</b> means a Full HD copy exists for the screens set to lighter copies. See <a href=\"#screen-card\">Reading a screen card</a>.</li></ul>"
     },
     {
      "id": "playlists",
@@ -531,43 +554,70 @@
     {
      "id": "kiosks",
      "title": "Touch kiosks",
-     "minutes": 3,
-     "lead": "Touch screens with big buttons: menus, offers, directories. They go back to the home page when nobody touches them.",
+     "minutes": 4,
+     "lead": "Touch screens with big buttons: menus, directories, product catalogues. A button opens another page of buttons, an information card, a playlist, a picture or a web page. The kiosk goes back to the start when nobody touches it.",
      "shots": [
       {
        "img": "kiosks",
        "pins": [
-        "<b>New kiosk.</b>",
-        "<b>A kiosk card.</b> Its buttons, and where it is used.",
+        "<b>New kiosk.</b> Start blank or from a ready-made kiosk.",
+        "<b>A kiosk card.</b> Its buttons, its other pages, and where it is used.",
         "<b>Try it.</b> Opens the kiosk to test it with your mouse."
        ]
       },
       {
+       "img": "kiosk-new",
+       "cap": "New kiosk: start blank, or from a ready-made kiosk for a real place (restaurant, mall, hotel, hospital, showroom).",
+       "pins": []
+      },
+      {
        "img": "kiosk-editor",
-       "cap": "Editing a kiosk: design on the left, live preview on the right.",
+       "cap": "Editing a kiosk: design on the left, live preview on the right. Touch a button in the preview to open its page or card.",
        "pins": []
       }
      ],
      "steps": [
       [
        "Touch kiosks → New kiosk",
-       ""
+       "Pick a ready-made kiosk to have a complete demo at once, then change the names, prices and links to your own. Or start blank."
       ],
       [
        "Add buttons",
-       "Each opens a playlist, a layout or a web page."
+       "Each opens another page of buttons, an information card (text, picture, price, where it is, a QR code to scan with a phone), a playlist, a picture, a video or a web page."
+      ],
+      [
+       "Add more pages",
+       "In the Buttons tab press <b>＋ New page</b>, or choose <b>＋ A new page of buttons</b> in a button’s “Opens…”. Visitors move with <b>Back</b> and <b>Home</b>."
       ],
       [
        "Choose a look",
-       "Ready-made looks, button style and shape, columns, colours, your logo."
+       "Ready-made looks, button style and shape, columns, colours, your logo, landscape or portrait."
       ],
       [
-       "Set when it goes back home",
-       "After a number of seconds without a touch."
+       "Set when it goes back to the start",
+       "After a number of seconds without a touch. It first asks “Still there?” with a 10-second countdown."
       ],
       [
        "Save, then put it on a touch screen",
        "As the screen's default, in a schedule, or with Play now."
+      ]
+     ],
+     "tips": [
+      [
+       "♿",
+       "On a tall (portrait) screen, tick <b>buttons in the lower half</b> so children and wheelchair users can reach them."
+      ],
+      [
+       "📊",
+       "Every touch of a button is counted in Reports, so you can see what visitors look for most."
+      ],
+      [
+       "🌐",
+       "Two languages: choose “English and العربية” when you start from a demo, or set a kiosk’s language and add a language button that opens the other kiosk. Nobody touching it: back to the first language."
+      ],
+      [
+       "🔍",
+       "Big directories: tick <b>Search on the home page</b>. Visitors type on a keyboard drawn on the screen and find any shop, dish or doctor, on any page."
       ]
      ]
     }
@@ -767,7 +817,8 @@
         "<b>Print / PDF</b> for your records."
        ]
       }
-     ]
+     ],
+     "more": "<h3>Standard, Plus and Enterprise</h3><ul class=\"feat\">\n      <li><b>Every edition</b>: playlists, layouts, schedules, widgets, emergency alerts, and playing on without a network.</li>\n      <li><b>From Plus</b>: touch kiosks, screens in step and video walls, proof of play (Reports), approval before publishing.</li>\n      <li><b>Enterprise</b>: ad sales, single sign-on, API and webhooks.</li></ul>\n      <p>A trial has everything. A licence sold before the editions were divided like this keeps every feature. This page always shows what your own licence includes.</p>"
     },
     {
      "id": "eventlog",
@@ -827,19 +878,43 @@
      ]
     },
     {
+     "id": "simulator",
+     "title": "Try everything with the Simulator",
+     "minutes": 3,
+     "lead": "See your content play with no screens or players: virtual screens run in your browser. Good for a demo, for training, and for trying a change before it goes to real screens.",
+     "shots": [
+      {
+       "img": "simulator",
+       "cap": "The Simulator with four virtual screens: a TV, a portrait totem, a touch kiosk and a menu board.",
+       "pins": []
+      }
+     ],
+     "body": "<p>Administrators open it from the account menu: <b>🧪 Simulator</b>. It opens in a new tab.</p>\n      <ul><li><b>Add a virtual screen</b>: a TV, a portrait totem, a touch kiosk or a menu board. It is connected at once, with no code to type.</li>\n      <li><b>Use it like a real screen</b>: it appears on the Screens page in the group “Simulator” and plays what you send: schedules, Play now, alerts, kiosks and groups. Use the mouse as a finger on a touch kiosk.</li>\n      <li><b>↻ Turn</b> switches portrait and landscape. <b>Full size</b> shows the screen large. <b>Off</b> shows what happens when a screen is switched off.</li>\n      <li><b>⇆ Console beside</b> shows the console next to the virtual screens, so you see each change happen.</li></ul>\n      <p>If your licence has other Hipersign products, the Simulator has a tab for each of them too.</p>",
+     "tips": [
+      [
+       "🧪",
+       "Everything the Simulator makes is marked 🧪 and does not use your licence. <b>Remove everything the simulator made</b> removes only those things."
+      ],
+      [
+       "⚠",
+       "A change for <b>every screen</b> also reaches your real screens. To try something safely, choose the group “Simulator”."
+      ]
+     ]
+    },
+    {
      "id": "help",
      "title": "Help, search and your account",
-     "minutes": 1,
+     "minutes": 2,
      "lead": "Three helpers that are always at the top of the page.",
      "shots": [
       {
        "img": "help",
-       "cap": "? Help: ask in your own words.",
+       "cap": "? Help: the user guide, the live guide, and questions in your own words.",
        "pins": []
       },
       {
        "img": "search",
-       "cap": "Search (Ctrl K): type what you want to do, press Enter.",
+       "cap": "Search (Ctrl K): type what you want to do, press Enter. It also finds chapters of the guide.",
        "pins": []
       },
       {
@@ -847,7 +922,8 @@
        "cap": "Your account menu.",
        "pins": []
       }
-     ]
+     ],
+     "more": "<h3>Ways to learn</h3><ul class=\"feat\">\n      <li><b>📘 Sign Pro user guide</b>: this guide, inside the console. Also as a PDF, in A4 or Letter.</li>\n      <li><b>🎬 Live guide</b>: learn by doing. Short lessons beside the real console, in a 3D hotel, restaurant, shop and office, with a voice and a certificate at the end. Sign in as an administrator. The lessons use their own virtual screens, never your real ones.</li>\n      <li><b>Videos</b>: on the first page of the user guide, under <b>Watch the videos</b>. They need the internet.</li></ul>\n      <p>The guide, the live guide and the videos are in English, Arabic and Chinese.</p>"
     }
    ]
   },
@@ -881,6 +957,10 @@
        "Use MP4 (H.264) where you can. Very large or unusual files can be too heavy for small boxes. Check the screen's <b>Log</b> under ⋯ More."
       ],
       [
+       "A video stops and starts, or is not smooth",
+       "Look at the screen's card. <b>Slow network</b>: wait until the video is stored on the box, and check the network. <b>Not smooth on this box</b>: open ⋯ More → <b>Settings</b> → <b>Video quality on this screen</b> and choose <b>Lighter copies in Full HD</b>."
+      ],
+      [
        "A screen's storage is full",
        "⋯ More → <b>Clean up storage</b> removes files it no longer needs. Remove unused files from the Media library too."
       ],
@@ -891,6 +971,10 @@
       [
        "I cannot see a page in the menu",
        "Your role or your licence does not include it. Ask your administrator."
+      ],
+      [
+       "A message says “in Sign Pro Plus and Enterprise” or “in Sign Pro Enterprise”",
+       "Your edition does not have this feature. What you made before keeps playing. See <a href=\"#licence\">Licence and features</a>, or ask your supplier about an upgrade."
       ],
       [
        "I need help from Hipersign",
@@ -977,6 +1061,18 @@
        "Your logo, colours and font for designed slides."
       ],
       [
+       "Information card",
+       "A kiosk page with a text, a picture, a price or a QR code."
+      ],
+      [
+       "Lighter copy",
+       "A Full HD copy of a video, for a box that cannot play the original smoothly."
+      ],
+      [
+       "Simulator",
+       "Virtual screens in your browser, to try things without hardware."
+      ],
+      [
        "Widget",
        "A live item such as a clock, weather or news."
       ],
@@ -995,76 +1091,76 @@
  ],
  "images": {
   "account": {
-   "file": "account.ca075dd3.webp",
-   "sha256": "ca075dd364558a7657785755a0341043b6190ea2a05b4691a181be67d3941452",
-   "size": 95356,
+   "file": "account.fd353fee.webp",
+   "sha256": "fd353fee9ba79dba992109939f9ab5ae774337461ff5a23c386f61318cea8777",
+   "size": 96760,
    "w": 1440,
    "h": 900,
    "marks": []
   },
   "add-screen": {
-   "file": "add-screen.7d0a66b4.webp",
-   "sha256": "7d0a66b43618201b6ab5c90a27bd1bb4bf2dc0d5ca378e61eae48507407c2910",
-   "size": 30274,
+   "file": "add-screen.fe6d338d.webp",
+   "sha256": "fe6d338d8b6c484f92577c996e8f66e59e50a095999397fbc128264686360dc1",
+   "size": 31734,
    "w": 908,
-   "h": 573,
+   "h": 575,
    "marks": [
     [
      3.96,
-     17.43,
+     17.69,
      40.95,
-     8.72
+     8.69
     ],
     [
      3.96,
-     31.1,
+     31.32,
      40.95,
-     6.27
+     6.25
     ],
     [
      3.96,
-     42.33,
+     42.53,
      40.95,
-     6.27
+     6.25
     ],
     [
      3.96,
-     53.58,
+     53.74,
      40.95,
-     6.27
+     6.25
     ],
     [
      46.89,
-     13.15,
+     13.44,
      49.15,
-     34.15
+     34.04
     ],
     [
      46.89,
-     58.2,
+     58.33,
      49.15,
-     6.27
+     6.25
     ],
     [
      84.19,
-     87.1,
+     87.15,
      11.85,
-     6.62
+     6.6
     ]
    ]
   },
   "add-user": {
-   "file": "add-user.cc0d2044.webp",
-   "sha256": "cc0d204424e7f5358af20cd694f2f85b4415f1a7ffa13ea6d8815ac6104c51cc",
-   "size": 13542,
+   "file": "add-user.a9a1ef03.webp",
+   "sha256": "a9a1ef0347c6df6a04bfee5bda05e1681becc463aaeae02075a7e6c0bff2e0b8",
+   "size": 14450,
    "w": 548,
-   "h": 593,
+   "h": 595,
    "marks": []
   },
   "ads": {
-   "file": "ads.ea8afaca.webp",
-   "sha256": "ea8afaca240bbe3051b9d245a5be09babe33968035bebce862bdd42239c07d5d",
-   "size": 49526,
+   "file": "ads.6a98251a.webp",
+   "sha256": "6a98251ac7ec2e5ddca86abbce37d38c153a143d3e752e4aad3bece266a74edd",
+   "size": 49930,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1095,9 +1191,9 @@
    ]
   },
   "alerts": {
-   "file": "alerts.9d9884ef.webp",
-   "sha256": "9d9884ef168881ebd988d13553b58248e9f7202023a753bf0032aa4c51e66d02",
-   "size": 61044,
+   "file": "alerts.eff2c0a5.webp",
+   "sha256": "eff2c0a57289fbc7534f66b0fbf46f661a7b55e24242ab62b406abbffb121e56",
+   "size": 61490,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1128,17 +1224,17 @@
    ]
   },
   "api": {
-   "file": "api.64b7e789.webp",
-   "sha256": "64b7e7896859b42c07df0702dbaf50ad9b9b9799212a74331440365cbfb54684",
-   "size": 64446,
+   "file": "api.5edd59ee.webp",
+   "sha256": "5edd59ee4f2c972a6a80c292efe7030314a2a78e34608c9b58576d5e499fb7e1",
+   "size": 65286,
    "w": 1440,
    "h": 900,
    "marks": []
   },
   "approvals": {
-   "file": "approvals.ef30190c.webp",
-   "sha256": "ef30190cb5544bf9fd8e94cb78d63aede9059772afee7049811b4a1515ff22a7",
-   "size": 37682,
+   "file": "approvals.cba0515f.webp",
+   "sha256": "cba0515f2aafdf14f0a127d4d1cbd39cb96ea0c02b9dad20309a652aa4ca8d9b",
+   "size": 38148,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1157,9 +1253,9 @@
    ]
   },
   "console": {
-   "file": "console.b7f2ab01.webp",
-   "sha256": "b7f2ab01f75c13c573ce010c2d8cd40a812420d7abeed20db26405bf021661b9",
-   "size": 95092,
+   "file": "console.3cbc26f9.webp",
+   "sha256": "3cbc26f96e3a95b90863dd86325c976a65f404a9f7fa4f48edd0fbe09fdfc456",
+   "size": 94030,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1170,7 +1266,7 @@
      4.67
     ],
     [
-     41.23,
+     41.21,
      1.56,
      4.31,
      3.56
@@ -1208,11 +1304,11 @@
    ]
   },
   "designer": {
-   "file": "designer.d31ca241.webp",
-   "sha256": "d31ca241e0d34c5ab3a2f500275f726feb6383c706ade4df38d46d0c3c3633b0",
-   "size": 54952,
+   "file": "designer.444a8b05.webp",
+   "sha256": "444a8b053c654fd5833e23f242763938dc47d1c173f4231f39a22fa9f39b2523",
+   "size": 56232,
    "w": 908,
-   "h": 861,
+   "h": 863,
    "marks": []
   },
   "designer-edit": {
@@ -1224,36 +1320,36 @@
    "marks": []
   },
   "emergency": {
-   "file": "emergency.ecc624f4.webp",
-   "sha256": "ecc624f4ec5648bfe45a6f34320f94fdbe6dc925b5c20b502bbe32f2a173821f",
-   "size": 23332,
+   "file": "emergency.79398be2.webp",
+   "sha256": "79398be2b76238e7ca55031702bf2b4a603bacdf5345c871af42fecb54c536af",
+   "size": 23200,
    "w": 548,
-   "h": 642,
+   "h": 644,
    "marks": [
     [
      6.56,
-     36.58,
+     36.77,
      86.87,
-     8.87
+     8.84
     ],
     [
      6.56,
-     51.44,
+     51.59,
      42.52,
-     5.6
+     5.59
     ],
     [
      75.04,
-     88.48,
+     88.51,
      18.39,
-     5.91
+     5.89
     ]
    ]
   },
   "eventlog": {
-   "file": "eventlog.5839bb2d.webp",
-   "sha256": "5839bb2d37288619cc543f57fa893654da11a37f39f6945c1b5b052e3db65361",
-   "size": 73056,
+   "file": "eventlog.b087f75a.webp",
+   "sha256": "b087f75a6461792759c776024152bf8d1cf7831f26215091cce3fee98e300619",
+   "size": 68826,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1278,25 +1374,33 @@
    ]
   },
   "help": {
-   "file": "help.04fedc91.webp",
-   "sha256": "04fedc91f19d6cbeeea9cc0380ee9f25a748c25360f2bf3b75b3051313ea4656",
-   "size": 57996,
+   "file": "help.dfddfe91.webp",
+   "sha256": "dfddfe91b92cbf96a6070f23085120ae81dccbf986d108c3709f146d3ed89928",
+   "size": 61376,
    "w": 1440,
    "h": 900,
    "marks": []
   },
   "kiosk-editor": {
-   "file": "kiosk-editor.5c3e1ef1.webp",
-   "sha256": "5c3e1ef1551452ded7fe2c0758e89d0cc8be3befffe7f762b078a7b75f45fcaa",
-   "size": 57172,
+   "file": "kiosk-editor.969196a5.webp",
+   "sha256": "969196a5cd581741c8d16bf2cd906f74acddcd288919ed6b5fa0496be2720a1c",
+   "size": 81014,
    "w": 908,
-   "h": 1377,
+   "h": 1666,
+   "marks": []
+  },
+  "kiosk-new": {
+   "file": "kiosk-new.90a78196.webp",
+   "sha256": "90a781960bade409ff810f0e504f0b9dbb49ff001dcd6bd9e45f45c57416f1b6",
+   "size": 67976,
+   "w": 908,
+   "h": 988,
    "marks": []
   },
   "kiosks": {
-   "file": "kiosks.11c6a0e8.webp",
-   "sha256": "11c6a0e8f85750fb0b2a0ea9c2c46247b460e190c717e39ec6f2b353715db5b0",
-   "size": 39074,
+   "file": "kiosks.9081ef6a.webp",
+   "sha256": "9081ef6ad38e619dacf7f31b9a153c5bae17e8df38508829468f6b64735f199f",
+   "size": 39540,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1321,46 +1425,46 @@
    ]
   },
   "layout-editor": {
-   "file": "layout-editor.15a0ea99.webp",
-   "sha256": "15a0ea991f5901416cdb55dd5cde3e62f6e3345ff61027e5edaa1a74ec6729b1",
-   "size": 35338,
+   "file": "layout-editor.e7b6a9b8.webp",
+   "sha256": "e7b6a9b8242600287f8a4eb128e876146de4ddae8a36227554e7f3c47dead825",
+   "size": 36446,
    "w": 908,
-   "h": 841,
+   "h": 843,
    "marks": []
   },
   "layout-new": {
-   "file": "layout-new.56efdf1b.webp",
-   "sha256": "56efdf1b9c3e0cca10fbe1a1f6a8042982488781a4bd768ff77d02e2913c3711",
-   "size": 24112,
+   "file": "layout-new.3ad11c64.webp",
+   "sha256": "3ad11c64d477413718d72b23556c5f0b0d3d692077ccae72b813759d1d39c5ea",
+   "size": 25070,
    "w": 908,
-   "h": 683,
+   "h": 685,
    "marks": []
   },
   "layouts": {
-   "file": "layouts.daea72ce.webp",
-   "sha256": "daea72ce129c6c1a26bba35f3a13da474ca5547f5b3a06b18a3210ca0584c04e",
-   "size": 41278,
+   "file": "layouts.9aa7ed41.webp",
+   "sha256": "9aa7ed414ca9e861184640c5a749c936248bf173fc3dbdae1ac21ffa839cff0d",
+   "size": 42252,
    "w": 1440,
-   "h": 994,
+   "h": 996,
    "marks": [
     [
      90.54,
-     10.26,
+     10.23,
      7.37,
      3.82
     ],
     [
      16.81,
-     23.13,
+     23.09,
      19.55,
-     31.54
+     31.47
     ]
    ]
   },
   "licence": {
-   "file": "licence.196e4946.webp",
-   "sha256": "196e4946f3771a757e76dddb238f4dfe5104ba97234d2f19eb2ccccc6d05ce61",
-   "size": 58616,
+   "file": "licence.23a5ecc7.webp",
+   "sha256": "23a5ecc72d14f7c0af9aad0226294f44c5e5f8481c19aa2a48934f82ac4ce5bb",
+   "size": 59038,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1385,9 +1489,9 @@
    ]
   },
   "media": {
-   "file": "media.f70d1600.webp",
-   "sha256": "f70d1600fd578bccb94e985f911b0cb062b8c785c7d8e0eb933c2296ee807b90",
-   "size": 65656,
+   "file": "media.9a14c8cb.webp",
+   "sha256": "9a14c8cb00281a53b922a8c661434d3071eeb7f1732f6af6af46da26caa0aa3d",
+   "size": 65764,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1430,140 +1534,140 @@
    ]
   },
   "media-folder": {
-   "file": "media-folder.75794614.webp",
-   "sha256": "757946144669f935517cf2673def02348662d021f3df413f182a27475fd8b2ad",
-   "size": 82760,
+   "file": "media-folder.69f0827f.webp",
+   "sha256": "69f0827ff9f71ad3d0316cbf831d8f72915df7d0587f1b611728f2fbca54d7a9",
+   "size": 83046,
    "w": 1440,
    "h": 900,
    "marks": []
   },
   "new-group": {
-   "file": "new-group.2df03b1e.webp",
-   "sha256": "2df03b1ee2687f12b7ec42e040b65a177c2e872fe6076a2bb68e75a05c2190b2",
-   "size": 23100,
+   "file": "new-group.68f8aacb.webp",
+   "sha256": "68f8aacba51e379ea2150bbbed9f52358a34007b0b8ed5d1134d83cd27ee4a75",
+   "size": 24656,
    "w": 908,
-   "h": 690,
+   "h": 692,
    "marks": [
     [
      3.96,
-     14.48,
+     14.72,
      92.08,
-     5.21
+     5.2
     ],
     [
      3.96,
-     30.96,
+     31.15,
      92.08,
-     31.28
+     31.2
     ],
     [
      3.96,
-     73.03,
+     73.11,
      92.08,
-     5.21
+     5.2
     ],
     [
      83.87,
-     89.29,
+     89.31,
      12.16,
-     5.5
+     5.49
     ]
    ]
   },
   "play-now": {
-   "file": "play-now.afc3aacf.webp",
-   "sha256": "afc3aacf94e8e11b6ed24d7a82ded6b8e693b275cb8ada99df4cd016c7ee8cea",
-   "size": 10676,
+   "file": "play-now.b6be163d.webp",
+   "sha256": "b6be163d177bbbb682555932afec765980f105b64d2a7412c953ca9fda89b330",
+   "size": 11798,
    "w": 548,
-   "h": 453,
+   "h": 455,
    "marks": [
     [
      6.56,
-     34.69,
+     34.98,
      86.87,
-     7.93
+     7.9
     ],
     [
      6.56,
-     51.11,
+     51.3,
      86.87,
-     7.93
+     7.9
     ],
     [
      7.48,
-     68.89,
+     69.03,
      3.1,
-     3.75
+     3.73
     ],
     [
      76.93,
-     83.71,
+     83.76,
      16.5,
-     8.37
+     8.33
     ]
    ]
   },
   "playlist-editor": {
-   "file": "playlist-editor.6e2969ad.webp",
-   "sha256": "6e2969adab7d976487b845fa7f38a3f52ad6e9ab3e921518290bbd31d37abfc3",
-   "size": 48220,
+   "file": "playlist-editor.4a2dff65.webp",
+   "sha256": "4a2dff65c3c6945acbdc494b3dd3e37280d76e7e0fd34dfe66c12c6f90daf123",
+   "size": 49052,
    "w": 908,
-   "h": 981,
+   "h": 983,
    "marks": [
     [
      3.96,
-     10.18,
+     10.36,
      45.48,
      3.66
     ],
     [
      5.18,
-     20.38,
+     20.53,
      3.19,
      2.21
     ],
     [
      30.65,
-     19.03,
+     19.18,
      7.04,
      3.66
     ],
     [
      39.98,
-     19.03,
+     19.18,
      17.29,
      3.66
     ],
     [
      34.44,
-     23.3,
+     23.46,
      9.45,
-     3.27
+     3.25
     ],
     [
      90.98,
-     19.86,
+     20.01,
      3.84,
-     3.27
+     3.25
     ],
     [
      3.96,
-     70.64,
+     70.69,
      12.51,
-     3.27
+     3.25
     ],
     [
      89.04,
-     92.46,
+     92.48,
      6.99,
      3.87
     ]
    ]
   },
   "playlists": {
-   "file": "playlists.74ccabe5.webp",
-   "sha256": "74ccabe5bab88d9eb6e5a61696e79460bf2be89c8b44622d26facdf15df8ff64",
-   "size": 71282,
+   "file": "playlists.60cab45d.webp",
+   "sha256": "60cab45d25d8bc5acbf739fce88db438323e94a6256974b1ee31188393113cb8",
+   "size": 71950,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1600,9 +1704,9 @@
    ]
   },
   "reports": {
-   "file": "reports.2e041258.webp",
-   "sha256": "2e0412581ed202c2ee232ccb932b13943fe080b0c2c001453d3454d93bcab685",
-   "size": 55296,
+   "file": "reports.77355633.webp",
+   "sha256": "773556336170ca03cbf8f4ffc381edb084ad1152c387095a9efbbba2db3ab93f",
+   "size": 54898,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1627,9 +1731,9 @@
    ]
   },
   "schedule": {
-   "file": "schedule.1d930b65.webp",
-   "sha256": "1d930b655ddaf45d877d0b2161d0565cfb7653c5ad31c948a50d549da407bea5",
-   "size": 70452,
+   "file": "schedule.023cc6fa.webp",
+   "sha256": "023cc6faf8038edc1e3aa7f2f2b59ce59a91f925b0f2daff2c22bcc5c761f2bb",
+   "size": 69208,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1672,89 +1776,152 @@
    ]
   },
   "schedule-entry": {
-   "file": "schedule-entry.2cf678fb.webp",
-   "sha256": "2cf678fbbef7ed47404a4c667a423e9fb4bbe2e79aff1bf11a6cc8792eb15ef6",
-   "size": 24382,
+   "file": "schedule-entry.7f8dfb1a.webp",
+   "sha256": "7f8dfb1add851096db569e3880acaa2a2cfcef93c34b0703581096d2ab11414e",
+   "size": 25924,
    "w": 548,
-   "h": 809,
+   "h": 811,
    "marks": []
   },
   "screen-card": {
-   "file": "screen-card.c42e5b04.webp",
-   "sha256": "c42e5b040900bbc223a194a9e062ab9d6163687d573f29f832c5f9f8297f181f",
-   "size": 17924,
+   "file": "screen-card.d321b362.webp",
+   "sha256": "d321b3627cb820a2406e86078204d84ff656f9bc070a34f92ed6b125d35f14d7",
+   "size": 16910,
    "w": 302,
    "h": 529,
    "marks": [
     [
      8.26,
-     4.62,
+     4.73,
      83.44,
-     26.17
+     26.8
     ],
     [
      68.01,
-     32.26,
+     33.04,
      23.7,
-     4.93
+     5.05
     ],
     [
      8.26,
-     38.67,
+     39.6,
      83.44,
-     6.65
+     6.81
     ],
     [
      8.26,
-     46.8,
+     47.93,
      83.44,
-     5.86
+     9.54
     ],
     [
      8.26,
-     54.14,
+     58.98,
      31.95,
-     4.93
+     5.05
     ],
     [
      8.26,
-     73.46,
+     78.78,
      83.44,
-     10.33
+     10.58
     ],
     [
      8.26,
-     85.65,
+     91.26,
      33.76,
-     5.91
+     6.05
     ],
     [
      44.02,
-     85.65,
+     91.26,
      23.6,
-     5.91
+     6.05
     ]
    ]
   },
   "screen-more": {
-   "file": "screen-more.a33b54e8.webp",
-   "sha256": "a33b54e8e5fea7a4fc4c347baaea5e54d51a7b8df6ad997c16eb466c7e05a38a",
-   "size": 89510,
+   "file": "screen-more.c0784b7f.webp",
+   "sha256": "c0784b7f1121e14ac23b981c18d5ad317bfaf5c5268a6f3a4cbf129091ce2743",
+   "size": 91440,
    "w": 1440,
    "h": 900,
    "marks": [
     [
      65.76,
-     92.69,
+     94.77,
      4.95,
      3.56
     ]
    ]
   },
+  "screen-settings": {
+   "file": "screen-settings.3bcf6f34.webp",
+   "sha256": "3bcf6f34624847f353a0eddeb7ef2a42e0d60565a642b758a2b2d4a9bc602ce0",
+   "size": 57714,
+   "w": 548,
+   "h": 1495,
+   "marks": [
+    [
+     6.56,
+     11.68,
+     86.87,
+     2.4
+    ],
+    [
+     6.56,
+     16.66,
+     86.87,
+     2.4
+    ],
+    [
+     6.56,
+     31.6,
+     86.87,
+     2.4
+    ],
+    [
+     6.56,
+     37.86,
+     17.63,
+     2.14
+    ],
+    [
+     6.93,
+     43.93,
+     41.78,
+     2.3
+    ],
+    [
+     6.56,
+     49.96,
+     42.52,
+     2.4
+    ],
+    [
+     6.56,
+     60.79,
+     42.52,
+     4.39
+    ],
+    [
+     6.56,
+     72.83,
+     86.87,
+     2.4
+    ],
+    [
+     81.85,
+     95.05,
+     11.59,
+     2.55
+    ]
+   ]
+  },
   "screens": {
-   "file": "screens.b7f2ab01.webp",
-   "sha256": "b7f2ab01f75c13c573ce010c2d8cd40a812420d7abeed20db26405bf021661b9",
-   "size": 95092,
+   "file": "screens.3cbc26f9.webp",
+   "sha256": "3cbc26f96e3a95b90863dd86325c976a65f404a9f7fa4f48edd0fbe09fdfc456",
+   "size": 94030,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1803,24 +1970,32 @@
    ]
   },
   "search": {
-   "file": "search.8202c4d6.webp",
-   "sha256": "8202c4d61ebeeb7d32d0f5de82eb93f9c5c4e142257744140307f6eb6fa2c6bb",
-   "size": 79416,
+   "file": "search.1ce65e25.webp",
+   "sha256": "1ce65e25153a861748397c485c993f4817539ee85e344d25ed1ea254dfe0157c",
+   "size": 77604,
+   "w": 1440,
+   "h": 900,
+   "marks": []
+  },
+  "simulator": {
+   "file": "simulator.b29c6f27.webp",
+   "sha256": "b29c6f27a51f97be86d9066c4edee7caf7051f79a7128ee22e19eab8334ddfc9",
+   "size": 52618,
    "w": 1440,
    "h": 900,
    "marks": []
   },
   "system": {
-   "file": "system.cce7d55b.webp",
-   "sha256": "cce7d55bc854c063fe780e8fcf60b7a37d7dcb91b75a9810994a55dfd90a6c8a",
-   "size": 68504,
+   "file": "system.9babffd3.webp",
+   "sha256": "9babffd374b2ced7ba19fe5e60693c8a158ac29354fc5041da9776fd1ee1f895",
+   "size": 71182,
    "w": 1440,
    "h": 900,
    "marks": [
     [
-     87.31,
+     87.94,
      11.83,
-     10.61,
+     9.97,
      3.72
     ],
     [
@@ -1830,17 +2005,17 @@
      2.58
     ],
     [
-     16.81,
-     359.63,
-     81.11,
-     46.75
+     58,
+     17.5,
+     19.3,
+     80
     ]
    ]
   },
   "users": {
-   "file": "users.cfd80aca.webp",
-   "sha256": "cfd80aca31afb67162d6cf58d392a01bf566bb375faffcff5ee5ec19c90c9f03",
-   "size": 78418,
+   "file": "users.5055062c.webp",
+   "sha256": "5055062c338a9947b6a85d5bdfcb439d63d50cf2c9e71fea694b395149577fcb",
+   "size": 79142,
    "w": 1440,
    "h": 900,
    "marks": [
@@ -1871,11 +2046,11 @@
    ]
   },
   "widgets": {
-   "file": "widgets.000d42db.webp",
-   "sha256": "000d42db6b866a07d04d0a63471bdbfb369dc3320f81026b15e0855e425af334",
-   "size": 73596,
+   "file": "widgets.6eb177f0.webp",
+   "sha256": "6eb177f07d857827bc978322d5ece41ea1a43565d1a99bb8e1ae2e0da319d53e",
+   "size": 73502,
    "w": 908,
-   "h": 861,
+   "h": 863,
    "marks": []
   }
  }
