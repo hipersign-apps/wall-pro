@@ -881,6 +881,75 @@ try {
 } catch { Write-Host "::error::display node test: $_"; $nodeFail = "$_" }
 Get-Process HipersignDisplayNode -ErrorAction SilentlyContinue | Stop-Process -Force
 
+Write-Host "=== 2 Jan 2027: capture pictures in YUY2, colours made by the graphics card"
+# The engine checks each graphics card at its start (engine.log). Then, for a moment, every picture takes that way
+# (yuv-test.txt makes the engine turn all of them into YUY2 first): the wall must look the same as before.
+# Warnings only: nothing here stops the test. The engine is restarted twice.
+$yuvFile = "$env:ProgramData\Hipersign\WallPro\yuv-test.txt"
+function EngineUp([int]$sec) {
+  for ($i = 0; $i -lt $sec; $i++) {
+    try { $e = (Invoke-RestMethod "$base/api/state" -WebSession $s).engine; if ($e.connected -and $e.status.fps -gt 1) { return $true } } catch { }
+    Start-Sleep -Seconds 1
+  }
+  return $false
+}
+function SourcePlays([string]$id, [int]$sec) {
+  for ($i = 0; $i -lt $sec; $i++) {
+    try { if (((Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status.sources | Where-Object { $_.id -eq $id }).state -eq 'playing') { return $true } } catch { }
+    Start-Sleep -Seconds 1
+  }
+  return $false
+}
+function WallDots([string]$file) {
+  Invoke-WebRequest "$base/api/engine/snapshot?w=640" -WebSession $s -OutFile $file
+  $b = New-Object System.Drawing.Bitmap (Join-Path (Get-Location) $file); $o = @()
+  foreach ($fx in 0.1, 0.3, 0.5, 0.7, 0.9) { foreach ($fy in 0.2, 0.5, 0.8) { $c = $b.GetPixel([int]($b.Width * $fx), [int]($b.Height * $fy)); $o += $c.R, $c.G, $c.B } }
+  $b.Dispose(); return $o
+}
+$ySrc = $null; $yLay = $null; $yWas = $null; $yRestarted = $false
+try {
+  Add-Type -AssemblyName System.Drawing
+  $yl = Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Capture inputs' | Select-Object -Last 1
+  Write-Host "the engine's check of the graphics card: $($yl.Line)"
+  if ("$($yl.Line)" -notmatch 'YUY2') { Write-Host "::warning::YUY2 pictures: the graphics card here did not pass the engine's check" }
+  $yWas = (Invoke-RestMethod "$base/api/state" -WebSession $s).onWall
+  $ySrc = Invoke-RestMethod -Method Post "$base/api/sources" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'YUY2 check page'; type = 'web'; addr = "$base/" } | ConvertTo-Json)
+  $yLay = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'YUY2 check'; desc = ''; wins = @(@{ src = $ySrc.id; x = 0; y = 0; w = 1920; h = 1080 }) } | ConvertTo-Json -Depth 4)
+  Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $yLay.id } | ConvertTo-Json) | Out-Null
+  if (-not (SourcePlays $ySrc.id 40)) { Write-Host "the page did not play: the check is left out" }
+  else {
+    Start-Sleep -Seconds 4
+    $d0 = WallDots 'wall-snapshot-26-before-yuy2.jpg'
+    Set-Content -Path $yuvFile -Value '1'
+    try { Invoke-RestMethod -Method Post "$base/api/engine/restart" -WebSession $s | Out-Null; $yRestarted = $true }
+    catch { Write-Host "the engine cannot be restarted here ($($_.ErrorDetails.Message)): the rest of this check is left out" }
+    if ($yRestarted) {
+      Start-Sleep -Seconds 3
+      if (-not (EngineUp 60) -or -not (SourcePlays $ySrc.id 40)) { Write-Host "::warning::YUY2 pictures: the engine or the page did not come back with every picture in YUY2" }
+      else {
+        Start-Sleep -Seconds 5
+        $d1 = WallDots 'wall-snapshot-27-through-yuy2.jpg'
+        $worst = 0; $off = 0
+        for ($i = 0; $i -lt $d0.Count; $i++) { $df = [Math]::Abs([int]$d0[$i] - [int]$d1[$i]); if ($df -gt $worst) { $worst = $df }; if ($df -gt 40) { $off++ } }
+        Write-Host "the wall through YUY2 against before: worst difference $worst of 255 at $($d0.Count / 3) points, $off values off by more than 40"
+        if ($off -gt 3) { Write-Host "::warning::YUY2 pictures: the wall does not look the same through YUY2 (compare wall-snapshot-26 and -27)" }
+        $ylog = Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" | Select-String 'Capture inputs|full colour' | Select-Object -Last 3
+        $ylog | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
+      }
+    }
+  }
+} catch { Write-Host "::warning::YUY2 pictures: the check did not finish: $_" }
+finally {
+  try { Remove-Item $yuvFile -ErrorAction SilentlyContinue } catch { }
+  if ($yRestarted) {
+    try { Invoke-RestMethod -Method Post "$base/api/engine/restart" -WebSession $s | Out-Null } catch { }
+    Start-Sleep -Seconds 3
+    if (-not (EngineUp 90)) { Write-Host "::warning::The engine did not come back after the YUY2 check" }
+  }
+  try { if ($yWas) { Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $yWas } | ConvertTo-Json) | Out-Null } } catch { }
+  try { if ($yLay) { Invoke-RestMethod -Method Delete "$base/api/layouts/$($yLay.id)" -WebSession $s | Out-Null } } catch { }
+  try { if ($ySrc) { Invoke-RestMethod -Method Delete "$base/api/sources/$($ySrc.id)" -WebSession $s | Out-Null } } catch { }
+}
 Write-Host "=== 0.8 / 11 Dec 2026: an expired key: the licence mark, and the product locked"
 # Last, because an ended licence locks the product: its changes are refused from here on.
 # An expired key (harmless to keep here) makes the engine draw the "Licence expired" mark on every display.

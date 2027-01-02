@@ -85,7 +85,9 @@ public static class HwCheck
         if (devs.Any(n => n!.Contains("Pro Capture", StringComparison.OrdinalIgnoreCase) || n!.Contains("Magewell", StringComparison.OrdinalIgnoreCase)))
         {
             var drv = MagewellDriver.Version;
-            Add("Magewell driver", drv == null ? "warn" : "ok", drv == null ? "Version not read yet" : "Pro Capture driver " + drv,
+            // 2 Jan 2027: not a warning while the version is still being read (it is read when the server starts now; it used
+            // to be read only when this check was first opened, which then showed a warning for nothing).
+            Add("Magewell driver", "ok", drv == null ? "Version not read yet" : "Pro Capture driver " + drv,
                 "Use Magewell's newest Pro Capture driver and firmware (magewell.com → Download Center → Pro Capture). Recent drivers fix crashes, device loss and high processor use when cables are plugged in or out during capture.");
         }
         // 22 Dec 2026 (V-Server crash): GStreamer's plugins need the Microsoft C++ runtime 14.40 or newer. The engine loads its

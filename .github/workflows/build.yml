@@ -300,6 +300,7 @@ jobs:
           (g++ -std=c++17 -Wall -o /tmp/capdev-test tools/capdev-test.cpp && /tmp/capdev-test) || rc=$?
           (g++ -std=c++17 -Wall -o /tmp/gridmap-test tools/gridmap-test.cpp && /tmp/gridmap-test) || rc=$?
           (g++ -std=c++17 -Wall -o /tmp/loadpick-test tools/loadpick-test.cpp && /tmp/loadpick-test) || rc=$?
+          (g++ -std=c++17 -Wall -o /tmp/yuv-test tools/yuv-test.cpp && /tmp/yuv-test) || rc=$?   # 2 Jan 2027: capture pictures in YUY2
           # 22 Dec 2026 (V-Server crash): one engine connection at a time, one source per capture channel, duplicates merged at start.
           mkdir -p /tmp/cap-data
           (cd server/bin/Release/net8.0 && WALLPRO_DATA=/tmp/cap-data ConsolePath=$GITHUB_WORKSPACE/console dotnet WallPro.Server.dll --Urls http://127.0.0.1:8096 > $GITHUB_WORKSPACE/e2e-capserver.log 2>&1 &)

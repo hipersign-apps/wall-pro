@@ -204,6 +204,7 @@ var brand = app.Services.GetRequiredService<Brand>();
 EngineLink.Watermark = () => licence.Current().Watermark;
 // Re-check the licence now and then (the trial ends, a key expires) and update the wall when the mark changes.
 string? lastMark = licence.Current().Watermark;
+_ = MagewellDriver.Version;   // 2 Jan 2027: read in the background now, so the hardware check has it when it is opened
 var licTimer = new Timer(_ => { try { licence.Invalidate(); var m = licence.Current().Watermark; if (m != lastMark) { lastMark = m; link.SendScene(); } } catch { } }, null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(10));
 var sup = app.Services.GetRequiredService<Supervisor>();
 var cmds = app.Services.GetRequiredService<Commands>();

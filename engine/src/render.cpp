@@ -58,8 +58,9 @@ bool yuvDisabled() {
     char b[8] = {0}; GetEnvironmentVariableA("WALLPRO_YUV", b, sizeof b);
     return b[0] == '0' || GetFileAttributesA((engineDataDir() + "\\no-fast-capture.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
 }
-// Tests (Wine, and the Windows smoke test): every picture with an even width is handed over as YUY2, whatever its source.
-bool yuvTest() { static const bool on = [] { char b[8] = {0}; GetEnvironmentVariableA("WALLPRO_YUV_TEST", b, sizeof b); return b[0] == '1'; }(); return on; }
+// Tests (WALLPRO_YUV_TEST=1 under Wine; the file yuv-test.txt in the Windows smoke test): every picture with an even
+// width is handed over as YUY2, whatever its source. Read once, when the engine starts.
+bool yuvTest() { static const bool on = [] { char b[8] = {0}; GetEnvironmentVariableA("WALLPRO_YUV_TEST", b, sizeof b); return b[0] == '1' || GetFileAttributesA((engineDataDir() + "\\yuv-test.txt").c_str()) != INVALID_FILE_ATTRIBUTES; }(); return on; }
 
 // The newest picture of a source. The format belongs to the picture: a source that does not set it gives BGRA.
 bool takePicture(LiveSource* src, Frame& f, uint64_t have) {

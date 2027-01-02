@@ -576,6 +576,7 @@
 "Presenters": "المقدّمون",
 "Preview": "معاينة",
 "Preview window (testing)": "نافذة معاينة (للاختبار)",
+"In Preview window the wall itself shows the Windows desktop, not the layout. For the wall, choose Full wall across all monitors.": "في وضع نافذة المعاينة يعرض الجدار نفسه سطح مكتب Windows وليس التخطيط. لعرض التخطيط على الجدار، اختر «الجدار كاملًا عبر كل الشاشات».",
 "Pro licence: includes": "ترخيص Pro يشمل:",
 "Processor": "المعالج",
 "Processor hotter than, °C": "المعالج أسخن من، °م",

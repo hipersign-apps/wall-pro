@@ -341,6 +341,12 @@ public static class VersionCheck
             res.Add(new("Windows", "Microsoft C++ runtime", vc, "14.40", vcOwn.Length > 0 ? "update" : "fail",
                 (vcOwn.Length > 0 ? $"The wall engine uses its own copy ({vcOwn}), but Windows' copy is old. " : "Too old for the video and capture plugins: the wall engine crashes with 0xC0000005 in MSVCP140.dll. ") +
                 "Install the newest Microsoft Visual C++ Redistributable (x64).", "https://aka.ms/vc14/vc_redist.x64.exe"));
+        // 2 Jan 2027 (first six-screen V-Server: 14 pictures a second on Windows' Power saver plan; it was in the machine
+        // information all along and nobody was told): the power plan.
+        var plan = S(m["computer"]?["powerPlan"]);
+        if (Regex.IsMatch(plan, "saver", RegexOptions.IgnoreCase))
+            res.Add(new("Windows", "Power plan", plan, "High performance", "warn",
+                "On this plan Windows slows the processor down and the wall loses pictures. Choose High performance in Control Panel, Power Options (the \"Power mode\" in Windows Settings is a different setting).", null));
         // Network: a V-Server on Wi-Fi alone, and old network drivers (USB Wi-Fi drivers are a common cause of Windows crashes)
         var nets = (m["network"] as JsonArray ?? new JsonArray()).Where(n => n != null && (bool?)n["connected"] == true).ToList();
         bool Wifi(JsonNode n) => (bool?)n["wireless"] == true || Regex.IsMatch(S(n["name"]), "Wireless|Wi-?Fi|WLAN|802\\.11", RegexOptions.IgnoreCase);

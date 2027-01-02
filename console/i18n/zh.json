@@ -576,6 +576,7 @@
 "Presenters": "演讲者",
 "Preview": "预览",
 "Preview window (testing)": "预览窗口（测试）",
+"In Preview window the wall itself shows the Windows desktop, not the layout. For the wall, choose Full wall across all monitors.": "在预览窗口模式下，电视墙本身显示的是 Windows 桌面，而不是布局。要在电视墙上显示，请选择“整面墙跨越所有显示器”。",
 "Pro licence: includes": "Pro 许可证：包括",
 "Processor": "处理器",
 "Processor hotter than, °C": "处理器温度高于（°C）",
