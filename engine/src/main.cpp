@@ -497,6 +497,8 @@ struct DeviceLook {
     bool take(Found& f) { std::lock_guard<std::mutex> g(mu); if (!have) return false; have = false; f = std::move(found); return true; }
 };
 
+std::string engineDataDir() { return dataDir(); }   // for render.cpp
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     std::string host = "127.0.0.1"; int port = 5251;
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);

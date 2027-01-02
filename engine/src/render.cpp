@@ -4,6 +4,8 @@
 #include "engine.h"
 #include <deque>
 #include "gridmap.h"
+#include "yuv.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <condition_variable>
@@ -45,8 +47,151 @@ std::string base64(const std::vector<uint8_t>& b) {
     return o;
 }
 
+// ---- 2 Jan 2027: YUY2 pictures from capture inputs, turned into colours by the graphics card (see yuv.h) ----
+std::string engineDataDir();
+static std::atomic<bool> g_yuvOk{false};
+bool yuvCapture() { return g_yuvOk; }
+
+namespace {
+// Off with the file no-fast-capture.txt in the data folder (for support, without a new build) or WALLPRO_YUV=0.
+bool yuvDisabled() {
+    char b[8] = {0}; GetEnvironmentVariableA("WALLPRO_YUV", b, sizeof b);
+    return b[0] == '0' || GetFileAttributesA((engineDataDir() + "\\no-fast-capture.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+// Tests (Wine, and the Windows smoke test): every picture with an even width is handed over as YUY2, whatever its source.
+bool yuvTest() { static const bool on = [] { char b[8] = {0}; GetEnvironmentVariableA("WALLPRO_YUV_TEST", b, sizeof b); return b[0] == '1'; }(); return on; }
+
+// The newest picture of a source. The format belongs to the picture: a source that does not set it gives BGRA.
+bool takePicture(LiveSource* src, Frame& f, uint64_t have) {
+    const int fmt = f.fmt, cs = f.cs;
+    f.fmt = kFmtBgra; f.cs = 0;
+    if (!src->latest(f, have)) { f.fmt = fmt; f.cs = cs; return false; }
+    if (yuvTest() && f.fmt == kFmtBgra && f.w > 1 && !(f.w & 1) && f.pixels.size() >= size_t(f.w) * f.h * 4) {
+        std::vector<uint8_t> y(size_t(f.w) * f.h * 2);
+        bgraToYuy2(f.pixels.data(), f.w, f.h, y.data());
+        f.pixels.swap(y); f.fmt = kFmtYuy2; f.cs = 0;
+    }
+    return true;
+}
+
+const char kYuvVs[] = "float4 main(uint id : SV_VertexID) : SV_Position { return float4(id == 1 ? 3.0 : -1.0, id == 2 ? -3.0 : 1.0, 0, 1); }";
+const char kYuvPs[] =
+    "Texture2D t : register(t0);\n"
+    "cbuffer C : register(b0) { float4 r0; float4 r1; float4 r2; };\n"
+    "float4 main(float4 pos : SV_Position) : SV_Target {\n"
+    "  float x = floor(pos.x);\n"
+    "  float4 p = t.Load(int3(int(x * 0.5), int(pos.y), 0));\n"     // one texel = two pixels: b = Y0, g = U, r = Y1, a = V
+    "  float4 v = float4(lerp(p.b, p.r, step(0.5, frac(x * 0.5))), p.g, p.a, 1);\n"
+    "  return float4(dot(r0, v), dot(r1, v), dot(r2, v), 1);\n"
+    "}\n";
+typedef HRESULT (WINAPI* CompileFn)(LPCVOID, SIZE_T, LPCSTR, const void*, void*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
+// The two small programs, compiled once with the compiler that is part of Windows.
+bool yuvBlobs(ID3DBlob** vs, ID3DBlob** ps, std::string& why) {
+    static Com<ID3DBlob> v, p; static int state = 0; static std::string err;
+    if (state == 0) {
+        state = -1;
+        HMODULE m = LoadLibraryA("d3dcompiler_47.dll");
+        CompileFn fn = m ? reinterpret_cast<CompileFn>(reinterpret_cast<void*>(GetProcAddress(m, "D3DCompile"))) : nullptr;
+        if (!fn) err = "d3dcompiler_47.dll is missing";
+        else {
+            Com<ID3DBlob> e1, e2;
+            const HRESULT h1 = fn(kYuvVs, sizeof kYuvVs - 1, "yuv-vs", nullptr, nullptr, "main", "vs_4_0", 0, 0, v.put(), e1.put());
+            const HRESULT h2 = fn(kYuvPs, sizeof kYuvPs - 1, "yuv-ps", nullptr, nullptr, "main", "ps_4_0", 0, 0, p.put(), e2.put());
+            if (SUCCEEDED(h1) && SUCCEEDED(h2) && v && p) state = 1;
+            else { ID3DBlob* e = e1 ? e1.get() : e2.get(); err = "the colour program did not compile" + (e ? ": " + std::string(static_cast<const char*>(e->GetBufferPointer()), e->GetBufferSize()).substr(0, 200) : std::string()); }
+        }
+    }
+    why = err; *vs = v.get(); *ps = p.get();
+    return state == 1;
+}
+}  // namespace
+
+// The textures of one YUY2 picture on one card. dc may be null (the check at the start needs no Direct2D picture).
+bool Renderer::yuvMake(ID3D11Device* dev, ID2D1DeviceContext* dc, Up& up, int w, int h) {
+    up.drop();
+    D3D11_TEXTURE2D_DESC td{}; td.Width = UINT(w); td.Height = UINT(h); td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    bool ok = SUCCEEDED(dev->CreateTexture2D(&td, nullptr, up.tex.put())) && SUCCEEDED(dev->CreateRenderTargetView(up.tex.get(), nullptr, up.rtv.put()));
+    td.Width = UINT(w / 2); td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    ok = ok && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, up.ytex.put())) && SUCCEEDED(dev->CreateShaderResourceView(up.ytex.get(), nullptr, up.ysrv.put()));
+    td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    for (auto& s : up.stage) ok = ok && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, s.put()));
+    if (ok && dc) {
+        Com<IDXGISurface> surf;
+        D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        ok = SUCCEEDED(up.tex.as(surf)) && SUCCEEDED(dc->CreateBitmapFromDxgiSurface(surf.get(), &bp, up.bmp.put()));
+    }
+    if (!ok) { up.drop(); return false; }
+    up.w = w; up.h = h; up.fmt = kFmtYuy2;
+    return true;
+}
+
+// ytex -> tex, as colours. Only ever called outside Direct2D's BeginDraw/EndDraw; it leaves nothing of its own bound.
+void Renderer::yuvDraw(ID3D11DeviceContext* ctx, YuvGpu& g, Up& up, int cs) {
+    if (g.cs != cs) { float r[3][4]; yuvRows(cs, r); ctx->UpdateSubresource(g.cb.get(), 0, nullptr, r, 0, 0); g.cs = cs; }
+    D3D11_VIEWPORT vp{0, 0, float(up.w), float(up.h), 0, 1};
+    ID3D11RenderTargetView* rt = up.rtv.get(); ID3D11Buffer* cb = g.cb.get(); ID3D11ShaderResourceView* sv = up.ysrv.get();
+    ctx->OMSetRenderTargets(1, &rt, nullptr);
+    ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff); ctx->OMSetDepthStencilState(nullptr, 0);
+    ctx->RSSetState(nullptr); ctx->RSSetViewports(1, &vp);
+    ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->VSSetShader(g.vs.get(), nullptr, 0); ctx->GSSetShader(nullptr, nullptr, 0); ctx->PSSetShader(g.ps.get(), nullptr, 0);
+    ctx->PSSetConstantBuffers(0, 1, &cb); ctx->PSSetShaderResources(0, 1, &sv);
+    ctx->Draw(3, 0);
+    sv = nullptr; ctx->PSSetShaderResources(0, 1, &sv);
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);
+}
+
+// What this card needs to turn YUY2 into colours, made once and then checked with a small picture: the card's answer
+// must be the same as the arithmetic in yuv.h. A card that fails keeps the old way for every input.
+Renderer::YuvGpu& Renderer::yuvFor(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    auto it = yuvGpu_.find(dev);
+    if (it != yuvGpu_.end()) return it->second;
+    YuvGpu& g = yuvGpu_[dev];
+    std::string why; ID3DBlob *vb = nullptr, *pb = nullptr;
+    if (!yuvBlobs(&vb, &pb, why)) { logLine("Capture inputs in full colour, as before: " + why); return g; }
+    D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 48; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, g.vs.put())) ||
+        FAILED(dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, g.ps.put())) ||
+        FAILED(dev->CreateBuffer(&bd, nullptr, g.cb.put()))) { logLine("Capture inputs in full colour, as before: the graphics card did not take the colour program"); return g; }
+    const int W = 16, H = 4;
+    Up up; uint8_t src[W * H * 2], want[W * H * 4];
+    for (int i = 0; i < W * H * 2; ++i) src[i] = (i & 1) ? uint8_t(40 + (i * 37) % 180) : uint8_t(16 + (i * 53) % 220);
+    D3D11_TEXTURE2D_DESC td{}; td.Width = W; td.Height = H; td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_STAGING; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    Com<ID3D11Texture2D> back; D3D11_MAPPED_SUBRESOURCE m{};
+    int worst = 999;
+    for (int cs = 0; cs < 4 && yuvMake(dev, nullptr, up, W, H) && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, back.put())); cs += 3) {   // BT.709 16-235, then BT.601 0-255
+        ctx->UpdateSubresource(up.ytex.get(), 0, nullptr, src, W * 2, 0);
+        yuvDraw(ctx, g, up, cs);
+        ctx->CopyResource(back.get(), up.tex.get());
+        if (FAILED(ctx->Map(back.get(), 0, D3D11_MAP_READ, 0, &m))) { worst = 999; break; }
+        yuy2ToBgra(src, W, H, cs, want);
+        if (cs == 0) worst = 0;
+        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) for (int c = 0; c < 3; ++c)
+            worst = std::max(worst, std::abs(int(static_cast<const uint8_t*>(m.pData)[size_t(y) * m.RowPitch + x * 4 + c]) - int(want[(y * W + x) * 4 + c])));
+        ctx->Unmap(back.get(), 0); back.reset();
+    }
+    g.ok = worst <= 2;
+    if (!g.ok) logLine("Capture inputs in full colour, as before: the graphics card's colours were off by " + std::to_string(worst) + " in the check");
+    return g;
+}
+
+// Whether capture inputs hand over YUY2 from now on: every card of the wall has to pass the check.
+void Renderer::yuvDecide() {
+    bool on = !yuvDisabled() && dev_ && ctx_;
+    if (on) { on = yuvFor(dev_.get(), ctx_.get()).ok; for (auto& e : extras_) on = on && yuvFor(e->dev.get(), e->ctx.get()).ok; }
+    if (!yuvSaid_ || on != g_yuvOk) {
+        yuvSaid_ = true;
+        logLine(on ? "Capture inputs: taken in the cards' own format (YUY2); the graphics cards make the colours (checked on " + std::to_string(extras_.size() + 1) + (extras_.empty() ? " card)" : " cards)")
+                   : yuvDisabled() ? "Capture inputs in full colour, as before: switched off (no-fast-capture.txt)" : "Capture inputs in full colour, as before");
+    }
+    g_yuvOk = on;
+}
+
 bool Renderer::init(HWND hwnd) {
     hwnd_ = hwnd;
+    yuvGpu_.clear();
     t0_ = nowSeconds();
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
@@ -280,10 +425,11 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
 
 std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras) {
     for (auto& [id, sl] : slots_) { ground(sl); sl.xb.clear(); }   // before the cards go: their buffers may be in use
+    for (auto& e : extras_) yuvGpu_.erase(e->dev.get());
     extras_.clear();
     wallRect_ = wall; primaryRect_ = primary;
     wallSize_ = D2D1::SizeF(float(wall.right - wall.left), float(wall.bottom - wall.top));
-    if (extras.empty()) return "one graphics surface";
+    if (extras.empty()) { yuvDecide(); return "one graphics surface"; }
     Com<IDXGIFactory1> fac;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(fac.put())))) return "DXGI factory failed";
     std::string desc = adapter_;
@@ -322,6 +468,7 @@ std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const s
         desc += " + " + g.adapter;
         extras_.push_back(std::move(s));
     }
+    yuvDecide();
     return std::to_string(extras_.size() + 1) + " graphics surfaces: " + desc;
 }
 
@@ -626,9 +773,42 @@ bool needsSlotPublic(const SourceDef& d) { return needsSlot(d); }
 
 void Renderer::drawLayer(ID2D1DeviceContext* dc, const Scene& sc) {
     for (const SourceDef& d : sc.watch) if (needsSlot(d)) slot(d);  // running, not drawn
-    for (const WinDef& w : sc.windows) {
+    // 2 Jan 2027 (V-Server: layouts with 78 to 150 windows piled on six displays took 26 ms a frame to draw): a window
+    // that lies wholly under a later window which is certain to paint its whole rectangle is not drawn. "Certain" is
+    // kept narrow: a live picture that is already there, not see-through, not turned, mirrored or adjusted. Every
+    // window is clipped to its own rectangle, so nothing of a skipped window could have shown.
+    const size_t nw = sc.windows.size();
+    std::vector<char> under(nw, 0);
+    if (nw > 1) {
+        std::vector<char> solid(nw, 0);
+        for (size_t j = 0; j < nw; ++j) {
+            const WinDef& w = sc.windows[j];
+            if (w.opacity < 0.999f || w.rotate % 360 != 0 || w.flipH || w.flipV || w.adjusted() || w.src.type == "cycle" || !needsSlot(w.src)) continue;
+            auto it = slots_.find(w.src.id);
+            if (it == slots_.end() || !it->second.live) continue;
+            const Slot& sl = it->second;
+            solid[j] = cur_ > 0 ? (size_t(cur_) <= sl.xb.size() && sl.xb[size_t(cur_ - 1)].bmp) : bool(sl.bmp);
+        }
+        for (size_t i = 0; i + 1 < nw; ++i) {
+            const WinDef& a = sc.windows[i];
+            for (size_t j = i + 1; j < nw && !under[i]; ++j) {
+                const WinDef& b = sc.windows[j];
+                under[i] = solid[j] && b.x <= a.x + 0.01 && b.y <= a.y + 0.01 && b.x + b.w >= a.x + a.w - 0.01 && b.y + b.h >= a.y + a.h - 0.01;
+            }
+        }
+    }
+    for (size_t wi = 0; wi < nw; ++wi) {
+        const WinDef& w = sc.windows[wi];
         // Keep every source of a cycle running, so the switch to the next one is instant.
         if (w.src.type == "cycle") for (const SourceDef& c : w.src.items) if (needsSlot(c)) slot(c);
+        if (under[wi]) {
+            // Its source keeps running and its picture is still looked at (no signal, black, frozen), but not loaded.
+            if (w.src.type != "cycle" && needsSlot(w.src)) {
+                Slot& sl = slot(w.src);
+                if (sl.fetched != tick_ && !sl.fly) { sl.fetched = tick_; if (sl.live && takePicture(sl.live.get(), sl.frame, sl.frame.seq)) { checkPicture(sl); ++sl.taken; ++picsTaken_; } }
+            }
+            continue;
+        }
         D2D1_RECT_F r = D2D1::RectF(float(w.x), float(w.y), float(w.x + w.w), float(w.y + w.h));
         dc->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
         const bool layer = w.opacity < 0.999f;
@@ -824,8 +1004,16 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
     // to be fetched on the first card always and loaded onto every card.
     if (sl.fetched != tick_) {
         sl.fetched = tick_;
-        if (sl.live && sl.live->latest(sl.frame, sl.frame.seq)) { checkPicture(sl); ++sl.taken; ++picsTaken_; }
+        if (sl.live && takePicture(sl.live.get(), sl.frame, sl.frame.seq)) { checkPicture(sl); ++sl.taken; ++picsTaken_; }
     }
+    // A YUY2 picture that reaches this point (the first one of a source, or one whose size has just changed) is turned
+    // into colours here, on the processor; the ones after it go through loadPictures and the graphics card.
+    auto bgra = [&]() -> const uint8_t* {
+        if (sl.frame.fmt != kFmtYuy2) return sl.frame.pixels.data();
+        conv_.resize(size_t(sl.frame.w) * sl.frame.h * 4);
+        if (sl.frame.pixels.size() >= size_t(sl.frame.w) * sl.frame.h * 2) yuy2ToBgra(sl.frame.pixels.data(), sl.frame.w, sl.frame.h, sl.frame.cs, conv_.data());
+        return conv_.data();
+    };
     if (sl.frame.pixels.empty() || sl.frame.w <= 0) return cur_ > 0 ? (size_t(cur_) <= sl.xb.size() ? sl.xb[size_t(cur_ - 1)].bmp.get() : nullptr) : sl.bmp.get();
     if (cur_ > 0) {
         // Another graphics card: its own copy of the picture, loaded once per new frame.
@@ -839,7 +1027,7 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
                 dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, x.bmp.put());
                 x.w = sl.frame.w; x.h = sl.frame.h;
             }
-            if (x.bmp) { x.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); ++loaded_; }
+            if (x.bmp) { x.bmp->CopyFromMemory(nullptr, bgra(), UINT32(sl.frame.w * 4)); bytesUp_ += size_t(sl.frame.w) * sl.frame.h * 4; ++loaded_; }
             x.seq = sl.frame.seq;
         }
         return x.bmp.get();
@@ -852,7 +1040,7 @@ ID2D1Bitmap1* Renderer::bitmapFor(ID2D1DeviceContext* dc, const SourceDef& d) {
             dc->CreateBitmap(D2D1::SizeU(sl.frame.w, sl.frame.h), nullptr, 0, &bp, sl.bmp.put());
             sl.bw = sl.frame.w; sl.bh = sl.frame.h;
         }
-        if (sl.bmp) { sl.bmp->CopyFromMemory(nullptr, sl.frame.pixels.data(), UINT32(sl.frame.w * 4)); bytesUp_ += sl.frame.pixels.size(); ++loaded_; }
+        if (sl.bmp) { sl.bmp->CopyFromMemory(nullptr, bgra(), UINT32(sl.frame.w * 4)); bytesUp_ += size_t(sl.frame.w) * sl.frame.h * 4; ++loaded_; }
         sl.pseq = sl.frame.seq;
     }
     return sl.bmp.get();
@@ -1217,13 +1405,15 @@ void Renderer::checkPicture(Slot& sl) {
     if (sl.changed == 0) sl.changed = now;
     if (now - sl.picAt < 0.5) return;
     const Frame& f = sl.frame;
-    if (f.w < 16 || f.h < 16 || f.pixels.size() < size_t(f.w) * f.h * 4) return;
+    const bool yuv = f.fmt == kFmtYuy2;
+    if (f.w < 16 || f.h < 16 || f.pixels.size() < size_t(f.w) * f.h * (yuv ? 2 : 4)) return;
     sl.picAt = now;
     uint8_t cur[64]; int maxDiff = 0, maxLuma = 0, sum = 0;
     for (int y = 0; y < 8; ++y)
         for (int x = 0; x < 8; ++x) {
-            const uint8_t* q = f.pixels.data() + (size_t(f.h * (2 * y + 1) / 16) * f.w + size_t(f.w * (2 * x + 1) / 16)) * 4;
-            int l = (q[2] * 77 + q[1] * 150 + q[0] * 29) >> 8;   // BGRA
+            const int px = f.w * (2 * x + 1) / 16, py = f.h * (2 * y + 1) / 16;
+            const uint8_t* q = f.pixels.data() + (size_t(py) * f.w + size_t(px)) * 4;
+            int l = yuv ? yuy2Luma(f.pixels.data(), f.w, px, py, f.cs) : (q[2] * 77 + q[1] * 150 + q[0] * 29) >> 8;   // BGRA
             cur[y * 8 + x] = uint8_t(l); sum += l; maxLuma = std::max(maxLuma, l);
             if (sl.hasSig) maxDiff = std::max(maxDiff, std::abs(l - int(sl.sig[y * 8 + x])));
         }
@@ -1418,7 +1608,7 @@ void Renderer::timings(double& load, double& draw, double& present, double& othe
 // nobody else may touch the source (land or ground it first).
 struct Renderer::Flight {
     struct To { int card = 0; ID3D11DeviceContext* ctx = nullptr; Com<ID3D11Texture2D> tex, st; Com<ID2D1Bitmap1> bmp; D3D11_MAPPED_SUBRESOURCE m{}; };
-    std::vector<To> to; int w = 0, h = 0;      // the size the buffers are made for
+    std::vector<To> to; int w = 0, h = 0; bool yuv = false;   // the size and format the buffers are made for
     Frame f; std::atomic<bool> busy{false}; bool got = false, fits = false;
     ~Flight() { for (To& t : to) t.ctx->Unmap(t.st.get(), 0); }
 };
@@ -1439,8 +1629,14 @@ void Renderer::land(Slot& sl) {
         if (t.card == 0) { up = &sl.up; bmp = &sl.bmp; bw = &sl.bw; bh = &sl.bh; seq = &sl.pseq; }
         else if (size_t(t.card) <= sl.xb.size()) { XBmp& x = sl.xb[size_t(t.card - 1)]; up = &x.up; bmp = &x.bmp; bw = &x.w; bh = &x.h; seq = &x.seq; }
         else continue;
-        if (up->tex.get() != t.tex.get()) continue;
+        if ((fl.yuv ? up->ytex : up->tex).get() != t.tex.get()) continue;
         t.ctx->CopyResource(t.tex.get(), t.st.get());
+        if (fl.yuv) {   // the card turns the bytes into colours
+            ID3D11Device* dev = t.card ? (size_t(t.card) <= extras_.size() ? extras_[size_t(t.card - 1)]->dev.get() : nullptr) : dev_.get();
+            YuvGpu* g = dev ? &yuvFor(dev, t.ctx) : nullptr;
+            if (!g || !g->ok) continue;
+            yuvDraw(t.ctx, *g, *up, sl.frame.cs);
+        }
         if (t.bmp) { *bmp = t.bmp; *bw = fl.w; *bh = fl.h; }
         *seq = sl.frame.seq; bytesUp_ += sl.frame.pixels.size(); ++loaded_;
     }
@@ -1453,12 +1649,14 @@ void Renderer::ground(Slot& sl) { if (sl.fly) { land(sl); sl.fly.reset(); } }
 // 1 Jan 2027: see engine.h. Anything that does not work here is left to bitmapFor, which loads a picture the plain way.
 void Renderer::loadPictures() {
     static const std::string force = [] { char b[16] = {0}; GetEnvironmentVariableA("WALLPRO_LOAD_TEST", b, sizeof b); return std::string(b); }();   // tests: together or plain
-    if (upOff_ || (force.empty() ? !pick_.together() : force != "together")) { for (auto& [id, sl] : slots_) ground(sl); return; }
+    const bool together = !upOff_ && (force.empty() ? pick_.together() : force == "together");
     auto recent = [&](const Up& u) { return u.drawn && tick_ - u.drawn <= 2; };
     for (auto& [id, sl] : slots_) {
         bool use = sl.live && recent(sl.up);
         for (auto& x : sl.xb) use = use || (sl.live && recent(x.up));
-        if (!use) { ground(sl); continue; }
+        // YUY2 pictures always go this way when the cards can turn them into colours: it is the only way that spares the processor.
+        const bool yuv = sl.frame.fmt == kFmtYuy2 && g_yuvOk;
+        if (!use || upOff_ || !(together || yuv) || (sl.frame.fmt == kFmtYuy2 && !yuv)) { ground(sl); continue; }
         if (sl.fly && sl.fly->busy) { sl.fetched = tick_; continue; }   // still on its way: the last picture stays one frame longer
         land(sl);
         const int w = sl.frame.w, h = sl.frame.h;
@@ -1469,11 +1667,11 @@ void Renderer::loadPictures() {
         std::vector<int> cards;
         if (recent(sl.up)) cards.push_back(0);
         for (size_t i = 0; i < sl.xb.size() && i < extras_.size(); ++i) if (recent(sl.xb[i].up)) cards.push_back(int(i) + 1);
-        bool same = fl.w == w && fl.h == h && fl.to.size() == cards.size();
-        for (size_t i = 0; same && i < cards.size(); ++i) same = fl.to[i].card == cards[i] && (cards[i] ? sl.xb[size_t(cards[i] - 1)].up : sl.up).tex.get() == fl.to[i].tex.get();
+        bool same = fl.w == w && fl.h == h && fl.yuv == yuv && fl.to.size() == cards.size();
+        for (size_t i = 0; same && i < cards.size(); ++i) { const Up& u = cards[i] ? sl.xb[size_t(cards[i] - 1)].up : sl.up; same = fl.to[i].card == cards[i] && (yuv ? u.ytex : u.tex).get() == fl.to[i].tex.get(); }
         if (!same) {
             for (Flight::To& t : fl.to) t.ctx->Unmap(t.st.get(), 0);
-            fl.to.clear(); fl.w = w; fl.h = h;
+            fl.to.clear(); fl.w = w; fl.h = h; fl.yuv = yuv;
             bool ok = true;
             for (int c : cards) {
                 ID3D11Device* dev = c ? extras_[size_t(c - 1)]->dev.get() : dev_.get();
@@ -1481,7 +1679,13 @@ void Renderer::loadPictures() {
                 ID2D1DeviceContext* dc = c ? extras_[size_t(c - 1)]->dc.get() : dc_.get();
                 Up& up = c ? sl.xb[size_t(c - 1)].up : sl.up;
                 Flight::To t; t.card = c; t.ctx = ctx;
-                if (!up.tex || up.w != w || up.h != h) {
+                if (yuv && (!up.tex || up.w != w || up.h != h || up.fmt != kFmtYuy2)) {
+                    if (!yuvFor(dev, ctx).ok || !yuvMake(dev, dc, up, w, h)) {
+                        g_yuvOk = false; logLine("Capture inputs in full colour again: a graphics card did not take the YUY2 picture");   // the inputs start again (gst.cpp)
+                        for (auto& [i2, s2] : slots_) ground(s2);
+                        return;
+                    }
+                } else if (!yuv && (!up.tex || up.w != w || up.h != h || up.fmt != kFmtBgra)) {
                     up.drop();
                     D3D11_TEXTURE2D_DESC td{}; td.Width = UINT(w); td.Height = UINT(h); td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
                     td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -1497,7 +1701,7 @@ void Renderer::loadPictures() {
                     }
                     up.tex = tex; up.bmp = b; up.w = w; up.h = h;
                 }
-                t.tex = up.tex; t.bmp = up.bmp;   // shown from the first picture that arrives in it
+                t.tex = yuv ? up.ytex : up.tex; t.bmp = up.bmp;   // shown from the first picture that arrives in it
                 bool mapped = false;
                 for (int i = 0; i < 3 && !mapped; ++i) {   // a buffer the card has finished with; never wait for one
                     const int n = (up.next + i) % 3;
@@ -1513,9 +1717,9 @@ void Renderer::loadPictures() {
         LiveSource* src = sl.live.get(); const uint64_t have = sl.frame.seq; Flight* p = &fl;
         loaders().add([p, src, have] {
             try {
-                if (!src->latest(p->f, have)) return;
-                const Frame& f = p->f; const size_t row = size_t(f.w) * 4;
-                p->fits = f.w == p->w && f.h == p->h && f.pixels.size() >= row * size_t(f.h);
+                if (!takePicture(src, p->f, have)) return;
+                const Frame& f = p->f; const bool fy = f.fmt == kFmtYuy2; const size_t row = size_t(f.w) * (fy ? 2 : 4);
+                p->fits = f.w == p->w && f.h == p->h && fy == p->yuv && f.pixels.size() >= row * size_t(f.h);
                 if (p->fits) for (auto& t : p->to) for (int y = 0; y < f.h; ++y) memcpy(static_cast<uint8_t*>(t.m.pData) + size_t(y) * t.m.RowPitch, f.pixels.data() + size_t(y) * row, row);
                 p->got = true;
             } catch (...) {}

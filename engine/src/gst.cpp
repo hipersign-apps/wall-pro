@@ -1,6 +1,7 @@
 // Live video through GStreamer, loaded at run time so the engine starts even where GStreamer is missing.
 // GStreamer is LGPL and is used as separate DLLs from the official Windows runtime installer.
 #include "engine.h"
+#include "yuv.h"
 #include "capdev.h"
 #include <cwctype>
 #include <mfapi.h>
@@ -248,11 +249,11 @@ public:
         // input shown by several sources (SharedCapture) still hands out copies.
         if (shared_) {
             // Right after a second reader joins, the buffer here can still be the first reader's old one: wait for the next.
-            if (frame_.pixels.size() < size_t(frame_.w) * frame_.h * 4) return false;
-            out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; return true;
+            if (frame_.pixels.size() < size_t(frame_.w) * frame_.h * (frame_.fmt == kFmtYuy2 ? 2 : 4)) return false;
+            out.pixels = frame_.pixels; out.w = frame_.w; out.h = frame_.h; out.fmt = frame_.fmt; out.cs = frame_.cs; out.seq = frame_.seq; return true;
         }
         if (!fresh_) return false;
-        std::swap(out.pixels, frame_.pixels); out.w = frame_.w; out.h = frame_.h; out.seq = frame_.seq; fresh_ = false;
+        std::swap(out.pixels, frame_.pixels); out.w = frame_.w; out.h = frame_.h; out.fmt = frame_.fmt; out.cs = frame_.cs; out.seq = frame_.seq; fresh_ = false;
         return true;
     }
     void shareOut() override { std::lock_guard<std::mutex> g(mu_); shared_ = true; }
@@ -338,7 +339,10 @@ private:
                 const bool k4 = low.find("4k") != std::string::npos || low.find("uhd") != std::string::npos;
                 p += k4 ? " ! video/x-raw,width=3840,height=2160" : " ! video/x-raw,width=1920,height=1080";
             }
-            p += " ! queue max-size-buffers=2 leaky=downstream" + vtail + " sync=false";
+            // 2 Jan 2027: the card's own format (YUY2, two bytes a pixel) goes to the wall as it is; the graphics card turns
+            // it into colours (yuv.h). Before, every picture was turned into four bytes a pixel here, on the processor.
+            const std::string vtailYuv = " ! videoconvert" + fit + " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=YUY2 ! appsink name=sink max-buffers=2 drop=true";
+            p += " ! queue max-size-buffers=2 leaky=downstream" + (yuv_ ? vtailYuv : vtail) + " sync=false";
             if (withAudio() && !noAudio_) {
                 if (deck && def_.audioDevice == "embedded")   // sound carried in the SDI/HDMI signal
                     p += " decklinkaudiosrc device-number=" + std::to_string(std::max(0, atoi(uri.c_str() + 9))) + " ! queue max-size-time=200000000 leaky=downstream" + audioTail();
@@ -453,6 +457,8 @@ private:
     std::string play(const std::string& uri) {
         Api& a = api();
         if (def_.type == "desktop") { std::string why; if (!resolveDesktop(why)) return why; }
+        yuv_ = def_.type == "hdmi" && yuvCapture() && !yuvBad_;
+        int csW = 0, csH = 0;
         GError* err = nullptr;
         GstElement* pipe = a.parse_launch(pipeline(uri).c_str(), &err);
         if (err) { std::string m = err->message ? err->message : "parse error"; a.error_free(err); if (pipe) a.object_unref(pipe); return m; }
@@ -491,13 +497,18 @@ private:
                 GstBuffer* buf = a.sample_buffer(smp);
                 GstMapInfo mi{};
                 if (buf && w > 0 && h > 0 && a.buffer_map(buf, &mi, GST_MAP_READ)) {
-                    size_t need = size_t(w) * h * 4;
-                    if (mi.size >= need) {
+                    const int bpp = yuv_ ? 2 : 4;
+                    size_t need = size_t(w) * h * bpp;
+                    if (yuv_ && (w != csW || h != csH)) {   // the colour space, from the caps (once per size)
+                        csW = w; csH = h;
+                        if (char* t = st ? a.structure_string(st) : nullptr) { cs_ = yuvColourSpace(t, nativeH > 0 ? nativeH : h); a.gfree(t); }
+                    }
+                    if (mi.size >= need && !(yuv_ && (w & 1))) {
                         // Capture cards and USB HDMI sticks often send a solid colour when no cable is connected.
                         // A picture that stays one flat colour for 5 s counts as "no signal" (it is still shown).
                         bool blank = false;
                         if (def_.type == "hdmi") {
-                            if (blankCheck(mi.data, w, h)) { if (!blankSince_) blankSince_ = nowSeconds(); }
+                            if (blankCheck(mi.data, w, h, bpp)) { if (!blankSince_) blankSince_ = nowSeconds(); }
                             else blankSince_ = 0;
                             blank = blankSince_ && nowSeconds() - blankSince_ > 5;
                         }
@@ -506,7 +517,7 @@ private:
                         std::lock_guard<std::mutex> g(mu_);
                         ++made_; if (fresh_ && !shared_) ++missed_;   // the wall had not taken the last one yet
                         std::swap(frame_.pixels, back_);
-                        frame_.w = w; frame_.h = h; ++frame_.seq; fresh_ = true;
+                        frame_.w = w; frame_.h = h; frame_.fmt = yuv_ ? kFmtYuy2 : kFmtBgra; frame_.cs = cs_; ++frame_.seq; fresh_ = true;
                         if (blank) { state_ = "nosignal"; detail_ = "No signal (blank picture)"; }
                         // A capture input made smaller for its window still reports the size of its signal.
                         else { const bool own = def_.type == "hdmi" && nativeW > 0 && nativeH > 0; state_ = "playing"; detail_ = std::to_string(own ? nativeW : w) + "\xC3\x97" + std::to_string(own ? nativeH : h); }
@@ -516,6 +527,7 @@ private:
                 a.mini_unref(smp);
                 lastFrame = std::chrono::steady_clock::now(); gotFrame = true;
             }
+            if (yuv_ && !yuvCapture()) { why = "taken in full colour again"; break; }
             if (fitEl && gotFrame) applyWant(fitEl, sclEl, big, appliedWant, nativeW, nativeH);
             if (vol) {
                 int on = audioOn_ ? 1 : 0; double lv = audioLevel_;
@@ -594,6 +606,8 @@ private:
         if (fitEl) a.object_unref(fitEl);
         if (sclEl) a.object_unref(sclEl);
         a.object_unref(pipe);
+        // A card or driver that cannot give YUY2 (no picture came at all): the next attempt takes it as before.
+        if (yuv_ && !gotFrame && !why.empty() && !stop_) { yuvBad_ = true; logLine(def_.name + ": no picture as YUY2 (" + why + "); taken in full colour from now on"); }
         return why.empty() ? "stopped" : why;
     }
 
@@ -636,17 +650,18 @@ private:
     std::string capture_;
     double blankSince_ = 0;
     // True when 64 samples across the picture are all within a few levels of each other.
-    static bool blankCheck(const uint8_t* p, int w, int h) {
+    static bool blankCheck(const uint8_t* p, int w, int h, int bpp) {
         int lo = 255 * 3, hi = 0;
         for (int y = 0; y < 8; ++y)
             for (int x = 0; x < 8; ++x) {
-                const uint8_t* q = p + (size_t(h * (2 * y + 1) / 16) * w + size_t(w * (2 * x + 1) / 16)) * 4;
-                int v = q[0] + q[1] + q[2];
+                const uint8_t* q = p + (size_t(h * (2 * y + 1) / 16) * w + size_t(w * (2 * x + 1) / 16)) * bpp;
+                int v = bpp == 2 ? q[0] * 3 : q[0] + q[1] + q[2];   // YUY2: the brightness byte
                 lo = std::min(lo, v); hi = std::max(hi, v);
             }
         return hi - lo <= 12;
     }
     int deskTry_ = 0;
+    bool yuv_ = false, yuvBad_ = false; int cs_ = 0;   // 2 Jan 2027: this input hands over YUY2 (see pipeline())
     int capTry_ = 0;   // 22 Dec 2026: capture attempts (every third one takes the driver's own size)
     std::thread th_;
     std::atomic<bool> stop_{false};

@@ -446,9 +446,21 @@ public class EngineLink : BackgroundService
         _ => s.Addr
     };
 
+    // 2 Jan 2027 (V-Server: one save of the display settings sent the same scene 19 times, and the engine went through
+    // every one): a scene that is word for word the one this engine already has is not sent again. A new connection
+    // (another writer) always gets it.
+    string? _sceneSent; object? _sceneSentTo;
     public void SendScene()
     {
-        Send(BuildScene());
+        var scene = BuildScene();
+        var line = JsonSerializer.Serialize(scene, Json.Opts);
+        bool same;
+        lock (_wlock)
+        {
+            same = _writer != null && ReferenceEquals(_writer, _sceneSentTo) && line == _sceneSent;
+            if (!same) { _sceneSent = line; _sceneSentTo = _writer; }
+        }
+        if (!same && !Send(scene)) lock (_wlock) { _sceneSent = null; _sceneSentTo = null; }
         if (NodeList?.Invoke() is object n) Send(new { type = "nodes", list = n });   // 1.5 display nodes
     }
     /// <summary>1.5: the display node streams the engine should serve (set by Nodes).</summary>

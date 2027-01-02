@@ -161,6 +161,7 @@ SourceDef parseSourceDef(const json& j, const std::string& audioOut);
 struct Frame {
     std::vector<uint8_t> pixels;
     int w = 0, h = 0;
+    int fmt = 0, cs = 0;   // 2 Jan 2027: kFmtBgra or kFmtYuy2 (yuv.h), and YUY2's colour space. Set by whoever fills the pixels.
     uint64_t seq = 0;
 };
 
@@ -254,6 +255,7 @@ std::unique_ptr<LiveSource> makeGstSource(const SourceDef& d);
 // 22 Dec 2026: destroys a source on a background thread (closing a capture pipeline can take seconds).
 void retireSource(std::unique_ptr<LiveSource> s);
 void captureFigures(int& open, uint64_t& made);
+bool yuvCapture();   // capture inputs may hand over YUY2: every graphics card has shown it can turn it into colours
 std::unique_ptr<LiveSource> makeUnsupported(const std::string& why);
 bool decodeJpeg(const uint8_t* data, size_t n, std::vector<uint8_t>& bgra, int& w, int& h);  // WIC, any thread with COM
 std::vector<std::string> listCaptureDevices();
@@ -377,7 +379,16 @@ private:
     void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
     // Per extra surface: the source's bitmap on that card and the frame it holds.
     // A picture on a card: the texture behind the bitmap and the buffers it is loaded through (see loadPictures).
-    struct Up { Com<ID3D11Texture2D> tex, stage[3]; Com<ID2D1Bitmap1> bmp; int w = 0, h = 0, next = 0; uint64_t drawn = 0; void drop() { tex.reset(); bmp.reset(); for (auto& s : stage) s.reset(); w = h = 0; } };
+    // 2 Jan 2027: for a YUY2 picture (fmt = kFmtYuy2) ytex holds the bytes as they came (half as wide, four bytes a texel)
+    // and the card draws them into tex as colours (yuvDraw); stage has ytex's size then.
+    struct Up { Com<ID3D11Texture2D> tex, stage[3], ytex; Com<ID3D11ShaderResourceView> ysrv; Com<ID3D11RenderTargetView> rtv; Com<ID2D1Bitmap1> bmp; int w = 0, h = 0, next = 0, fmt = 0; uint64_t drawn = 0;
+        void drop() { tex.reset(); ytex.reset(); ysrv.reset(); rtv.reset(); bmp.reset(); for (auto& s : stage) s.reset(); w = h = 0; fmt = 0; } };
+    struct YuvGpu { Com<ID3D11VertexShader> vs; Com<ID3D11PixelShader> ps; Com<ID3D11Buffer> cb; int cs = -1; bool ok = false; };
+    std::map<ID3D11Device*, YuvGpu> yuvGpu_; std::vector<uint8_t> conv_; bool yuvSaid_ = false;
+    YuvGpu& yuvFor(ID3D11Device* dev, ID3D11DeviceContext* ctx);
+    bool yuvMake(ID3D11Device* dev, ID2D1DeviceContext* dc, Up& up, int w, int h);
+    void yuvDraw(ID3D11DeviceContext* ctx, YuvGpu& g, Up& up, int cs);
+    void yuvDecide();
     struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; Up up; };
     struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; Up up; std::shared_ptr<Flight> fly;
         // 1.2 signal health: when the picture last changed and since when it has been black (seconds, nowSeconds()).
