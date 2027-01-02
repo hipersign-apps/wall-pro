@@ -389,10 +389,13 @@ public class SupportWatch : BackgroundService
     {
         var h = _health.Now; var g = h.Gpus.FirstOrDefault(); var d = h.Disks.FirstOrDefault();
         var fps = _link.Status?["fps"]?.ToString() ?? "-";
-        var lvl = (h.CpuTemp >= 90 || g?.Temp >= 88 || h.MemUsedPct >= 92 || d?.FreeGb < 5) ? "WARN" : "INFO";
+        // 2 Jan 2027: the engine had grown to 10.7 GB in a night, and only Task Manager showed that it was the engine.
+        long? engMb = null;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("WallEngine")) using (p) try { engMb = Math.Max(engMb ?? 0, p.PrivateMemorySize64 / 1048576); } catch { }
+        var lvl = (h.CpuTemp >= 90 || g?.Temp >= 88 || h.MemUsedPct >= 92 || d?.FreeGb < 5 || engMb >= 4096) ? "WARN" : "INFO";
         SupportLog.Write("HEALTH", lvl, $"cpu {h.CpuLoad:0}%{(h.CpuTemp is double t ? $" {t:0}°C" : "")}, memory {h.MemUsedPct:0}% of {h.MemTotalGb:0.#} GB, " +
             $"gpu {(g == null ? "-" : $"{g.Load:0}% {g.Temp:0}°C {g.MemUsedMb:0}/{g.MemTotalMb:0} MB")}, engine {(_link.Connected ? $"{fps} fps" : "not running")}, " +
-            $"disk {(d == null ? "-" : $"{d.Name} {d.FreeGb:0} GB free")}, server {h.ServerMemMb:0} MB, up {TimeSpan.FromSeconds(h.UptimeSec):d\\.hh\\:mm}" + EngineLoad(_link.Connected ? _link.Status as System.Text.Json.Nodes.JsonObject : null));
+            $"disk {(d == null ? "-" : $"{d.Name} {d.FreeGb:0} GB free")}, server {h.ServerMemMb:0} MB, engine memory {(engMb is long em ? $"{em} MB" : "-")}, up {TimeSpan.FromSeconds(h.UptimeSec):d\\.hh\\:mm}" + EngineLoad(_link.Connected ? _link.Status as System.Text.Json.Nodes.JsonObject : null));
     }
 
     /// <summary>1 Jan 2027 (first six-screen controller: 6 to 60 pictures a second, and the log did not say why): what the

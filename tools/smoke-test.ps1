@@ -495,6 +495,23 @@ Start-Sleep -Seconds 1
 Write-Host ("page says: {0}" -f (KvmDetail))
 Get-Content "$env:ProgramData\Hipersign\WallPro\engine.log" -ErrorAction SilentlyContinue | Select-String 'Web input|Slow engine loop|Web page frames' | Select-Object -Last 14 | ForEach-Object { Write-Host ("  engine: " + $_.Line) }
 Invoke-WebRequest "$base/api/sources/$($kt.id)/picture?w=960" -WebSession $s -OutFile wall-snapshot-19-web-control.jpg
+# 2 Jan 2027: every web page taken off the wall left 8 MB in the engine (10.7 GB after a night with a layout tour).
+# The page comes and goes 20 times after 5 rounds of warming up. A warning, not a stop: read it after the build.
+$lm1 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Memory: page'; desc = ''; wins = @(@{ src = $kt.id; x = 0; y = 0; w = 1920; h = 1080 }) } | ConvertTo-Json -Depth 4)
+$lm0 = Invoke-RestMethod -Method Post "$base/api/layouts" -ContentType 'application/json' -WebSession $s -Body (@{ name = 'Memory: bars'; desc = ''; wins = @(@{ src = 'p-bars'; x = 0; y = 0; w = 1920; h = 1080 }) } | ConvertTo-Json -Depth 4)
+function EngMb { [int](((Get-Process WallEngine | Select-Object -First 1).PrivateMemorySize64) / 1MB) }
+$played = 0; $mb = 0
+foreach ($i in 1..25) {
+  Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lm1.id } | ConvertTo-Json) | Out-Null; Start-Sleep -Seconds 4
+  if (((Invoke-RestMethod "$base/api/state" -WebSession $s).engine.status.sources | Where-Object { $_.id -eq $kt.id }).state -eq 'playing') { $played++ }
+  Invoke-RestMethod -Method Post "$base/api/recall" -ContentType 'application/json' -WebSession $s -Body (@{ id = $lm0.id } | ConvertTo-Json) | Out-Null; Start-Sleep -Seconds 1
+  if ($i -eq 5) { Start-Sleep -Seconds 3; $mb = EngMb }
+}
+Start-Sleep -Seconds 4; $mb2 = EngMb
+Write-Host "web page on and off the wall 20 times ($played of 25 played): engine memory $mb -> $mb2 MB"
+if ($mb2 - $mb -gt 80) { Write-Host "::warning::The engine grew by $($mb2 - $mb) MB while a web page came and went 20 times" }
+if ($played -lt 20) { Write-Host "::warning::The web page played only $played of 25 times: the memory check says little" }
+foreach ($l in $lm1, $lm0) { Invoke-RestMethod -Method Delete "$base/api/layouts/$($l.id)" -WebSession $s | Out-Null }
 Invoke-RestMethod -Method Delete "$base/api/sources/$($kt.id)" -WebSession $s | Out-Null
 Write-Host "=== 1.4: a page's own full screen (player button, console 'Video full screen')"
 # Uses the engine's own full-screen state (the source detail); the page title is only read when a page loads.

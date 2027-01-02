@@ -60,7 +60,21 @@ private:
     std::function<HRESULT(A...)> fn_;
     std::atomic<ULONG> ref_{1};
 };
-template <class I, class Sig, class F> I* cb(const IID& iid, F f) { return new Cb<I, Sig>(iid, std::function<Sig>(std::move(f))); }
+// 2 Jan 2027 (V-Server: the engine grew by half a gigabyte an hour while a layout tour ran): our own reference to the
+// callback is given back once the call it was made for has taken its own. It was never given back, so no callback was ever
+// destroyed, and each kept its page's state with the last picture (8 MB in Full HD) after the page had been closed.
+template <class I> class CbArg {
+public:
+    explicit CbArg(I* p) : p_(p) {}
+    CbArg(const CbArg&) = delete;
+    CbArg& operator=(const CbArg&) = delete;
+    ~CbArg() { p_->Release(); }
+    operator I*() const { return p_; }
+    I* get() const { return p_; }
+private:
+    I* p_;
+};
+template <class I, class Sig, class F> CbArg<I> cb(const IID& iid, F f) { return CbArg<I>(new Cb<I, Sig>(iid, std::function<Sig>(std::move(f)))); }
 
 using CreateEnvFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
 
@@ -246,8 +260,8 @@ private:
             cb<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT(HRESULT, ICoreWebView2Controller*)>(
                 IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, [this, keep, w, h](HRESULT r, ICoreWebView2Controller* ctl) -> HRESULT {
                     if (FAILED(r) || !ctl) { keep->fs.set("error", "Browser failed to start (0x" + hex(r) + ")"); return S_OK; }
+                    if (keep->gone) { ctl->Close(); return S_OK; }   // taken off the wall while the browser started: nobody else would close it
                     ctl->AddRef(); keep->ctl = ctl;
-                    if (keep->gone) return S_OK;
                     setup(keep, w, h);
                     return S_OK;
                 }));
@@ -413,7 +427,7 @@ private:
                                 logLine("Web input to " + id + " refused (0x" + hex(hr) + "): " + (res ? narrow(res).substr(0, 200) : std::string()));
                             else logLine("Web input to " + id + " done in " + std::to_string(int((now() - sent) * 1000)) + " ms");
                             return S_OK;
-                        }));
+                        }).get());
             }
         }
         // Screencast flow control: acknowledge the waiting frame when the decoder is free and the frame rate allows it;
@@ -432,15 +446,15 @@ private:
         // A page that never repaints sends no screencast frames: take a still picture once a second.
         if (!s.screencast && !s.capturing && t - s.navAt > 3 && t - s.lastShot > 1) {
             s.lastShot = t;
-            IStream* stm = nullptr;
-            if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stm)) || !stm) return;
+            Com<IStream> stm;   // freed with the callback, also when the page closes before the picture is taken
+            if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stm.put())) || !stm) return;
             s.capturing = true;
             std::shared_ptr<WebState> sp = self;
-            HRESULT hr = s.wv->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, stm,
+            HRESULT hr = s.wv->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, stm.get(),
                 cb<ICoreWebView2CapturePreviewCompletedHandler, HRESULT(HRESULT)>(IID_ICoreWebView2CapturePreviewCompletedHandler, [sp, stm](HRESULT r) -> HRESULT {
                     sp->capturing = false;
                     if (SUCCEEDED(r)) {
-                        HGLOBAL hg = nullptr; GetHGlobalFromStream(stm, &hg);
+                        HGLOBAL hg = nullptr; GetHGlobalFromStream(stm.get(), &hg);
                         STATSTG st{}; stm->Stat(&st, STATFLAG_NONAME);
                         if (hg && st.cbSize.QuadPart > 0) {
                             auto* p = static_cast<const uint8_t*>(GlobalLock(hg));
@@ -452,10 +466,9 @@ private:
                             GlobalUnlock(hg);
                         }
                     }
-                    stm->Release();
                     return S_OK;
                 }));
-            if (FAILED(hr)) { s.capturing = false; stm->Release(); }
+            if (FAILED(hr)) s.capturing = false;
         }
     }
 
