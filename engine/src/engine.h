@@ -322,7 +322,7 @@ public:
     }
     void pumpSnaps();                   // once per loop: reads back the pictures whose copy has finished
     // Average milliseconds per frame since the last call: getting and loading pictures, drawing, waiting for the screens.
-    void timings(double& load, double& draw, double& present);
+    void timings(double& load, double& draw, double& present, double& other);
     json surfaces() const;
     void resize();
     // Draws the scene into the window and presents. Returns false if the device was lost.
@@ -358,7 +358,7 @@ private:
     void loadPictures();
     LoadPick pick_; uint64_t picsAt_ = 0, loaded_ = 0;   // together or one by one, whichever is faster here
     bool upOff_ = false, offDraw_ = false;   // offDraw_: drawing a picture for the console, not the wall
-    double tLoad_ = 0, tDraw_ = 0, tPresent_ = 0; int tFrames_ = 0;
+    double tLoad_ = 0, tDraw_ = 0, tPresent_ = 0, tOther_ = 0; int tFrames_ = 0;
     // Off-screen drawing. `key` names a reusable buffer set (one per recording; "snap:WxH" for pictures). With `late`
     // the frame is read back one call later, so the CPU never waits for the graphics card (recording); otherwise at once.
     bool drawOffscreen(const std::string& key, UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw,

@@ -14,6 +14,10 @@
 namespace {
 const D2D1_COLOR_F kWhite{1, 1, 1, 1}, kMuted{0.62f, 0.66f, 0.74f, 1}, kSlate{0.05f, 0.06f, 0.09f, 1}, kAccent{0.24f, 0.43f, 1, 1};
 std::map<int, Com<IDWriteTextFormat>> g_fonts;
+// 2 Jan 2027 (V-Server, two cards, full wall: 9 ms of work and 27 ms of waiting for a frame, 26 pictures a second): with two
+// buffers a frame that misses the screen's refresh has to wait for the next one before the drawing can go on. A third buffer
+// lets it go on meanwhile. The gain is to be read in the HEALTH line ("ms wait").
+constexpr UINT kBuffers = 3;
 }
 
 double nowSeconds() {
@@ -58,7 +62,7 @@ bool Renderer::init(HWND hwnd) {
 
     DXGI_SWAP_CHAIN_DESC1 sd{};
     sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+    sd.BufferCount = kBuffers; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
     hr = fac->CreateSwapChainForHwnd(dev_.get(), hwnd, &sd, nullptr, nullptr, swap_.put());
     if (FAILED(hr)) {  // Windows 8.1 and older drivers: sequential flip
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
@@ -184,7 +188,9 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
     applyWants(sc);
     const double tf2 = nowSeconds();
     for (auto& x : extras_) x->swap->Present(0, 0);   // composed by Windows, no tearing; only the primary waits for vsync
+    const double tf3 = nowSeconds();
     hr = swap_->Present(1, 0);
+    tOther_ += tf3 - tf2;   // the part of the wait that is for the other graphics cards
     tLoad_ += tf1 - tf0; tDraw_ += tf2 - tf1; tPresent_ += nowSeconds() - tf2; ++tFrames_;
     if (!upOff_ && pick_.frame(nowSeconds(), tf2 - tf0, nowSeconds() - tf0, int(loaded_ - picsAt_))) {
         char b[160]; snprintf(b, sizeof b, "Loading pictures: one by one %.1f ms a frame, together %.1f ms: %s", pick_.plainMs(), pick_.togetherMs(), pick_.together() ? "together" : "one by one");
@@ -299,7 +305,7 @@ std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const s
         Com<IDXGIFactory2> f2; a2->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(f2.put()));
         DXGI_SWAP_CHAIN_DESC1 sd{};
         sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+        sd.BufferCount = kBuffers; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
         if (!f2 || FAILED(f2->CreateSwapChainForHwnd(s->dev.get(), hwnd, &sd, nullptr, nullptr, s->swap.put()))) { logLine("Second graphics card: no swap chain"); continue; }
         f2->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
         fx_.clear(); off_.clear();
@@ -1402,10 +1408,10 @@ struct Together {
 Together& together() { static Together* t = new Together(); return *t; }
 }  // namespace
 
-void Renderer::timings(double& load, double& draw, double& present) {
+void Renderer::timings(double& load, double& draw, double& present, double& other) {
     const double n = std::max(1, tFrames_) / 1000.0;
-    load = tLoad_ / n; draw = tDraw_ / n; present = tPresent_ / n;
-    tLoad_ = tDraw_ = tPresent_ = 0; tFrames_ = 0;
+    load = tLoad_ / n; draw = tDraw_ / n; present = tPresent_ / n; other = tOther_ / n;
+    tLoad_ = tDraw_ = tPresent_ = tOther_ = 0; tFrames_ = 0;
 }
 
 // 1 Jan 2027: see engine.h. Anything that does not work here is left to bitmapFor, which loads a picture the plain way.
