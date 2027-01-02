@@ -41,11 +41,11 @@ st, lg = r('GET', '/api/support/log?q=HEALTH')
 ok(st == 200 and any(' HEALTH ' in l for l in lg['log']), 'health lines are written', lg)
 # 1 Jan 2027: with an engine (a stand-in here) the line says what the engine was doing
 import socket
-e = socket.create_connection(('127.0.0.1', 5251)); stat = {'type': 'status', 'fps': 7.9, 'mode': 'span', 'perf': {'cores': 28, 'cpu': 31.5, 'loopMaxMs': 140, 'pics': 88.0, 'uploadMBs': 612.0, 'loadMs': 0.0, 'drawMs': 41.2, 'waitMs': 3.1},
+e = socket.create_connection(('127.0.0.1', 5251)); stat = {'type': 'status', 'fps': 7.9, 'mode': 'span', 'perf': {'cores': 28, 'cpu': 31.5, 'loopMaxMs': 140, 'pics': 88.0, 'capOpen': 14, 'capMade': 112, 'waitOtherMs': 1.2, 'uploadMBs': 612.0, 'loadMs': 0.0, 'drawMs': 41.2, 'waitMs': 3.1},
     'sources': [{'id': 'a', 'state': 'playing', 'made': 240.0, 'pps': 8.0}, {'id': 'b', 'state': 'playing', 'made': 60.0, 'pps': 0.0}, {'id': 'c', 'state': 'nosignal', 'made': 0.0, 'pps': 0.0}]}
 for _ in range(14): e.sendall((json.dumps(stat) + '\n').encode()); time.sleep(0.5)
 st, lg = r('GET', '/api/support/log?q=HEALTH'); e.close()
-ok(any('engine: span, cpu 31.5%, slowest loop 140 ms, 2 sources making 300 pictures/s (most 240), 88.0 drawn/s, 612.0 MB/s to the graphics cards, per frame 0.0 + 41.2 ms work and 3.1 ms wait' in l for l in lg['log']), 'the health line says what the engine was doing', lg['log'][-3:])
+ok(any('engine: span, cpu 31.5%, slowest loop 140 ms, 2 sources making 300 pictures/s (most 240), 14 capture inputs open making 112 pictures/s, 88.0 drawn/s, 612.0 MB/s to the graphics cards, per frame 0.0 + 41.2 ms work and 3.1 ms wait (other cards 1.2)' in l for l in lg['log']), 'the health line says what the engine was doing', lg['log'][-3:])
 # a driver update: the next reading logs the change
 m = json.load(open(FAKE)); m['capture'][0]['driver'] = m['capture'][1]['driver'] = '1.3.0.4437'; m['bios']['version'] = 'A.70'; m['bios']['date'] = '2026-10-01'; m['processor'][0]['microcode'] = '0x12F'
 json.dump(m, open(FAKE, 'w'))
