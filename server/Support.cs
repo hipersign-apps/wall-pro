@@ -410,7 +410,7 @@ public class SupportWatch : BackgroundService
             static string N(System.Text.Json.Nodes.JsonNode? n) => n == null ? "-" : n.ToString();
             var open = (st["sources"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().Where(x => (double?)x["made"] > 0 || (double?)x["pps"] > 0).ToList() ?? new();
             var made = open.Sum(x => (double?)x["made"] ?? 0); var top = open.Count == 0 ? 0 : open.Max(x => (double?)x["made"] ?? 0);
-            return $"; engine: {N(st["mode"])}, cpu {N(p["cpu"])}%, slowest loop {N(p["loopMaxMs"])} ms, {open.Count} sources making {made:0} pictures/s (most {top:0}), {N(p["capOpen"])} capture inputs open making {N(p["capMade"])} pictures/s, {N(p["pics"])} drawn/s, {N(p["uploadMBs"])} MB/s to the graphics cards, per frame {N(p["loadMs"])} + {N(p["drawMs"])} ms work and {N(p["waitMs"])} ms wait (other cards {N(p["waitOtherMs"])})";
+            return $"; engine: {N(st["mode"])}, cpu {N(p["cpu"])}%, slowest loop {N(p["loopMaxMs"])} ms (in the last minutes {N(p["loopWorstMs"])}), {open.Count} sources making {made:0} pictures/s (most {top:0}), {N(p["capOpen"])} capture inputs open making {N(p["capMade"])} pictures/s, {N(p["pics"])} drawn/s, {N(p["uploadMBs"])} MB/s to the graphics cards, per frame {N(p["loadMs"])} + {N(p["drawMs"])} ms work and {N(p["waitMs"])} ms wait (other cards {N(p["waitOtherMs"])})";
         }
         catch { return ""; }
     }

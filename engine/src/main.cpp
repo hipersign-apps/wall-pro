@@ -11,6 +11,7 @@
 #include <psapi.h>
 #include <intrin.h>
 #include <exception>
+#include <condition_variable>
 
 namespace {
 Renderer g_r;
@@ -455,7 +456,11 @@ static json perfJson(double now, double loopMax) {
         cpu = t(k) + t(u);
     }
     PROCESS_MEMORY_COUNTERS pm{}; pm.cb = sizeof pm; GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm);
-    json j = {{"cores", cores}, {"memMB", int(pm.WorkingSetSize >> 20)}, {"loopMaxMs", int(loopMax * 1000)}};
+    // the longest loop of the last 5 to 10 minutes: the server writes a line every 5 minutes and would miss a stop in between
+    static double worst[2] = {0, 0}, worstAt = 0;
+    if (now - worstAt > 300) { worst[1] = worst[0]; worst[0] = 0; worstAt = now; }
+    worst[0] = std::max(worst[0], loopMax);
+    json j = {{"loopWorstMs", int(std::max(worst[0], worst[1]) * 1000)}, {"cores", cores}, {"memMB", int(pm.WorkingSetSize >> 20)}, {"loopMaxMs", int(loopMax * 1000)}};
     const uint64_t pics = g_r.picsTaken(), bytes = g_r.bytesUp();
     if (lastT > 0 && now > lastT) {
         const double dt = now - lastT;
@@ -470,6 +475,27 @@ static json perfJson(double now, double loopMax) {
     lastT = now; lastCpu = cpu; lastPics = pics; lastBytes = bytes;
     return j;
 }
+
+// 2 Jan 2027: looking for capture cards, sound devices and open windows takes long with 14 capture channels, and it was done
+// on the drawing thread every 30 s: the wall stood still meanwhile. It has a thread of its own now.
+struct DeviceLook {
+    struct Found { std::vector<std::string> video, wins; std::vector<std::pair<std::string, std::string>> in, out; };
+    std::mutex mu; std::condition_variable cv; bool wanted = false, have = false; Found found;
+    DeviceLook() {
+        std::thread([this] {
+            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            for (;;) {
+                { std::unique_lock<std::mutex> g(mu); cv.wait(g, [&] { return wanted; }); wanted = false; }
+                Found f;
+                try { const double t = nowSeconds(); f.video = listCaptureDevices(); f.in = listAudioDevices(true); f.out = listAudioDevices(false); f.wins = listWindowTitles();
+                      static bool told = false; if (const double ms = (nowSeconds() - t) * 1000; !told && ms > 100) { told = true; logLine("Looking for capture cards and sound devices takes " + std::to_string(int(ms)) + " ms (beside the drawing)"); } } catch (...) { continue; }
+                std::lock_guard<std::mutex> g(mu); found = std::move(f); have = true;
+            }
+        }).detach();
+    }
+    void want() { { std::lock_guard<std::mutex> g(mu); wanted = true; } cv.notify_one(); }
+    bool take(Found& f) { std::lock_guard<std::mutex> g(mu); if (!have) return false; have = false; f = std::move(found); return true; }
+};
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     std::string host = "127.0.0.1"; int port = 5251;
@@ -601,6 +627,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     double lastStatus = 0, lastDevices = 0, fps = 0, fpsT = nowSeconds(), loopMax = 0;
     int frames = 0;
     std::vector<std::string> devices;
+    static DeviceLook& deviceLook = *new DeviceLook();   // lives as long as the engine
+    double tOrders = 0;   // how long the orders from the server took in this loop
     MSG msg;
     while (!g_quit) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -609,6 +637,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         }
         if (g_quit) break;
 
+        const double ordersAt = nowSeconds();
         for (json& m : link.drain()) {
             std::string type = m.value("type", "");
             if (type == "scene") {
@@ -736,6 +765,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         }
 
         double now = nowSeconds();
+        tOrders = now - ordersAt;
         if (needHello.exchange(false)) {
             link.send({{"type", "hello"}, {"version", WALL_ENGINE_VERSION}, {"gpu", g_r.adapterName()}, {"gstreamer", gstStatus()},
                        {"adapters", adaptersJson()}, {"elements", gstElements()}, {"rdp", GetFileAttributesW(L"WallRdp.exe") != INVALID_FILE_ATTRIBUTES}});
@@ -743,16 +773,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         }
         if (link.connected() && now - lastDevices > 30) {
             lastDevices = now;
-            auto d = listCaptureDevices();
-            auto ain = listAudioDevices(true), aout = listAudioDevices(false);
-            auto wins = listWindowTitles();
+            deviceLook.want();
+        }
+        if (DeviceLook::Found f; link.connected() && deviceLook.take(f)) {
+            auto d = f.video; auto& ain = f.in; auto& aout = f.out; auto& wins = f.wins;
             for (auto& t : wins) d.push_back("win:" + t);
             for (auto& x : ain) d.push_back("in:" + x.first);
             for (auto& x : aout) d.push_back("out:" + x.first);
             if (d != devices) {
                 devices = d;
                 json list = json::array(), ji = json::array(), jo = json::array();
-                for (auto& n : listCaptureDevices()) list.push_back({{"name", n}});
+                for (auto& n : f.video) list.push_back({{"name", n}});
                 for (auto& x : ain) ji.push_back({{"id", x.first}, {"name", x.second}});
                 for (auto& x : aout) jo.push_back({{"id", x.first}, {"name", x.second}});
                 link.send({{"type", "devices"}, {"list", list}, {"audioIn", ji}, {"audioOut", jo}, {"windows", wins}});
@@ -836,7 +867,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
         {
             static double lastLoop = 0;
             const double end = nowSeconds();
-            if (lastLoop > 0 && end - lastLoop > 1.0) logLine("Slow engine loop: " + std::to_string(int((end - lastLoop) * 1000)) + " ms");
+            static double told = -10; static int more = 0;
+            if (lastLoop > 0 && end - lastLoop > 0.3) {   // 2 Jan 2027: from 0.3 s (was 1 s), with what took the time; at most one line in 10 s
+                if (end - told > 10 || end - lastLoop > 1.0) { logLine("Slow engine loop: " + std::to_string(int((end - lastLoop) * 1000)) + " ms (orders from the console " + std::to_string(int(tOrders * 1000)) + " ms)" + (more ? ", and " + std::to_string(more) + " shorter ones before it" : "")); told = end; more = 0; }
+                else ++more;
+            }
             lastLoop = end;
         }
         ++frames;
