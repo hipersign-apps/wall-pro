@@ -607,7 +607,10 @@ private:
         if (want == applied && nw > 0) return;
         if (void* pad = a.get_static_pad(sclEl ? sclEl : fitEl, "sink")) {
             if (GstCaps* c = a.pad_current_caps(pad)) {
-                if (GstStructure* st = a.caps_structure(c, 0)) { int w = 0, h = 0; a.structure_int(st, "width", &w); a.structure_int(st, "height", &h); if (w > 0 && h > 0) { nw = w; nh = h; } }
+                if (GstStructure* st = a.caps_structure(c, 0)) { int w = 0, h = 0; a.structure_int(st, "width", &w); a.structure_int(st, "height", &h); if (w > 0 && h > 0) { nw = w; nh = h; }
+                    // 2 Jan 2027: what a capture card really sends (format, size, rate), once per start: each input costs the V-Server far
+                    // more of the processor than its conversion should.
+                    if (def_.type == "hdmi" && !saidCaps_) if (char* t = a.structure_string(st)) { saidCaps_ = true; logLine(def_.name + ": the card sends " + std::string(t).substr(0, 260)); a.gfree(t); } }
                 a.mini_unref(c);
             }
             a.object_unref(pad);
@@ -661,6 +664,7 @@ public:
 private:
     std::atomic<bool> audioOn_{false};
     std::atomic<bool> noAudio_{false};
+    bool saidCaps_ = false;
     bool again_ = false;   // play() ended only to play a looping video again from the start
     uint64_t frameSeq() const { std::lock_guard<std::mutex> g(mu_); return frame_.seq; }
     std::atomic<double> audioLevel_{0.8};
@@ -742,6 +746,7 @@ struct Reaper {
 };
 Reaper& reaper() { static Reaper* r = new Reaper(); return *r; }   // never destroyed: lives as long as the engine
 
+// 2 Jan 2027: capture channels open now (also those nobody shows, kept for 2 minutes) and the pictures they have made.
 class SharedCapture : public LiveSource {
 public:
     // Made with the reaper's lock held (makeGstSource).
@@ -780,6 +785,10 @@ private:
 };
 }  // namespace
 
+void captureFigures(int& open, uint64_t& made) {
+    Reaper& r = reaper(); std::lock_guard<std::mutex> g(r.mu); open = 0; made = 0;
+    for (auto& [k, c] : r.caps) if (c.src) { uint64_t m = 0, x = 0; c.src->counters(m, x); ++open; made += m; }
+}
 void retireSource(std::unique_ptr<LiveSource> s) {
     if (!s) return;
     if (!s->closeOffThread()) { s.reset(); return; }   // web pages, pictures and the rest close here, as before

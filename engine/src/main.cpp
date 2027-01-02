@@ -462,6 +462,8 @@ static json perfJson(double now, double loopMax) {
         j["cpu"] = std::round((cpu - lastCpu) / dt / cores * 1000) / 10;
         j["pics"] = std::round((pics - lastPics) / dt * 10) / 10;
         j["uploadMBs"] = std::round((bytes - lastBytes) / dt / 1048576.0 * 10) / 10;
+        static uint64_t lastMade = 0; int open = 0; uint64_t made = 0; captureFigures(open, made);
+        j["capOpen"] = open; j["capMade"] = made >= lastMade ? std::round((made - lastMade) / dt) : 0; lastMade = made;
         double load = 0, draw = 0, present = 0, other = 0; g_r.timings(load, draw, present, other);   // 1 Jan 2027: where a frame's time goes
         j["loadMs"] = std::round(load * 10) / 10; j["drawMs"] = std::round(draw * 10) / 10; j["waitMs"] = std::round(present * 10) / 10; j["waitOtherMs"] = std::round(other * 10) / 10;
     }
