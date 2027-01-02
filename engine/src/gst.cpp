@@ -337,8 +337,11 @@ private:
             if (!deck && capTry_ % 3 != 2) {
                 std::string low = uri; for (auto& c : low) c = char(tolower((unsigned char)c));
                 const bool k4 = low.find("4k") != std::string::npos || low.find("uhd") != std::string::npos;
-                p += k4 ? " ! video/x-raw,width=3840,height=2160" : " ! video/x-raw,width=1920,height=1080";
-            }
+                p += std::string(" ! video/x-raw,") + (yuv_ ? "format=YUY2," : "") + (k4 ? "width=3840,height=2160" : "width=1920,height=1080");
+            } else if (!deck && yuv_) p += " ! video/x-raw,format=YUY2";
+            // 2 Jan 2027: YUY2 is asked of the card by name. Left to itself, Media Foundation handed over 24-bit colour (BGR),
+            // which the processor then had to convert. A card that has no YUY2 gives an error at once, and the next
+            // attempt takes the picture as before (yuvBad_). Blackmagic cards send UYVY; that is turned into YUY2 here.
             // 2 Jan 2027: the card's own format (YUY2, two bytes a pixel) goes to the wall as it is; the graphics card turns
             // it into colours (yuv.h). Before, every picture was turned into four bytes a pixel here, on the processor.
             const std::string vtailYuv = " ! videoconvert" + fit + " ! queue max-size-buffers=3 ! videoconvert ! video/x-raw,format=YUY2 ! appsink name=sink max-buffers=2 drop=true";
