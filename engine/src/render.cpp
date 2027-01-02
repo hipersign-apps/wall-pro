@@ -2,6 +2,7 @@
 // Drawing with Direct2D on a Direct3D 11 device: every window of the scene, test patterns,
 // captions, borders and "no signal" slates. One swap chain covers the whole wall (or the preview window).
 #include "engine.h"
+#include <deque>
 #include "gridmap.h"
 #include <cmath>
 #include <cstdio>
@@ -144,7 +145,7 @@ bool Renderer::frame(const Scene& sc, bool linkUp, double fps) {
             for (auto& w : sc.windows) { if (w.src.id == it->first) onWall = true; for (auto& c : w.src.items) if (c.id == it->first) onWall = true; }
             for (auto& x : sc.walls) for (auto& w : x.windows) if (w.src.id == it->first) onWall = true;
             for (auto& w : sc.watch) if (w.id == it->first) onWall = true;
-            if (!onWall) { auto sl = slots_.find(it->first); if (sl != slots_.end()) { retireSource(std::move(sl->second.live)); slots_.erase(sl); } }   // off the drawing thread
+            if (!onWall) { auto sl = slots_.find(it->first); if (sl != slots_.end()) { ground(sl->second); retireSource(std::move(sl->second.live)); slots_.erase(sl); } }   // off the drawing thread
             it = sideUse_.erase(it);
         }
     }
@@ -278,8 +279,8 @@ bool Renderer::drawSurface(Surface* s, const Scene& sc, bool linkUp) {
 }
 
 std::string Renderer::setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras) {
+    for (auto& [id, sl] : slots_) { ground(sl); sl.xb.clear(); }   // before the cards go: their buffers may be in use
     extras_.clear();
-    for (auto& [id, sl] : slots_) sl.xb.clear();
     wallRect_ = wall; primaryRect_ = primary;
     wallSize_ = D2D1::SizeF(float(wall.right - wall.left), float(wall.bottom - wall.top));
     if (extras.empty()) return "one graphics surface";
@@ -785,6 +786,7 @@ Renderer::Slot& Renderer::slot(const SourceDef& d) {
     auto it = slots_.find(d.id);
     if (it != slots_.end() && it->second.def == d) return it->second;
     Slot& sl = slots_[d.id];
+    ground(sl);
     retireSource(std::move(sl.live));  // 22 Dec 2026: the old decoder stops on a background thread, not here
     retireSource(std::move(sl.pend)); sl.onLow = sl.pendLow = false; sl.smallSince = sl.pendAt = sl.lowBadUntil = 0;
     sl.bmp.reset(); sl.up = Up(); sl.frame = Frame(); sl.bw = sl.bh = 0; sl.xb.clear(); sl.pseq = 0; sl.fetched = ~0ull; sl.wantSet = -1; sl.wantMax = 0; sl.lowSince = 0;
@@ -811,7 +813,7 @@ void Renderer::dropSourcesNotIn(const Scene& scIn) {
         for (auto& w : sc.watch) if (w.id == it->first && w == it->second.def) used = true;
         auto su = sideUse_.find(it->first);
         if (su != sideUse_.end() && nowSeconds() - su->second < 20) used = true;
-        if (!used) { retireSource(std::move(it->second.live)); retireSource(std::move(it->second.pend)); it = slots_.erase(it); } else ++it;   // closed off the drawing thread
+        if (!used) { ground(it->second); retireSource(std::move(it->second.live)); retireSource(std::move(it->second.pend)); it = slots_.erase(it); } else ++it;   // closed off the drawing thread
     }
 }
 
@@ -896,7 +898,7 @@ void Renderer::streamFor(Slot& sl, const Scene& sc, double need, double now) {
     if (!sl.pend) return;
     const std::string st = sl.pend->state();
     if (st == "playing") {
-        retireSource(std::move(sl.live)); sl.live = std::move(sl.pend); sl.onLow = sl.pendLow;
+        ground(sl); retireSource(std::move(sl.live)); sl.live = std::move(sl.pend); sl.onLow = sl.pendLow;
         sl.wantSet = -1; sl.lowSince = 0; sl.changed = now; sl.blackSince = 0; sl.rateT = 0; sl.fetched = ~0ull;
         if (sc.shrink && need > 0 && need < 1e8) { const int w = int(std::ceil(need * 1.1 / 16) * 16); sl.wantSet = w; sl.live->setWant(w); }
         logLine(std::string("camera ") + sl.def.id + ": now on its " + (sl.onLow ? "small" : "main") + " stream");
@@ -1383,29 +1385,24 @@ struct PicMaker {
 };
 PicMaker& picMaker() { static PicMaker* p = new PicMaker(); return *p; }
 
-// Runs a few jobs side by side and returns when all are done; the calling thread takes part. No job may throw.
-struct Together {
-    std::mutex mu; std::condition_variable go, fin; const std::vector<std::function<void()>>* jobs = nullptr; size_t next = 0, left = 0; 
-    Together() { const unsigned n = std::max(1u, std::min(5u, std::thread::hardware_concurrency() / 3)); for (unsigned i = 0; i < n; ++i) std::thread([this] { work(); }).detach(); }
-    bool one(std::unique_lock<std::mutex>& g) {
-        if (!jobs || next >= jobs->size()) return false;
-        const auto& f = (*jobs)[next++];
-        g.unlock(); f(); g.lock();
-        if (--left == 0) fin.notify_all();
-        return true;
-    }
-    void work() { std::unique_lock<std::mutex> g(mu); for (;;) { go.wait(g, [&] { return jobs && next < jobs->size(); }); while (one(g)) {} } }
-    void run(const std::vector<std::function<void()>>& j) {
-        if (j.empty()) return;
-        if (j.size() == 1) { j[0](); return; }
+// A few threads that bring pictures to the graphics cards' buffers while the wall is being drawn. They live as long as
+// the engine. No job may throw.
+struct Loaders {
+    std::mutex mu; std::condition_variable go, fin; std::deque<std::pair<std::function<void()>, std::atomic<bool>*>> q;
+    Loaders() { const unsigned n = std::max(2u, std::min(6u, std::thread::hardware_concurrency() / 3)); for (unsigned i = 0; i < n; ++i) std::thread([this] { work(); }).detach(); }
+    void work() {
         std::unique_lock<std::mutex> g(mu);
-        jobs = &j; next = 0; left = j.size(); go.notify_all();
-        while (one(g)) {}
-        fin.wait(g, [&] { return left == 0; });
-        jobs = nullptr;
+        for (;;) {
+            go.wait(g, [&] { return !q.empty(); });
+            auto j = std::move(q.front()); q.pop_front();
+            g.unlock(); j.first(); g.lock();
+            *j.second = false; fin.notify_all();
+        }
     }
+    void add(std::function<void()> f, std::atomic<bool>* busy) { *busy = true; { std::lock_guard<std::mutex> g(mu); q.emplace_back(std::move(f), busy); } go.notify_one(); }
+    void wait(std::atomic<bool>* busy) { std::unique_lock<std::mutex> g(mu); fin.wait(g, [&] { return !*busy; }); }
 };
-Together& together() { static Together* t = new Together(); return *t; }
+Loaders& loaders() { static Loaders* t = new Loaders(); return *t; }
 }  // namespace
 
 void Renderer::timings(double& load, double& draw, double& present, double& other) {
@@ -1414,57 +1411,116 @@ void Renderer::timings(double& load, double& draw, double& present, double& othe
     tLoad_ = tDraw_ = tPresent_ = tOther_ = 0; tFrames_ = 0;
 }
 
+// 2 Jan 2027 (V-Server: with six Full HD pictures, 16 of the 38 ms of a frame went into loading them, although several
+// threads did it, because the drawing waited for them): a picture is now brought to the graphics cards' buffers while the
+// wall is drawn, and shown one frame later. A flight is one picture of one source on its way to the cards that show it.
+// Every Direct3D call is made here, on the drawing thread; the threads only copy memory. While a flight is under way
+// nobody else may touch the source (land or ground it first).
+struct Renderer::Flight {
+    struct To { int card = 0; ID3D11DeviceContext* ctx = nullptr; Com<ID3D11Texture2D> tex, st; Com<ID2D1Bitmap1> bmp; D3D11_MAPPED_SUBRESOURCE m{}; };
+    std::vector<To> to; int w = 0, h = 0;      // the size the buffers are made for
+    Frame f; std::atomic<bool> busy{false}; bool got = false, fits = false;
+    ~Flight() { for (To& t : to) t.ctx->Unmap(t.st.get(), 0); }
+};
+
+// The flight has arrived: its picture becomes the source's picture, on every card it was brought to.
+void Renderer::land(Slot& sl) {
+    if (!sl.fly) return;
+    Flight& fl = *sl.fly;
+    if (fl.busy) loaders().wait(&fl.busy);
+    if (!fl.got) return;                       // nothing new yet: the buffers wait for the next picture
+    fl.got = false;
+    std::swap(sl.frame, fl.f);
+    checkPicture(sl); ++sl.taken; ++picsTaken_;
+    for (Flight::To& t : fl.to) {
+        t.ctx->Unmap(t.st.get(), 0);
+        if (!fl.fits) continue;                // the picture's size has changed: bitmapFor loads this one
+        Up* up = nullptr; Com<ID2D1Bitmap1>* bmp = nullptr; int *bw = nullptr, *bh = nullptr; uint64_t* seq = nullptr;
+        if (t.card == 0) { up = &sl.up; bmp = &sl.bmp; bw = &sl.bw; bh = &sl.bh; seq = &sl.pseq; }
+        else if (size_t(t.card) <= sl.xb.size()) { XBmp& x = sl.xb[size_t(t.card - 1)]; up = &x.up; bmp = &x.bmp; bw = &x.w; bh = &x.h; seq = &x.seq; }
+        else continue;
+        if (up->tex.get() != t.tex.get()) continue;
+        t.ctx->CopyResource(t.tex.get(), t.st.get());
+        if (t.bmp) { *bmp = t.bmp; *bw = fl.w; *bh = fl.h; }
+        *seq = sl.frame.seq; bytesUp_ += sl.frame.pixels.size(); ++loaded_;
+    }
+    fl.to.clear();
+}
+
+// Before a source is closed or its cards change: the flight ends, and a picture it had already taken is not lost.
+void Renderer::ground(Slot& sl) { if (sl.fly) { land(sl); sl.fly.reset(); } }
+
 // 1 Jan 2027: see engine.h. Anything that does not work here is left to bitmapFor, which loads a picture the plain way.
 void Renderer::loadPictures() {
     static const std::string force = [] { char b[16] = {0}; GetEnvironmentVariableA("WALLPRO_LOAD_TEST", b, sizeof b); return std::string(b); }();   // tests: together or plain
-    if (upOff_ || (force.empty() ? !pick_.together() : force != "together")) return;
-    // the newest picture of every source drawn on the wall in the last frames
-    std::vector<std::function<void()>> jobs;
-    std::vector<std::pair<Slot*, bool>> got; got.reserve(slots_.size());
+    if (upOff_ || (force.empty() ? !pick_.together() : force != "together")) { for (auto& [id, sl] : slots_) ground(sl); return; }
     auto recent = [&](const Up& u) { return u.drawn && tick_ - u.drawn <= 2; };
     for (auto& [id, sl] : slots_) {
         bool use = sl.live && recent(sl.up);
         for (auto& x : sl.xb) use = use || (sl.live && recent(x.up));
-        if (use && sl.fetched != tick_) got.emplace_back(&sl, false);
-    }
-    for (auto& g : got) jobs.push_back([&g] { try { if (g.first->live->latest(g.first->frame, g.first->frame.seq)) { checkPicture(*g.first); g.second = true; } } catch (...) {} });
-    together().run(jobs);
-    for (auto& g : got) { g.first->fetched = tick_; if (g.second) { ++g.first->taken; ++picsTaken_; } }
-    jobs.clear();
-    struct Load { ID3D11DeviceContext* ctx; Up* up; ID3D11Texture2D* st; D3D11_MAPPED_SUBRESOURCE m; const Frame* f; uint64_t* seq; };
-    std::vector<Load> loads;
-    auto add = [&](Slot& sl, ID3D11Device* dev, ID3D11DeviceContext* ctx, ID2D1DeviceContext* dc, Up& up, Com<ID2D1Bitmap1>& bmp, int& bw, int& bh, uint64_t& seq) {
-        const Frame& f = sl.frame;
-        if (upOff_ || !dev || !ctx || !recent(up) || f.w <= 0 || f.pixels.size() < size_t(f.w) * f.h * 4 || seq == f.seq) return;
-        if (!up.tex || up.w != f.w || up.h != f.h) {
-            up.drop();
-            D3D11_TEXTURE2D_DESC td{}; td.Width = UINT(f.w); td.Height = UINT(f.h); td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
-            td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            Com<ID3D11Texture2D> tex; Com<IDXGISurface> surf; Com<ID2D1Bitmap1> b;
-            D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            bool ok = SUCCEEDED(dev->CreateTexture2D(&td, nullptr, tex.put())) && SUCCEEDED(tex.as(surf)) && SUCCEEDED(dc->CreateBitmapFromDxgiSurface(surf.get(), &bp, b.put()));
-            td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            for (auto& s : up.stage) ok = ok && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, s.put()));
-            if (!ok) { up.drop(); upOff_ = true; logLine("Pictures are loaded one by one (this graphics card does not take them together)"); return; }
-            up.tex = tex; up.w = f.w; up.h = f.h; bmp = b; bw = f.w; bh = f.h; seq = 0;
+        if (!use) { ground(sl); continue; }
+        if (sl.fly && sl.fly->busy) { sl.fetched = tick_; continue; }   // still on its way: the last picture stays one frame longer
+        land(sl);
+        const int w = sl.frame.w, h = sl.frame.h;
+        if (w <= 0 || h <= 0 || sl.fetched == tick_) { ground(sl); continue; }   // the first picture is loaded the plain way
+        if (!sl.fly) sl.fly = std::make_shared<Flight>();
+        Flight& fl = *sl.fly;
+        // the cards that show this source now; buffers kept from an earlier frame are used again if they still suit
+        std::vector<int> cards;
+        if (recent(sl.up)) cards.push_back(0);
+        for (size_t i = 0; i < sl.xb.size() && i < extras_.size(); ++i) if (recent(sl.xb[i].up)) cards.push_back(int(i) + 1);
+        bool same = fl.w == w && fl.h == h && fl.to.size() == cards.size();
+        for (size_t i = 0; same && i < cards.size(); ++i) same = fl.to[i].card == cards[i] && (cards[i] ? sl.xb[size_t(cards[i] - 1)].up : sl.up).tex.get() == fl.to[i].tex.get();
+        if (!same) {
+            for (Flight::To& t : fl.to) t.ctx->Unmap(t.st.get(), 0);
+            fl.to.clear(); fl.w = w; fl.h = h;
+            bool ok = true;
+            for (int c : cards) {
+                ID3D11Device* dev = c ? extras_[size_t(c - 1)]->dev.get() : dev_.get();
+                ID3D11DeviceContext* ctx = c ? extras_[size_t(c - 1)]->ctx.get() : ctx_.get();
+                ID2D1DeviceContext* dc = c ? extras_[size_t(c - 1)]->dc.get() : dc_.get();
+                Up& up = c ? sl.xb[size_t(c - 1)].up : sl.up;
+                Flight::To t; t.card = c; t.ctx = ctx;
+                if (!up.tex || up.w != w || up.h != h) {
+                    up.drop();
+                    D3D11_TEXTURE2D_DESC td{}; td.Width = UINT(w); td.Height = UINT(h); td.MipLevels = td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+                    td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    Com<ID3D11Texture2D> tex; Com<IDXGISurface> surf; Com<ID2D1Bitmap1> b;
+                    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+                    bool made = SUCCEEDED(dev->CreateTexture2D(&td, nullptr, tex.put())) && SUCCEEDED(tex.as(surf)) && SUCCEEDED(dc->CreateBitmapFromDxgiSurface(surf.get(), &bp, b.put()));
+                    td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                    for (auto& s : up.stage) made = made && SUCCEEDED(dev->CreateTexture2D(&td, nullptr, s.put()));
+                    if (!made) {
+                        up.drop(); upOff_ = true; logLine("Pictures are loaded one by one (this graphics card does not take them together)");
+                        for (auto& [i2, s2] : slots_) ground(s2);
+                        return;
+                    }
+                    up.tex = tex; up.bmp = b; up.w = w; up.h = h;
+                }
+                t.tex = up.tex; t.bmp = up.bmp;   // shown from the first picture that arrives in it
+                bool mapped = false;
+                for (int i = 0; i < 3 && !mapped; ++i) {   // a buffer the card has finished with; never wait for one
+                    const int n = (up.next + i) % 3;
+                    if (FAILED(ctx->Map(up.stage[n].get(), 0, D3D11_MAP_WRITE, UINT(D3D11_MAP_FLAG_DO_NOT_WAIT), &t.m))) continue;
+                    t.st = up.stage[n]; up.next = (n + 1) % 3; mapped = true;
+                }
+                if (!mapped) { ok = false; break; }
+                fl.to.push_back(t);
+            }
+            if (!ok) { ground(sl); sl.fetched = tick_; continue; }   // every buffer still in use: next frame
         }
-        for (int i = 0; i < 3; ++i) {   // a buffer the card has finished with
-            ID3D11Texture2D* st = up.stage[(up.next + i) % 3].get(); D3D11_MAPPED_SUBRESOURCE m{};
-            if (FAILED(ctx->Map(st, 0, D3D11_MAP_WRITE, i < 2 ? UINT(D3D11_MAP_FLAG_DO_NOT_WAIT) : 0u, &m))) continue;
-            up.next = (up.next + i + 1) % 3; loads.push_back({ctx, &up, st, m, &f, &seq}); return;
-        }
-    };
-    for (auto& [id, sl] : slots_) {
-        add(sl, dev_.get(), ctx_.get(), dc_.get(), sl.up, sl.bmp, sl.bw, sl.bh, sl.pseq);
-        for (size_t i = 0; i < sl.xb.size() && i < extras_.size(); ++i) add(sl, extras_[i]->dev.get(), extras_[i]->ctx.get(), extras_[i]->dc.get(), sl.xb[i].up, sl.xb[i].bmp, sl.xb[i].w, sl.xb[i].h, sl.xb[i].seq);
+        sl.fetched = tick_;
+        LiveSource* src = sl.live.get(); const uint64_t have = sl.frame.seq; Flight* p = &fl;
+        loaders().add([p, src, have] {
+            try {
+                if (!src->latest(p->f, have)) return;
+                const Frame& f = p->f; const size_t row = size_t(f.w) * 4;
+                p->fits = f.w == p->w && f.h == p->h && f.pixels.size() >= row * size_t(f.h);
+                if (p->fits) for (auto& t : p->to) for (int y = 0; y < f.h; ++y) memcpy(static_cast<uint8_t*>(t.m.pData) + size_t(y) * t.m.RowPitch, f.pixels.data() + size_t(y) * row, row);
+                p->got = true;
+            } catch (...) {}
+        }, &fl.busy);
     }
-    // each picture in two halves, so that one 4K picture does not hold up the others
-    for (Load& l : loads) for (int part = 0; part < 2; ++part) jobs.push_back([&l, part] {
-        const Frame& f = *l.f; const size_t row = size_t(f.w) * 4;
-        for (int y = part ? f.h / 2 : 0, e = part ? f.h : f.h / 2; y < e; ++y) memcpy(static_cast<uint8_t*>(l.m.pData) + size_t(y) * l.m.RowPitch, f.pixels.data() + size_t(y) * row, row);
-    });
-    together().run(jobs);
-    for (Load& l : loads) { l.ctx->Unmap(l.st, 0); l.ctx->CopyResource(l.up->tex.get(), l.st); *l.seq = l.f->seq; bytesUp_ += l.f->pixels.size(); ++loaded_; }
 }
 
 void Renderer::encodeLater(UINT32 w, UINT32 h, const std::function<void(ID2D1DeviceContext*)>& draw, PicDone done) {

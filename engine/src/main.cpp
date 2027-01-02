@@ -858,6 +858,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     for (auto& c : closing) if (c.th.joinable()) c.th.join();
     for (auto& [id, op] : opening) if (op->th.joinable()) op->th.join();
     closing.clear();
+    g_r.stopLoading();
     logLine("Wall Engine stopping");
     timeEndPeriod(1);
     DestroyWindow(g_hwnd);

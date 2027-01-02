@@ -19,7 +19,7 @@ public:
             return false;
         }
         if (few_ > 90) { trial_ = false; next_ = now + 5; return false; }      // the wall changed: try again later
-        if (++n_ > kSkip && pictures >= 3) {                                   // the first frames after a change do not count
+        if (++n_ > kSkip) {                                   // the first frames after a change do not count
             const int k = block_ % 2;
             sum_[k] += busy; sum_[2 + k] += whole; ++cnt_[k];
         }
@@ -30,6 +30,7 @@ public:
         if (cnt_[0] < 20 || cnt_[1] < 20) { next_ = now + 5; return false; }
         plain_ = score(0); tog_ = score(1);
         together_ = tog_ < plain_ * 0.95;                                      // a tie stays with the plain way
+        if (tog_ < plain_ * 0.8) next_ = now + 3600;                           // clearly better: timing it again shows on the wall, so only once an hour
         return true;
     }
     double plainMs() const { return plain_ * 1000; }

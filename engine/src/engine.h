@@ -297,6 +297,7 @@ public:
     std::string setSurfaces(const RECT& wall, const RECT& primary, const std::vector<std::pair<HWND, OutputGroup>>& extras);
     LUID adapterLuid() const { return luid_; }
     void setSpan(bool on) { span_ = on; }
+    void stopLoading() { for (auto& [id, sl] : slots_) ground(sl); }      // before the engine ends: no picture on its way any more
     void setMonitors(std::vector<RECT> m) { monitors_ = std::move(m); }   // every monitor, in desktop coordinates
     Ink ink;                            // 0.9: drawn over the main wall
     // 1.4 control room: operators' mouse pointers on the wall (from the operator PC app), in wall pixels.
@@ -355,7 +356,8 @@ private:
     // 1 Jan 2027 (six Full HD windows: 22 pictures a second with the processor at 13 %): the newest pictures of all
     // sources on the wall are loaded onto the graphics cards together, by several threads, before the wall is drawn.
     // Each was loaded during the drawing, one after the other.
-    void loadPictures();
+    struct Flight; struct Slot;
+    void loadPictures(); void land(Slot& sl); void ground(Slot& sl);
     LoadPick pick_; uint64_t picsAt_ = 0, loaded_ = 0;   // together or one by one, whichever is faster here
     bool upOff_ = false, offDraw_ = false;   // offDraw_: drawing a picture for the console, not the wall
     double tLoad_ = 0, tDraw_ = 0, tPresent_ = 0, tOther_ = 0; int tFrames_ = 0;
@@ -374,9 +376,9 @@ private:
     void drawBackground(ID2D1DeviceContext* dc, const Scene& sc, float W, float H);
     // Per extra surface: the source's bitmap on that card and the frame it holds.
     // A picture on a card: the texture behind the bitmap and the buffers it is loaded through (see loadPictures).
-    struct Up { Com<ID3D11Texture2D> tex, stage[3]; int w = 0, h = 0, next = 0; uint64_t drawn = 0; void drop() { tex.reset(); for (auto& s : stage) s.reset(); w = h = 0; } };
+    struct Up { Com<ID3D11Texture2D> tex, stage[3]; Com<ID2D1Bitmap1> bmp; int w = 0, h = 0, next = 0; uint64_t drawn = 0; void drop() { tex.reset(); bmp.reset(); for (auto& s : stage) s.reset(); w = h = 0; } };
     struct XBmp { Com<ID2D1Bitmap1> bmp; int w = 0, h = 0; uint64_t seq = 0; Up up; };
-    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; Up up;
+    struct Slot { std::unique_ptr<LiveSource> live; SourceDef def; Com<ID2D1Bitmap1> bmp; Frame frame; int bw = 0, bh = 0; std::vector<XBmp> xb; Up up; std::shared_ptr<Flight> fly;
         // 1.2 signal health: when the picture last changed and since when it has been black (seconds, nowSeconds()).
         double picAt = 0, changed = 0, blackSince = 0; uint8_t sig[64] = {}; bool hasSig = false;
         // 28 Dec 2026 (more cameras): the frame this slot last fetched, the frame on the first card, and the picture
